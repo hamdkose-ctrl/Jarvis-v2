@@ -314,6 +314,34 @@ class MascotLogicTests(unittest.TestCase):
                 self.assertEqual(hybrid.call_count, 3)
         window._release_clip()
 
+    def test_healthy_alternative_is_preferred_when_primary_is_damaged(self):
+        from PIL import Image
+
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.label = Mock()
+        frame = Image.new("RGBA", (1, 1))
+        window._frames = {"speaking": [frame]}
+        window._extra_frames = {"speaking_alt": [frame]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                mascot_window, "ASSET_DIR", Path(folder)), patch.object(
+                window, "_photo", return_value=object()), patch(
+                "modules.mascot_face_runtime.HybridFrameStream",
+                side_effect=lambda *args, **kwargs: mascot_window.FrameStream(
+                    [frame], size=window.size)) as hybrid:
+            primary = Path(folder) / "konusma.jclip"
+            alternative = Path(folder) / "konusma2.jclip"
+            primary.touch()
+            alternative.touch()
+            window._failed_hybrid.add(primary)
+            for _ in range(3):
+                window._show_clip("speaking")
+                self.assertEqual(window._active_clip, "speaking_alt")
+                self.assertTrue(window._active_hybrid)
+                self.assertEqual(hybrid.call_args.args, (alternative,))
+            self.assertEqual(hybrid.call_count, 3)
+        window._release_clip()
+
     def test_hybrid_motion_slots_follow_real_state_and_keep_reduced_motion(self):
         from PIL import Image
 

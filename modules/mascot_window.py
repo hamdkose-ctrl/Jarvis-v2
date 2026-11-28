@@ -528,13 +528,19 @@ class MascotWindow:
         if state == "speaking" and not fallback:
             primary = _hybrid_asset("speaking")
             alternative = _hybrid_asset("speaking_alt")
-            has_alt = (alternative.is_file() and alternative not in self._failed_hybrid
-                       if primary.is_file() and primary not in self._failed_hybrid
-                       else bool(self._extra_frames.get("speaking_alt"))
-                       and not alternative.is_file())
-            if has_alt:
+            primary_ready = primary.is_file() and primary not in self._failed_hybrid
+            alternative_ready = alternative.is_file() and alternative not in self._failed_hybrid
+            # Prefer a healthy live face over legacy art. Alternate only between
+            # two healthy hybrid clips, or between two legacy clips.
+            if primary_ready and alternative_ready:
                 state = "speaking_alt" if self._last_speech_clip == "speaking" else "speaking"
-                self._last_speech_clip = state
+            elif alternative_ready:
+                state = "speaking_alt"
+            elif primary_ready:
+                state = "speaking"
+            elif self._extra_frames.get("speaking_alt") and not alternative.is_file():
+                state = "speaking_alt" if self._last_speech_clip == "speaking" else "speaking"
+            self._last_speech_clip = state
         elif state == "idle" and not fallback and self._idle_clip is None and self._extra_frames.get("rest"):
             state = "rest"
         clip = state if state in self._extra_frames or state == "speaking_alt" else state_key(state)

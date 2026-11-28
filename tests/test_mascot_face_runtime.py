@@ -86,3 +86,34 @@ class HybridFaceTests(unittest.TestCase):
             self.assertTrue(changed.any(), state)
             changed[y:y+h, x:x+w] = False
             self.assertFalse(changed.any(), state)
+
+    def test_new_shipped_motion_packages_decode_first_middle_last(self):
+        root = Path(__file__).resolve().parents[1] / "webui" / "mascot"
+        for name, count, state in (("calisma", 450, "working"),
+                                   ("konusma2", 519, "speaking_alt")):
+            with self.subTest(clip=name):
+                stream = face.HybridFrameStream(root / (name + ".jclip"),
+                                                size=face.SIZE, state=state)
+                try:
+                    self.assertEqual(len(stream), count)
+                    self.assertEqual(stream.fps, 30)
+                    with patch.object(face.time, "monotonic", return_value=stream.started):
+                        for index in (0, count // 2, count - 1):
+                            with patch.object(mascot_audio_meter, "aperture", return_value=0.0):
+                                quiet = np.asarray(stream[index])
+                            with patch.object(mascot_audio_meter, "aperture", return_value=1.0) as meter:
+                                loud = np.asarray(stream[index])
+                            self.assertEqual(quiet.shape, (618, 480, 4))
+                            self.assertEqual(int(quiet[0, 0, 3]), 0)
+                            if state == "working":
+                                meter.assert_not_called()
+                                self.assertTrue(np.array_equal(quiet, loud))
+                            else:
+                                self.assertTrue(np.any(quiet != loud))
+                                x, y, w, h = face.CROP
+                                changed = np.any(quiet != loud, axis=2)
+                                changed[y:y+h, x:x+w] = False
+                                self.assertFalse(changed.any())
+                finally:
+                    stream.close()
+                self.assertEqual(len(stream), 0)
