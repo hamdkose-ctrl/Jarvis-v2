@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 MODEL = "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78/base_basic_pbr.glb"
 MOTIONS = (
@@ -47,7 +47,7 @@ def key(name):
 
 def reset_pose(rig):
     for bone in rig.pose.bones:
-        bone.matrix_basis.identity()
+        bone.matrix_basis = Matrix.Identity(4)
     bpy.context.view_layer.update()
 
 
@@ -81,6 +81,8 @@ def setup_scene(objects):
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.view_settings.view_transform = "Standard"
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("Preview world")
     scene.world.use_nodes = True
     scene.world.node_tree.nodes.get("Background").inputs["Strength"].default_value = 0.3
     data = bpy.data.cameras.new("Preview camera")
