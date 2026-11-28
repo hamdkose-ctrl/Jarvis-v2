@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 
 BASE_SIZE = (160, 206)          # mantıksal pencere boyutu; kaynak kare daha büyük olabilir
-GREETING_SECS = 2.4             # açılışta bir kez selamlama; boştaysa
 MAX_SCALE = 3.0
 FPS = 30
 KEY_HEX = "#010203"             # saydam sayılacak renk
@@ -76,7 +75,7 @@ def display_state(state, flags=None) -> str:
 
 
 def greeting_state(wanted: str, until: float, now: float) -> str:
-    """Açılışta kısa selamlama. Yalnız boştayken; süre dolunca istenen duruma döner."""
+    """Açılış selamı yalnız boştayken; oynatıcı bitince süreyi kapatır."""
     if wanted != "idle":
         return wanted
     if until and now < until:
@@ -492,8 +491,12 @@ class MascotWindow:
             widget.bind("<B1-Motion>", self._motion)
             widget.bind("<ButtonRelease-1>", self._release)
             widget.bind("<Button-3>", self._menu)
-        wanted = display_state(getattr(self.runtime.hub, "state", "idle"), {})
-        self._greeting_until = 0 if self._reduced_motion else time.monotonic() + GREETING_SECS
+        flags = dict(self.runtime.engine.flags)
+        wanted = display_state(getattr(self.runtime.hub, "state", "idle"), flags)
+        # The greeting is a one-shot clip, not a fixed 2.4-second timer.
+        # Let the last encoded frame finish; active user requests still preempt it.
+        self._greeting_until = (float("inf") if wanted == "idle" and not (
+            self._reduced_motion or self._hidden or flags.get("sleep")) else 0)
         self._state = greeting_state(wanted, self._greeting_until, time.monotonic())
         self._show_clip(self._state)
         if _STOP.is_set() or self._current_photo is None:
@@ -574,9 +577,13 @@ class MascotWindow:
                 self._draw_frame(0)
         except Exception:  # noqa: BLE001
             _record_failure("modules/mascot_window.py:_show_clip")
+            if state == "greeting":
+                self._greeting_until = 0
             self._release_clip()
             self.window.withdraw()
             return
+        if clip == "greeting" and len(self._active_frames) <= 1:
+            self._greeting_until = 0
         if not self._hidden and not self.window.winfo_viewable():
             self.window.deiconify()
         if len(self._active_frames) > 1 and self._animate_clip():
@@ -628,7 +635,7 @@ class MascotWindow:
             flags = dict(self.runtime.engine.flags)
             wanted = display_state(self.runtime.hub.state, flags)
             now = time.monotonic()
-            if wanted != "idle":
+            if wanted != "idle" or flags.get("sleep") or self._hidden:
                 self._greeting_until = 0
             state = greeting_state(wanted, self._greeting_until, now)
             if state != self._state:
@@ -681,6 +688,9 @@ class MascotWindow:
             elif self._idle_clip is not None:
                 self._idle_clip = None
                 self._show_clip("idle")
+            elif self._state == "greeting":
+                # This callback runs after the last frame's encoded hold.
+                self._greeting_until = 0
             elif self._state == "speaking":
                 self._show_clip("speaking")
             elif self._state in {"listening", "thinking", "working"}:
@@ -694,6 +704,8 @@ class MascotWindow:
                 self._failed_hybrid.add(_hybrid_asset(self._active_clip))
                 self._show_clip(self._active_clip, fallback=True)
             else:
+                if self._state == "greeting":
+                    self._greeting_until = 0
                 self._release_clip()
                 self.window.withdraw()
 

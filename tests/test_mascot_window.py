@@ -257,6 +257,7 @@ class MascotLogicTests(unittest.TestCase):
         window = mascot_window.MascotWindow(_Runtime(), fps=30)
         window._active_frames = mascot_window.FrameStream([frame, frame], size=(1, 1))
         window._active_clip = window._state = "greeting"
+        window._greeting_until = float("inf")
         window._frame_index = 1
         window.window = Mock()
         window.label = Mock()
@@ -265,9 +266,42 @@ class MascotLogicTests(unittest.TestCase):
             window._tick_frame()
             window.window.after.assert_called_once_with(83, window._tick_frame)
             window.label.configure.assert_called_once_with(image="second")
+            self.assertEqual(window._greeting_until, float("inf"))
+            self.assertEqual(mascot_window.greeting_state("idle", window._greeting_until, 7.0),
+                             "greeting")
+            self.assertEqual(mascot_window.greeting_state("listening", window._greeting_until, 7.0),
+                             "listening")
             window.window.after.reset_mock()
             window._tick_frame()
             window.window.after.assert_not_called()
+            self.assertEqual(window._greeting_until, 0)
+            self.assertEqual(mascot_window.greeting_state("idle", window._greeting_until, 7.0),
+                             "idle")
+
+    def test_long_greeting_is_not_cut_off_and_completes_after_last_frame(self):
+        from PIL import Image
+
+        frame = Image.new("RGBA", (1, 1))
+        frame.info["duration"] = 100
+        window = mascot_window.MascotWindow(_Runtime(), fps=30)
+        window._active_frames = mascot_window.FrameStream([frame] * 60, size=(1, 1))
+        window._active_clip = window._state = "greeting"
+        window._greeting_until = float("inf")
+        window._frame_index = 0
+        window.window = Mock()
+        window.label = Mock()
+        with patch.object(window, "_photo", return_value="frame"):
+            for index in range(60):
+                with patch.object(mascot_window.time, "monotonic", return_value=index / 10):
+                    window._tick_frame()
+                self.assertEqual(window._frame_index, index + 1)
+                self.assertEqual(mascot_window.greeting_state(
+                    "idle", window._greeting_until, index / 10), "greeting")
+            self.assertEqual(window.window.after.call_count, 60)
+            window._tick_frame()
+            self.assertEqual(window._greeting_until, 0)
+            self.assertEqual(window.window.after.call_count, 60)
+        window._release_clip()
 
     def test_persistent_speech_restarts_at_clip_end(self):
         from PIL import Image
