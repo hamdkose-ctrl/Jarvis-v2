@@ -41,6 +41,23 @@ def _start_update_check() -> None:
         threading.Thread(target=_check_updates_background, name='jarvis-update-check', daemon=True).start()
 
 
+def _start_work_mail() -> None:
+    """Açılışta bir kez: iş maili açıksa Outlook'u açar (T54, kullanıcı isteği).
+
+    GUI'nin açılışına bağlı: testler `gui.main()` çalıştırmadığı için Outlook
+    açma girişimi testlerde hiç olmaz (CI'da gerçek uygulama başlatma hatası
+    buradan çıktı). Başarısız olursa sessiz: kullanıcıya hata gösterilmez.
+    """
+    def _hazirla():
+        try:
+            from modules import pc_autonomy_queue
+            pc_autonomy_queue.startup_prepare()
+        except Exception:  # noqa: BLE001 - açılış yardımcısı asla uygulamayı düşürmez
+            _record_failure('gui.py:_start_work_mail')
+
+    threading.Thread(target=_hazirla, name='is-maili-acilis', daemon=True).start()
+
+
 # Komut Merkezi (web arayüzü) tek arayüzdür. Açılamazsa nedeni gösterilir; eski yedek pencere yoktur.
 def main() -> None:
     startup_metrics.mark('web_import_start')
@@ -67,6 +84,7 @@ def main() -> None:
             pass
         sys.exit(1)
     _start_update_check()
+    _start_work_mail()
     startup_metrics.mark('web_main_start')
     web.main()
 
