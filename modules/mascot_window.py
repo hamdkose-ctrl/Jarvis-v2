@@ -46,6 +46,13 @@ def clip_name(state: str) -> str:
     return CLIPS.get(name, CLIPS["idle"])
 
 
+def _hybrid_asset(clip: str) -> Path:
+    """Same slot name as its existing WebP; never guess a different motion."""
+    name = EXTRA_CLIPS.get("breathing" if clip == "rest" else clip)
+    stem = Path(name).stem if name else clip_name(clip)
+    return ASSET_DIR / f"{stem}.jclip"
+
+
 def state_key(state: str) -> str:
     """preload() sözlüğünün anahtarı: bilinen durum adı, bilinmeyen boşta."""
     name = str(state or "idle").strip().lower()
@@ -388,6 +395,8 @@ class MascotWindow:
         self._frame_index = 0
         self._frame_timer = None
         self._active_frames = None
+        self._active_hybrid = False
+        self._failed_hybrid = set()
         self._last_speech_clip = None
         self._drag = None
         self._moved = False
@@ -514,17 +523,19 @@ class MascotWindow:
         # master açıkça verilir: Tk kökü başka iş parçacığındaysa varsayılan kök yanlış yorumlayıcıya gider.
         return ImageTk.PhotoImage(key_flat(frame, self.size), master=self.window)
 
-    def _show_clip(self, state: str) -> None:
+    def _show_clip(self, state: str, *, fallback=False) -> None:
         self._cancel_frame()
-        if state == "speaking":
-            primary = ASSET_DIR / "konusma.jclip"
-            alternative = ASSET_DIR / "konusma2.jclip"
-            has_alt = (alternative.is_file() if primary.is_file()
-                       else bool(self._extra_frames.get("speaking_alt")))
+        if state == "speaking" and not fallback:
+            primary = _hybrid_asset("speaking")
+            alternative = _hybrid_asset("speaking_alt")
+            has_alt = (alternative.is_file() and alternative not in self._failed_hybrid
+                       if primary.is_file() and primary not in self._failed_hybrid
+                       else bool(self._extra_frames.get("speaking_alt"))
+                       and not alternative.is_file())
             if has_alt:
                 state = "speaking_alt" if self._last_speech_clip == "speaking" else "speaking"
                 self._last_speech_clip = state
-        elif state == "idle" and self._idle_clip is None and self._extra_frames.get("rest"):
+        elif state == "idle" and not fallback and self._idle_clip is None and self._extra_frames.get("rest"):
             state = "rest"
         clip = state if state in self._extra_frames or state == "speaking_alt" else state_key(state)
         self._active_clip = clip
@@ -532,17 +543,18 @@ class MascotWindow:
         self._release_clip()
         try:
             first_only = self._reduced_motion or clip == "rest"
-            if clip in ("speaking", "speaking_alt"):
-                name = "konusma2" if clip == "speaking_alt" else "konusma"
-                asset = ASSET_DIR / f"{name}.jclip"
-                if asset.is_file():
-                    try:
-                        from modules.mascot_face_runtime import HybridFrameStream
-                        self._active_frames = HybridFrameStream(asset, size=self.size, first_only=first_only)
-                        self._draw_frame(0)
-                    except Exception:  # noqa: BLE001 - keep existing fallback
-                        _record_failure("modules/mascot_window.py:hybrid_asset")
-                        self._release_clip()
+            asset = _hybrid_asset(clip)
+            if not fallback and asset.is_file() and asset not in self._failed_hybrid:
+                try:
+                    from modules.mascot_face_runtime import HybridFrameStream
+                    self._active_frames = HybridFrameStream(
+                        asset, size=self.size, first_only=first_only, state=clip)
+                    self._active_hybrid = True
+                    self._draw_frame(0)
+                except Exception:  # noqa: BLE001 - keep existing fallback
+                    _record_failure("modules/mascot_window.py:hybrid_asset")
+                    self._failed_hybrid.add(asset)
+                    self._release_clip()
             if self._active_frames is None:
                 self._active_frames = FrameStream(source, size=self.size, first_only=first_only)
                 if not len(self._active_frames):
@@ -562,6 +574,7 @@ class MascotWindow:
         if self._active_frames is not None:
             self._active_frames.close()
         self._active_frames = None
+        self._active_hybrid = False
         self._current_photo = None
 
     def _draw_frame(self, index):
@@ -669,8 +682,14 @@ class MascotWindow:
                 self._schedule_frame()
         except Exception:  # noqa: BLE001
             _record_failure("modules/mascot_window.py:_tick_frame")
-            self._release_clip()
-            self.window.withdraw()
+            if self._active_hybrid:
+                # A corrupt later frame must not hide the mascot or retry
+                # the same broken asset on every speech loop.
+                self._failed_hybrid.add(_hybrid_asset(self._active_clip))
+                self._show_clip(self._active_clip, fallback=True)
+            else:
+                self._release_clip()
+                self.window.withdraw()
 
     def celebrate(self):
         if random.random() < .6:

@@ -314,6 +314,64 @@ class MascotLogicTests(unittest.TestCase):
                 self.assertEqual(hybrid.call_count, 3)
         window._release_clip()
 
+    def test_hybrid_motion_slots_follow_real_state_and_keep_reduced_motion(self):
+        from PIL import Image
+
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.label = Mock()
+        frame = Image.new("RGBA", (1, 1))
+        window._frames = {"idle": [frame], "working": [frame]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                mascot_window, "ASSET_DIR", Path(folder)), patch.object(
+                window, "_photo", return_value=object()), patch(
+                "modules.mascot_face_runtime.HybridFrameStream",
+                side_effect=lambda *args, **kwargs: mascot_window.FrameStream(
+                    [frame], size=window.size)) as hybrid:
+            for state, stem in (("working", "calisma"), ("listening", "dinleme"),
+                                ("thinking", "dusunme"), ("greeting", "selamlama")):
+                path = Path(folder) / (stem + ".jclip")
+                path.touch()
+                window._reduced_motion = state == "greeting"
+                window._show_clip(state)
+                self.assertEqual(hybrid.call_args.args, (path,))
+                self.assertEqual(hybrid.call_args.kwargs["state"], state)
+                self.assertEqual(hybrid.call_args.kwargs["first_only"], state == "greeting")
+        window._release_clip()
+
+    def test_bad_later_hybrid_frame_falls_back_and_is_not_reopened(self):
+        from PIL import Image
+
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.label = Mock()
+        window._state = "working"
+        frame = Image.new("RGBA", (1, 1))
+        window._frames = {"working": [frame, frame]}
+        # Use a real sequence subclass to fail only after successful first frame.
+        class Broken(mascot_window.FrameStream):
+            def __getitem__(self, index):
+                if index == 1:
+                    raise ValueError("damaged geometry map")
+                return super().__getitem__(index)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                mascot_window, "ASSET_DIR", Path(folder)), patch.object(
+                window, "_photo", return_value=object()), patch(
+                "modules.mascot_face_runtime.HybridFrameStream",
+                return_value=Broken([frame, frame], size=window.size)) as hybrid:
+            (Path(folder) / "calisma.jclip").touch()
+            window._show_clip("working")
+            self.assertTrue(window._active_hybrid)
+            window._tick_frame()
+            self.assertFalse(window._active_hybrid)
+            self.assertEqual(window._active_clip, "working")
+            self.assertIsNotNone(window._current_photo)
+            window.window.withdraw.assert_not_called()
+            window._show_clip("working")
+            hybrid.assert_called_once()
+        window._release_clip()
+
     def test_click_through_wanted_requires_the_setting_and_idle(self):
         self.assertFalse(mascot_window.click_through_wanted(False, "idle"))
         self.assertFalse(mascot_window.click_through_wanted(False, "listening"))

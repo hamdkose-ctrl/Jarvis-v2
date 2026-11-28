@@ -62,3 +62,27 @@ class HybridFaceTests(unittest.TestCase):
             self.assertTrue(any(changes), "shipped face maps never change with audio")
         finally:
             stream.close()
+
+
+    def test_real_face_shapes_follow_state_and_ignore_audio_outside_speech(self):
+        path = Path(__file__).resolve().parents[1] / "webui" / "mascot" / "konusma.jclip"
+        frames = {}
+        for state in ("idle", "listening", "thinking", "working", "greeting", "happy"):
+            with patch.object(face.time, "monotonic", return_value=10.0):
+                stream = face.HybridFrameStream(path, size=face.SIZE, state=state)
+                try:
+                    with patch.object(mascot_audio_meter, "aperture", return_value=0.0):
+                        quiet = np.array(stream[0])
+                    with patch.object(mascot_audio_meter, "aperture", return_value=1.0) as meter:
+                        loud = np.array(stream[0])
+                    meter.assert_not_called()
+                    self.assertTrue(np.array_equal(quiet, loud), state)
+                    frames[state] = quiet
+                finally:
+                    stream.close()
+        x, y, w, h = face.CROP
+        for state in ("listening", "thinking", "working", "greeting", "happy"):
+            changed = np.any(frames["idle"] != frames[state], axis=2)
+            self.assertTrue(changed.any(), state)
+            changed[y:y+h, x:x+w] = False
+            self.assertFalse(changed.any(), state)
