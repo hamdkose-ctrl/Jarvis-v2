@@ -73,21 +73,22 @@ class MascotDockTests(unittest.TestCase):
         finally:
             dock.close()
 
-    def test_visual_menu_exposes_existing_actions_and_mic_state(self):
-        mascot = mascot_window.MascotWindow(self.runtime)
-        dock = mascot_dock.MascotDock(mascot)
+    def test_holographic_menu_order_and_real_routes(self):
+        from modules import mascot_hud, selfctl
+        self.assertEqual([item[0] for item in mascot_hud.ITEMS],
+                         ["sound", "files", "study", "chat", "mic", "phone", "team", "settings"])
+        self.assertEqual(len(mascot_hud.ITEMS), 8)
+        for page in mascot_hud.PAGES.values():
+            self.assertIn(page, selfctl.PAGES)
+        dock = mascot_dock.MascotDock(mascot_window.MascotWindow(self.runtime))
+        self.runtime._self_action = Mock()
         try:
-            items = {label: (hint, action) for _, label, hint, action in dock._menu_items()}
-            self.assertEqual(items["Mikrofon"][0], "Açık")
-            self.assertNotIn("Son yanıt", items)
-            for label in ("Yaz", "Konuş", "İşler", "Dosya bul", "Sesi kes",
-                          "Kısayol", "Komut Merkezi", "Gizle", "Konum"):
-                self.assertTrue(callable(items[label][1]), label)
-            self.runtime.engine.flags["mic"] = False
-            dock.last_reply = "Yanıt"
-            items = {label: (hint, action) for _, label, hint, action in dock._menu_items()}
-            self.assertEqual(items["Mikrofon"][0], "Kapalı")
-            self.assertIn("Son yanıt", items)
+            with patch.object(mascot_dock.threading, "Thread") as thread:
+                dock.navigate_hud("phone")
+                self.assertEqual(thread.call_args.kwargs["args"], ("nav", "tools|telefon"))
+                thread.return_value.start.assert_called_once_with()
+            dock.toggle_output()
+            self.runtime.bridge.set_flag.assert_called_once_with("speak", False)
             menu = Mock()
             dock.control_menu = menu
             dock.dismiss_menu()
@@ -95,6 +96,17 @@ class MascotDockTests(unittest.TestCase):
             menu.destroy.assert_called_once_with()
         finally:
             dock.close()
+
+    def test_holographic_menu_fits_small_and_secondary_monitors(self):
+        from modules.mascot_hud import fit
+        for screen in ((0, 0, 800, 600), (-1280, 0, 0, 720)):
+            x, y = screen[0] + 20, screen[1] + 20
+            w, h, left, top = fit([screen], x, y)
+            self.assertLessEqual(left + w, screen[2])
+            self.assertLessEqual(top + h, screen[3])
+            self.assertGreaterEqual(left, screen[0])
+            self.assertGreaterEqual(top, screen[1])
+            self.assertAlmostEqual(w / h, 4 / 3, places=2)
 
     def test_desktop_subscription_is_not_browser_presence(self):
         hub = self.runtime.hub
@@ -315,6 +327,8 @@ class MascotDockTests(unittest.TestCase):
         def menu_visible():
             dock = mascot.dock
             self.assertGreaterEqual(dock.control_menu.winfo_width(), 300)
+            self.assertEqual(len(dock._hud.controls), 8)
+            self.assertIsNotNone(dock._hud.photo)
             dock.dismiss_menu()
             self.assertIsNone(dock.control_menu)
             mascot_visible()

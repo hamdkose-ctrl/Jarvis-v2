@@ -138,6 +138,7 @@ class MascotDock:
         self.key_thread = None
         self.panel = None
         self.control_menu = None
+        self._hud = None
         self.bubble = None
         self.bubble_close = None
         self.bubble_view = "reply"
@@ -276,36 +277,9 @@ class MascotDock:
     def _menu(self):
         self.show_menu(self.panel.winfo_pointerx(), self.panel.winfo_pointery())
 
-    def _menu_items(self):
-        flags = self.runtime.engine.flags
-        items = [
-            ("✎", "Yaz", "Yeni mesaj", lambda: self.open(focus=True)),
-            ("◉", "Konuş", "Başlat / bitir", self.toggle_talk),
-            ("▤", "İşler", "Görevler ve sonuçlar", self._open_jobs),
-            ("⌕", "Dosya bul", "Belgelerde ara", self._open_files),
-        ]
-        if self.last_reply:
-            items.append(("↶", "Son yanıt", "Cevabı yeniden aç", self.open_reply))
-        items.extend([
-            ("◉", "Mikrofon", "Açık" if flags.get("mic", True) else "Kapalı", self.toggle_mic),
-            ("■", "Sesi kes", "Konuşmayı durdur", self.stop_speech),
-            ("⌘", "Kısayol", "Tuşları değiştir", self.change_shortcut),
-            ("▣", "Komut Merkezi", "Ana arayüz", self.open_console),
-            ("−", "Gizle", "Maskotu gizle", self.mascot.hide),
-            ("⌖", "Konum", "Konumu sıfırla", self.mascot.reset_position),
-        ])
-        return items
-
-    def _open_jobs(self):
-        self.show_jobs()
-        self.open(focus=True)
-
-    def _open_files(self):
-        self.open(focus=True)
-        self.find_files()
-
     def dismiss_menu(self):
         menu, self.control_menu = self.control_menu, None
+        self._hud = None
         if menu is not None:
             menu.destroy()
 
@@ -317,67 +291,31 @@ class MascotDock:
             self.dismiss_menu()
 
     def show_menu(self, x, y):
-        """Native rounded control palette on the mascot's Tk thread."""
-        import tkinter as tk
-        from modules.mascot_window import clamp_position, windows_monitors, set_no_activate
-
-        self.dismiss_menu()
-        menu, canvas = self._surface()
-        self.control_menu = menu
-        items = self._menu_items()
-        width, height = 352, 116 + ((len(items) + 1) // 2) * 60
-        body = tk.Frame(canvas, bg=BG)
-        content = canvas.create_window(12, 10, window=body, anchor="nw")
-
-        def resize(event):
-            rounded_panel(canvas, event.width, event.height)
-            canvas.itemconfigure(content, width=event.width - 24, height=event.height - 20)
-
-        canvas.bind("<Configure>", resize)
-        header = tk.Frame(body, bg=BG)
-        header.pack(fill="x", pady=(0, 8))
-        tk.Label(header, text="◈  JARVIS", bg=BG, fg=ACCENT,
-                 font=("Segoe UI Semibold", 14)).pack(side="left")
-        self._button(header, "×", self.dismiss_menu).pack(side="right")
-        grid = tk.Frame(body, bg=BG)
-        grid.pack(fill="x")
-        grid.grid_columnconfigure(0, weight=1, uniform="control")
-        grid.grid_columnconfigure(1, weight=1, uniform="control")
-
-        def invoke(action):
+        from modules.mascot_hud import MascotHUD
+        if self.control_menu is not None:
             self.dismiss_menu()
-            action()
+            return
+        self.dismiss_bubble()
+        if self.panel is not None:
+            self.panel.withdraw()
+        self._hud = MascotHUD(self, x, y)
+        self.control_menu = self._hud.window
 
-        first = None
-        for i, (symbol, label, hint, action) in enumerate(items):
-            button = tk.Button(grid, text=f"{symbol}  {label}\n{hint}", command=lambda a=action: invoke(a),
-                               bg=CARD, fg=TEXT, activebackground=HOVER, activeforeground=TEXT,
-                               anchor="w", justify="left", relief="flat", bd=0, padx=10, pady=5,
-                               font=("Segoe UI", 9), cursor="hand2", takefocus=True,
-                               highlightthickness=1, highlightbackground=CARD, highlightcolor=ACCENT)
-            button.grid(row=i // 2, column=i % 2, padx=3, pady=3, sticky="nsew")
-            button.bind("<Enter>", lambda _e, w=button: w.configure(bg=HOVER))
-            button.bind("<Leave>", lambda _e, w=button: w.configure(bg=CARD))
-            button.bind("<Return>", lambda _e, w=button: (w.invoke(), "break")[1])
-            if first is None:
-                first = button
+    def navigate_hud(self, page):
+        from modules.selfctl import PAGES
+        top, sub, _ = PAGES[page]
+        self.dismiss_menu()
+        if self.panel is not None:
+            self.panel.withdraw()
+        threading.Thread(target=self.runtime._self_action,
+                         args=("nav", f"{top}|{sub}"), daemon=True).start()
 
-        footer = tk.Frame(body, bg=BG)
-        footer.pack(fill="x", pady=(8, 0))
-        tk.Label(footer, text=self.hotkey, bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack(side="left")
-        quit_button = self._button(footer, "⏻  Kapat", lambda: invoke(self._quit))
-        quit_button.configure(fg=DANGER)
-        quit_button.pack(side="right")
-        left, top = clamp_position(x - width // 2, y - height // 2, width, height,
-                                   windows_monitors(self.mascot.root))
-        menu.geometry(f"{width}x{height}+{left}+{top}")
-        menu.bind("<Escape>", lambda _e: self.dismiss_menu())
-        menu.bind("<FocusOut>", lambda _e: menu.after_idle(lambda: self._menu_focus_out(menu)))
-        menu.update_idletasks()
-        set_no_activate(menu, False)
-        menu.deiconify()
-        if first is not None:
-            first.focus_force()
+    def toggle_output(self):
+        self.runtime.bridge.set_flag("speak", not self.runtime.engine.flags.get("speak", True))
+
+    def hud_frame(self, frame):
+        if self._hud is not None:
+            self._hud.update_frame(frame)
 
     def _quit(self):
         threading.Thread(target=self.runtime._shutdown, kwargs={"reason": "maskot menüsü"},
@@ -972,6 +910,8 @@ class MascotDock:
                 self._set_notice(error)
             elif callback:
                 callback(result)
+        if self._hud is not None:
+            self._hud.refresh_flags()
         if self._bubble_layout is not None:
             self._follow_bubble()
         if self.panel is not None:

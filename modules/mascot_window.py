@@ -387,6 +387,7 @@ class MascotWindow:
         self._frames: dict = {}
         self._extra_frames: dict = {}
         self._current_photo = None
+        self._current_frame = None
         self._current_delay = 33
         self._draw_started = 0.0
         self._state = "idle"
@@ -578,6 +579,7 @@ class MascotWindow:
         self._active_frames = None
         self._active_hybrid = False
         self._current_photo = None
+        self._current_frame = None
 
     def _draw_frame(self, index):
         self._draw_started = time.monotonic()
@@ -586,7 +588,13 @@ class MascotWindow:
         photo = self._photo(frame)
         self.label.configure(image=photo)
         self._current_photo = photo
+        self._current_frame = frame
         self._frame_index = index + 1
+        if self.dock is not None:
+            try:
+                self.dock.hud_frame(frame)
+            except Exception:  # UI mirror must never stop the real mascot player.
+                _record_failure("modules/mascot_window.py:hud_frame")
 
     def _tick_state(self) -> None:
         if self._closed or _STOP.is_set():
