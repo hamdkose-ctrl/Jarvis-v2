@@ -229,6 +229,27 @@ _SEEN: set[str] = set()
 _LAST_SPOKEN: dict = {}
 
 
+def startup_prepare() -> dict:
+    """Açılışta bir kez: iş maili açıksa Outlook'u açar (T54).
+
+    Ayar `outlook_autostart` (varsayılan açık) kapalıysa hiçbir şey yapmaz.
+    Uyanıklık tikinden ayrı: burada bir kez açılır, sonra `unread_summary`
+    yalnız zaten açıkken okur.
+    """
+    sonuc = {"outlook": "atlandi"}
+    try:
+        from config import load_settings
+        if not _truthy(load_settings().get("outlook_autostart", True)):
+            sonuc["outlook"] = "ayar_kapali"
+            return sonuc
+        from modules import outlook
+        sonuc["outlook"] = "acik" if outlook.ensure_open() else "acilamadi"
+    except Exception:
+        _record_failure("modules/pc_autonomy_queue.py:startup_prepare")
+        sonuc["outlook"] = "hata"
+    return sonuc
+
+
 def _truthy(value) -> bool:
     if isinstance(value, bool):
         return value

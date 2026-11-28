@@ -164,6 +164,25 @@ def fetch_unread(limit: int = 20) -> list[dict]:
     return out
 
 
+def ensure_open() -> bool:
+    """Outlook açık değilse **bir kez** açar (Jarvis açılışında).
+
+    Kullanıcı isteği (29 Kasım): "jarvis açılınca outlook açsın baksın, önceden
+    öyle yapıyordu". Uyanıklık tikinde (2 dk) kullanılmaz — yalnız açılışta bir
+    kez; kullanıcı sonradan kapatırsa Jarvis onu tekrar açmaz.
+    """
+    if not sys.platform.startswith("win") or not installed():
+        return False
+    if running():
+        return True
+    try:
+        _launch()
+    except Exception:
+        _record_failure("modules/outlook.py:ensure_open")
+        return False
+    return running()
+
+
 def unread_summary() -> dict:
     """Okunmamış iş maillerinin sayısı ve en yenisi — **Outlook'u açmaz**.
 
