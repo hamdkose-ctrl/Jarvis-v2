@@ -250,9 +250,14 @@ def _inbox_and_calendar() -> dict:
             if isinstance(unread, int) and unread > 0:
                 state["unread_mail"] = unread
                 # Sayı tek başına yetmez: bir mail gelip biri okunursa sayı sabit kalır.
-                head = google_api.unread_head()
-                if head:
-                    state["mail_head"] = head
+                bilgi = google_api.unread_head_info()
+                if bilgi:
+                    state["mail_head"] = bilgi["id"]
+                    # Bildirim "hangi mail" diyebilsin (T51): yalnız başlıklar, gövde yok.
+                    if bilgi.get("subject"):
+                        state["mail_head_subject"] = bilgi["subject"]
+                    if bilgi.get("from"):
+                        state["mail_head_from"] = bilgi["from"]
     except Exception:
         _record_failure("modules/pc_autonomy_queue.py:_inbox_and_calendar:mail")
     try:

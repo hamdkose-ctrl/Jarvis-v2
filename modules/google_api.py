@@ -393,6 +393,42 @@ def unread_head() -> str | None:
     return str(mesajlar[0]["id"]) if mesajlar else None
 
 
+def unread_head_info() -> dict | None:
+    """En yeni okunmamış mailin kimliği + gönderen + konu (salt okuma, gövde okunmaz).
+
+    Neden: bildirim "68 okunmamış mail var." diyordu; kullanıcı **hangi** mail olduğunu
+    bilmeden bakmak zorundaydı (kullanıcı şikâyeti 28 Kasım). Kimlik zaten alınıyor
+    (T47); yalnız `metadata` başlıkları ekleniyor, gövde hiç okunmuyor.
+    """
+    head = unread_head()
+    if not head:
+        return None
+    try:
+        svc = _service("gmail", "v1")
+        mesaj = svc.users().messages().get(
+            userId="me", id=head, format="metadata",
+            metadataHeaders=["From", "Subject"]).execute()
+    except Exception:
+        _record_failure("modules/google_api.py:unread_head_info")
+        return None
+    basliklar = {x.get("name"): x.get("value") for x in
+                (mesaj.get("payload") or {}).get("headers") or []}
+    gonderen = _kisa_ad(basliklar.get("From") or "")
+    konu = (basliklar.get("Subject") or "").strip()[:60]
+    return {"id": head, "from": gonderen, "subject": konu}
+
+
+def _kisa_ad(ham: str) -> str:
+    """`Ali Yılmaz <a@b.com>` → `Ali Yılmaz`; ad yoksa e-posta adresi kalır."""
+    ham = ham.strip()
+    if "<" in ham:
+        ad = ham.split("<", 1)[0].strip().strip('"')
+        if ad:
+            return ad[:40]
+        return ham.split("<", 1)[1].split(">", 1)[0].strip()[:40]
+    return ham[:40]
+
+
 def busy_between(start: datetime, end: datetime) -> list[tuple[datetime, datetime, str]]:
     """Google Takvim'de [start, end) aralığıyla kesişen saatli etkinlikler (salt okuma, çakışma uyarısı için).
 

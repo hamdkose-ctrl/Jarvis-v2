@@ -71,7 +71,15 @@ def candidates(state: dict, *, seen: set[str], now: float | None = None,
         # Parmak izi: mail kimliği varsa kimlik (sayı sabit kalsa da yeni mail yakalanır),
         # yoksa eski davranış — sayı.
         marker = str(state.get("mail_head") or unread)
-        items.append(_item("mail", f"{unread} okunmamış mail var.", marker))
+        # "68 okunmamış mail var." kullanıcıya hangi mail olduğunu söylemiyordu (T51).
+        # Başlık varsa kimlik + konu söylenir; yoksa eski sayı metni korunur.
+        konu = str(state.get("mail_head_subject") or "").strip()
+        gonderen = str(state.get("mail_head_from") or "").strip()
+        if konu:
+            metin = f"Yeni mail {gonderen}: {konu}" if gonderen else f"Yeni mail: {konu}"
+        else:
+            metin = f"{unread} okunmamış mail var."
+        items.append(_item("mail", metin, marker))
     minutes = state.get("next_event_minutes")
     if isinstance(minutes, (int, float)) and 0 <= minutes <= 30:
         # Parmak izi olay kimliği + ufuk dilimi. Eski kod kalan dakikayı kullanıyordu:
