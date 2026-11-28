@@ -355,6 +355,17 @@ def in_window(row, days, today) -> bool:
     return 0 <= age <= days
 
 
+class _Rejected(ValueError):
+    """Haber politikası reddi (tarih penceresi, konu, iddia desteği): sistem arızası değil.
+
+    Ayrı sınıf çünkü aynı `except Exception` bloğu hem beklenen reddi hem gerçek hatayı
+    yakalıyordu; ikisi de ERROR olarak günlüğe yazılıyordu. Canlı ölçüm (28 Kasım):
+    `jarvis.log` içinde 7 `verify_article` ERROR satırı vardı, ikisi "son dakika"
+    sorgusunda tarih penceresi reddiydi — yani sağlık raporunun hata sayacını şişiren
+    normal filtreler. ValueError alt sınıfı: mevcut `except ValueError` çağıranları bozulmaz.
+    """
+
+
 def verify(row, *, request, fetcher, today, days) -> dict:
     """Open the single article page; an RSS summary alone is never final evidence.
 
@@ -372,14 +383,24 @@ def verify(row, *, request, fetcher, today, days) -> dict:
             article = article_reader(fetcher(row['url']))
         published = date.fromisoformat(article['published'])
         if published > today:
-            raise ValueError('Haberin yayın tarihi gelecekte; taze haber olarak sunulmadı.')
+            raise _Rejected('Haberin yayın tarihi gelecekte; taze haber olarak sunulmadı.')
         if (today - published).days > days:
-            raise ValueError('Haber istenen pencerenin dışında; eski haber eklenmedi.')
+            raise _Rejected('Haber istenen pencerenin dışında; eski haber eklenmedi.')
         if re.search(r'son\s+dakika|son\s+\d+\s+saat|bug[uü]n|bu\s+sabah|yar[iı]n',request,re.I):
-            research_evidence.news_date(article,request)
-        quotes = model_free_news.quotes(article, request)
+            try:
+                research_evidence.news_date(article,request)
+            except ValueError as exc:   # iddia desteği yok: politika reddi
+                raise _Rejected(str(exc)) from exc
+        try:
+            quotes = model_free_news.quotes(article, request)
+        except ValueError as exc:       # konu uygun değil: politika reddi
+            raise _Rejected(str(exc)) from exc
     except (requests_state.Cancelled, PermissionError):
         raise
+    except _Rejected as exc:
+        # Beklenen red: günlüğe hata olarak yazılmaz, aday gerekçesiyle döner.
+        candidate['reason'] = _safe_reason(exc)
+        return candidate
     except Exception as exc:
         _record_failure('modules/news_pipeline.py:verify_article')
         candidate['reason'] = _safe_reason(exc)
