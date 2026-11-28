@@ -26,20 +26,62 @@ jobs:
           blender -b --factory-startup --python-exit-code 1 --python-expr "import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.samples=1; s.render.resolution_x=32; s.render.resolution_y=32; s.render.resolution_percentage=100; s.render.filepath=__import__('os').path.abspath('preview/blender_smoke.png'); bpy.ops.render.render(write_still=True)"
           test -s preview/blender_smoke.png
       - name: Fetch original source without committing it
-        id: source
         env:
           SOURCE_URL: ${{ secrets.MASCOT_SOURCE_URL }}
         shell: bash
         run: |
+          set -euo pipefail
           if [ -z "$SOURCE_URL" ]; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "No source URL configured; smoke render only." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "::error::MASCOT_SOURCE_URL secret is missing; no character render."
+            exit 1
           fi
-          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 104857600 --output "$RUNNER_TEMP/mascot-source.zip" "$SOURCE_URL"
-          echo "available=true" >> "$GITHUB_OUTPUT"
+          target="$RUNNER_TEMP/mascot-source.zip"
+          case "$SOURCE_URL" in
+            https://drive.google.com/file/d/*|https://drive.google.com/open\?*|https://drive.google.com/uc\?*)
+              python3 -m venv "$RUNNER_TEMP/mascot-download-venv"
+              "$RUNNER_TEMP/mascot-download-venv/bin/pip" install --quiet --disable-pip-version-check gdown==5.2.0
+              if ! timeout 180 "$RUNNER_TEMP/mascot-download-venv/bin/gdown" --quiet --fuzzy "$SOURCE_URL" -O "$target" >/dev/null 2>&1; then
+                echo "::error::Drive download failed. Check viewer/link access."
+                exit 1
+              fi
+              ;;
+            https://*)
+              if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 104857600 --output "$target" "$SOURCE_URL"; then
+                echo "::error::Source download failed."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Source must use HTTPS."
+              exit 1
+              ;;
+          esac
+          python3 - "$target" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if not path.is_file() or not 0 < path.stat().st_size <= 104857600 or not zipfile.is_zipfile(path):
+              raise SystemExit("Downloaded source is not a valid ZIP within the size limit.")
+          required = {
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78/base_basic_pbr.glb",
+              "Jarvis/Waving.fbx",
+              "Jarvis/Yeni klasör/Waving Gesture.fbx",
+          }
+          with zipfile.ZipFile(path) as archive:
+              names = set(archive.namelist())
+              if not required <= names:
+                  raise SystemExit("ZIP does not contain the required original model and two gestures.")
+              for name in required:
+                  info = archive.getinfo(name)
+                  if not 0 < info.file_size <= 32 * 1024 * 1024:
+                      raise SystemExit("Unexpected member size.")
+                  with archive.open(info) as member:
+                      while member.read(1024 * 1024):
+                          pass
+          print("Original source ZIP and required members verified.")
+          PY
       - name: Render actual source preview
-        if: steps.source.outputs.available == 'true'
         run: |
           blender -b --factory-startup --python-exit-code 1 --python scripts/mascot_render_preview.py -- "$RUNNER_TEMP/mascot-source.zip" preview
           test -s preview/report.json

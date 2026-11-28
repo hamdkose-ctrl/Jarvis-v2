@@ -3,8 +3,7 @@
 Blender sadece geliştirme sırasında çalışır, JARVIS çalışma bağımlılığı değildir.
 Kaynak ZIP bu genel depoya eklenmez. Orijinal dosyayı okumaya yetkili, kısa
 ömürlü HTTPS indirme bağlantısı isteğe bağlı `MASCOT_SOURCE_URL` Actions
-secret olarak tanımlanır. Bağlantı yoksa yalnız Blender smoke render yapılır;
-bu, maskot render başarısı değildir. Render önizleme artifact'leri genel
+secret olarak tanımlanır. Drive paylaşım bağlantısı gdown ile indirilir; ZIP ve gerekli üç kaynak doğrulanır. Bağlantı yoksa veya indirme başarısızsa iş akışı hata verir; smoke render maskot render başarısı değildir. Render önizleme artifact'leri genel
 deponun erişim kurallarına tabidir; paylaşma hakkı doğrulanmadan kaynak
 veya türetilmiş önizleme yayımlanmaz.
 

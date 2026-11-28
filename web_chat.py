@@ -104,7 +104,8 @@ class WebChat:
         text = str(text).strip()
         accepted = runtime.engine.submit(text, 'yazı', runtime._p().name, rid=rid or None)
         if accepted is False:
-            if text.replace('I', 'ı').replace('İ', 'i').lower().strip(' .!') in ('dur', 'sus', 'yeter', 'stop', 'tüm istekleri iptal et'):
+            from modules.engine_queue import queue_free_request
+            if queue_free_request(text):
                 return False  # Immediate control: no assistant response will follow.
             raise ValueError('İstek kuyruğa alınmadı; boş veya daha önce gönderilmiş olabilir.')
         return True

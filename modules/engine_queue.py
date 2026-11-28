@@ -67,6 +67,25 @@ def _notify_waiting_while_busy(runtime, owner, user, source, rid):
         return False
 
 
+# Kuyruğa girmeyen, kendi işini hemen yapan komutlar. `submit` bunlar için
+# `False` döner ama komut **başarıyla** yerine getirilmiştir; arayüz bu
+# yüzden hata göstermemeli. Liste tek yerde tutulur: iki ayrı liste
+# (web_chat'ın eski allowlist'i) "sesini kes" gibi komutlarda yanlış hata
+# gösteriyordu.
+_QUEUE_FREE_COMMANDS = frozenset({
+    'sus', 'yeter', 'sesini kes', 'konuşmayı kes', 'dur', 'stop',
+    'tüm istekleri iptal et',
+    'devamını oku', 'devamini oku', 'kalanı oku', 'kalanini oku',
+    'rehberi durdur',
+})
+
+
+def queue_free_request(text: str) -> bool:
+    """Metin kuyruğa girmeden yapılan bir komut mu (sesi kes, dur, devamını oku)?"""
+    value = str(text or '').replace('I', 'ı').replace('İ', 'i').lower().strip(' .!?')
+    return value in _QUEUE_FREE_COMMANDS
+
+
 def submit(runtime, text: str, source: str = "yazı", user: str | None = None, rid: str | None = None) -> bool:
     """Arayüzden ya da telefondan gelen komutu motora iletir; 'dur' okumayı keser.
     user: komutu gönderen kişi (telefonlar). Boşsa bilgisayardaki aktif kullanıcı.
