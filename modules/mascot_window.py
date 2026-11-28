@@ -722,34 +722,15 @@ class MascotWindow:
             self.window.geometry(f"+{pos[0]}+{pos[1]}")
             self._save(mascot_pos=list(pos))
         elif self.dock:
+            self.dock.dismiss_menu()
             self.dock.toggle_talk()
         # The label and its Toplevel share bindtags; never toggle twice.
         return "break"
 
-    def _menu(self, event) -> None:
-        import tkinter as tk
-
-        menu = tk.Menu(self.window, tearoff=0)
+    def _menu(self, event):
         if self.dock:
-            menu.add_command(label="Yaz", command=lambda: self.dock.open(focus=True))
-            menu.add_command(label="Konuşmayı başlat/bitir", command=self.dock.toggle_talk)
-            menu.add_command(label="İşler", command=lambda: (self.dock.show_jobs(), self.dock.open(focus=True)))
-            if self.dock.last_reply:
-                menu.add_command(label="Son yanıtı aç", command=self.dock.open_reply)
-            menu.add_command(label="Mikrofonu aç/kapat", command=self.dock.toggle_mic)
-            menu.add_command(label="Sesi kes", command=self.dock.stop_speech)
-            menu.add_command(label="Kısayolu değiştir", command=self.dock.change_shortcut)
-            menu.add_command(label="Komut Merkezi", command=self.dock.open_console)
-            menu.add_separator()
-        menu.add_command(label="Gizle", command=self.hide)
-        menu.add_command(label="Konum sıfırla", command=self.reset_position)
-        menu.add_separator()
-        menu.add_command(label="Jarvis’i kapat", command=lambda: threading.Thread(
-            target=self.runtime._shutdown, kwargs={"reason": "maskot menüsü"}, daemon=True).start())
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+            self.dock.show_menu(event.x_root, event.y_root)
+        return "break"
 
     def reveal_card(self):
         self.commands.put("card")
@@ -787,6 +768,7 @@ class MascotWindow:
         if self.window is not None:
             self.window.withdraw()
         if self.dock:
+            self.dock.dismiss_menu()
             self.dock.dismiss_bubble()
             if self.dock.panel is not None:
                 self.dock.panel.withdraw()

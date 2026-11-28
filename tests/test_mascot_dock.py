@@ -73,6 +73,29 @@ class MascotDockTests(unittest.TestCase):
         finally:
             dock.close()
 
+    def test_visual_menu_exposes_existing_actions_and_mic_state(self):
+        mascot = mascot_window.MascotWindow(self.runtime)
+        dock = mascot_dock.MascotDock(mascot)
+        try:
+            items = {label: (hint, action) for _, label, hint, action in dock._menu_items()}
+            self.assertEqual(items["Mikrofon"][0], "Açık")
+            self.assertNotIn("Son yanıt", items)
+            for label in ("Yaz", "Konuş", "İşler", "Dosya bul", "Sesi kes",
+                          "Kısayol", "Komut Merkezi", "Gizle", "Konum"):
+                self.assertTrue(callable(items[label][1]), label)
+            self.runtime.engine.flags["mic"] = False
+            dock.last_reply = "Yanıt"
+            items = {label: (hint, action) for _, label, hint, action in dock._menu_items()}
+            self.assertEqual(items["Mikrofon"][0], "Kapalı")
+            self.assertIn("Son yanıt", items)
+            menu = Mock()
+            dock.control_menu = menu
+            dock.dismiss_menu()
+            dock.dismiss_menu()
+            menu.destroy.assert_called_once_with()
+        finally:
+            dock.close()
+
     def test_desktop_subscription_is_not_browser_presence(self):
         hub = self.runtime.hub
         with patch.object(web.engine, "pc_profile", return_value=self.profile):
@@ -242,14 +265,7 @@ class MascotDockTests(unittest.TestCase):
                 dock.open_console()
                 self.runtime._show_main.assert_called_once()
                 self.runtime.bridge.listen_once.assert_called_once()
-            request = self.runtime.bridge.listen_once.call_args.kwargs
-            self.assertFalse(request["finish"].is_set())
-            mascot.label.event_generate("<ButtonPress-1>", x=70, y=60)
-            mascot.label.event_generate("<ButtonRelease-1>", x=70, y=60)
-            self.assertTrue(request["finish"].is_set())
-            self.runtime.bridge.listen_once.assert_called_once()
-            self.runtime.bridge.set_flag.assert_not_called()
-            request["done"].set()
+                self.runtime.bridge.set_flag.assert_not_called()
                 observations.put(None)
             except BaseException as exc:
                 observations.put(exc)
@@ -287,7 +303,21 @@ class MascotDockTests(unittest.TestCase):
         def observe():
             dock = mascot.dock
             dock.next_jobs = float("inf")
-            after_visibility(mascot.window, True, mascot_visible, "main mascot")
+            after_visibility(mascot.window, True, menu_open, "main mascot")
+
+        def menu_open():
+            dock = mascot.dock
+            mascot._menu(SimpleNamespace(x_root=mascot.label.winfo_rootx(),
+                                          y_root=mascot.label.winfo_rooty()))
+            self.assertIsNotNone(dock.control_menu)
+            after_visibility(dock.control_menu, True, menu_visible, "visual control menu")
+
+        def menu_visible():
+            dock = mascot.dock
+            self.assertGreaterEqual(dock.control_menu.winfo_width(), 300)
+            dock.dismiss_menu()
+            self.assertIsNone(dock.control_menu)
+            mascot_visible()
 
         def mascot_visible():
             dock = mascot.dock
@@ -311,7 +341,15 @@ class MascotDockTests(unittest.TestCase):
             mascot.label.event_generate("<ButtonPress-1>", x=70, y=60)
             mascot.label.event_generate("<ButtonRelease-1>", x=70, y=60)
             self.assertIsNone(dock.panel)
-            self.runtime.bridge.listen_once.assert_not_called()
+            self.runtime.bridge.listen_once.assert_called_once()
+            request = self.runtime.bridge.listen_once.call_args.kwargs
+            self.assertFalse(request["finish"].is_set())
+            mascot.label.event_generate("<ButtonPress-1>", x=70, y=60)
+            mascot.label.event_generate("<ButtonRelease-1>", x=70, y=60)
+            self.assertTrue(request["finish"].is_set())
+            self.runtime.bridge.listen_once.assert_called_once()
+            self.runtime.bridge.set_flag.assert_not_called()
+            request["done"].set()
             with patch.object(dock, "show_bubble", wraps=dock.show_bubble) as show:
                 dock._event({"user": "hamdi", "k": "state", "t": "listening"})
                 show.assert_called_once_with("Dinliyorum…", seconds=5, view=None)
@@ -343,7 +381,8 @@ class MascotDockTests(unittest.TestCase):
 
         def compose_visible():
             dock = mascot.dock
-            dock.entry.insert(0, "Bugün ne var?")
+            self.assertEqual(dock.entry.winfo_class(), "Text")
+            dock.entry.insert("1.0", "Bugün ne var?")
             self.runtime.bridge.send.return_value = True
             dock.send()
             root.after(180, verify_send)

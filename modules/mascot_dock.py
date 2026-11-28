@@ -26,8 +26,9 @@ JOB_STATUS = {
 TERMINAL = {"done", "partial", "failed", "blocked", "cancelled"}
 LINK = re.compile(r"https?://[^\s<>\])]+")
 MAX_FILE_BYTES = 200_000_000
-BG, CARD, BORDER = "#0c1521", "#142334", "#304759"
-TEXT, MUTED, ACCENT = "#edf5fa", "#9ab1c3", "#a4e5ed"
+BG, CARD, BORDER = "#0b1420", "#162638", "#30475c"
+TEXT, MUTED, ACCENT = "#eef6ff", "#9db4c8", "#70d9ed"
+HOVER, DANGER, EDITOR = "#253e52", "#f0a4a9", "#111e2c"
 
 
 def rounded_panel(canvas, width, height, radius=16):
@@ -136,6 +137,7 @@ class MascotDock:
         self.stop_key = None
         self.key_thread = None
         self.panel = None
+        self.control_menu = None
         self.bubble = None
         self.bubble_close = None
         self.bubble_view = "reply"
@@ -160,6 +162,7 @@ class MascotDock:
             self.key_thread.start()
 
     def close(self):
+        self.dismiss_menu()
         if self.stop_key:
             self.stop_key.set()
         self.runtime.hub.unsubscribe(self.messages, desktop=True)
@@ -192,45 +195,68 @@ class MascotDock:
 
         canvas.bind("<Configure>", resize)
         head = tk.Frame(body, bg=BG)
-        head.pack(fill="x", pady=(0, 10))
-        tk.Label(head, text="Jarvis", bg=BG, fg=TEXT, font=("Segoe UI", 15, "bold")).pack(side="left")
-        self.status = tk.Label(head, bg=BG, fg=MUTED, anchor="w", font=("Segoe UI", 9), wraplength=214)
-        self.status.pack(side="left", padx=9)
+        head.pack(fill="x", pady=(0, 12))
         self._button(head, "×", self.panel.withdraw).pack(side="right")
+        identity = tk.Frame(head, bg=BG)
+        identity.pack(side="left", fill="x", expand=True)
+        tk.Label(identity, text="◈  JARVIS", bg=BG, fg=ACCENT,
+                 font=("Segoe UI Semibold", 16)).pack(anchor="w")
+        self.status = tk.Label(identity, bg=BG, fg=MUTED, anchor="w", font=("Segoe UI", 9),
+                               wraplength=250, justify="left")
+        self.status.pack(anchor="w", pady=(2, 0))
         self.speech_button = self._button(head, "Sesi kes", self.stop_speech)
         self.cancel_button = self._button(head, "Durdur", self.stop_turn)
-        self.results = tk.Frame(body, bg=CARD, padx=4, pady=4)
+
+        self.results = tk.Frame(body, bg=CARD, padx=9, pady=8)
         self.attachment_label = tk.Label(body, bg=BG, fg=ACCENT, anchor="w", font=("Segoe UI", 9))
-        self.composer = tk.Frame(body, bg=CARD, padx=5, pady=4)
-        self.composer.pack(fill="x")
-        self._button(self.composer, "+ Ekle", self.pick_file).pack(side="left")
-        editor = tk.Frame(self.composer, bg=CARD)
-        editor.pack(side="left", fill="x", expand=True, padx=(4, 6))
-        self.draft = tk.StringVar()
-        self.entry = tk.Entry(editor, textvariable=self.draft, bg=CARD, fg=TEXT,
-                              insertbackground=ACCENT, relief="flat", bd=0,
-                              font=("Segoe UI", 11), highlightthickness=0)
-        self.entry.pack(fill="x", ipady=6)
-        placeholder = tk.Label(editor, text="Bir şey yaz…", bg=CARD, fg=MUTED, font=("Segoe UI", 10))
+        self.composer = tk.Frame(body, bg=EDITOR, highlightbackground=BORDER,
+                                 highlightcolor=ACCENT, highlightthickness=1, padx=10, pady=8)
+        self.composer.pack(side="bottom", fill="x")
+        editor = tk.Frame(self.composer, bg=EDITOR)
+        editor.pack(fill="x")
+        self.entry = tk.Text(editor, bg=EDITOR, fg=TEXT, insertbackground=ACCENT,
+                             selectbackground=HOVER, relief="flat", bd=0, height=3,
+                             wrap="word", font=("Segoe UI", 12), highlightthickness=0,
+                             padx=2, pady=3, undo=True)
+        self.entry.pack(fill="x")
+        placeholder = tk.Label(editor, text="Jarvis’e ne yapmak istediğini yaz…", bg=EDITOR,
+                               fg=MUTED, font=("Segoe UI", 11))
 
         def update_placeholder(*_):
-            if self.draft.get() or self.entry.focus_get() == self.entry:
+            if self.entry.get("1.0", "end-1c") or self.entry.focus_get() == self.entry:
                 placeholder.place_forget()
             else:
-                placeholder.place(relx=0, rely=.5, anchor="w")
+                placeholder.place(x=2, y=5, anchor="nw")
+            if self.entry.edit_modified():
+                self.entry.edit_modified(False)
 
-        self.draft.trace_add("write", update_placeholder)
+        def submit(_event):
+            self.send()
+            return "break"
+
+        def newline(_event):
+            self.entry.insert("insert", "\n")
+            return "break"
+
+        self.entry.bind("<<Modified>>", update_placeholder)
         self.entry.bind("<FocusIn>", update_placeholder)
         self.entry.bind("<FocusOut>", update_placeholder)
-        self.entry.bind("<Return>", lambda _e: self.send())
+        self.entry.bind("<Return>", submit)
+        self.entry.bind("<Shift-Return>", newline)
         self.entry.bind("<Button-1>", lambda _e: self._focus_entry())
         placeholder.bind("<Button-1>", lambda _e: self._focus_entry())
+        self.entry.edit_modified(False)
         update_placeholder()
-        self._button(self.composer, "Gönder", self.send, accent=True).pack(side="right")
-        footer = tk.Frame(body, bg=BG)
-        footer.pack(fill="x", pady=(6, 0))
-        self._button(footer, "Son işler", self.show_jobs).pack(side="left")
-        self._button(footer, "Dosya bul", self.find_files).pack(side="left")
+
+        tools = tk.Frame(self.composer, bg=EDITOR)
+        tools.pack(fill="x", pady=(6, 0))
+        self._button(tools, "＋  Dosya", self.pick_file).pack(side="left")
+        self._button(tools, "◉  Konuş", self.toggle_talk).pack(side="left", padx=4)
+        self._button(tools, "Gönder  ↑", self.send, accent=True).pack(side="right")
+        footer = self.footer = tk.Frame(body, bg=BG)
+        footer.pack(side="bottom", fill="x", pady=(0, 8))
+        self._button(footer, "▤  İşler", self.show_jobs).pack(side="left")
+        self._button(footer, "⌕  Dosya bul", self.find_files).pack(side="left", padx=4)
         self._button(footer, "⋯", self._menu).pack(side="right")
         self.back = self._button(footer, "Yanıt", lambda: self.switch("reply"))
         self._render()
@@ -243,21 +269,119 @@ class MascotDock:
         return tk.Button(parent, text=label, command=command,
                          bg=ACCENT if accent else parent.cget("bg"),
                          fg=BG if accent else TEXT,
-                         activebackground=BORDER, activeforeground=TEXT, cursor="hand2",
-                         font=("Segoe UI", 9, "bold"), relief="flat", bd=0, padx=9, pady=5,
+                         activebackground=HOVER, activeforeground=TEXT, cursor="hand2",
+                         font=("Segoe UI Semibold", 10), relief="flat", bd=0, padx=11, pady=7,
                          highlightthickness=0, takefocus=True)
 
     def _menu(self):
-        import tkinter as tk
+        self.show_menu(self.panel.winfo_pointerx(), self.panel.winfo_pointery())
 
-        menu = tk.Menu(self.panel, tearoff=False)
-        menu.add_command(label="Komut Merkezi", command=self.open_console)
-        menu.add_command(label="Mikrofonu aç/kapat", command=self.toggle_mic)
-        menu.add_command(label="Kısayolu değiştir", command=self.change_shortcut)
-        try:
-            menu.tk_popup(self.panel.winfo_pointerx(), self.panel.winfo_pointery())
-        finally:
-            menu.grab_release()
+    def _menu_items(self):
+        flags = self.runtime.engine.flags
+        items = [
+            ("✎", "Yaz", "Yeni mesaj", lambda: self.open(focus=True)),
+            ("◉", "Konuş", "Başlat / bitir", self.toggle_talk),
+            ("▤", "İşler", "Görevler ve sonuçlar", self._open_jobs),
+            ("⌕", "Dosya bul", "Belgelerde ara", self._open_files),
+        ]
+        if self.last_reply:
+            items.append(("↶", "Son yanıt", "Cevabı yeniden aç", self.open_reply))
+        items.extend([
+            ("◉", "Mikrofon", "Açık" if flags.get("mic", True) else "Kapalı", self.toggle_mic),
+            ("■", "Sesi kes", "Konuşmayı durdur", self.stop_speech),
+            ("⌘", "Kısayol", "Tuşları değiştir", self.change_shortcut),
+            ("▣", "Komut Merkezi", "Ana arayüz", self.open_console),
+            ("−", "Gizle", "Maskotu gizle", self.mascot.hide),
+            ("⌖", "Konum", "Konumu sıfırla", self.mascot.reset_position),
+        ])
+        return items
+
+    def _open_jobs(self):
+        self.show_jobs()
+        self.open(focus=True)
+
+    def _open_files(self):
+        self.open(focus=True)
+        self.find_files()
+
+    def dismiss_menu(self):
+        menu, self.control_menu = self.control_menu, None
+        if menu is not None:
+            menu.destroy()
+
+    def _menu_focus_out(self, menu):
+        if self.control_menu is not menu:
+            return
+        focused = menu.focus_get()
+        if focused is None or focused.winfo_toplevel() is not menu:
+            self.dismiss_menu()
+
+    def show_menu(self, x, y):
+        """Native rounded control palette on the mascot's Tk thread."""
+        import tkinter as tk
+        from modules.mascot_window import clamp_position, windows_monitors, set_no_activate
+
+        self.dismiss_menu()
+        menu, canvas = self._surface()
+        self.control_menu = menu
+        items = self._menu_items()
+        width, height = 352, 116 + ((len(items) + 1) // 2) * 60
+        body = tk.Frame(canvas, bg=BG)
+        content = canvas.create_window(12, 10, window=body, anchor="nw")
+
+        def resize(event):
+            rounded_panel(canvas, event.width, event.height)
+            canvas.itemconfigure(content, width=event.width - 24, height=event.height - 20)
+
+        canvas.bind("<Configure>", resize)
+        header = tk.Frame(body, bg=BG)
+        header.pack(fill="x", pady=(0, 8))
+        tk.Label(header, text="◈  JARVIS", bg=BG, fg=ACCENT,
+                 font=("Segoe UI Semibold", 14)).pack(side="left")
+        self._button(header, "×", self.dismiss_menu).pack(side="right")
+        grid = tk.Frame(body, bg=BG)
+        grid.pack(fill="x")
+        grid.grid_columnconfigure(0, weight=1, uniform="control")
+        grid.grid_columnconfigure(1, weight=1, uniform="control")
+
+        def invoke(action):
+            self.dismiss_menu()
+            action()
+
+        first = None
+        for i, (symbol, label, hint, action) in enumerate(items):
+            button = tk.Button(grid, text=f"{symbol}  {label}\n{hint}", command=lambda a=action: invoke(a),
+                               bg=CARD, fg=TEXT, activebackground=HOVER, activeforeground=TEXT,
+                               anchor="w", justify="left", relief="flat", bd=0, padx=10, pady=5,
+                               font=("Segoe UI", 9), cursor="hand2", takefocus=True,
+                               highlightthickness=1, highlightbackground=CARD, highlightcolor=ACCENT)
+            button.grid(row=i // 2, column=i % 2, padx=3, pady=3, sticky="nsew")
+            button.bind("<Enter>", lambda _e, w=button: w.configure(bg=HOVER))
+            button.bind("<Leave>", lambda _e, w=button: w.configure(bg=CARD))
+            button.bind("<Return>", lambda _e, w=button: (w.invoke(), "break")[1])
+            if first is None:
+                first = button
+
+        footer = tk.Frame(body, bg=BG)
+        footer.pack(fill="x", pady=(8, 0))
+        tk.Label(footer, text=self.hotkey, bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack(side="left")
+        quit_button = self._button(footer, "⏻  Kapat", lambda: invoke(self._quit))
+        quit_button.configure(fg=DANGER)
+        quit_button.pack(side="right")
+        left, top = clamp_position(x - width // 2, y - height // 2, width, height,
+                                   windows_monitors(self.mascot.root))
+        menu.geometry(f"{width}x{height}+{left}+{top}")
+        menu.bind("<Escape>", lambda _e: self.dismiss_menu())
+        menu.bind("<FocusOut>", lambda _e: menu.after_idle(lambda: self._menu_focus_out(menu)))
+        menu.update_idletasks()
+        set_no_activate(menu, False)
+        menu.deiconify()
+        if first is not None:
+            first.focus_force()
+
+    def _quit(self):
+        threading.Thread(target=self.runtime._shutdown, kwargs={"reason": "maskot menüsü"},
+                         daemon=True).start()
 
     def _position(self, window, w, h):
         from modules.mascot_window import clamp_position, windows_monitors
@@ -273,13 +397,13 @@ class MascotDock:
 
     def _place_card(self):
         if self.view != "reply":
-            height = 342
+            height = 466
         elif self.last_reply:
             lines = sum(max(1, len(textwrap.wrap(row, width=47))) for row in self.last_reply.splitlines()[:14])
-            height = min(354, 214 + lines * 17)
+            height = min(500, 340 + lines * 18)
         else:
-            height = 143
-        self._position(self.panel, 396, height + (20 if self.attachment is not None else 0))
+            height = 260
+        self._position(self.panel, 464, height + (24 if self.attachment is not None else 0))
 
     def panel_visible(self):
         return self.panel is not None and bool(self.panel.winfo_viewable())
@@ -290,6 +414,7 @@ class MascotDock:
     def open(self, *, focus=False):
         from modules.mascot_window import set_no_activate
 
+        self.dismiss_menu()
         if self.panel is None:
             self._create()
         self.dismiss_bubble()
@@ -524,7 +649,7 @@ class MascotDock:
         threading.Thread(target=work, name="jarvis-mascot-" + tag, daemon=True).start()
 
     def send(self):
-        text, attachment = self.entry.get().strip(), self.attachment
+        text, attachment = self.entry.get("1.0", "end-1c").strip(), self.attachment
         if self.pending or (not text and attachment is None):
             return
         if self.view == "job" and self.selected_job and self.selected_job.get("state") == "question" and not attachment:
@@ -546,8 +671,8 @@ class MascotDock:
             return self.runtime.bridge.send(file_command(text, [path] if path else []), rid)
 
         def sent(accepted):
-            if self.entry.get().strip() == text:
-                self.entry.delete(0, "end")
+            if self.entry.get("1.0", "end-1c").strip() == text:
+                self.entry.delete("1.0", "end")
             if self.attachment == attachment:
                 self.clear_file()
             self.switch("reply")
@@ -639,7 +764,7 @@ class MascotDock:
         def done(message):
             self._set_notice(message)
             if action == "answer":
-                self.entry.delete(0, "end")
+                self.entry.delete("1.0", "end")
             self._refresh_jobs()
 
         self._run("control", lambda: self.runtime.bridge.team_control(
@@ -691,7 +816,7 @@ class MascotDock:
             self.results.pack_forget()
             self._place_card()
             return
-        self.results.pack(fill="both", expand=True, before=self.composer, pady=(0, 9))
+        self.results.pack(fill="both", expand=True, pady=(0, 9))
         if self.view != "reply":
             self.back.pack(side="right")
         self._place_card()
@@ -758,7 +883,7 @@ class MascotDock:
         body = tk.Frame(self.results, bg=CARD)
         body.pack(fill="both", expand=True)
         box = tk.Text(body, height=7, width=44, wrap="word", bg=CARD, fg=TEXT, relief="flat",
-                      padx=8, pady=6, font=("Segoe UI", 10), cursor="arrow", takefocus=True,
+                      padx=12, pady=10, font=("Segoe UI", 11), cursor="arrow", takefocus=True,
                       highlightthickness=0)
         scroll = tk.Scrollbar(body, orient="vertical", command=box.yview)
 
@@ -799,9 +924,10 @@ class MascotDock:
             self.selected_job = self.job_fingerprints = None
             self.jobs_inflight = self.pending = False
             self.clear_file()
+            self.dismiss_menu()
             self.dismiss_bubble()
             if self.panel is not None:
-                self.entry.delete(0, "end")
+                self.entry.delete("1.0", "end")
                 self.switch("reply")
                 self.panel.withdraw()
         if time.monotonic() >= self.next_jobs:

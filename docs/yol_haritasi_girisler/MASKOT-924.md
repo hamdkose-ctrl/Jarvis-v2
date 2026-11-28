@@ -7,3 +7,5 @@
 - **Açık işler:** Diğer hareketler ve fiziksel görsel kabul. Bu giriş yeni testlerin geçtiğini iddia etmez.
 
 - **Tek tık konuşma:** Ayak altı durum rozeti kaldırıldı; görevler sağ tık menüsünde erişilebilir. Maskota ilk tık mevcut manuel kayıt yolunu başlatır, ikinci tık kaydı sonlandırır ve kaydedilen PCM normal STT yoluna gider. Ana mikrofon ayarı değişmez; doğal cümle sonu ve süre sınırları korunur. Sürükleme ve çift bindtag aynı kaydı tetiklemez. Testler eklenmiştir, canlı kabul beklenir.
+
+- **Masaüstü arayüzü:** Klasik Tk menüsü yerini koyu temalı, iki sütunlu, ikonlu kontrol paneline bıraktı. Yazı kartında çok satırlı editör, ayrı dosya/konuşma/gönderme araçları ve daha geniş cevap alanı bulunur. Enter gönderir; Shift+Enter satır ekler. Mevcut görev/yanıt/kısayol işlevleri korunur. Önceki fiziksel tıklama testindeki girinti ve yanlış konumlandırılmış beklenti düzeltildi; yeni menü ve yazı alanı gerçek Tk kabulüne eklendi.
