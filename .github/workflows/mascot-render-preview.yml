@@ -1,0 +1,53 @@
+name: Maskot Blender render önizleme
+on:
+  push:
+    branches: [gpt/mascot-live-expressions-20261129]
+    paths:
+      - '.github/workflows/mascot-render-preview.yml'
+      - 'scripts/mascot_render_preview.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender
+          blender --version
+          python3 -m py_compile scripts/mascot_render_preview.py
+      - name: Verify actual headless render
+        run: |
+          mkdir -p preview
+          blender -b --factory-startup --python-exit-code 1 --python-expr "import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.samples=1; s.render.resolution_x=32; s.render.resolution_y=32; s.render.resolution_percentage=100; s.render.filepath='preview/blender_smoke.png'; bpy.ops.render.render(write_still=True)"
+          test -s preview/blender_smoke.png
+      - name: Fetch original source without committing it
+        id: source
+        env:
+          SOURCE_URL: ${{ secrets.MASCOT_SOURCE_URL }}
+        shell: bash
+        run: |
+          if [ -z "$SOURCE_URL" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "No source URL configured; smoke render only." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 104857600 --output "$RUNNER_TEMP/mascot-source.zip" "$SOURCE_URL"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+      - name: Render actual source preview
+        if: steps.source.outputs.available == 'true'
+        run: |
+          blender -b --factory-startup --python-exit-code 1 --python scripts/mascot_render_preview.py -- "$RUNNER_TEMP/mascot-source.zip" preview
+          test -s preview/report.json
+      - name: Upload preview evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mascot-render-preview
+          path: preview/
+          if-no-files-found: error
+          retention-days: 3
