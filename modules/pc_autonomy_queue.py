@@ -289,6 +289,7 @@ def _inbox_and_calendar() -> dict:
             state["work_mail_unread"] = int(ozet.get("count") or 0)
             state["work_mail_from"] = ozet.get("sender") or ""
             state["work_mail_subject"] = ozet["subject"]
+            state["work_mail_id"] = ozet.get("id") or ""
     except Exception:
         _record_failure("modules/pc_autonomy_queue.py:_inbox_and_calendar:workmail")
     try:

@@ -199,7 +199,15 @@ def unread_summary() -> dict:
             return {}
         items.Sort("[ReceivedTime]", True)
         it = items.Item(1)
+        # Kimlik (EntryID) pazarlıksız: gönderen+konu aynı olan ikinci mail
+        # ("RE: Toplantı", günlük otomatik rapor) bu alan olmadan hiç duyurulmuyordu
+        # — Gmail'de T47 ile çözülen kusurun aynısı (salt-okuma incelemesi, 29 Kasım).
+        try:
+            kimlik = str(it.EntryID or "")
+        except Exception:
+            kimlik = ""
         return {"count": int(items.Count),
+                "id": kimlik,
                 "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
                 "subject": re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "",
                                   str(it.Subject or "").strip(), flags=re.I)[:60]}
