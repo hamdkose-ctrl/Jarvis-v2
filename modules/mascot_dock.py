@@ -467,7 +467,12 @@ class MascotDock:
         generation = self.generation
 
         def work():
+            from modules import llm
             token = self.runtime._bridge_profile.set(profile)
+            # İşler paneli `team_center.jobs_snapshot` çağırıyor; o yol `_key_context`
+            # ister (service_store.identity). Dock bunu kurmadığı için her yenilemede
+            # PermissionError yazıyordu (canlı: mascot_dock.py:jobs, 29 Kasım 00:41).
+            key_token = llm._key_context.set(profile.slug)
             try:
                 if self.runtime.engine.pc_profile().slug != profile.slug:
                     raise ValueError("Etkin kullanıcı değişti.")
@@ -478,6 +483,7 @@ class MascotDock:
                 error = str(exc) if isinstance(exc, ValueError) else "İşlem tamamlanamadı."
                 self.local.put((tag, profile.slug, generation, callback, None, error))
             finally:
+                llm._key_context.reset(key_token)
                 self.runtime._bridge_profile.reset(token)
 
         threading.Thread(target=work, name="jarvis-mascot-" + tag, daemon=True).start()
