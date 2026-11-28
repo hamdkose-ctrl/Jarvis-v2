@@ -140,6 +140,8 @@ class MascotDock:
         self.bubble_close = None
         self.bubble_view = "reply"
         self.bubble_photo = None
+        self._bubble_layout = None
+        self._bubble_bounds = None
         self.shown_state = ""
         self.hotkey = str(mascot._settings().get("mascot_hotkey") or "Ctrl+Alt+J")
         self._register_hotkey()
@@ -303,13 +305,9 @@ class MascotDock:
 
     def show_bubble(self, text, *, seconds=None, view="reply"):
         """Show a short, non-activating caption over the hood."""
-        from PIL import ImageTk
-        from modules import mascot_bubble
-        from modules.mascot_window import set_no_activate, windows_monitors
-
         if self.mascot._hidden or self.panel_visible() or self.runtime._main_window_open():
             return
-        excerpt = textwrap.shorten(" ".join(str(text).split()), width=236, placeholder="…")
+        excerpt = textwrap.shorten(" ".join(str(text).split()), width=160, placeholder="…")
         if not excerpt:
             return
         self.bubble_view = view
@@ -321,34 +319,62 @@ class MascotDock:
         canvas = self.bubble_canvas
         canvas.delete("all")
         font = ("Segoe UI", 11, "bold" if view is None else "normal")
-        item = canvas.create_text(0, 0, text=excerpt, width=254, anchor="nw", fill=TEXT,
+        item = canvas.create_text(0, 0, text=excerpt, width=280, anchor="nw", fill=TEXT,
                                   justify="center", font=font, tags="message")
+        # Limit the desktop preview by measured height, not just character count.
+        # The complete reply remains in last_reply and the reply card.
         left, top, right, bottom = canvas.bbox(item)
+        while bottom - top > 100 and len(excerpt) > 20:
+            excerpt = textwrap.shorten(excerpt.rstrip("…"), width=max(12, len(excerpt) - 12),
+                                       placeholder="…")
+            canvas.itemconfigure(item, text=excerpt)
+            left, top, right, bottom = canvas.bbox(item)
         text_width, text_height = right - left, bottom - top
         body_width = max(122, text_width + 24)
         body_height = max(30, text_height + 14)
-        window = self.mascot.window
-        bounds = (window.winfo_x(), window.winfo_y(), *self.mascot.size)
-        x, y, trail, anchor = mascot_bubble.place(
-            bounds, body_width, body_height, windows_monitors(self.mascot.root))
-        art, inset = mascot_bubble.artwork(body_width, body_height, trail, anchor)
-        self.bubble_photo = ImageTk.PhotoImage(art, master=self.bubble)
-        bg = canvas.create_image(0, 0, image=self.bubble_photo, anchor="nw")
-        canvas.tag_lower(bg)
-        text_x = inset + (body_width - text_width) // 2
-        text_y = (body_height - text_height) // 2
-        for dx, dy in ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (0, 2)):
-            canvas.create_text(text_x + dx, text_y + dy, text=excerpt, width=254, anchor="nw",
-                               fill="#07121b", justify="center", font=font)
-        canvas.coords(item, text_x, text_y)
-        canvas.tag_raise(item)
-        w, h = art.size
-        self.bubble.geometry(f"{w}x{h}+{x}+{y}")
-        self.bubble.update_idletasks()
-        set_no_activate(self.bubble, True)
-        self.bubble.deiconify()
+        self._bubble_layout = (item, body_width, body_height, text_width, text_height)
+        self._bubble_bounds = None
+        self._follow_bubble()
         timeout = seconds if seconds is not None else min(12, max(5, len(excerpt) / 24))
         self.bubble_close = self.bubble.after(round(timeout * 1000), self._expire_bubble)
+
+    def _follow_bubble(self):
+        """Anchor to the mapped image, not the hidden root or stale requested geometry."""
+        if self._bubble_layout is None or self.mascot._hidden:
+            return
+        from PIL import ImageTk
+        from modules import mascot_bubble
+        from modules.mascot_window import set_no_activate, windows_monitors
+
+        window, label = self.mascot.window, self.mascot.label
+        if not window.winfo_viewable() or not label.winfo_viewable():
+            # The next normal UI tick will position a pending startup caption.
+            return
+        bounds = (label.winfo_rootx(), label.winfo_rooty(),
+                  label.winfo_width(), label.winfo_height())
+        if bounds[2] <= 1 or bounds[3] <= 1:
+            return
+        if bounds != self._bubble_bounds:
+            item, body_width, body_height, text_width, text_height = self._bubble_layout
+            x, y, trail, anchor = mascot_bubble.place(
+                bounds, body_width, body_height, windows_monitors(self.mascot.root))
+            art, inset = mascot_bubble.artwork(body_width, body_height, trail, anchor)
+            self.bubble_photo = ImageTk.PhotoImage(art, master=self.bubble)
+            canvas = self.bubble_canvas
+            canvas.delete("bubble_background")
+            bg = canvas.create_image(0, 0, image=self.bubble_photo, anchor="nw",
+                                     tags="bubble_background")
+            canvas.tag_lower(bg)
+            canvas.coords(item, inset + (body_width - text_width) // 2,
+                          (body_height - text_height) // 2)
+            canvas.tag_raise(item)
+            w, h = art.size
+            self.bubble.geometry(f"{w}x{h}+{x}+{y}")
+            self._bubble_bounds = bounds
+        if not self.bubble_visible():
+            self.bubble.update_idletasks()
+            set_no_activate(self.bubble, True)
+            self.bubble.deiconify()
 
     def open_reply(self):
         self.switch("reply")
@@ -365,9 +391,11 @@ class MascotDock:
 
     def _expire_bubble(self):
         self.bubble_close = None
+        self._bubble_layout = self._bubble_bounds = None
         self.bubble.withdraw()
 
     def dismiss_bubble(self):
+        self._bubble_layout = self._bubble_bounds = None
         if self.bubble is not None:
             if self.bubble_close is not None:
                 self.bubble.after_cancel(self.bubble_close)
@@ -804,6 +832,8 @@ class MascotDock:
                 self._set_notice(error)
             elif callback:
                 callback(result)
+        if self._bubble_layout is not None:
+            self._follow_bubble()
         if self.panel is not None:
             if not self.notice and self.status.cget("text") != self._status_text():
                 self.status.configure(text=self._status_text())

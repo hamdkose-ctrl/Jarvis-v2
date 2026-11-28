@@ -113,9 +113,51 @@ class MascotDockTests(unittest.TestCase):
         image, inset = mascot_bubble.artwork(260, 90, trail, anchor)
         self.assertEqual((image.size, inset), ((285, 90), 25))
         self.assertEqual(image.getpixel((0, 0)), mascot_window.KEY_RGB)
-        self.assertEqual(image.getpixel((130, 45)), mascot_window.KEY_RGB)
+        self.assertEqual(image.getpixel((130, 45)), (12, 21, 33))
         trail_area = image.crop((0, 0, inset, 90))
         self.assertGreater(len(trail_area.getcolors(inset * 90)), 1)
+
+    def test_caption_waits_for_mapped_image_and_follows_actual_screen_position(self):
+        mascot = mascot_window.MascotWindow(self.runtime)
+        mascot.root = Mock()
+        mascot.window = Mock()
+        mascot.label = Mock()
+        mascot.window.winfo_x.return_value = 10
+        mascot.window.winfo_y.return_value = 0
+        mascot.window.winfo_viewable.return_value = False
+        mascot.label.winfo_viewable.return_value = True
+        mascot.label.winfo_rootx.return_value = 900
+        mascot.label.winfo_rooty.return_value = 600
+        mascot.label.winfo_width.return_value = 160
+        mascot.label.winfo_height.return_value = 206
+        dock = mascot_dock.MascotDock(mascot)
+        dock.bubble = Mock()
+        dock.bubble_canvas = Mock()
+        dock.bubble.winfo_viewable.return_value = True
+        dock._bubble_layout = (1, 260, 90, 236, 76)
+        monitors = [(0, 0, 1600, 900)]
+        try:
+            with patch.object(mascot_window, "windows_monitors", return_value=monitors), patch(
+                    "PIL.ImageTk.PhotoImage", return_value=object()) as photo:
+                dock._follow_bubble()
+                dock.bubble.geometry.assert_not_called()
+                mascot.window.winfo_viewable.return_value = True
+                dock._follow_bubble()
+                x, y, _, _ = mascot_bubble.place((900, 600, 160, 206), 260, 90, monitors)
+                dock.bubble.geometry.assert_called_once_with(f"260x115+{x}+{y}")
+                dock._follow_bubble()
+                self.assertEqual(photo.call_count, 1)
+                mascot.label.winfo_rooty.return_value = 400
+                dock._follow_bubble()
+                x, y, _, _ = mascot_bubble.place((900, 400, 160, 206), 260, 90, monitors)
+                dock.bubble.geometry.assert_called_with(f"260x115+{x}+{y}")
+                self.assertEqual(photo.call_count, 2)
+                self.assertEqual(dock.bubble.geometry.call_count, 2)
+                dock.dismiss_bubble()
+                dock._follow_bubble()
+                self.assertEqual(dock.bubble.geometry.call_count, 2)
+        finally:
+            dock.close()
 
     def test_caption_dispatch_preserves_owner_and_state(self):
         dock = mascot_dock.MascotDock(mascot_window.MascotWindow(self.runtime))
@@ -230,6 +272,9 @@ class MascotDockTests(unittest.TestCase):
             contents = [dock.bubble_canvas.itemcget(item, "text")
                         for item in dock.bubble_canvas.find_withtag("message")]
             self.assertEqual(contents, ["Merhaba, hoş geldin."])
+            self.assertEqual(dock._bubble_bounds[:2],
+                             (mascot.label.winfo_rootx(), mascot.label.winfo_rooty()))
+            self.assertIsNotNone(dock.bubble_photo)
             dock.open_bubble()
             after_visibility(dock.bubble, False, welcome_hidden, "dismissed welcome")
 
