@@ -19,6 +19,7 @@ MAX_SCALE = 3.0
 FPS = 30
 KEY_HEX = "#010203"             # saydam sayılacak renk
 KEY_RGB = (1, 2, 3)
+KEY_ESCAPE_RGB = (1, 2, 4)     # opak renk anahtarı çakışması: tek kanal +1
 KEY_ALPHA_THRESHOLD = 128       # Tk renk anahtarında %50 piksel kapsaması
 ASSET_DIR = Path(__file__).resolve().parent.parent / "webui" / "mascot"
 EXTRA_CLIPS = {"breathing": "nefes.webp", "looking": "bakis.webp",
@@ -177,9 +178,11 @@ def key_flat(image, size):
     Tk renk anahtarı kesirli alfayı gösteremez. Yeniden örnekleme sonrası
     %50'den az kapsanan pikseller saydam kalır; diğerleri kaynak RGB'sini
     korur. Lanczos'un düşük alfa saçakları tam opak bir kontura dönüşmez.
+    Görünür bir piksel KEY_RGB ile aynıysa Windows onu da saydam yapar.
+    Bu tam renk çakışmasını tek mavi kanal adımıyla önleriz.
     Gerçek kesirli alfa için ayrı Windows kompozisyon yolu gerekir.
     """
-    from PIL import Image
+    from PIL import Image, ImageChops
 
     width, height = max(1, int(size[0])), max(1, int(size[1]))
     source = image.convert("RGBA")
@@ -187,7 +190,13 @@ def key_flat(image, size):
         source = source.resize((width, height), Image.LANCZOS)
     mask = source.getchannel("A").point(lambda alpha: 255 if alpha >= KEY_ALPHA_THRESHOLD else 0)
     background = Image.new("RGB", (width, height), KEY_RGB)
-    return Image.composite(source.convert("RGB"), background, mask)
+    rgb = source.convert("RGB")
+    red, green, blue = ImageChops.difference(rgb, background).split()
+    distance = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    collisions = distance.point(lambda value: 255 if value == 0 else 0)
+    collisions = ImageChops.multiply(collisions, mask)
+    rgb.paste(KEY_ESCAPE_RGB, (0, 0, width, height), collisions)
+    return Image.composite(rgb, background, mask)
 
 
 def load_frames(path, *, size=None, first_only=False) -> list:

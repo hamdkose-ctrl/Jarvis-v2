@@ -134,13 +134,33 @@ class MascotLogicTests(unittest.TestCase):
         self.assertNotEqual(old.getpixel((0, 0)), (100, 150, 200))
         self.assertEqual(mascot_window.key_flat(source, (1, 1)).getpixel((0, 0)), (100, 150, 200))
 
+    def test_key_flat_preserves_visible_pixels_matching_the_transparency_key(self):
+        from PIL import Image
+
+        key = mascot_window.KEY_RGB
+        escaped = mascot_window.KEY_ESCAPE_RGB
+        source = Image.new("RGBA", (6, 1))
+        source.putdata([
+            key + (255,), key + (128,), key + (127,), key + (0,),
+            (1, 2, 5, 255), (0, 0, 0, 255),
+        ])
+        flat = mascot_window.key_flat(source, source.size)
+        self.assertEqual(list(flat.getdata()),
+                         [escaped, escaped, key, key, (1, 2, 5), (0, 0, 0)])
+        # Resampling may generate new exact key matches, so escape after resize.
+        uniform = Image.new("RGBA", (2, 2), key + (255,))
+        self.assertEqual(mascot_window.key_flat(uniform, (9, 7)).getcolors(),
+                         [(63, escaped)])
+
     def test_key_flat_matches_every_pixel_of_a_real_frame(self):
         source = mascot_window.preload()["idle"][0]
         flat = mascot_window.key_flat(source, source.size)
         for y in range(source.height):
             for x in range(source.width):
                 red, green, blue, alpha = source.getpixel((x, y))
-                expected = mascot_window.KEY_RGB if alpha < 128 else (red, green, blue)
+                rgb = (red, green, blue)
+                expected = (mascot_window.KEY_RGB if alpha < 128 else
+                            mascot_window.KEY_ESCAPE_RGB if rgb == mascot_window.KEY_RGB else rgb)
                 self.assertEqual(flat.getpixel((x, y)), expected)
 
     def test_key_flat_resizes_uniform_colors_without_contamination(self):
@@ -166,7 +186,9 @@ class MascotLogicTests(unittest.TestCase):
                 fringe += 1
                 self.assertEqual(rgb, mascot_window.KEY_RGB)
             elif alpha >= 128:
-                self.assertEqual(rgb, rgba[:3])
+                expected = (mascot_window.KEY_ESCAPE_RGB if rgba[:3] == mascot_window.KEY_RGB
+                            else rgba[:3])
+                self.assertEqual(rgb, expected)
         self.assertGreater(fringe, 0)
 
     def test_monitor_normalization_drops_invalid_rectangles(self):
