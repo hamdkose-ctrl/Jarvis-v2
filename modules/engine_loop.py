@@ -425,10 +425,6 @@ def main(runtime, ui=None):
     runtime.threading.Thread(target=runtime._reminder_loop, daemon=True, name="hatirlatma").start()
     from modules import watcher
     runtime.threading.Thread(target=watcher.loop, args=(runtime,), daemon=True, name="klasor-izleme").start()
-    # İş maili (T54): açılışta bir kez Outlook açılır (kullanıcı isteği).
-    # Arka planda; açılışı bekletmez, uyanıklık tikinde tekrar denenmez.
-    runtime.threading.Thread(target=pc_autonomy_queue.startup_prepare, daemon=True,
-                             name="is-maili-acilis").start()
     # Otonomi saati: ana anahtar kapalıysa hiçbir şey yapmaz; yalnız verilen işleri
     # zamanı gelince çalıştırır (kendi kendine iş uydurmaz).
     from modules import pc_autonomy_queue
