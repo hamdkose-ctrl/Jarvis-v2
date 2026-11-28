@@ -87,7 +87,7 @@ def _prepare_manual_listen(runtime, voice_session):
     return False
 
 
-def _capture_manual_voice(runtime, voice_session):
+def _capture_manual_voice(runtime, voice_session, *, finish=None):
     """Check the real speaker under the mic lock immediately before capture.
 
     A notice may start playing after the preliminary UI handoff. Never start a
@@ -99,6 +99,8 @@ def _capture_manual_voice(runtime, voice_session):
             raise ValueError("Mikrofon kapalı; ses kaydı başlatılmadı.")
         if _speech_blocks_mic(voice_session):
             raise ValueError("Jarvis konuşurken mikrofon açılmadı; sesi tekrar durdur.")
+        if finish is not None and finish.is_set():
+            return None
         runtime.emit("state", "listening")
         # Foreground push-to-talk is not a background listener: a queued notice waits
         # for this capture instead of cutting the user's own recording. Only the real
@@ -106,7 +108,8 @@ def _capture_manual_voice(runtime, voice_session):
         return runtime.voice.capture(
             timeout=6, verbose=True, abort=runtime.mic_cancel,
             on_captured=(lambda: runtime.emit("state", "thinking"))
-            if voice_session.manual_local_stt else None,
+            if voice_session.manual_local_stt or finish is not None else None,
+            **({"finish": finish} if finish is not None else {}),
         )
 
 
@@ -474,43 +477,45 @@ def main(runtime, ui=None):
                     _emit_idle_if_silent(runtime, voice_session)
                 continue
 
-            if kind == "listen" and not runtime.flags.get("mic", True):
-                _emit_idle_if_silent(runtime, voice_session)
-                continue
-
             if kind == "listen":
-                # A finished queue is not evidence of an audible output stop.
-                # Both a live speaker and an unconfirmed stop require a verified
-                # physical handoff before capture can own the device.
-                if not _prepare_manual_listen(runtime, voice_session):
-                    continue
-
-
-            if kind == "listen":
-                runtime.pause_listening.set()
+                finish, done, owner = event[1:] if len(event) == 4 else (None, None, None)
                 try:
-                    raw = _capture_manual_voice(runtime, voice_session)
-                    # The STT wait is not a reason to keep the only capture device:
-                    # the stream is closed, so the lock is released before the text.
-                    heard = runtime.voice.recognize(raw or b"", announce_fail=True,
-                                                    local=voice_session.manual_local_stt)
-                except ValueError as exc:
-                    runtime.emit('system', str(exc))
-                    heard = None
-                except Exception:
-                    runtime._record_failure('main.py:main')
-                    if voice_session.manual_local_stt:
-                        runtime.emit('system', 'Yerel ses tanıma çalışmadı. Ses buluta gönderilmedi; yazıyla devam edebilirsin.')
-                    heard = None
-                if heard and heard.strip():
-                    if not runtime.stop_event.is_set() and runtime.flags.get("mic", True):
+                    if not runtime.flags.get("mic", True):
+                        _emit_idle_if_silent(runtime, voice_session)
+                        continue
+                    if owner is not None and (owner != runtime.pc_profile().slug or finish.is_set()):
+                        continue
+                    # Keep the existing physical speaker handoff and single microphone lock.
+                    if not _prepare_manual_listen(runtime, voice_session):
+                        continue
+                    runtime.pause_listening.set()
+                    try:
+                        raw = _capture_manual_voice(runtime, voice_session, finish=finish)
+                        # Device is already closed before STT. A manual finish retains PCM;
+                        # a hard mute or a click before speech produces no command.
+                        if finish is not None and (not raw or owner != runtime.pc_profile().slug):
+                            heard = None
+                        else:
+                            heard = runtime.voice.recognize(raw or b"", announce_fail=True,
+                                                            local=voice_session.manual_local_stt)
+                    except ValueError as exc:
+                        runtime.emit('system', str(exc))
+                        heard = None
+                    except Exception:
+                        runtime._record_failure('main.py:main')
+                        if voice_session.manual_local_stt:
+                            runtime.emit('system', 'Yerel ses tanıma çalışmadı. Ses buluta gönderilmedi; yazıyla devam edebilirsin.')
+                        heard = None
+                    if (heard and heard.strip() and not runtime.stop_event.is_set()
+                            and runtime.flags.get("mic", True)
+                            and (owner is None or owner == runtime.pc_profile().slug)):
                         voice_session.submit_voice(heard.strip())
                     else:
                         runtime.pause_listening.clear()
                         _emit_idle_if_silent(runtime, voice_session)
-                else:
-                    runtime.pause_listening.clear()
-                    _emit_idle_if_silent(runtime, voice_session)
+                finally:
+                    if done is not None:
+                        done.set()
                 continue
 
             if kind == "audio":

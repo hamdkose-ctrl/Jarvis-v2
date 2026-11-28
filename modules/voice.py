@@ -63,7 +63,7 @@ def _input_device():
 
 
 def capture(timeout: int = 6, phrase_limit: int = 12, verbose: bool = False,
-            abort=None, on_captured=None) -> bytes | None:
+            abort=None, on_captured=None, finish=None) -> bytes | None:
     """Record one utterance from the physical microphone and hand back its PCM.
 
     The stream is closed when this returns, so the device is free while the
@@ -74,6 +74,8 @@ def capture(timeout: int = 6, phrase_limit: int = 12, verbose: bool = False,
     was heard or the wait was aborted.
     """
     global last_noise
+    if finish is not None and finish.is_set():
+        return None
     pre = collections.deque(maxlen=5)   # konuşma başlamadan önceki ~0.3 sn
     frames, started, silent = [], False, 0
     max_silent = int(1.0 * RATE / CHUNK)   # 1 sn sessizlik = cümle bitti (kısa duraksamada kesmesin)
@@ -100,6 +102,10 @@ def capture(timeout: int = 6, phrase_limit: int = 12, verbose: bool = False,
         while True:
             if abort is not None and abort.is_set():
                 return None
+            if finish is not None and finish.is_set():
+                if not started:
+                    return None
+                break
             data = bytes(stream.read(CHUNK)[0])
             lvl = _level(data)
             if not started:

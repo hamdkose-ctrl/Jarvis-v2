@@ -494,14 +494,17 @@ class Bridge(WebStudy, WebMemory, WebPhone, WebFiles, WebChat, WebModels, WebInt
 
     # ------------------------------------------------------------ komut ve ses
 
-    def listen_once(self) -> bool:
+    def listen_once(self, *, finish=None, done=None) -> bool:
         local = bool(config.load_settings().get('local_stt_enabled', False))
         if local != bool(getattr(engine, '_manual_local_stt', False)):
             raise ValueError('Ses tanıma seçimi değişti. Önce Jarvis’i yeniden başlat.')
         if not engine.flags.get("mic", True):
             hub.publish("state", "idle")
             return False
-        engine.events.put(("listen",))
+        if finish is not None and done is not None:
+            engine.events.put(("listen", finish, done, engine.pc_profile().slug))
+        else:
+            engine.events.put(("listen",))
         return True
 
     def set_flag(self, name: str, value: bool) -> dict:

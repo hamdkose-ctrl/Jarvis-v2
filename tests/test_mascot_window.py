@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from modules import mascot_window
@@ -399,6 +400,23 @@ class MascotLogicTests(unittest.TestCase):
             window._show_clip("working")
             hybrid.assert_called_once()
         window._release_clip()
+
+    def test_single_click_toggles_talk_once_and_drag_does_not(self):
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.window.winfo_x.return_value = 10
+        window.window.winfo_y.return_value = 20
+        window.dock = Mock()
+        click = SimpleNamespace(x_root=100, y_root=100)
+        window._press(click)
+        self.assertEqual(window._release(click), "break")
+        window._release(click)  # Toplevel bindtag must not toggle a second time.
+        window.dock.toggle_talk.assert_called_once_with()
+        window._press(click)
+        with patch.object(mascot_window, "windows_monitors", return_value=[(0, 0, 800, 600)]):
+            window._motion(SimpleNamespace(x_root=130, y_root=140))
+            window._release(SimpleNamespace(x_root=130, y_root=140))
+        window.dock.toggle_talk.assert_called_once_with()
 
     def test_click_through_wanted_requires_the_setting_and_idle(self):
         self.assertFalse(mascot_window.click_through_wanted(False, "idle"))

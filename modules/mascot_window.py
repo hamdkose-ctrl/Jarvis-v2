@@ -379,7 +379,6 @@ class MascotWindow:
         self.root = None
         self.window = None
         self.label = None
-        self.badge = None
         self.dock = None
         self.commands = queue.SimpleQueue()
         self.ready = None
@@ -467,9 +466,6 @@ class MascotWindow:
         self.window.geometry(f"{self.size[0]}x{self.size[1]}+{pos[0]}+{pos[1]}")
         self.label = tk.Label(self.window, bd=0, bg=KEY_HEX, highlightthickness=0)
         self.label.pack()
-        self.badge = tk.Label(self.window, bg="#172634", fg="#8fe0e7", padx=8, pady=3,
-                              font=("Segoe UI", 9, "bold"))
-        self.badge.bind("<Button-1>", lambda _e: self.dock and self.dock.open_badge())
         set_no_activate(self.window, True)
         self._reduced_motion = reduce_motion()
         for slot, name in EXTRA_CLIPS.items():
@@ -639,19 +635,6 @@ class MascotWindow:
                     self._next_idle = now + random.uniform(25, 55)
             if self.dock:
                 self.dock.tick()
-            if self.dock and self.dock.bubble_visible():
-                self.set_badge("")
-            elif flags.get("sleep"):
-                self.set_badge("Uykuda")
-            elif state == "listening":
-                self.set_badge("Dinliyor")
-            elif state in {"thinking", "working"}:
-                self.set_badge("İşlem sürüyor")
-            elif state == "speaking":
-                self.set_badge("Konuşuyor")
-            else:
-                badge = self.dock.badge if self.dock else ""
-                self.set_badge(badge or ("Mikrofon kapalı" if not flags.get("mic", True) else ""))
         except Exception:  # noqa: BLE001 - a stale UI event must not stop the loop
             _record_failure("modules/mascot_window.py:tick")
         self.window.after(_STATE_POLL_MS, self._tick_state)
@@ -728,13 +711,20 @@ class MascotWindow:
                                   self.size[0], self.size[1], windows_monitors(self.root))
             self.window.geometry(f"+{x}+{y}")
 
-    def _release(self, event) -> None:
-        if self._moved:
+    def _release(self, event):
+        if self._drag is None:
+            return "break"
+        moved = self._moved or abs(event.x_root - self._drag[0]) + abs(event.y_root - self._drag[1]) > 3
+        self._drag = None
+        if moved:
             pos = clamp_position(self.window.winfo_x(), self.window.winfo_y(),
                                  self.size[0], self.size[1], windows_monitors(self.root))
             self.window.geometry(f"+{pos[0]}+{pos[1]}")
             self._save(mascot_pos=list(pos))
-        self._drag = None
+        elif self.dock:
+            self.dock.toggle_talk()
+        # The label and its Toplevel share bindtags; never toggle twice.
+        return "break"
 
     def _menu(self, event) -> None:
         import tkinter as tk
@@ -742,6 +732,8 @@ class MascotWindow:
         menu = tk.Menu(self.window, tearoff=0)
         if self.dock:
             menu.add_command(label="Yaz", command=lambda: self.dock.open(focus=True))
+            menu.add_command(label="Konuşmayı başlat/bitir", command=self.dock.toggle_talk)
+            menu.add_command(label="İşler", command=lambda: (self.dock.show_jobs(), self.dock.open(focus=True)))
             if self.dock.last_reply:
                 menu.add_command(label="Son yanıtı aç", command=self.dock.open_reply)
             menu.add_command(label="Mikrofonu aç/kapat", command=self.dock.toggle_mic)
@@ -758,15 +750,6 @@ class MascotWindow:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
-
-    def set_badge(self, text):
-        if self.badge is None or self.badge.cget("text") == text:
-            return
-        self.badge.configure(text=text)
-        if text:
-            self.badge.place(relx=.5, rely=1, y=-1, anchor="s")
-        else:
-            self.badge.place_forget()
 
     def reveal_card(self):
         self.commands.put("card")

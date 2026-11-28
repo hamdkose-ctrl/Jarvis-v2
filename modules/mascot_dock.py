@@ -118,7 +118,7 @@ class MascotDock:
         self.owner = self.runtime._p().slug
         self.last_reply = ""
         self.notice = ""
-        self.badge = ""
+        self._talk = None
         self.active_rid = ""
         self.pending = False
         self.attachment = None
@@ -293,7 +293,6 @@ class MascotDock:
         if self.panel is None:
             self._create()
         self.dismiss_bubble()
-        self.badge = ""
         self._place_card()
         if self.panel_visible() and not focus:
             return
@@ -416,13 +415,6 @@ class MascotDock:
             self.panel.withdraw()
         self.runtime._show_main()
 
-    def open_badge(self):
-        if self.badge == "İşler":
-            self.show_jobs()
-        else:
-            self.switch("reply")
-        self.open(focus=True)
-
     def _focus_entry(self):
         from modules.mascot_window import set_no_activate
 
@@ -466,6 +458,21 @@ class MascotDock:
 
     def stop_turn(self):
         self._set_notice(self.runtime.bridge.stop_task()["msg"])
+
+    def toggle_talk(self):
+        """One click starts one utterance; the next finishes it without muting."""
+        if self._talk is not None and not self._talk[1].is_set():
+            self._talk[0].set()
+            return
+        self._talk = None
+        finish, done = threading.Event(), threading.Event()
+        try:
+            if self.runtime.bridge.listen_once(finish=finish, done=done):
+                self._talk = (finish, done)
+            else:
+                self.show_bubble("Mikrofon kapalı.", seconds=3, view=None)
+        except (ValueError, RuntimeError) as exc:
+            self.show_bubble(str(exc), seconds=5, view=None)
 
     def toggle_mic(self):
         state = self.runtime.bridge.set_flag("mic", not self.runtime.engine.flags.get("mic", True))
@@ -603,7 +610,6 @@ class MascotDock:
                 if (was_active or new_job) and job.get("state") in TERMINAL | {"approval", "question"} and old != job.get("state"):
                     notice = JOB_STATUS.get(job["state"], "Ayrıntı hazır")
                     self._set_notice("İş · " + notice)
-                    self.badge = "İşler"
                     if self.mascot._state == "idle" and not self.bubble_visible():
                         self.show_bubble("İş · " + notice, seconds=5, view="jobs")
                     if job.get("state") == "done":
@@ -783,7 +789,10 @@ class MascotDock:
         if owner != self.owner:
             self.owner = owner
             self.generation += 1
-            self.last_reply = self.active_rid = self.notice = self.badge = ""
+            self.last_reply = self.active_rid = self.notice = ""
+            if self._talk is not None:
+                self._talk[0].set()
+                self._talk = None
             self.jobs = []
             self.files = []
             self.file_inflight = False
@@ -795,7 +804,6 @@ class MascotDock:
                 self.entry.delete(0, "end")
                 self.switch("reply")
                 self.panel.withdraw()
-            self.mascot.set_badge("")
         if time.monotonic() >= self.next_jobs:
             self.next_jobs = time.monotonic() + (3 if self.view in {"job", "jobs"} and self.panel is not None and self.panel.winfo_viewable() else 10)
             self._refresh_jobs()

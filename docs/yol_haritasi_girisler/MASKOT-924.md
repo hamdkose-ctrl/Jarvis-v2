@@ -5,3 +5,5 @@
 - **Test kapsamı:** Gerçek paket yüz eşlemesi, durum geçişi, azaltılmış hareket, bozuk kare geri dönüşü, balon görünürlük/konum ve sahiplik kontrolleri. Son SHA için Windows CI ve PC Watcher sonuçları ayrıca doğrulanacak.
 - **Paketler:** `calisma.jclip` (450 kare) ve `konusma2.jclip` (519 kare) depoya aktarıldı; ilk/orta/son kare ve canlı yüz davranışı için regresyon testi eklendi. Ana konuşma klibi arızalıysa sağlam alternatif hibrit klip tercih edilir.
 - **Açık işler:** Diğer hareketler ve fiziksel görsel kabul. Bu giriş yeni testlerin geçtiğini iddia etmez.
+
+- **Tek tık konuşma:** Ayak altı durum rozeti kaldırıldı; görevler sağ tık menüsünde erişilebilir. Maskota ilk tık mevcut manuel kayıt yolunu başlatır, ikinci tık kaydı sonlandırır ve kaydedilen PCM normal STT yoluna gider. Ana mikrofon ayarı değişmez; doğal cümle sonu ve süre sınırları korunur. Sürükleme ve çift bindtag aynı kaydı tetiklemez. Testler eklenmiştir, canlı kabul beklenir.
