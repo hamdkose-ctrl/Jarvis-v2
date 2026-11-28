@@ -164,6 +164,31 @@ def fetch_unread(limit: int = 20) -> list[dict]:
     return out
 
 
+def unread_summary() -> dict:
+    """Okunmamış iş maillerinin sayısı ve en yenisi — **Outlook'u açmaz**.
+
+    Neden ayrı: `fetch_unread` Outlook kapalıysa arka planda açar. Uyanıklık 2
+    dakikada bir tik attığı için o yol kullanılamaz (her tikte uygulama açma
+    girişimi). Outlook zaten açık değilse boş sözlük döner; Jarvis sessiz kalır.
+    """
+    if not sys.platform.startswith("win") or not installed() or not running():
+        return {}
+    try:
+        inbox = _inbox()
+        items = inbox.Items.Restrict("[UnRead] = True")
+        if not items.Count:
+            return {}
+        items.Sort("[ReceivedTime]", True)
+        it = items.Item(1)
+        return {"count": int(items.Count),
+                "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
+                "subject": re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "",
+                                  str(it.Subject or "").strip(), flags=re.I)[:60]}
+    except Exception:
+        _record_failure("modules/outlook.py:unread_summary")
+        return {}
+
+
 def search_recent(keywords: list[str], days: int = 30, limit: int = 5, scan: int = 200) -> list[dict]:
     """Gelen kutusunun en yeni `scan` mailinde, son `days` günde konu ya da gönderende anahtar sözcüklerden biri geçenler:
     {who, subject, days}. Yalnız okur (gövde, okundu durumu, klasör hiç değişmez); tarih filtresi Outlook'a değil Python'a bırakılır

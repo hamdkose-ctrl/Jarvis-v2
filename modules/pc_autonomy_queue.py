@@ -261,6 +261,16 @@ def _inbox_and_calendar() -> dict:
     except Exception:
         _record_failure("modules/pc_autonomy_queue.py:_inbox_and_calendar:mail")
     try:
+        from modules import outlook
+        # İş maili (T52): yalnız Outlook **zaten açıksa** okunur; uyanıklık onu açmaz.
+        ozet = outlook.unread_summary()
+        if ozet.get("subject"):
+            state["work_mail_unread"] = int(ozet.get("count") or 0)
+            state["work_mail_from"] = ozet.get("sender") or ""
+            state["work_mail_subject"] = ozet["subject"]
+    except Exception:
+        _record_failure("modules/pc_autonomy_queue.py:_inbox_and_calendar:workmail")
+    try:
         from modules import google_api
         if google_api.connected():
             events = google_api.day_events(0)
