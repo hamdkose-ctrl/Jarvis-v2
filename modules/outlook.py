@@ -6,6 +6,7 @@ Microsoft hesabı ya da uygulama kaydı gerekmez: Windows'un COM arayüzü kulla
 from modules.diagnostics import record_failure as _record_failure
 import re
 import sys
+import threading
 import time
 
 _MAIL = r"(?:g?mail|e-?posta|eposta|ileti)['’]?\w*"
@@ -191,6 +192,45 @@ def ensure_open() -> bool:
     return running()
 
 
+# COM'da zaman aşımı parametresi yok; okuma bu bütçeyi aşarsa tik boş döner.
+_OKUMA_ZAMAN_ASIMI = 8.0
+# Tek uçuş: takılı bir okuma varken ikincisi başlatılmaz.
+_OKUMA_KILIDI = threading.Lock()
+
+
+def _zaman_asimli(fn, seconds: float | None = None):
+    """`fn()` sonucunu sınırlı süre bekle; süre aşılırsa `TimeoutError`.
+
+    İş parçacığı daemon: takılı kalan COM çağrısı süreç çıkışını engellemez.
+    Aynı anda tek okuma uçar: takılı bir çağrı varken yenisi başlatılmaz, yoksa
+    her tik bir iş parçacığı daha bırakır ve takılma büyür. Kilit, okuma
+    döndüğünde (Outlook kendine geldiğinde) bırakılır.
+    """
+    if not _OKUMA_KILIDI.acquire(blocking=False):
+        _record_failure("modules/outlook.py:_zaman_asimli:busy")
+        raise TimeoutError("Önceki Outlook okuması hâlâ sürüyor")
+    butce = _OKUMA_ZAMAN_ASIMI if seconds is None else seconds
+    kutu: dict = {}
+    bitti = threading.Event()
+
+    def _calistir():
+        try:
+            kutu["sonuc"] = fn()
+        except Exception:
+            _record_failure("modules/outlook.py:_zaman_asimli")
+            kutu["hata"] = sys.exc_info()[1]
+        finally:
+            bitti.set()
+            _OKUMA_KILIDI.release()
+
+    threading.Thread(target=_calistir, name="outlook-okuma", daemon=True).start()
+    if not bitti.wait(butce):
+        raise TimeoutError("Outlook yanıt vermedi")
+    if "hata" in kutu:
+        raise kutu["hata"]
+    return kutu.get("sonuc")
+
+
 def unread_summary() -> dict:
     """Okunmamış iş maillerinin sayısı ve en yenisi — **Outlook'u açmaz**.
 
@@ -201,27 +241,37 @@ def unread_summary() -> dict:
     if not sys.platform.startswith("win") or not installed() or not running():
         return {}
     try:
-        # Yalnız **açık** Outlook örneğine bağlan: tik yolunda uygulama başlatılmaz.
-        inbox = _inbox(create=False)
-        items = inbox.Items.Restrict("[UnRead] = True")
-        if not items.Count:
-            return {}
-        items.Sort("[ReceivedTime]", True)
-        it = items.Item(1)
-        # Kimlik (EntryID) pazarlıksız: gönderen+konu aynı olan ikinci mail
-        # ("RE: Toplantı", günlük otomatik rapor) bu alan olmadan hiç duyurulmuyordu
-        # — Gmail'de T47 ile çözülen kusurun aynısı (salt-okuma incelemesi, 29 Kasım).
-        # Geniş `except` yok (mimari kural): alan yoksa getattr varsayılanı döner;
-        # COM hatası dıştaki `except`'e düşer ve tek yerden kaydedilir.
-        kimlik = str(getattr(it, "EntryID", "") or "")
-        return {"count": int(items.Count),
-                "id": kimlik,
-                "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
-                "subject": re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "",
-                                  str(it.Subject or "").strip(), flags=re.I)[:60]}
+        # COM'da zaman aşımı parametresi yok: Outlook yanıt vermezse uyanıklık tiki
+        # kilitleniyordu (inceleme, 29 Kasım). Okuma sınırlı süre beklenir.
+        return _zaman_asimli(_ozet_oku)
+    except TimeoutError:
+        _record_failure("modules/outlook.py:unread_summary:timeout")
+        return {}
     except Exception:
         _record_failure("modules/outlook.py:unread_summary")
         return {}
+
+
+def _ozet_oku() -> dict:
+    """`unread_summary` gövdesi: açık Outlook örneğinden özet (uygulama açmaz)."""
+    # Yalnız **açık** Outlook örneğine bağlan: tik yolunda uygulama başlatılmaz.
+    inbox = _inbox(create=False)
+    items = inbox.Items.Restrict("[UnRead] = True")
+    if not items.Count:
+        return {}
+    items.Sort("[ReceivedTime]", True)
+    it = items.Item(1)
+    # Kimlik (EntryID) pazarlıksız: gönderen+konu aynı olan ikinci mail
+    # ("RE: Toplantı", günlük otomatik rapor) bu alan olmadan hiç duyurulmuyordu
+    # — Gmail'de T47 ile çözülen kusurun aynısı (salt-okuma incelemesi, 29 Kasım).
+    # Geniş `except` yok (mimari kural): alan yoksa getattr varsayılanı döner;
+    # COM hatası çağırandaki `except`'e düşer ve tek yerden kaydedilir.
+    kimlik = str(getattr(it, "EntryID", "") or "")
+    return {"count": int(items.Count),
+            "id": kimlik,
+            "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
+            "subject": re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "",
+                              str(it.Subject or "").strip(), flags=re.I)[:60]}
 
 
 def search_recent(keywords: list[str], days: int = 30, limit: int = 5, scan: int = 200) -> list[dict]:
