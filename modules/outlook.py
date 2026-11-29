@@ -194,22 +194,36 @@ def ensure_open() -> bool:
 
 # COM'da zaman aşımı parametresi yok; okuma bu bütçeyi aşarsa tik boş döner.
 _OKUMA_ZAMAN_ASIMI = 8.0
-# Tek uçuş: takılı bir okuma varken ikincisi başlatılmaz.
-_OKUMA_KILIDI = threading.Lock()
+# Tek uçuş: takılı bir okuma varken ikincisi başlatılmaz. Nesil sayacı, bütçenin
+# üç katını aşmış (bayat) bir okumayı düşürüp yenisine izin verir; eskisinin
+# sonucu yazılmaz, yoksa her tik bir iş parçacığı daha bırakır ve takılma büyür.
+_DURUM_KILIDI = threading.Lock()
+_UCUS = {"suruyor": False, "basladi": 0.0, "nesil": 0}
 
 
 def _zaman_asimli(fn, seconds: float | None = None):
     """`fn()` sonucunu sınırlı süre bekle; süre aşılırsa `TimeoutError`.
 
     İş parçacığı daemon: takılı kalan COM çağrısı süreç çıkışını engellemez.
-    Aynı anda tek okuma uçar: takılı bir çağrı varken yenisi başlatılmaz, yoksa
-    her tik bir iş parçacığı daha bırakır ve takılma büyür. Kilit, okuma
-    döndüğünde (Outlook kendine geldiğinde) bırakılır.
+    Aynı anda tek okuma uçar; okuma bayatlarsa (bütçenin üç katı) yeni okuma
+    başlar ve eskisinin sonucu artık yazılmaz.
     """
-    if not _OKUMA_KILIDI.acquire(blocking=False):
-        _record_failure("modules/outlook.py:_zaman_asimli:busy")
-        raise TimeoutError("Önceki Outlook okuması hâlâ sürüyor")
     butce = _OKUMA_ZAMAN_ASIMI if seconds is None else seconds
+    with _DURUM_KILIDI:
+        simdi = time.monotonic()
+        if _UCUS["suruyor"]:
+            if simdi - _UCUS["basladi"] < 3.0 * butce:
+                hata = TimeoutError("Önceki Outlook okuması hâlâ sürüyor")
+                try:
+                    raise hata
+                except TimeoutError:
+                    _record_failure("modules/outlook.py:_zaman_asimli:busy")
+                raise hata
+            _UCUS["nesil"] += 1          # bayat: eskisi artık sonuç yazmaz
+        _UCUS["suruyor"] = True
+        _UCUS["basladi"] = simdi
+        nesil = _UCUS["nesil"]
+
     kutu: dict = {}
     bitti = threading.Event()
 
@@ -217,18 +231,32 @@ def _zaman_asimli(fn, seconds: float | None = None):
         try:
             kutu["sonuc"] = fn()
         except Exception:
-            _record_failure("modules/outlook.py:_zaman_asimli")
+            _record_failure("modules/outlook.py:_zaman_asimli:worker")
             kutu["hata"] = sys.exc_info()[1]
         finally:
+            with _DURUM_KILIDI:
+                if _UCUS["nesil"] == nesil:
+                    _UCUS["suruyor"] = False     # önce boşalt, sonra uyandır
             bitti.set()
-            _OKUMA_KILIDI.release()
 
-    threading.Thread(target=_calistir, name="outlook-okuma", daemon=True).start()
+    try:
+        threading.Thread(target=_calistir, name="outlook-okuma", daemon=True).start()
+    except BaseException:
+        # İş parçacığı hiç başlamadıysa bekleme durumu asılı kalmasın.
+        with _DURUM_KILIDI:
+            if _UCUS["nesil"] == nesil:
+                _UCUS["suruyor"] = False
+        raise
     if not bitti.wait(butce):
-        raise TimeoutError("Outlook yanıt vermedi")
+        hata = TimeoutError("Outlook yanıt vermedi")
+        try:
+            raise hata
+        except TimeoutError:
+            _record_failure("modules/outlook.py:_zaman_asimli:timeout")
+        raise hata
     if "hata" in kutu:
         raise kutu["hata"]
-    return kutu.get("sonuc")
+    return kutu.get("sonuc") or {}
 
 
 def unread_summary() -> dict:
@@ -242,10 +270,10 @@ def unread_summary() -> dict:
         return {}
     try:
         # COM'da zaman aşımı parametresi yok: Outlook yanıt vermezse uyanıklık tiki
-        # kilitleniyordu (inceleme, 29 Kasım). Okuma sınırlı süre beklenir.
+        # kilitleniyordu (inceleme, 29 Kasım). Okuma sınırlı süre beklenir; tanı
+        # satırını `_zaman_asimli` yazar (busy/timeout/worker), burada tekrarlanmaz.
         return _zaman_asimli(_ozet_oku)
     except TimeoutError:
-        _record_failure("modules/outlook.py:unread_summary:timeout")
         return {}
     except Exception:
         _record_failure("modules/outlook.py:unread_summary")
