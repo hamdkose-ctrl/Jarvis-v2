@@ -269,6 +269,18 @@ _WARM = _Warm()
 
 
 _KEEPER: threading.Thread | None = None
+_MAX_RETRY_DELAY = 300.0
+
+
+def _next_delay(current: float, ok: bool, interval: float) -> float:
+    """Sıcak bağlantı bekçisinin sonraki beklemesi.
+
+    Başarı: ilk aralık (sıcak soket hemen tazelenir). Arıza: ikiye katlanır,
+    `_MAX_RETRY_DELAY` ile sınırlanır — sonsuz 4 saniyelik hata yağmuru olmaz.
+    """
+    if ok:
+        return interval
+    return min(max(current * 2, interval), _MAX_RETRY_DELAY)
 
 
 def start_keeper(interval: float = 4.0) -> None:
@@ -283,13 +295,23 @@ def start_keeper(interval: float = 4.0) -> None:
         return
 
     def loop() -> None:
+        # Bağlantı kurulamıyorsa (Edge el sıkışmayı reddediyor, ağ/DNS yok)
+        # her 4 saniyede bir denemek günlüğü dolduruyordu: canlı ölçüm
+        # 29 Kasım 02:00'de 30 hata satırı, hepsi aynı el sıkışmadan.
+        # Arızada bekleme katlanır (4→8→…→en çok 300 sn), başarıda hemen
+        # ilk aralığa döner: sıcak soket hedefi korunur, boşa trafik bitmez.
+        delay = interval
         while not _WARM._closed:
+            ok = False
             try:
-                if not _WARM.is_warm():
-                    _WARM.warm()
+                if _WARM.is_warm():
+                    ok = True
+                else:
+                    ok = _WARM.warm()
             except Exception:
                 _record_failure("modules/voice_edge_warm.py:keeper")
-            time.sleep(interval)
+            delay = _next_delay(delay, ok, interval)
+            time.sleep(delay)
 
     _KEEPER = threading.Thread(target=loop, daemon=True, name="jarvis-edge-keeper")
     _KEEPER.start()
