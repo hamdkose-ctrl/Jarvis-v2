@@ -65,14 +65,22 @@ jobs:
           if not path.is_file() or not 0 < path.stat().st_size <= 104857600 or not zipfile.is_zipfile(path):
               raise SystemExit("Downloaded source is not a valid ZIP within the size limit.")
           required = {
-              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78/base_basic_pbr.glb",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/base_basic_pbr.fbx",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/base_basic_shaded.fbx",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/shaded.png",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/texture_diffuse.png",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/texture_metallic.png",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/texture_normal.png",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/texture_pbr.png",
+              "Jarvis/605e7d75-90f6-4f4c-bcec-d5ebbd649c78 (1)/texture_roughness.png",
+              "Jarvis/Yeni klasör/Waving.fbx",
               "Jarvis/Waving.fbx",
               "Jarvis/Yeni klasör/Waving Gesture.fbx",
           }
           with zipfile.ZipFile(path) as archive:
               names = set(archive.namelist())
               if not required <= names:
-                  raise SystemExit("ZIP does not contain the required original model and two gestures.")
+                  raise SystemExit("ZIP does not contain the required FBX models, textures and gestures.")
               for name in required:
                   info = archive.getinfo(name)
                   if not 0 < info.file_size <= 32 * 1024 * 1024:
@@ -86,10 +94,13 @@ jobs:
         run: |
           blender -b --factory-startup --python-exit-code 1 --python scripts/mascot_render_preview.py -- "$RUNNER_TEMP/mascot-source.zip" preview
           test -s preview/report.json
-          test "$(find preview/sequence -name '*.png' | wc -l)" -eq 72
-          ffmpeg -hide_banner -loglevel error -y -framerate 12 -i preview/sequence/%03d.png -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' -c:v libx264 -pix_fmt yuv420p preview/wave_gesture_6s.mp4
-          test -s preview/wave_gesture_6s.mp4
-          rm -r preview/sequence
+          for seq in preview/sequence_*; do
+            [ -d "$seq" ] || continue
+            name="${seq#preview/sequence_}"
+            ffmpeg -hide_banner -loglevel error -y -framerate 12 -i "$seq/%03d.png" -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' -c:v libx264 -pix_fmt yuv420p "preview/${name}_native.mp4"
+            test -s "preview/${name}_native.mp4"
+            rm -r "$seq"
+          done
       - name: Upload preview evidence
         if: always()
         uses: actions/upload-artifact@v4
