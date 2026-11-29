@@ -12,6 +12,31 @@ if __name__ == '__main__':
     _sys.modules['main'] = _sys.modules[__name__]
 _context_instance = None
 _context_lock = _RLock()
+_acilis_hazirligi_basladi = False
+
+
+def _acilis_hazirligi() -> None:
+    """Açılışta **bir kez** iş maili hazırlığı (Outlook açma kararı orada).
+
+    T54 kancası yalnız `gui.py` içindeydi; `python main.py` ve `web.py` girişlerinde
+    Outlook hiç açılmıyordu (salt-okuma incelemesi, 29 Kasım). Tek yer: motor bağlamı
+    kurulurken arka planda tetiklenir; iki kez başlatmamak için bayrak var.
+    """
+    global _acilis_hazirligi_basladi
+    if _acilis_hazirligi_basladi:
+        return
+    _acilis_hazirligi_basladi = True
+    import threading
+
+    def _hazirla():
+        try:
+            from modules import pc_autonomy_queue
+            pc_autonomy_queue.startup_prepare()
+        except Exception:
+            from modules.diagnostics import record_failure
+            record_failure('main.py:_acilis_hazirligi')
+
+    threading.Thread(target=_hazirla, name='is-maili-acilis', daemon=True).start()
 
 def _context():
     global _context_instance
@@ -23,6 +48,7 @@ def _context():
             runtime._morning_brief = lambda: engine_background._scheduled_brief(runtime, startup_delay=True)
             task_queue.set_daily_notify(lambda: engine_background._scheduled_brief(runtime))
             _context_instance = runtime
+            _acilis_hazirligi()
         return _context_instance
 
 
