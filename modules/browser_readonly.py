@@ -1,10 +1,13 @@
 """Phase 4C: explicit, model-safe contracts for read-only browser observation."""
 from __future__ import annotations
 
+import json
+import os
+import time
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any, Callable, Iterable
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 
 class ReadonlyBrowserError(ValueError):
@@ -129,6 +132,86 @@ def two_factor_handoff(account_label: str, prompt: str = "") -> dict[str, str]:
     if not isinstance(account_label, str) or not account_label.strip() or not isinstance(prompt, str):
         raise ReadonlyBrowserError("2FA devri geçersiz.")
     return {"state": "human_required", "account": account_label[:100], "message": prompt[:500]}
+
+
+_CDP_VARSAYILAN = "http://127.0.0.1:9222"
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def cdp_endpoint(raw: str | None = None) -> str:
+    """Chrome DevTools adresi — yalnız bu makine (loopback) kabul edilir.
+
+    Uzaktaki bir adres, tarayıcı profiline ağ üzerinden erişim demek olurdu;
+    salt-okuma sınırı bunu kapsamaz.
+    """
+    deger = raw if raw is not None else (os.environ.get("JARVIS_CDP_URL") or _CDP_VARSAYILAN)
+    parsed = urlsplit(str(deger))
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in _LOOPBACK:
+        raise ReadonlyBrowserError("CDP adresi yalnız bu makinede (http, loopback) olabilir.")
+    return str(deger).rstrip("/")
+
+
+def _sade_url(value: str) -> str:
+    """Sekme adresinin kimlik taşıyabilecek kısmını (sorgu/parça) atar."""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return ""
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return ""
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+
+
+def open_tabs(endpoint: str | None = None, *, opener=None, timeout: float = 2.0) -> dict:
+    """Açık Chrome sekmelerini **salt okuma** listeler (`/json/list`).
+
+    Chromium tabanlı tarayıcı `--remote-debugging-port` ile açıksa tarayıcının
+    kendi uç noktası yanıt verir; kapalıysa `{"state": "unavailable"}` döner.
+    Adresin sorgu/parça kısmı atılır: sekme adresleri jeton taşıyabilir.
+    """
+    kok = cdp_endpoint(endpoint)
+    if opener is None:
+        import urllib.request
+        opener = urllib.request.urlopen
+    try:
+        with opener(kok + "/json/list", timeout=timeout) as yanit:
+            ham = yanit.read(200_000)
+        kayitlar = json.loads(ham or b"[]")
+    except (OSError, ValueError):
+        # Hata değil, olağan durum: tarayıcı hata ayıklama portuyla açık değil.
+        return {"state": "unavailable", "reason": "cdp_yok"}
+    sekmeler: list[dict[str, str]] = []
+    for kayit in kayitlar if isinstance(kayitlar, list) else []:
+        if not isinstance(kayit, dict) or kayit.get("type") not in (None, "page"):
+            continue
+        adres = _sade_url(str(kayit.get("url") or ""))
+        if not adres:
+            continue
+        sekmeler.append({"title": str(kayit.get("title") or "")[:120], "url": adres})
+        if len(sekmeler) >= 20:
+            break
+    return {"state": "observed", "tabs": sekmeler}
+
+
+_TARAMA_TTL = 20.0
+_TARAMA = {"at": 0.0, "sayi": 0}
+
+
+def tabs_brief(now: float | None = None, *, timeout: float = 0.5) -> int:
+    """Açık sekme sayısı; 20 sn önbellekli, en fazla `timeout` kadar bekler.
+
+    Gözlem raporu her sorulduğunda ağa çıkmasın diye: tarayıcı kapalıysa da
+    yanıt anında döner, iki saniyelik bağlantı beklemesi rapora yansımaz.
+    """
+    simdi = time.monotonic() if now is None else now
+    if simdi - _TARAMA["at"] < _TARAMA_TTL:
+        return int(_TARAMA["sayi"])
+    try:
+        sayi = len(open_tabs(None, timeout=timeout).get("tabs") or [])
+    except ReadonlyBrowserError:
+        sayi = 0
+    _TARAMA.update({"at": simdi, "sayi": sayi})
+    return sayi
 
 
 class ChromeCDPReadonlyBridge:
