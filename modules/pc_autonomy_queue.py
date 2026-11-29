@@ -231,6 +231,7 @@ _LAST_SPOKEN: dict = {}
 
 
 _startup_basladi = False
+_startup_kilidi = threading.Lock()
 
 
 def startup_prepare_once() -> None:
@@ -242,10 +243,17 @@ def startup_prepare_once() -> None:
     aynı yerden geçer.
     """
     global _startup_basladi
-    if _startup_basladi:
-        return
-    _startup_basladi = True
-    threading.Thread(target=startup_prepare, name="is-maili-acilis", daemon=True).start()
+    # Oku-karşılaştır-yaz kilitsiz olursa iki giriş noktası aynı anda Outlook açar.
+    with _startup_kilidi:
+        if _startup_basladi:
+            return
+        _startup_basladi = True
+    try:
+        threading.Thread(target=startup_prepare, name="is-maili-acilis", daemon=True).start()
+    except Exception:
+        _record_failure("modules/pc_autonomy_queue.py:startup_prepare_once")
+        with _startup_kilidi:
+            _startup_basladi = False
 
 
 def startup_prepare() -> dict:

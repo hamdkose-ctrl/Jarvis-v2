@@ -42,20 +42,18 @@ def _start_update_check() -> None:
 
 
 def _start_work_mail() -> None:
-    """Açılışta bir kez: iş maili açıksa Outlook'u açar (T54, kullanıcı isteği).
+    """Açılışta bir kez: iş maili açıksa Outlook'u açar (T54/T66).
 
-    GUI'nin açılışına bağlı: testler `gui.main()` çalıştırmadığı için Outlook
-    açma girişimi testlerde hiç olmaz (CI'da gerçek uygulama başlatma hatası
-    buradan çıktı). Başarısız olursa sessiz: kullanıcıya hata gösterilmez.
+    Tek sahip `pc_autonomy_queue.startup_prepare_once()`: bayrak orada. GUI ile
+    giriş noktası (`main.main`) aynı kancayı paylaşır; iki bağımsız thread aynı
+    anda `outlook.ensure_open()`'a girip Outlook'u iki kez açmaz. Başarısız
+    olursa sessiz: kullanıcıya hata gösterilmez, motor düşmez.
     """
-    def _hazirla():
-        try:
-            from modules import pc_autonomy_queue
-            pc_autonomy_queue.startup_prepare()
-        except Exception:  # noqa: BLE001 - açılış yardımcısı asla uygulamayı düşürmez
-            _record_failure('gui.py:_start_work_mail')
-
-    threading.Thread(target=_hazirla, name='is-maili-acilis', daemon=True).start()
+    try:
+        from modules import pc_autonomy_queue
+        pc_autonomy_queue.startup_prepare_once()
+    except Exception:  # noqa: BLE001 - açılış yardımcısı asla uygulamayı düşürmez
+        _record_failure('gui.py:_start_work_mail')
 
 
 # Komut Merkezi (web arayüzü) tek arayüzdür. Açılamazsa nedeni gösterilir; eski yedek pencere yoktur.

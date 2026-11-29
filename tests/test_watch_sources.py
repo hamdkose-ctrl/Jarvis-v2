@@ -11,7 +11,8 @@ class Sources(unittest.TestCase):
         soon = datetime.datetime.now() + datetime.timedelta(minutes=10)
         with mock.patch("modules.google_api.connected", return_value=True), \
              mock.patch("modules.google_api.unread_count", return_value=3), \
-             mock.patch("modules.google_api.day_events", return_value=[(soon, "toplantı")]):
+             mock.patch("modules.google_api.day_events", return_value=[(soon, "toplantı")]), \
+             mock.patch("modules.outlook.unread_summary", return_value={}):
             state = pc_autonomy_queue._inbox_and_calendar()
         self.assertEqual(state["unread_mail"], 3)
         self.assertLessEqual(state["next_event_minutes"], 10)
@@ -43,7 +44,8 @@ class Sources(unittest.TestCase):
              mock.patch("modules.pc_autonomy_queue.foreground_window", return_value="Chrome"), \
              mock.patch("modules.google_api.connected", return_value=True), \
              mock.patch("modules.google_api.unread_count", return_value=2), \
-             mock.patch("modules.google_api.day_events", return_value=[(soon, "toplantı")]):
+             mock.patch("modules.google_api.day_events", return_value=[(soon, "toplantı")]), \
+             mock.patch("modules.outlook.unread_summary", return_value={}):
             items = pc_autonomy_queue.watch_tick(None, hour=12)
         kinds = {item["kind"] for item in items} if items else set()
         self.assertTrue(kinds & {"mail", "calendar", "window"})
