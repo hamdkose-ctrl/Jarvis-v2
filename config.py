@@ -1,11 +1,36 @@
 """Jarvis yapılandırması (Gemini altyapısı)."""
 import json
 import os
+import sys
 import threading
 import tempfile
 from pathlib import Path
 
-DATA_DIR = Path(os.environ.get("JARVIS_DATA_DIR") or (Path.home() / ".jarvis"))
+
+def _test_data_dir() -> str | None:
+    """Test koşusu gerçek `~/.jarvis` klasörüne yazmasın (T71).
+
+    Doğrudan test koşuları (`unittest discover -s tests`, tek dosya) ürünün
+    günlüğünü/istek kuyruğunu kullanıcının profilinde büyütüyordu. Üretim
+    süreci `unittest` içe aktarmaz; `__main__` dosyası `tests` altında değildir.
+    Sürüm doğrulaması zaten `JARVIS_DATA_DIR` verdiği için burada devreye girmez.
+    """
+    if os.environ.get("JARVIS_DATA_DIR"):
+        return None
+    main = getattr(sys.modules.get("__main__"), "__file__", "") or ""
+    try:
+        under_tests = "tests" in Path(main).resolve().parts
+    except OSError:
+        under_tests = False
+    if "unittest" not in sys.modules and not under_tests:
+        return None
+    return tempfile.mkdtemp(prefix="jarvis-test-data-")
+
+
+_TEST_DATA = _test_data_dir()
+DATA_DIR = Path(os.environ.get("JARVIS_DATA_DIR") or _TEST_DATA or (Path.home() / ".jarvis"))
+if _TEST_DATA:  # alt süreçler de aynı geçici klasörü görsün
+    os.environ["JARVIS_DATA_DIR"] = _TEST_DATA
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SETTINGS_FILE = DATA_DIR / "settings.json"      # arayüzdeki Ayarlar sayfası buraya yazar; buradakiler aşağıdaki varsayılanların yerine geçer
 

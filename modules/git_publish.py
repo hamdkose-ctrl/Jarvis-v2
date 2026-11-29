@@ -20,8 +20,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from config import DATA_DIR
+
 ROOT = Path(__file__).resolve().parents[1]
-STATE = Path.home() / ".jarvis" / "selfcoder"
+STATE = DATA_DIR / "selfcoder"
 LOCAL = STATE / "local_changes.json"
 PR_STATE = STATE / "github_pr.json"
 

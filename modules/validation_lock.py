@@ -32,7 +32,9 @@ SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_ca
 
 
 def root_dir() -> Path:
-    return Path(os.environ.get("JARVIS_DATA_DIR") or (Path.home() / ".jarvis"))
+    # Çağrı anında okunur: sürüm doğrulaması komut başına kendi klasörünü verir.
+    from config import DATA_DIR
+    return Path(os.environ.get("JARVIS_DATA_DIR") or DATA_DIR)
 
 
 def _record_failure(location: str) -> None:

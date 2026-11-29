@@ -17,13 +17,14 @@ import json
 import time
 from pathlib import Path
 
+from config import DATA_DIR
 from modules import pc_task
 from modules.diagnostics import record_failure as _record_failure
 
 MAX_STEPS = 6
 MAX_SECONDS = 120.0
 MAX_TRIES = 2
-REPORT_DIR = Path.home() / ".jarvis" / "autonomy"
+REPORT_DIR = DATA_DIR / "autonomy"
 BUDGET_MSG = "{limit} sınırına ulaştım; {done} adım tamamlandı, kalanı yapmadım."
 ASK_MSG = "“{step}” adımı onay istiyor; otonomiyi durdurdum. Onay verirsen devam ederim."
 

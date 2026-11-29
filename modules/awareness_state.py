@@ -27,10 +27,11 @@ import tempfile
 import threading
 from pathlib import Path
 
+from config import DATA_DIR
 from modules.diagnostics import record_failure as _record_failure
 
 _MAX_SEEN = 400          # parmak izleri sınırsız büyümesin
-_VARSAYILAN = Path.home() / ".jarvis" / "awareness-state.json"
+_VARSAYILAN = DATA_DIR / "awareness-state.json"
 _KILIT = threading.Lock()
 
 
