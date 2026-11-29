@@ -458,7 +458,10 @@ def announce_active(text: str, *, background: bool = True) -> bool:
         return bool(_BLOCK_LEGACY)
     runtime = lane.runtime
     if not runtime.flags.get("speak", True):
-        return True  # mute never starts a new private-mode voice notice
+        # Ses kapalı: **hiçbir şey söylenmedi**, o yüzden False. Eskiden True
+        # dönüyordu; çağıran (uyanıklık) bunu "konuşuldu" sanıp son bildirim
+        # kaydını yazıyordu — teşhis yanlış bilgi veriyordu (inceleme, 29 Kasım).
+        return False  # mute never starts a new private-mode voice notice
     owner = runtime.pc_profile()
     voice_key = owner.data["prefs"].get("voice") or "tr_erkek"
     raw_rate = owner.data["prefs"].get("rate", 0)
