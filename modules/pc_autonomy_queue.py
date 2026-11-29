@@ -179,11 +179,20 @@ def observation_report(settings=None, *, hour=None) -> str:
     except Exception:       # noqa: BLE001
         _record_failure('modules/pc_autonomy_queue.py:observation_report:browser')
     last = _LAST_SPOKEN
-    if last.get("at"):
-        parts.append("son bildirim " + time.strftime("%H:%M", time.localtime(float(last["at"]))))
+    saati = _bildirim_saati(last.get("at"))
+    if saati:
+        parts.append("son bildirim " + saati)
     else:
         parts.append("henüz bildirim yok")
     return " · ".join(parts)
+
+
+def _bildirim_saati(deger) -> str:
+    """Bildirim zamanı sağlam mı? Bozuk/taşan değer raporu düşürmez."""
+    try:
+        return time.strftime("%H:%M", time.localtime(float(deger)))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
 
 
 def announce_state() -> dict:
@@ -231,7 +240,11 @@ def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
                             "at": time.time() if now is None else float(now)}
     awareness_watch.mark_seen(items, _SEEN)
     if items:
-        # Boş tikte disk yazımı yok: `mark_seen` zaten değişiklik üretmiyor.
+        simdi = time.time() if now is None else float(now)
+        for item in items:
+            if item.get("kind") in _KALICI_TURLER and item.get("kalici", True):
+                _SEEN_TS[item["key"]] = simdi
+        # Boş tikte disk yazımı yok.
         _hatirla()
     return items
 
@@ -242,27 +255,40 @@ _LAST_SPOKEN: dict = {}
 # yeniden duyurulmaz. Bayrak kapalıyken (testler, gömülü kullanım) hiçbir
 # dosyaya yazılmaz.
 _AWARENESS_KALICI = False
+_AWARENESS_YUKLENDI = False
+# Kalıcı kipte saklanacak anahtarlar ve zaman damgaları: tavan dolduğunda
+# **en eski** düşsün diye yaş bilgisi tutulur (karma sırası yanlıştı).
+_SEEN_TS: dict[str, float] = {}
+# Pencere değişimi kalıcı sayılmaz: sessiz bir tür, her açılışta 400 kaydı
+# doldurup mail parmak izlerini kovalamasın.
+_KALICI_TURLER = frozenset({"mail", "workmail", "calendar"})
 
 
 def restore_awareness() -> bool:
     """Görülen olayları ve son bildirimi diskten yükle (açılışta bir kez)."""
-    global _AWARENESS_KALICI
+    global _AWARENESS_KALICI, _AWARENESS_YUKLENDI
     from modules import awareness_state
+    if _AWARENESS_YUKLENDI:
+        # GUI ve giriş noktası aynı kancayı çağırabilir: ikinci okuma bellekteki
+        # daha yeni `_LAST_SPOKEN`'ı diskteki eski değerle ezmesin.
+        return False
     veri = awareness_state.load()
     _SEEN.update(veri['seen'])
+    _SEEN_TS.update(veri['seen'])
     son = veri.get('last') or {}
     if son.get('at'):
         _LAST_SPOKEN.update(son)
     _AWARENESS_KALICI = True
+    _AWARENESS_YUKLENDI = True
     return bool(veri['seen'] or son.get('at'))
 
 
 def _hatirla() -> None:
-    """Kalıcı kipte görülenleri/son bildirimi diske yaz."""
+    """Kalıcı kipte görülenleri/son bildirimi diske yaz (yalnız kalıcı türler)."""
     if not _AWARENESS_KALICI:
         return
     from modules import awareness_state
-    awareness_state.save(sorted(_SEEN), _LAST_SPOKEN)
+    awareness_state.save(dict(_SEEN_TS), _LAST_SPOKEN)
 
 
 _startup_basladi = False
