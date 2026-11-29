@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 from modules.diagnostics import record_failure
+from modules import mascot_audio_meter
 
 _STATES = frozenset(("idle", "listening", "thinking", "working", "speaking", "greeting"))
 _surface = None
@@ -16,7 +17,8 @@ def frame(runtime, visible=None):
     state = getattr(runtime.hub, "state", "idle")
     if state not in _STATES or runtime.engine.flags.get("sleep"):
         state = "idle"
-    data = {"v": 1, "kind": "state", "state": state}
+    level = mascot_audio_meter.aperture() if state == "speaking" and runtime.engine.flags.get("speak", True) else 0.0
+    data = {"v": 1, "kind": "state", "state": state, "mouthLevel": round(level, 3)}
     if visible is not None:
         data["visible"] = bool(visible)
     return (json.dumps(data) + "\n").encode("ascii")
@@ -95,22 +97,24 @@ class Surface:
                 self._talk[0].set()
             self.ready.set()
             if self.active and getattr(self.runtime, "_mascot", None) is self:
+                mascot_audio_meter.enable(False)
                 self.runtime._mascot = None
                 if not self.runtime.engine.stop_event.is_set():
                     self.runtime._show_main()
 
     def pump(self):
         last = None
-        ticks = 10
+        ticks = 30
         try:
             while not self.stopped.is_set() and self.process.poll() is None:
                 payload = frame(self.runtime, self.visible)
-                if payload != last or ticks >= 10:
+                speaking = b'"state": "speaking"' in payload
+                if speaking or payload != last or ticks >= 30:
                     self.process.stdin.write(payload)
                     self.process.stdin.flush()
                     last, ticks = payload, 0
                 ticks += 1
-                self.stopped.wait(.1)
+                self.stopped.wait(1 / 30)
         except (OSError, ValueError):
             pass
         finally:
@@ -120,6 +124,8 @@ class Surface:
                 pass
 
     def close(self):
+        if self.active:
+            mascot_audio_meter.enable(False)
         self.active = False
         self.stopped.set()
         if self._talk is not None:
@@ -163,6 +169,7 @@ def start(runtime, *, default=False):
             return False
         runtime._mascot = surface
         surface.active = True
+        mascot_audio_meter.enable(True)
         if surface.stopped.is_set():
             surface.close()
             return False

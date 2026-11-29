@@ -9,7 +9,7 @@ class Live3DStateTests(unittest.TestCase):
         rt = SimpleNamespace(hub=SimpleNamespace(state="speaking", secret="hidden"),
             engine=SimpleNamespace(flags={"sleep": False, "mic": True}))
         self.assertEqual(json.loads(mascot_live3d.frame(rt)),
-            {"v": 1, "kind": "state", "state": "speaking"})
+            {"v": 1, "kind": "state", "state": "speaking", "mouthLevel": 0.0})
         for state in ("idle", "listening", "thinking", "working", "greeting"):
             rt.hub.state = state
             self.assertEqual(json.loads(mascot_live3d.frame(rt))["state"], state)
@@ -62,3 +62,31 @@ class Live3DStateTests(unittest.TestCase):
         home = (root / "webui" / "home-console.js").read_text(encoding="utf-8")
         self.assertIn('id="reactor-canvas"', home)
         self.assertNotIn('class="mascot"', home)
+
+
+    def test_audio_frame_from_device_timed_pcm(self):
+        import struct
+        import threading
+        from unittest.mock import patch
+        from modules import mascot_audio_meter as meter
+        self.addCleanup(meter.enable, False)
+        meter.enable(True)
+        rt = SimpleNamespace(hub=SimpleNamespace(state="speaking"),
+            engine=SimpleNamespace(flags={"speak": True, "sleep": False}))
+        cancel = threading.Event()
+        info = SimpleNamespace(outputBufferDacTime=10.1, currentTime=10.0)
+        with patch.object(meter.time, "monotonic", return_value=100.0):
+            meter.observe(struct.pack("<1024h", *([5000] * 1024)),
+                          1024, 24000, info, cancel)
+        with patch.object(meter.time, "monotonic", return_value=100.02):
+            self.assertEqual(json.loads(mascot_live3d.frame(rt))["mouthLevel"], 0)
+        with patch.object(meter.time, "monotonic", return_value=100.12):
+            self.assertGreater(json.loads(mascot_live3d.frame(rt))["mouthLevel"], .5)
+            rt.engine.flags["speak"] = False
+            self.assertEqual(json.loads(mascot_live3d.frame(rt))["mouthLevel"], 0)
+            rt.engine.flags["speak"] = True
+            rt.hub.state = "listening"
+            self.assertEqual(json.loads(mascot_live3d.frame(rt))["mouthLevel"], 0)
+            rt.hub.state = "speaking"
+            cancel.set()
+            self.assertEqual(json.loads(mascot_live3d.frame(rt))["mouthLevel"], 0)
