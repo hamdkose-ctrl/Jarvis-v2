@@ -1,6 +1,7 @@
 """Phase 4C: explicit, model-safe contracts for read-only browser observation."""
 from __future__ import annotations
 
+import concurrent.futures
 import http.client
 import json
 import os
@@ -183,7 +184,10 @@ class _YerelRedirect(urllib.request.HTTPRedirectHandler):
     """Yönlendirme her adımda yeniden doğrulanır: loopback dışına çıkılamaz."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
-        cdp_endpoint(urljoin(req.full_url, newurl))
+        hedef = urljoin(req.full_url, newurl)
+        cdp_endpoint(hedef)
+        if req.type == "https" and urlsplit(hedef).scheme != "https":
+            raise ReadonlyBrowserError("CDP yönlendirmesi güvenli bağlantıyı düşüremez.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -207,6 +211,26 @@ def _soket_zaman_asimi(yanit: Any, kalan: float) -> None:
         return
 
 
+def _govde_oku(opener: Any, adres: str, butce: float, bitis: float) -> bytes:
+    """Yanıtı bütçe içinde parça parça okur (başlık dahil: çağıran bekler)."""
+    with opener(adres, timeout=butce) as yanit:
+        parcalar: list[bytes] = []
+        okunan = 0
+        while okunan < 200_000:
+            kalan = bitis - time.monotonic()
+            if kalan <= 0:
+                raise TimeoutError("CDP yanıtı bütçeyi aştı")
+            # Soket zaman aşımı her okuma için kalan bütçeye çekilir:
+            # `read` istenen bayt gelene kadar bloklar, `read1` gelmez.
+            _soket_zaman_asimi(yanit, kalan)
+            parca = yanit.read1(min(65_536, 200_000 - okunan))
+            if not parca:
+                break
+            parcalar.append(parca)
+            okunan += len(parca)
+    return b"".join(parcalar)
+
+
 def open_tabs(endpoint: str | None = None, *, opener=None, timeout: float = 2.0) -> dict:
     """Açık Chrome sekmelerini **salt okuma** listeler (`/json/list`).
 
@@ -217,29 +241,29 @@ def open_tabs(endpoint: str | None = None, *, opener=None, timeout: float = 2.0)
     kok = cdp_endpoint(endpoint)
     if opener is None:
         opener = _OPENER.open
-    # Bütçe toplam süredir: soket zaman aşımı her `recv` için ayrı sayılır,
-    # damlatan bir yanıt yoksa 200 KB'ı sınırsız bekletirdi.
+    # Bütçe **toplam** süredir: soket zaman aşımı her `recv` için ayrı sayılır,
+    # damlatan bir yanıt (başlık ya da gövde) yoksa çağrıyı süresiz tutardı.
+    # Bu yüzden okuma ayrı iş parçacığında koşar ve ana iş parçacığı bütçeyi bekler.
     butce = max(0.05, float(timeout))
     bitis = time.monotonic() + butce
+    havuz = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
-        with opener(kok + "/json/list", timeout=butce) as yanit:
-            parcalar: list[bytes] = []
-            okunan = 0
-            while okunan < 200_000:
-                kalan = bitis - time.monotonic()
-                if kalan <= 0:
-                    raise TimeoutError("CDP yanıtı bütçeyi aştı")
-                # Soket zaman aşımı her okuma için kalan bütçeye çekilir:
-                # `read` istenen bayt gelene kadar bloklar, `read1` gelmez.
-                _soket_zaman_asimi(yanit, kalan)
-                parca = yanit.read1(min(65_536, 200_000 - okunan))
-                if not parca:
-                    break
-                parcalar.append(parca)
-                okunan += len(parca)
-        kayitlar = json.loads(b"".join(parcalar) or b"[]")
+        ham = havuz.submit(_govde_oku, opener, kok + "/json/list", butce, bitis).result(timeout=butce)
+    except concurrent.futures.TimeoutError:
+        return {"state": "unavailable", "reason": "cdp_yok"}
+    except ReadonlyBrowserError:
+        # Denetim devreye girdi (uzak yönlendirme, kimlik bilgisi vb.): sessizce
+        # "tarayıcı yok" demek yerine ayrı durum bildir.
+        return {"state": "blocked", "reason": "cdp_reddedildi"}
     except (OSError, ValueError, http.client.HTTPException):
         # Hata değil, olağan durum: tarayıcı hata ayıklama portuyla açık değil.
+        return {"state": "unavailable", "reason": "cdp_yok"}
+    finally:
+        havuz.shutdown(wait=False)
+    try:
+        kayitlar = json.loads(ham or b"[]")
+    except ValueError:
+        # Kesik/bozuk gövde: tanı değil, "okunamadı".
         return {"state": "unavailable", "reason": "cdp_yok"}
     sekmeler: list[dict[str, str]] = []
     for kayit in kayitlar if isinstance(kayitlar, list) else []:

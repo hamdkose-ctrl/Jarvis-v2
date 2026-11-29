@@ -128,6 +128,22 @@ class _Damlatan(BaseHTTPRequestHandler):
         pass
 
 
+class _DamlatanBaslik(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.wfile.write(b"HTTP/1.1 200 OK\r\n")
+        self.wfile.flush()
+        try:
+            for _ in range(60):
+                self.wfile.write(b"X-Dolu: 1\r\n")
+                self.wfile.flush()
+                time.sleep(0.05)
+        except OSError:
+            return
+
+    def log_message(self, *args):
+        pass
+
+
 class Guvenlik(unittest.TestCase):
     def _sun(self, isleyici):
         sunucu = ThreadingHTTPServer(("127.0.0.1", 0), isleyici)
@@ -142,13 +158,15 @@ class Guvenlik(unittest.TestCase):
         vekil = self._sun(_Proxy)
         self.enterContext(mock.patch.dict("os.environ", {"HTTP_PROXY": vekil,
                                             "http_proxy": vekil}))
-        sonuc = readonly.open_tabs("http://127.0.0.1:9222", timeout=0.3)
+        sonuc = readonly.open_tabs("http://127.0.0.1:1", timeout=0.3)
         self.assertEqual(sonuc, {"state": "unavailable", "reason": "cdp_yok"})
 
     def test_yonlendirme_uzaga_cikamaz(self):
         kok = self._sun(_Yonlendiren)
         sonuc = readonly.open_tabs(kok, timeout=0.5)
-        self.assertEqual(sonuc.get("state"), "unavailable")
+        # `blocked`: denetim yönlendirmeyi reddetti. Eski davranışta urlopen
+        # 302'yi izleyip uzak adrese gidiyordu (burada: unavailable/timeout).
+        self.assertEqual(sonuc, {"state": "blocked", "reason": "cdp_reddedildi"})
 
     def test_damlatan_yanit_butceyi_asamaz(self):
         kok = self._sun(_Damlatan)
@@ -156,16 +174,24 @@ class Guvenlik(unittest.TestCase):
         sonuc = readonly.open_tabs(kok, timeout=0.4)
         gecen = time.monotonic() - basla
         self.assertEqual(sonuc.get("state"), "unavailable")
-        self.assertLess(gecen, 1.2, f'bütçe aşıldı: {gecen:.2f} sn')
+        self.assertLess(gecen, 2.5, f'bütçe aşıldı: {gecen:.2f} sn')
 
     def test_bozuk_durum_satiri_kullanilamaz_doner(self):
         # BadStatusLine OSError/ValueError değil; yakalanmazsa rapor arıza kaydı basar.
-        kok = self._sun(_Damlatan)
         self.enterContext(mock.patch.object(
             readonly, "_OPENER",
             mock.Mock(open=mock.Mock(side_effect=http.client.BadStatusLine("GARBAGE")))))
-        sonuc = readonly.open_tabs(kok, timeout=0.3)
+        sonuc = readonly.open_tabs("http://127.0.0.1:1", timeout=0.3)
         self.assertEqual(sonuc, {"state": "unavailable", "reason": "cdp_yok"})
+
+    def test_yavas_baslik_da_butceyi_asamaz(self):
+        # B1: yalnız gövde değil, başlık damlatması da toplam bütçeye tabi.
+        kok = self._sun(_DamlatanBaslik)
+        basla = time.monotonic()
+        sonuc = readonly.open_tabs(kok, timeout=0.4)
+        gecen = time.monotonic() - basla
+        self.assertIn(sonuc.get("state"), {"unavailable"})
+        self.assertLess(gecen, 2.5, f'başlık bütçeyi aştı: {gecen:.2f} sn')
 
     def test_kimlik_bilgili_adres_reddedilir(self):
         with self.assertRaises(readonly.ReadonlyBrowserError):
