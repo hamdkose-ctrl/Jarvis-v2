@@ -1422,6 +1422,27 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
                       msg="emitted=%r busy=%s stop=%s closed=%s" % (
                           self.rt.emitted, lane.is_busy(), lane.stop_unconfirmed(), lane._closed))
 
+    def test_ui_is_told_before_the_request_counts_as_complete(self):
+        # Sıra sözleşmesi: `done` "kullanıcıya söylendi" demek olmalı. Eskiden
+        # kuyruk boşaltılırken set ediliyordu; bekleyen iş parçacığı bildirimi/
+        # `idle`'ı yazmadan önce okuyabiliyor ve aynı akış zamanlamaya göre
+        # geçip düşüyordu (tam pakette 1 yeşil / 8 koşu).
+        mci = CutWinmm(stop_code=0, after_stop="stopped")
+        lane = self.cut_lane(mci)
+        bitmeden = []
+        asil = self.rt.emit
+
+        def emit(kind, message, extra=""):
+            if (kind, message) == ("state", "idle"):
+                bitmeden.append(done.is_set())
+            asil(kind, message, extra)
+
+        self.rt.emit = emit
+        done = self.say_and_hear(lane, "Sıra korunmalı")
+        lane.interrupt()
+        self.assertTrue(done.wait(2))
+        self.assertEqual(bitmeden, [False])   # idle, done set edilmeden yazıldı
+
     def test_next_playback_that_ends_clears_an_unconfirmed_cut(self):
         # The flag describes the newest word about the speaker, not a latch: a
         # following utterance that provably ends must restore the normal mic and
