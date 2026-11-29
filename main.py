@@ -5,6 +5,7 @@ python main.py [--text] [--mute] [--devices] [--phone]
 import sys as _sys
 from types import ModuleType as _ModuleType
 from threading import RLock as _RLock
+from modules.diagnostics import record_failure as _record_failure
 if __name__ == '__main__':
     if '--devices' not in _sys.argv:
         import instance as _instance
@@ -27,6 +28,11 @@ def _context():
 
 
 def main(ui=None):
+    try:
+        from modules import pc_autonomy_queue
+        pc_autonomy_queue.startup_prepare_once()   # açılış iş maili (T54/T66): yalnız gerçek giriş
+    except Exception:  # noqa: BLE001 - açılış yardımcısı asla uygulamayı düşürmez
+        _record_failure('main.py:main')
     return _context().main(ui)
 
 

@@ -778,13 +778,22 @@ class VoiceLane:
             self._forget(request_id)
         return done
 
-    def _forget(self, request_id: str):
+    def _forget(self, request_id: str, *, signal: bool = True):
+        """Drop the request; ``signal`` decides whether its caller may wake now.
+
+        A receipt still has to tell the user (notice or idle) after the queue is
+        freed. Waking the waiting caller first let it read the UI state that the
+        same thread was about to write, so the same flow passed or failed by
+        timing; completion is signalled only once the presentation was attempted
+        (it is suppressed, not delayed, when the lane is already closing).
+        """
         with self._lock:
             entry = self._outstanding.pop(request_id, None)
             if not self._outstanding:
                 self.busy_event.clear()
-        if entry is not None:
+        if entry is not None and signal:
             entry[1].set()
+        return entry
 
     def outstanding_owner(self, owner: str) -> bool:
         """True while any accepted-but-unacknowledged request belongs to owner.
@@ -859,19 +868,26 @@ class VoiceLane:
                 self._stop_unconfirmed = True
             elif receipt.played and receipt.status in {"played", "cancelled"}:
                 self._stop_unconfirmed = False
-        self._forget(receipt.request_id)
-        self._pace_report(receipt)
-        if self._closed:
-            return
+        entry = None
         try:
-            if receipt.owner == self.runtime.pc_profile().slug:
-                notice = self._notice_for(receipt)
-                if notice:
-                    self.runtime.emit("system", notice)
-                if not self.busy_event.is_set() and not self.stop_unconfirmed():
-                    self.runtime.emit("state", "idle")
-        except Exception:
-            _record_failure("modules/voice_runtime.py:receipt")
+            entry = self._forget(receipt.request_id, signal=False)
+            self._pace_report(receipt)
+            if self._closed:
+                return
+            try:
+                if receipt.owner == self.runtime.pc_profile().slug:
+                    notice = self._notice_for(receipt)
+                    if notice:
+                        self.runtime.emit("system", notice)
+                    if not self.busy_event.is_set() and not self.stop_unconfirmed():
+                        self.runtime.emit("state", "idle")
+            except Exception:
+                _record_failure("modules/voice_runtime.py:receipt")
+        finally:
+            # The caller may only treat the utterance as complete after the UI has
+            # been told; otherwise the state it reads is a race, not a fact.
+            if entry is not None:
+                entry[1].set()
 
     def audible(self) -> bool:
         """True yalnız oynatıcı sesi gerçekten hoparlöre verdikten sonra."""
