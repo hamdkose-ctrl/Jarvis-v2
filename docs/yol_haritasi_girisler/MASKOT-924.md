@@ -13,3 +13,5 @@
 - **Onaylanan holografik ana menü:** Sağ tıkta sekiz dairesel, tek turkuaz renkli kontrol ve koyu ofis esintili arka plan; merkezde mevcut canlı maskot kareleri, altta hızlı komut alanı. Sol tık konuşma başlat/bitir olarak kalır. Alt ekranlar mevcut canonical UI rotalarına bağlandı; ikinci motor veya maskot oynatıcısı yok. Onaylanan referans görselin fotogerçekçi arka planı henüz birebir aktarılmış değildir; Windows görsel kabulü beklenir.
 
 - **Render denemeleri iptal:** Kullanıcı görsel sonuçları reddetti. Blender/FBX önizleme betiği, Actions iş akışı ve kurulum belgesi kaldırıldı. Mevcut üretim WebP/jclip varlıkları ve canlı maskot kodu aynen korunur; render çıktıları üretime alınmadı.
+
+- **Canlı 3D kabul adımı:** Kullanıcının yerelde onayladığı V21 paketinin yolu `%LOCALAPPDATA%/Jarvis/live3d-path.txt` ile isteğe bağlı kaydedilir. Windows ana süreç Electron çocuğunu açar; stdin üzerinden yalnızca mevcut hub durumunu gönderir. HTTP/oturum anahtarı yok. Eski maskot kabul boyunca korunur; mikrofon, menü, gerçek ses senkronizasyonu ve üretim varlıklarının paketlenmesi bu adımda tamamlanmış değildir.

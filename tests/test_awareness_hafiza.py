@@ -27,15 +27,16 @@ class Hafiza(unittest.TestCase):
         self.enterContext(patch.object(pc_autonomy_queue, "_LAST_SPOKEN", {}))
         self.enterContext(patch.object(pc_autonomy_queue, "_AWARENESS_KALICI", False))
         self.enterContext(patch.object(pc_autonomy_queue, "_AWARENESS_YUKLENDI", False))
+        self.enterContext(patch.object(pc_autonomy_queue, "_BEKLEYEN", {}))
 
     def tearDown(self):
         self._dizin.cleanup()
 
-    def _tik(self, durum=None):
+    def _tik(self, durum=None, ses=True):
         with patch("config.load_settings", return_value=_AYARLAR), \
              patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
              patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum or {}), \
-             patch("modules.voice_runtime.announce_active", return_value=True):
+             patch("modules.voice_runtime.announce_active", return_value=ses):
             return pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12)
 
     def _yeniden_basla(self):
@@ -125,6 +126,92 @@ class Hafiza(unittest.TestCase):
              patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: {}):
             rapor = pc_autonomy_queue.observation_report(_AYARLAR)
         self.assertIn("son bildirim", rapor)
+
+    def test_ses_hatasindan_sonra_kaynak_bosalsa_da_yeniden_denenir(self):
+        # Kaynak (mail bir kez gelir) boşalsa bile bekleyen aday tekrar denenir.
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        self.assertEqual(len(self._tik(durum, ses=False)), 1)
+        self.assertEqual(len(self._tik({}, ses=True)), 1)
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
+        self.assertEqual(self._tik({}, ses=True), [])
+
+    def test_bekleyen_suresi_dolunca_dusurulur(self):
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        self.assertTrue(pc_autonomy_queue._BEKLEYEN)
+        self.assertEqual(self._tik({}, ses=True), [])
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
+
+    def test_bekleyenler_tik_basina_tek_konusma(self):
+        # İnceleme turu 2: ses düzelince 20 bekleyen bildirim birden konuşuluyordu.
+        from modules import awareness_watch
+        pc_autonomy_queue.restore_awareness()
+        for i in range(3):
+            item = awareness_watch._item("mail", f"mail {i}", f"m{i}")
+            pc_autonomy_queue._BEKLEYEN[item["key"]] = (item, 1060.0)
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: {}), \
+             patch("modules.voice_runtime.announce_active", return_value=True) as say:
+            items = pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        self.assertEqual(say.call_count, 1)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(len(pc_autonomy_queue._BEKLEYEN), 2)
+
+    def test_basarisiz_deneme_suresi_uzatmaz(self):
+        # Süre ilk denemede sabitlenir; her başarısızlık süreyi uzatırsa eski
+        # bildirim kalıcı olarak tavanı işgal eder.
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        son = next(iter(pc_autonomy_queue._BEKLEYEN.values()))[1]
+        self.assertEqual(son, 1900.0)
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: {}), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1100.0)
+        self.assertEqual(next(iter(pc_autonomy_queue._BEKLEYEN.values()))[1], 1900.0)
+        self.assertEqual(self._tik({}, ses=True), [])
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
+
+    def test_takvim_metni_bekletilmez(self):
+        # "5 dakika sonra" bekletilirse toplantı başladıktan sonra söylenir.
+        durum = {"next_event_minutes": 5, "next_event_id": "e1"}
+        pc_autonomy_queue.restore_awareness()
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            items = pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
+        self.assertEqual(self._tik({}, ses=True), [])
+
+    def test_ses_hatasinda_olay_goruldu_sayilmaz(self):
+        # Canlı kusur (ses kapalı/hata): olay "görüldü" yazılıp bir daha
+        # duyurulmuyordu; disk hafızasıyla bu kalıcı oluyordu.
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        self.assertEqual(len(self._tik(durum, ses=False)), 1)
+        self.assertEqual(pc_autonomy_queue._SEEN, set())
+        self.assertFalse(self.yol.exists())
+        # Ses geri gelince aynı olay yine denenir ve söylenir.
+        self.assertEqual(len(self._tik(durum, ses=True)), 1)
+        self.assertTrue(pc_autonomy_queue._SEEN)
+        self.assertTrue(self.yol.exists())
+        # Söylendikten sonra tekrar duyurulmaz.
+        self.assertEqual(self._tik(durum, ses=True), [])
 
     def test_ikinci_restore_bellekteki_daha_yeni_degeri_ezmez(self):
         pc_autonomy_queue.restore_awareness()

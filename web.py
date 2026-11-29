@@ -1486,6 +1486,11 @@ def _shutdown(close_windows: bool = True, reason: str = "kapatıldı") -> None:
     # yeniden başlatmada yeni süreç kilidi alınca eski süreç artık ileti üretmemeli.
     engine.stop_event.set()
     try:
+        from modules import mascot_live3d
+        mascot_live3d.stop()
+    except Exception:
+        _record_failure('web.py:live3d_stop')
+    try:
         import instance
         instance.release()
     except Exception:       # noqa: BLE001
@@ -1754,6 +1759,12 @@ def main() -> None:
     time.sleep(0.5)
     _start_tray()
     mascot_ready = '--no-window' not in sys.argv and _start_mascot()
+    if mascot_ready:
+        try:
+            from modules import mascot_live3d
+            mascot_live3d.start(sys.modules[__name__])
+        except Exception:
+            _record_failure('web.py:live3d_start')
     if not mascot_ready:
         open_window(url)
     from modules import startup_metrics
