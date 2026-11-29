@@ -26,8 +26,9 @@ JOB_STATUS = {
 TERMINAL = {"done", "partial", "failed", "blocked", "cancelled"}
 LINK = re.compile(r"https?://[^\s<>\])]+")
 MAX_FILE_BYTES = 200_000_000
-BG, CARD, BORDER = "#0c1521", "#142334", "#304759"
-TEXT, MUTED, ACCENT = "#edf5fa", "#9ab1c3", "#a4e5ed"
+BG, CARD, BORDER = "#0b1420", "#162638", "#30475c"
+TEXT, MUTED, ACCENT = "#eef6ff", "#9db4c8", "#70d9ed"
+HOVER, DANGER, EDITOR = "#253e52", "#f0a4a9", "#111e2c"
 
 
 def rounded_panel(canvas, width, height, radius=16):
@@ -118,7 +119,7 @@ class MascotDock:
         self.owner = self.runtime._p().slug
         self.last_reply = ""
         self.notice = ""
-        self.badge = ""
+        self._talk = None
         self.active_rid = ""
         self.pending = False
         self.attachment = None
@@ -136,10 +137,14 @@ class MascotDock:
         self.stop_key = None
         self.key_thread = None
         self.panel = None
+        self.control_menu = None
+        self._hud = None
         self.bubble = None
         self.bubble_close = None
         self.bubble_view = "reply"
         self.bubble_photo = None
+        self._bubble_layout = None
+        self._bubble_bounds = None
         self.shown_state = ""
         self.hotkey = str(mascot._settings().get("mascot_hotkey") or "Ctrl+Alt+J")
         self._register_hotkey()
@@ -158,6 +163,7 @@ class MascotDock:
             self.key_thread.start()
 
     def close(self):
+        self.dismiss_menu()
         if self.stop_key:
             self.stop_key.set()
         self.runtime.hub.unsubscribe(self.messages, desktop=True)
@@ -190,45 +196,68 @@ class MascotDock:
 
         canvas.bind("<Configure>", resize)
         head = tk.Frame(body, bg=BG)
-        head.pack(fill="x", pady=(0, 10))
-        tk.Label(head, text="Jarvis", bg=BG, fg=TEXT, font=("Segoe UI", 15, "bold")).pack(side="left")
-        self.status = tk.Label(head, bg=BG, fg=MUTED, anchor="w", font=("Segoe UI", 9), wraplength=214)
-        self.status.pack(side="left", padx=9)
+        head.pack(fill="x", pady=(0, 12))
         self._button(head, "×", self.panel.withdraw).pack(side="right")
+        identity = tk.Frame(head, bg=BG)
+        identity.pack(side="left", fill="x", expand=True)
+        tk.Label(identity, text="◈  JARVIS", bg=BG, fg=ACCENT,
+                 font=("Segoe UI Semibold", 16)).pack(anchor="w")
+        self.status = tk.Label(identity, bg=BG, fg=MUTED, anchor="w", font=("Segoe UI", 9),
+                               wraplength=250, justify="left")
+        self.status.pack(anchor="w", pady=(2, 0))
         self.speech_button = self._button(head, "Sesi kes", self.stop_speech)
         self.cancel_button = self._button(head, "Durdur", self.stop_turn)
-        self.results = tk.Frame(body, bg=CARD, padx=4, pady=4)
+
+        self.results = tk.Frame(body, bg=CARD, padx=9, pady=8)
         self.attachment_label = tk.Label(body, bg=BG, fg=ACCENT, anchor="w", font=("Segoe UI", 9))
-        self.composer = tk.Frame(body, bg=CARD, padx=5, pady=4)
-        self.composer.pack(fill="x")
-        self._button(self.composer, "+ Ekle", self.pick_file).pack(side="left")
-        editor = tk.Frame(self.composer, bg=CARD)
-        editor.pack(side="left", fill="x", expand=True, padx=(4, 6))
-        self.draft = tk.StringVar()
-        self.entry = tk.Entry(editor, textvariable=self.draft, bg=CARD, fg=TEXT,
-                              insertbackground=ACCENT, relief="flat", bd=0,
-                              font=("Segoe UI", 11), highlightthickness=0)
-        self.entry.pack(fill="x", ipady=6)
-        placeholder = tk.Label(editor, text="Bir şey yaz…", bg=CARD, fg=MUTED, font=("Segoe UI", 10))
+        self.composer = tk.Frame(body, bg=EDITOR, highlightbackground=BORDER,
+                                 highlightcolor=ACCENT, highlightthickness=1, padx=10, pady=8)
+        self.composer.pack(side="bottom", fill="x")
+        editor = tk.Frame(self.composer, bg=EDITOR)
+        editor.pack(fill="x")
+        self.entry = tk.Text(editor, bg=EDITOR, fg=TEXT, insertbackground=ACCENT,
+                             selectbackground=HOVER, relief="flat", bd=0, height=3,
+                             wrap="word", font=("Segoe UI", 12), highlightthickness=0,
+                             padx=2, pady=3, undo=True)
+        self.entry.pack(fill="x")
+        placeholder = tk.Label(editor, text="Jarvis’e ne yapmak istediğini yaz…", bg=EDITOR,
+                               fg=MUTED, font=("Segoe UI", 11))
 
         def update_placeholder(*_):
-            if self.draft.get() or self.entry.focus_get() == self.entry:
+            if self.entry.get("1.0", "end-1c") or self.entry.focus_get() == self.entry:
                 placeholder.place_forget()
             else:
-                placeholder.place(relx=0, rely=.5, anchor="w")
+                placeholder.place(x=2, y=5, anchor="nw")
+            if self.entry.edit_modified():
+                self.entry.edit_modified(False)
 
-        self.draft.trace_add("write", update_placeholder)
+        def submit(_event):
+            self.send()
+            return "break"
+
+        def newline(_event):
+            self.entry.insert("insert", "\n")
+            return "break"
+
+        self.entry.bind("<<Modified>>", update_placeholder)
         self.entry.bind("<FocusIn>", update_placeholder)
         self.entry.bind("<FocusOut>", update_placeholder)
-        self.entry.bind("<Return>", lambda _e: self.send())
+        self.entry.bind("<Return>", submit)
+        self.entry.bind("<Shift-Return>", newline)
         self.entry.bind("<Button-1>", lambda _e: self._focus_entry())
         placeholder.bind("<Button-1>", lambda _e: self._focus_entry())
+        self.entry.edit_modified(False)
         update_placeholder()
-        self._button(self.composer, "Gönder", self.send, accent=True).pack(side="right")
-        footer = tk.Frame(body, bg=BG)
-        footer.pack(fill="x", pady=(6, 0))
-        self._button(footer, "Son işler", self.show_jobs).pack(side="left")
-        self._button(footer, "Dosya bul", self.find_files).pack(side="left")
+
+        tools = tk.Frame(self.composer, bg=EDITOR)
+        tools.pack(fill="x", pady=(6, 0))
+        self._button(tools, "＋  Dosya", self.pick_file).pack(side="left")
+        self._button(tools, "◉  Konuş", self.toggle_talk).pack(side="left", padx=4)
+        self._button(tools, "Gönder  ↑", self.send, accent=True).pack(side="right")
+        footer = self.footer = tk.Frame(body, bg=BG)
+        footer.pack(side="bottom", fill="x", pady=(0, 8))
+        self._button(footer, "▤  İşler", self.show_jobs).pack(side="left")
+        self._button(footer, "⌕  Dosya bul", self.find_files).pack(side="left", padx=4)
         self._button(footer, "⋯", self._menu).pack(side="right")
         self.back = self._button(footer, "Yanıt", lambda: self.switch("reply"))
         self._render()
@@ -241,21 +270,56 @@ class MascotDock:
         return tk.Button(parent, text=label, command=command,
                          bg=ACCENT if accent else parent.cget("bg"),
                          fg=BG if accent else TEXT,
-                         activebackground=BORDER, activeforeground=TEXT, cursor="hand2",
-                         font=("Segoe UI", 9, "bold"), relief="flat", bd=0, padx=9, pady=5,
+                         activebackground=HOVER, activeforeground=TEXT, cursor="hand2",
+                         font=("Segoe UI Semibold", 10), relief="flat", bd=0, padx=11, pady=7,
                          highlightthickness=0, takefocus=True)
 
     def _menu(self):
-        import tkinter as tk
+        self.show_menu(self.panel.winfo_pointerx(), self.panel.winfo_pointery())
 
-        menu = tk.Menu(self.panel, tearoff=False)
-        menu.add_command(label="Komut Merkezi", command=self.open_console)
-        menu.add_command(label="Mikrofonu aç/kapat", command=self.toggle_mic)
-        menu.add_command(label="Kısayolu değiştir", command=self.change_shortcut)
-        try:
-            menu.tk_popup(self.panel.winfo_pointerx(), self.panel.winfo_pointery())
-        finally:
-            menu.grab_release()
+    def dismiss_menu(self):
+        menu, self.control_menu = self.control_menu, None
+        self._hud = None
+        if menu is not None:
+            menu.destroy()
+
+    def _menu_focus_out(self, menu):
+        if self.control_menu is not menu:
+            return
+        focused = menu.focus_get()
+        if focused is None or focused.winfo_toplevel() is not menu:
+            self.dismiss_menu()
+
+    def show_menu(self, x, y):
+        from modules.mascot_hud import MascotHUD
+        if self.control_menu is not None:
+            self.dismiss_menu()
+            return
+        self.dismiss_bubble()
+        if self.panel is not None:
+            self.panel.withdraw()
+        self._hud = MascotHUD(self, x, y)
+        self.control_menu = self._hud.window
+
+    def navigate_hud(self, page):
+        from modules.selfctl import PAGES
+        top, sub, _ = PAGES[page]
+        self.dismiss_menu()
+        if self.panel is not None:
+            self.panel.withdraw()
+        threading.Thread(target=self.runtime._self_action,
+                         args=("nav", f"{top}|{sub}"), daemon=True).start()
+
+    def toggle_output(self):
+        self.runtime.bridge.set_flag("speak", not self.runtime.engine.flags.get("speak", True))
+
+    def hud_frame(self, frame):
+        if self._hud is not None:
+            self._hud.update_frame(frame)
+
+    def _quit(self):
+        threading.Thread(target=self.runtime._shutdown, kwargs={"reason": "maskot menüsü"},
+                         daemon=True).start()
 
     def _position(self, window, w, h):
         from modules.mascot_window import clamp_position, windows_monitors
@@ -271,13 +335,13 @@ class MascotDock:
 
     def _place_card(self):
         if self.view != "reply":
-            height = 342
+            height = 466
         elif self.last_reply:
             lines = sum(max(1, len(textwrap.wrap(row, width=47))) for row in self.last_reply.splitlines()[:14])
-            height = min(354, 214 + lines * 17)
+            height = min(500, 340 + lines * 18)
         else:
-            height = 143
-        self._position(self.panel, 396, height + (20 if self.attachment is not None else 0))
+            height = 260
+        self._position(self.panel, 464, height + (24 if self.attachment is not None else 0))
 
     def panel_visible(self):
         return self.panel is not None and bool(self.panel.winfo_viewable())
@@ -288,10 +352,10 @@ class MascotDock:
     def open(self, *, focus=False):
         from modules.mascot_window import set_no_activate
 
+        self.dismiss_menu()
         if self.panel is None:
             self._create()
         self.dismiss_bubble()
-        self.badge = ""
         self._place_card()
         if self.panel_visible() and not focus:
             return
@@ -303,13 +367,9 @@ class MascotDock:
 
     def show_bubble(self, text, *, seconds=None, view="reply"):
         """Show a short, non-activating caption over the hood."""
-        from PIL import ImageTk
-        from modules import mascot_bubble
-        from modules.mascot_window import set_no_activate, windows_monitors
-
         if self.mascot._hidden or self.panel_visible() or self.runtime._main_window_open():
             return
-        excerpt = textwrap.shorten(" ".join(str(text).split()), width=236, placeholder="…")
+        excerpt = textwrap.shorten(" ".join(str(text).split()), width=160, placeholder="…")
         if not excerpt:
             return
         self.bubble_view = view
@@ -321,34 +381,62 @@ class MascotDock:
         canvas = self.bubble_canvas
         canvas.delete("all")
         font = ("Segoe UI", 11, "bold" if view is None else "normal")
-        item = canvas.create_text(0, 0, text=excerpt, width=254, anchor="nw", fill=TEXT,
+        item = canvas.create_text(0, 0, text=excerpt, width=280, anchor="nw", fill=TEXT,
                                   justify="center", font=font, tags="message")
+        # Limit the desktop preview by measured height, not just character count.
+        # The complete reply remains in last_reply and the reply card.
         left, top, right, bottom = canvas.bbox(item)
+        while bottom - top > 100 and len(excerpt) > 20:
+            excerpt = textwrap.shorten(excerpt.rstrip("…"), width=max(12, len(excerpt) - 12),
+                                       placeholder="…")
+            canvas.itemconfigure(item, text=excerpt)
+            left, top, right, bottom = canvas.bbox(item)
         text_width, text_height = right - left, bottom - top
         body_width = max(122, text_width + 24)
         body_height = max(30, text_height + 14)
-        window = self.mascot.window
-        bounds = (window.winfo_x(), window.winfo_y(), *self.mascot.size)
-        x, y, trail, anchor = mascot_bubble.place(
-            bounds, body_width, body_height, windows_monitors(self.mascot.root))
-        art, inset = mascot_bubble.artwork(body_width, body_height, trail, anchor)
-        self.bubble_photo = ImageTk.PhotoImage(art, master=self.bubble)
-        bg = canvas.create_image(0, 0, image=self.bubble_photo, anchor="nw")
-        canvas.tag_lower(bg)
-        text_x = inset + (body_width - text_width) // 2
-        text_y = (body_height - text_height) // 2
-        for dx, dy in ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (0, 2)):
-            canvas.create_text(text_x + dx, text_y + dy, text=excerpt, width=254, anchor="nw",
-                               fill="#07121b", justify="center", font=font)
-        canvas.coords(item, text_x, text_y)
-        canvas.tag_raise(item)
-        w, h = art.size
-        self.bubble.geometry(f"{w}x{h}+{x}+{y}")
-        self.bubble.update_idletasks()
-        set_no_activate(self.bubble, True)
-        self.bubble.deiconify()
+        self._bubble_layout = (item, body_width, body_height, text_width, text_height)
+        self._bubble_bounds = None
+        self._follow_bubble()
         timeout = seconds if seconds is not None else min(12, max(5, len(excerpt) / 24))
         self.bubble_close = self.bubble.after(round(timeout * 1000), self._expire_bubble)
+
+    def _follow_bubble(self):
+        """Anchor to the mapped image, not the hidden root or stale requested geometry."""
+        if self._bubble_layout is None or self.mascot._hidden:
+            return
+        from PIL import ImageTk
+        from modules import mascot_bubble
+        from modules.mascot_window import set_no_activate, windows_monitors
+
+        window, label = self.mascot.window, self.mascot.label
+        if not window.winfo_viewable() or not label.winfo_viewable():
+            # The next normal UI tick will position a pending startup caption.
+            return
+        bounds = (label.winfo_rootx(), label.winfo_rooty(),
+                  label.winfo_width(), label.winfo_height())
+        if bounds[2] <= 1 or bounds[3] <= 1:
+            return
+        if bounds != self._bubble_bounds:
+            item, body_width, body_height, text_width, text_height = self._bubble_layout
+            x, y, trail, anchor = mascot_bubble.place(
+                bounds, body_width, body_height, windows_monitors(self.mascot.root))
+            art, inset = mascot_bubble.artwork(body_width, body_height, trail, anchor)
+            self.bubble_photo = ImageTk.PhotoImage(art, master=self.bubble)
+            canvas = self.bubble_canvas
+            canvas.delete("bubble_background")
+            bg = canvas.create_image(0, 0, image=self.bubble_photo, anchor="nw",
+                                     tags="bubble_background")
+            canvas.tag_lower(bg)
+            canvas.coords(item, inset + (body_width - text_width) // 2,
+                          (body_height - text_height) // 2)
+            canvas.tag_raise(item)
+            w, h = art.size
+            self.bubble.geometry(f"{w}x{h}+{x}+{y}")
+            self._bubble_bounds = bounds
+        if not self.bubble_visible():
+            self.bubble.update_idletasks()
+            set_no_activate(self.bubble, True)
+            self.bubble.deiconify()
 
     def open_reply(self):
         self.switch("reply")
@@ -365,9 +453,11 @@ class MascotDock:
 
     def _expire_bubble(self):
         self.bubble_close = None
+        self._bubble_layout = self._bubble_bounds = None
         self.bubble.withdraw()
 
     def dismiss_bubble(self):
+        self._bubble_layout = self._bubble_bounds = None
         if self.bubble is not None:
             if self.bubble_close is not None:
                 self.bubble.after_cancel(self.bubble_close)
@@ -387,13 +477,6 @@ class MascotDock:
         if self.panel is not None:
             self.panel.withdraw()
         self.runtime._show_main()
-
-    def open_badge(self):
-        if self.badge == "İşler":
-            self.show_jobs()
-        else:
-            self.switch("reply")
-        self.open(focus=True)
 
     def _focus_entry(self):
         from modules.mascot_window import set_no_activate
@@ -438,6 +521,21 @@ class MascotDock:
 
     def stop_turn(self):
         self._set_notice(self.runtime.bridge.stop_task()["msg"])
+
+    def toggle_talk(self):
+        """One click starts one utterance; the next finishes it without muting."""
+        if self._talk is not None and not self._talk[1].is_set():
+            self._talk[0].set()
+            return
+        self._talk = None
+        finish, done = threading.Event(), threading.Event()
+        try:
+            if self.runtime.bridge.listen_once(finish=finish, done=done):
+                self._talk = (finish, done)
+            else:
+                self.show_bubble("Mikrofon kapalı.", seconds=3, view=None)
+        except (ValueError, RuntimeError) as exc:
+            self.show_bubble(str(exc), seconds=5, view=None)
 
     def toggle_mic(self):
         state = self.runtime.bridge.set_flag("mic", not self.runtime.engine.flags.get("mic", True))
@@ -489,7 +587,7 @@ class MascotDock:
         threading.Thread(target=work, name="jarvis-mascot-" + tag, daemon=True).start()
 
     def send(self):
-        text, attachment = self.entry.get().strip(), self.attachment
+        text, attachment = self.entry.get("1.0", "end-1c").strip(), self.attachment
         if self.pending or (not text and attachment is None):
             return
         if self.view == "job" and self.selected_job and self.selected_job.get("state") == "question" and not attachment:
@@ -511,8 +609,8 @@ class MascotDock:
             return self.runtime.bridge.send(file_command(text, [path] if path else []), rid)
 
         def sent(accepted):
-            if self.entry.get().strip() == text:
-                self.entry.delete(0, "end")
+            if self.entry.get("1.0", "end-1c").strip() == text:
+                self.entry.delete("1.0", "end")
             if self.attachment == attachment:
                 self.clear_file()
             self.switch("reply")
@@ -575,7 +673,6 @@ class MascotDock:
                 if (was_active or new_job) and job.get("state") in TERMINAL | {"approval", "question"} and old != job.get("state"):
                     notice = JOB_STATUS.get(job["state"], "Ayrıntı hazır")
                     self._set_notice("İş · " + notice)
-                    self.badge = "İşler"
                     if self.mascot._state == "idle" and not self.bubble_visible():
                         self.show_bubble("İş · " + notice, seconds=5, view="jobs")
                     if job.get("state") == "done":
@@ -605,7 +702,7 @@ class MascotDock:
         def done(message):
             self._set_notice(message)
             if action == "answer":
-                self.entry.delete(0, "end")
+                self.entry.delete("1.0", "end")
             self._refresh_jobs()
 
         self._run("control", lambda: self.runtime.bridge.team_control(
@@ -657,7 +754,7 @@ class MascotDock:
             self.results.pack_forget()
             self._place_card()
             return
-        self.results.pack(fill="both", expand=True, before=self.composer, pady=(0, 9))
+        self.results.pack(fill="both", expand=True, pady=(0, 9))
         if self.view != "reply":
             self.back.pack(side="right")
         self._place_card()
@@ -724,7 +821,7 @@ class MascotDock:
         body = tk.Frame(self.results, bg=CARD)
         body.pack(fill="both", expand=True)
         box = tk.Text(body, height=7, width=44, wrap="word", bg=CARD, fg=TEXT, relief="flat",
-                      padx=8, pady=6, font=("Segoe UI", 10), cursor="arrow", takefocus=True,
+                      padx=12, pady=10, font=("Segoe UI", 11), cursor="arrow", takefocus=True,
                       highlightthickness=0)
         scroll = tk.Scrollbar(body, orient="vertical", command=box.yview)
 
@@ -755,19 +852,22 @@ class MascotDock:
         if owner != self.owner:
             self.owner = owner
             self.generation += 1
-            self.last_reply = self.active_rid = self.notice = self.badge = ""
+            self.last_reply = self.active_rid = self.notice = ""
+            if self._talk is not None:
+                self._talk[0].set()
+                self._talk = None
             self.jobs = []
             self.files = []
             self.file_inflight = False
             self.selected_job = self.job_fingerprints = None
             self.jobs_inflight = self.pending = False
             self.clear_file()
+            self.dismiss_menu()
             self.dismiss_bubble()
             if self.panel is not None:
-                self.entry.delete(0, "end")
+                self.entry.delete("1.0", "end")
                 self.switch("reply")
                 self.panel.withdraw()
-            self.mascot.set_badge("")
         if time.monotonic() >= self.next_jobs:
             self.next_jobs = time.monotonic() + (3 if self.view in {"job", "jobs"} and self.panel is not None and self.panel.winfo_viewable() else 10)
             self._refresh_jobs()
@@ -810,6 +910,10 @@ class MascotDock:
                 self._set_notice(error)
             elif callback:
                 callback(result)
+        if self._hud is not None:
+            self._hud.refresh_flags()
+        if self._bubble_layout is not None:
+            self._follow_bubble()
         if self.panel is not None:
             if not self.notice and self.status.cget("text") != self._status_text():
                 self.status.configure(text=self._status_text())

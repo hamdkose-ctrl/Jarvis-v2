@@ -494,14 +494,17 @@ class Bridge(WebStudy, WebMemory, WebPhone, WebFiles, WebChat, WebModels, WebInt
 
     # ------------------------------------------------------------ komut ve ses
 
-    def listen_once(self) -> bool:
+    def listen_once(self, *, finish=None, done=None) -> bool:
         local = bool(config.load_settings().get('local_stt_enabled', False))
         if local != bool(getattr(engine, '_manual_local_stt', False)):
             raise ValueError('Ses tanıma seçimi değişti. Önce Jarvis’i yeniden başlat.')
         if not engine.flags.get("mic", True):
             hub.publish("state", "idle")
             return False
-        engine.events.put(("listen",))
+        if finish is not None and done is not None:
+            engine.events.put(("listen", finish, done, engine.pc_profile().slug))
+        else:
+            engine.events.put(("listen",))
         return True
 
     def set_flag(self, name: str, value: bool) -> dict:
@@ -1483,6 +1486,11 @@ def _shutdown(close_windows: bool = True, reason: str = "kapatıldı") -> None:
     # yeniden başlatmada yeni süreç kilidi alınca eski süreç artık ileti üretmemeli.
     engine.stop_event.set()
     try:
+        from modules import mascot_live3d
+        mascot_live3d.stop()
+    except Exception:
+        _record_failure('web.py:live3d_stop')
+    try:
         import instance
         instance.release()
     except Exception:       # noqa: BLE001
@@ -1751,6 +1759,12 @@ def main() -> None:
     time.sleep(0.5)
     _start_tray()
     mascot_ready = '--no-window' not in sys.argv and _start_mascot()
+    if mascot_ready:
+        try:
+            from modules import mascot_live3d
+            mascot_live3d.start(sys.modules[__name__])
+        except Exception:
+            _record_failure('web.py:live3d_start')
     if not mascot_ready:
         open_window(url)
     from modules import startup_metrics

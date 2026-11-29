@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from modules import mascot_window
@@ -133,13 +134,33 @@ class MascotLogicTests(unittest.TestCase):
         self.assertNotEqual(old.getpixel((0, 0)), (100, 150, 200))
         self.assertEqual(mascot_window.key_flat(source, (1, 1)).getpixel((0, 0)), (100, 150, 200))
 
+    def test_key_flat_preserves_visible_pixels_matching_the_transparency_key(self):
+        from PIL import Image
+
+        key = mascot_window.KEY_RGB
+        escaped = mascot_window.KEY_ESCAPE_RGB
+        source = Image.new("RGBA", (6, 1))
+        source.putdata([
+            key + (255,), key + (128,), key + (127,), key + (0,),
+            (1, 2, 5, 255), (0, 0, 0, 255),
+        ])
+        flat = mascot_window.key_flat(source, source.size)
+        self.assertEqual(list(flat.getdata()),
+                         [escaped, escaped, key, key, (1, 2, 5), (0, 0, 0)])
+        # Resampling may generate new exact key matches, so escape after resize.
+        uniform = Image.new("RGBA", (2, 2), key + (255,))
+        self.assertEqual(mascot_window.key_flat(uniform, (9, 7)).getcolors(),
+                         [(63, escaped)])
+
     def test_key_flat_matches_every_pixel_of_a_real_frame(self):
         source = mascot_window.preload()["idle"][0]
         flat = mascot_window.key_flat(source, source.size)
         for y in range(source.height):
             for x in range(source.width):
                 red, green, blue, alpha = source.getpixel((x, y))
-                expected = mascot_window.KEY_RGB if alpha < 128 else (red, green, blue)
+                rgb = (red, green, blue)
+                expected = (mascot_window.KEY_RGB if alpha < 128 else
+                            mascot_window.KEY_ESCAPE_RGB if rgb == mascot_window.KEY_RGB else rgb)
                 self.assertEqual(flat.getpixel((x, y)), expected)
 
     def test_key_flat_resizes_uniform_colors_without_contamination(self):
@@ -165,7 +186,9 @@ class MascotLogicTests(unittest.TestCase):
                 fringe += 1
                 self.assertEqual(rgb, mascot_window.KEY_RGB)
             elif alpha >= 128:
-                self.assertEqual(rgb, rgba[:3])
+                expected = (mascot_window.KEY_ESCAPE_RGB if rgba[:3] == mascot_window.KEY_RGB
+                            else rgba[:3])
+                self.assertEqual(rgb, expected)
         self.assertGreater(fringe, 0)
 
     def test_monitor_normalization_drops_invalid_rectangles(self):
@@ -234,6 +257,7 @@ class MascotLogicTests(unittest.TestCase):
         window = mascot_window.MascotWindow(_Runtime(), fps=30)
         window._active_frames = mascot_window.FrameStream([frame, frame], size=(1, 1))
         window._active_clip = window._state = "greeting"
+        window._greeting_until = float("inf")
         window._frame_index = 1
         window.window = Mock()
         window.label = Mock()
@@ -242,9 +266,42 @@ class MascotLogicTests(unittest.TestCase):
             window._tick_frame()
             window.window.after.assert_called_once_with(83, window._tick_frame)
             window.label.configure.assert_called_once_with(image="second")
+            self.assertEqual(window._greeting_until, float("inf"))
+            self.assertEqual(mascot_window.greeting_state("idle", window._greeting_until, 7.0),
+                             "greeting")
+            self.assertEqual(mascot_window.greeting_state("listening", window._greeting_until, 7.0),
+                             "listening")
             window.window.after.reset_mock()
             window._tick_frame()
             window.window.after.assert_not_called()
+            self.assertEqual(window._greeting_until, 0)
+            self.assertEqual(mascot_window.greeting_state("idle", window._greeting_until, 7.0),
+                             "idle")
+
+    def test_long_greeting_is_not_cut_off_and_completes_after_last_frame(self):
+        from PIL import Image
+
+        frame = Image.new("RGBA", (1, 1))
+        frame.info["duration"] = 100
+        window = mascot_window.MascotWindow(_Runtime(), fps=30)
+        window._active_frames = mascot_window.FrameStream([frame] * 60, size=(1, 1))
+        window._active_clip = window._state = "greeting"
+        window._greeting_until = float("inf")
+        window._frame_index = 0
+        window.window = Mock()
+        window.label = Mock()
+        with patch.object(window, "_photo", return_value="frame"):
+            for index in range(60):
+                with patch.object(mascot_window.time, "monotonic", return_value=index / 10):
+                    window._tick_frame()
+                self.assertEqual(window._frame_index, index + 1)
+                self.assertEqual(mascot_window.greeting_state(
+                    "idle", window._greeting_until, index / 10), "greeting")
+            self.assertEqual(window.window.after.call_count, 60)
+            window._tick_frame()
+            self.assertEqual(window._greeting_until, 0)
+            self.assertEqual(window.window.after.call_count, 60)
+        window._release_clip()
 
     def test_persistent_speech_restarts_at_clip_end(self):
         from PIL import Image
@@ -313,6 +370,109 @@ class MascotLogicTests(unittest.TestCase):
                     self.assertEqual(window._active_clip, "speaking")
                 self.assertEqual(hybrid.call_count, 3)
         window._release_clip()
+
+    def test_healthy_alternative_is_preferred_when_primary_is_damaged(self):
+        from PIL import Image
+
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.label = Mock()
+        frame = Image.new("RGBA", (1, 1))
+        window._frames = {"speaking": [frame]}
+        window._extra_frames = {"speaking_alt": [frame]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                mascot_window, "ASSET_DIR", Path(folder)), patch.object(
+                window, "_photo", return_value=object()), patch(
+                "modules.mascot_face_runtime.HybridFrameStream",
+                side_effect=lambda *args, **kwargs: mascot_window.FrameStream(
+                    [frame], size=window.size)) as hybrid:
+            primary = Path(folder) / "konusma.jclip"
+            alternative = Path(folder) / "konusma2.jclip"
+            primary.touch()
+            alternative.touch()
+            window._failed_hybrid.add(primary)
+            for _ in range(3):
+                window._show_clip("speaking")
+                self.assertEqual(window._active_clip, "speaking_alt")
+                self.assertTrue(window._active_hybrid)
+                self.assertEqual(hybrid.call_args.args, (alternative,))
+            self.assertEqual(hybrid.call_count, 3)
+        window._release_clip()
+
+    def test_hybrid_motion_slots_follow_real_state_and_keep_reduced_motion(self):
+        from PIL import Image
+
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.label = Mock()
+        frame = Image.new("RGBA", (1, 1))
+        window._frames = {"idle": [frame], "working": [frame]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                mascot_window, "ASSET_DIR", Path(folder)), patch.object(
+                window, "_photo", return_value=object()), patch(
+                "modules.mascot_face_runtime.HybridFrameStream",
+                side_effect=lambda *args, **kwargs: mascot_window.FrameStream(
+                    [frame], size=window.size)) as hybrid:
+            for state, stem in (("working", "calisma"), ("listening", "dinleme"),
+                                ("thinking", "dusunme"), ("greeting", "selamlama")):
+                path = Path(folder) / (stem + ".jclip")
+                path.touch()
+                window._reduced_motion = state == "greeting"
+                window._show_clip(state)
+                self.assertEqual(hybrid.call_args.args, (path,))
+                self.assertEqual(hybrid.call_args.kwargs["state"], state)
+                self.assertEqual(hybrid.call_args.kwargs["first_only"], state == "greeting")
+        window._release_clip()
+
+    def test_bad_later_hybrid_frame_falls_back_and_is_not_reopened(self):
+        from PIL import Image
+
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.label = Mock()
+        window._state = "working"
+        frame = Image.new("RGBA", (1, 1))
+        window._frames = {"working": [frame, frame]}
+        # Use a real sequence subclass to fail only after successful first frame.
+        class Broken(mascot_window.FrameStream):
+            def __getitem__(self, index):
+                if index == 1:
+                    raise ValueError("damaged geometry map")
+                return super().__getitem__(index)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                mascot_window, "ASSET_DIR", Path(folder)), patch.object(
+                window, "_photo", return_value=object()), patch(
+                "modules.mascot_face_runtime.HybridFrameStream",
+                return_value=Broken([frame, frame], size=window.size)) as hybrid:
+            (Path(folder) / "calisma.jclip").touch()
+            window._show_clip("working")
+            self.assertTrue(window._active_hybrid)
+            window._tick_frame()
+            self.assertFalse(window._active_hybrid)
+            self.assertEqual(window._active_clip, "working")
+            self.assertIsNotNone(window._current_photo)
+            window.window.withdraw.assert_not_called()
+            window._show_clip("working")
+            hybrid.assert_called_once()
+        window._release_clip()
+
+    def test_single_click_toggles_talk_once_and_drag_does_not(self):
+        window = mascot_window.MascotWindow(_Runtime())
+        window.window = Mock()
+        window.window.winfo_x.return_value = 10
+        window.window.winfo_y.return_value = 20
+        window.dock = Mock()
+        click = SimpleNamespace(x_root=100, y_root=100)
+        window._press(click)
+        self.assertEqual(window._release(click), "break")
+        window._release(click)  # Toplevel bindtag must not toggle a second time.
+        window.dock.toggle_talk.assert_called_once_with()
+        window._press(click)
+        with patch.object(mascot_window, "windows_monitors", return_value=[(0, 0, 800, 600)]):
+            window._motion(SimpleNamespace(x_root=130, y_root=140))
+            window._release(SimpleNamespace(x_root=130, y_root=140))
+        window.dock.toggle_talk.assert_called_once_with()
 
     def test_click_through_wanted_requires_the_setting_and_idle(self):
         self.assertFalse(mascot_window.click_through_wanted(False, "idle"))

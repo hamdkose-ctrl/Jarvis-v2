@@ -14,11 +14,11 @@ import time
 from pathlib import Path
 
 BASE_SIZE = (160, 206)          # mantıksal pencere boyutu; kaynak kare daha büyük olabilir
-GREETING_SECS = 2.4             # açılışta bir kez selamlama; boştaysa
 MAX_SCALE = 3.0
 FPS = 30
 KEY_HEX = "#010203"             # saydam sayılacak renk
 KEY_RGB = (1, 2, 3)
+KEY_ESCAPE_RGB = (1, 2, 4)     # opak renk anahtarı çakışması: tek kanal +1
 KEY_ALPHA_THRESHOLD = 128       # Tk renk anahtarında %50 piksel kapsaması
 ASSET_DIR = Path(__file__).resolve().parent.parent / "webui" / "mascot"
 EXTRA_CLIPS = {"breathing": "nefes.webp", "looking": "bakis.webp",
@@ -46,6 +46,13 @@ def clip_name(state: str) -> str:
     return CLIPS.get(name, CLIPS["idle"])
 
 
+def _hybrid_asset(clip: str) -> Path:
+    """Same slot name as its existing WebP; never guess a different motion."""
+    name = EXTRA_CLIPS.get("breathing" if clip == "rest" else clip)
+    stem = Path(name).stem if name else clip_name(clip)
+    return ASSET_DIR / f"{stem}.jclip"
+
+
 def state_key(state: str) -> str:
     """preload() sözlüğünün anahtarı: bilinen durum adı, bilinmeyen boşta."""
     name = str(state or "idle").strip().lower()
@@ -68,7 +75,7 @@ def display_state(state, flags=None) -> str:
 
 
 def greeting_state(wanted: str, until: float, now: float) -> str:
-    """Açılışta kısa selamlama. Yalnız boştayken; süre dolunca istenen duruma döner."""
+    """Açılış selamı yalnız boştayken; oynatıcı bitince süreyi kapatır."""
     if wanted != "idle":
         return wanted
     if until and now < until:
@@ -170,9 +177,11 @@ def key_flat(image, size):
     Tk renk anahtarı kesirli alfayı gösteremez. Yeniden örnekleme sonrası
     %50'den az kapsanan pikseller saydam kalır; diğerleri kaynak RGB'sini
     korur. Lanczos'un düşük alfa saçakları tam opak bir kontura dönüşmez.
+    Görünür bir piksel KEY_RGB ile aynıysa Windows onu da saydam yapar.
+    Bu tam renk çakışmasını tek mavi kanal adımıyla önleriz.
     Gerçek kesirli alfa için ayrı Windows kompozisyon yolu gerekir.
     """
-    from PIL import Image
+    from PIL import Image, ImageChops
 
     width, height = max(1, int(size[0])), max(1, int(size[1]))
     source = image.convert("RGBA")
@@ -180,7 +189,13 @@ def key_flat(image, size):
         source = source.resize((width, height), Image.LANCZOS)
     mask = source.getchannel("A").point(lambda alpha: 255 if alpha >= KEY_ALPHA_THRESHOLD else 0)
     background = Image.new("RGB", (width, height), KEY_RGB)
-    return Image.composite(source.convert("RGB"), background, mask)
+    rgb = source.convert("RGB")
+    red, green, blue = ImageChops.difference(rgb, background).split()
+    distance = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    collisions = distance.point(lambda value: 255 if value == 0 else 0)
+    collisions = ImageChops.multiply(collisions, mask)
+    rgb.paste(KEY_ESCAPE_RGB, (0, 0, width, height), collisions)
+    return Image.composite(rgb, background, mask)
 
 
 def load_frames(path, *, size=None, first_only=False) -> list:
@@ -372,7 +387,6 @@ class MascotWindow:
         self.root = None
         self.window = None
         self.label = None
-        self.badge = None
         self.dock = None
         self.commands = queue.SimpleQueue()
         self.ready = None
@@ -381,6 +395,7 @@ class MascotWindow:
         self._frames: dict = {}
         self._extra_frames: dict = {}
         self._current_photo = None
+        self._current_frame = None
         self._current_delay = 33
         self._draw_started = 0.0
         self._state = "idle"
@@ -388,6 +403,8 @@ class MascotWindow:
         self._frame_index = 0
         self._frame_timer = None
         self._active_frames = None
+        self._active_hybrid = False
+        self._failed_hybrid = set()
         self._last_speech_clip = None
         self._drag = None
         self._moved = False
@@ -458,9 +475,6 @@ class MascotWindow:
         self.window.geometry(f"{self.size[0]}x{self.size[1]}+{pos[0]}+{pos[1]}")
         self.label = tk.Label(self.window, bd=0, bg=KEY_HEX, highlightthickness=0)
         self.label.pack()
-        self.badge = tk.Label(self.window, bg="#172634", fg="#8fe0e7", padx=8, pady=3,
-                              font=("Segoe UI", 9, "bold"))
-        self.badge.bind("<Button-1>", lambda _e: self.dock and self.dock.open_badge())
         set_no_activate(self.window, True)
         self._reduced_motion = reduce_motion()
         for slot, name in EXTRA_CLIPS.items():
@@ -477,8 +491,12 @@ class MascotWindow:
             widget.bind("<B1-Motion>", self._motion)
             widget.bind("<ButtonRelease-1>", self._release)
             widget.bind("<Button-3>", self._menu)
-        wanted = display_state(getattr(self.runtime.hub, "state", "idle"), {})
-        self._greeting_until = 0 if self._reduced_motion else time.monotonic() + GREETING_SECS
+        flags = dict(self.runtime.engine.flags)
+        wanted = display_state(getattr(self.runtime.hub, "state", "idle"), flags)
+        # The greeting is a one-shot clip, not a fixed 2.4-second timer.
+        # Let the last encoded frame finish; active user requests still preempt it.
+        self._greeting_until = (float("inf") if wanted == "idle" and not (
+            self._reduced_motion or self._hidden or flags.get("sleep")) else 0)
         self._state = greeting_state(wanted, self._greeting_until, time.monotonic())
         self._show_clip(self._state)
         if _STOP.is_set() or self._current_photo is None:
@@ -514,17 +532,25 @@ class MascotWindow:
         # master açıkça verilir: Tk kökü başka iş parçacığındaysa varsayılan kök yanlış yorumlayıcıya gider.
         return ImageTk.PhotoImage(key_flat(frame, self.size), master=self.window)
 
-    def _show_clip(self, state: str) -> None:
+    def _show_clip(self, state: str, *, fallback=False) -> None:
         self._cancel_frame()
-        if state == "speaking":
-            primary = ASSET_DIR / "konusma.jclip"
-            alternative = ASSET_DIR / "konusma2.jclip"
-            has_alt = (alternative.is_file() if primary.is_file()
-                       else bool(self._extra_frames.get("speaking_alt")))
-            if has_alt:
+        if state == "speaking" and not fallback:
+            primary = _hybrid_asset("speaking")
+            alternative = _hybrid_asset("speaking_alt")
+            primary_ready = primary.is_file() and primary not in self._failed_hybrid
+            alternative_ready = alternative.is_file() and alternative not in self._failed_hybrid
+            # Prefer a healthy live face over legacy art. Alternate only between
+            # two healthy hybrid clips, or between two legacy clips.
+            if primary_ready and alternative_ready:
                 state = "speaking_alt" if self._last_speech_clip == "speaking" else "speaking"
-                self._last_speech_clip = state
-        elif state == "idle" and self._idle_clip is None and self._extra_frames.get("rest"):
+            elif alternative_ready:
+                state = "speaking_alt"
+            elif primary_ready:
+                state = "speaking"
+            elif self._extra_frames.get("speaking_alt") and not alternative.is_file():
+                state = "speaking_alt" if self._last_speech_clip == "speaking" else "speaking"
+            self._last_speech_clip = state
+        elif state == "idle" and not fallback and self._idle_clip is None and self._extra_frames.get("rest"):
             state = "rest"
         clip = state if state in self._extra_frames or state == "speaking_alt" else state_key(state)
         self._active_clip = clip
@@ -532,17 +558,18 @@ class MascotWindow:
         self._release_clip()
         try:
             first_only = self._reduced_motion or clip == "rest"
-            if clip in ("speaking", "speaking_alt"):
-                name = "konusma2" if clip == "speaking_alt" else "konusma"
-                asset = ASSET_DIR / f"{name}.jclip"
-                if asset.is_file():
-                    try:
-                        from modules.mascot_face_runtime import HybridFrameStream
-                        self._active_frames = HybridFrameStream(asset, size=self.size, first_only=first_only)
-                        self._draw_frame(0)
-                    except Exception:  # noqa: BLE001 - keep existing fallback
-                        _record_failure("modules/mascot_window.py:hybrid_asset")
-                        self._release_clip()
+            asset = _hybrid_asset(clip)
+            if not fallback and asset.is_file() and asset not in self._failed_hybrid:
+                try:
+                    from modules.mascot_face_runtime import HybridFrameStream
+                    self._active_frames = HybridFrameStream(
+                        asset, size=self.size, first_only=first_only, state=clip)
+                    self._active_hybrid = True
+                    self._draw_frame(0)
+                except Exception:  # noqa: BLE001 - keep existing fallback
+                    _record_failure("modules/mascot_window.py:hybrid_asset")
+                    self._failed_hybrid.add(asset)
+                    self._release_clip()
             if self._active_frames is None:
                 self._active_frames = FrameStream(source, size=self.size, first_only=first_only)
                 if not len(self._active_frames):
@@ -550,9 +577,13 @@ class MascotWindow:
                 self._draw_frame(0)
         except Exception:  # noqa: BLE001
             _record_failure("modules/mascot_window.py:_show_clip")
+            if state == "greeting":
+                self._greeting_until = 0
             self._release_clip()
             self.window.withdraw()
             return
+        if clip == "greeting" and len(self._active_frames) <= 1:
+            self._greeting_until = 0
         if not self._hidden and not self.window.winfo_viewable():
             self.window.deiconify()
         if len(self._active_frames) > 1 and self._animate_clip():
@@ -562,7 +593,9 @@ class MascotWindow:
         if self._active_frames is not None:
             self._active_frames.close()
         self._active_frames = None
+        self._active_hybrid = False
         self._current_photo = None
+        self._current_frame = None
 
     def _draw_frame(self, index):
         self._draw_started = time.monotonic()
@@ -571,7 +604,13 @@ class MascotWindow:
         photo = self._photo(frame)
         self.label.configure(image=photo)
         self._current_photo = photo
+        self._current_frame = frame
         self._frame_index = index + 1
+        if self.dock is not None:
+            try:
+                self.dock.hud_frame(frame)
+            except Exception:  # UI mirror must never stop the real mascot player.
+                _record_failure("modules/mascot_window.py:hud_frame")
 
     def _tick_state(self) -> None:
         if self._closed or _STOP.is_set():
@@ -596,7 +635,7 @@ class MascotWindow:
             flags = dict(self.runtime.engine.flags)
             wanted = display_state(self.runtime.hub.state, flags)
             now = time.monotonic()
-            if wanted != "idle":
+            if wanted != "idle" or flags.get("sleep") or self._hidden:
                 self._greeting_until = 0
             state = greeting_state(wanted, self._greeting_until, now)
             if state != self._state:
@@ -620,19 +659,6 @@ class MascotWindow:
                     self._next_idle = now + random.uniform(25, 55)
             if self.dock:
                 self.dock.tick()
-            if self.dock and self.dock.bubble_visible():
-                self.set_badge("")
-            elif flags.get("sleep"):
-                self.set_badge("Uykuda")
-            elif state == "listening":
-                self.set_badge("Dinliyor")
-            elif state in {"thinking", "working"}:
-                self.set_badge("İşlem sürüyor")
-            elif state == "speaking":
-                self.set_badge("Konuşuyor")
-            else:
-                badge = self.dock.badge if self.dock else ""
-                self.set_badge(badge or ("Mikrofon kapalı" if not flags.get("mic", True) else ""))
         except Exception:  # noqa: BLE001 - a stale UI event must not stop the loop
             _record_failure("modules/mascot_window.py:tick")
         self.window.after(_STATE_POLL_MS, self._tick_state)
@@ -662,6 +688,9 @@ class MascotWindow:
             elif self._idle_clip is not None:
                 self._idle_clip = None
                 self._show_clip("idle")
+            elif self._state == "greeting":
+                # This callback runs after the last frame's encoded hold.
+                self._greeting_until = 0
             elif self._state == "speaking":
                 self._show_clip("speaking")
             elif self._state in {"listening", "thinking", "working"}:
@@ -669,8 +698,16 @@ class MascotWindow:
                 self._schedule_frame()
         except Exception:  # noqa: BLE001
             _record_failure("modules/mascot_window.py:_tick_frame")
-            self._release_clip()
-            self.window.withdraw()
+            if self._active_hybrid:
+                # A corrupt later frame must not hide the mascot or retry
+                # the same broken asset on every speech loop.
+                self._failed_hybrid.add(_hybrid_asset(self._active_clip))
+                self._show_clip(self._active_clip, fallback=True)
+            else:
+                if self._state == "greeting":
+                    self._greeting_until = 0
+                self._release_clip()
+                self.window.withdraw()
 
     def celebrate(self):
         if random.random() < .6:
@@ -703,45 +740,26 @@ class MascotWindow:
                                   self.size[0], self.size[1], windows_monitors(self.root))
             self.window.geometry(f"+{x}+{y}")
 
-    def _release(self, event) -> None:
-        if self._moved:
+    def _release(self, event):
+        if self._drag is None:
+            return "break"
+        moved = self._moved or abs(event.x_root - self._drag[0]) + abs(event.y_root - self._drag[1]) > 3
+        self._drag = None
+        if moved:
             pos = clamp_position(self.window.winfo_x(), self.window.winfo_y(),
                                  self.size[0], self.size[1], windows_monitors(self.root))
             self.window.geometry(f"+{pos[0]}+{pos[1]}")
             self._save(mascot_pos=list(pos))
-        self._drag = None
+        elif self.dock:
+            self.dock.dismiss_menu()
+            self.dock.toggle_talk()
+        # The label and its Toplevel share bindtags; never toggle twice.
+        return "break"
 
-    def _menu(self, event) -> None:
-        import tkinter as tk
-
-        menu = tk.Menu(self.window, tearoff=0)
+    def _menu(self, event):
         if self.dock:
-            menu.add_command(label="Yaz", command=lambda: self.dock.open(focus=True))
-            if self.dock.last_reply:
-                menu.add_command(label="Son yanıtı aç", command=self.dock.open_reply)
-            menu.add_command(label="Mikrofonu aç/kapat", command=self.dock.toggle_mic)
-            menu.add_command(label="Sesi kes", command=self.dock.stop_speech)
-            menu.add_command(label="Kısayolu değiştir", command=self.dock.change_shortcut)
-            menu.add_command(label="Komut Merkezi", command=self.dock.open_console)
-            menu.add_separator()
-        menu.add_command(label="Gizle", command=self.hide)
-        menu.add_command(label="Konum sıfırla", command=self.reset_position)
-        menu.add_separator()
-        menu.add_command(label="Jarvis’i kapat", command=lambda: threading.Thread(
-            target=self.runtime._shutdown, kwargs={"reason": "maskot menüsü"}, daemon=True).start())
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
-
-    def set_badge(self, text):
-        if self.badge is None or self.badge.cget("text") == text:
-            return
-        self.badge.configure(text=text)
-        if text:
-            self.badge.place(relx=.5, rely=1, y=-1, anchor="s")
-        else:
-            self.badge.place_forget()
+            self.dock.show_menu(event.x_root, event.y_root)
+        return "break"
 
     def reveal_card(self):
         self.commands.put("card")
@@ -779,6 +797,7 @@ class MascotWindow:
         if self.window is not None:
             self.window.withdraw()
         if self.dock:
+            self.dock.dismiss_menu()
             self.dock.dismiss_bubble()
             if self.dock.panel is not None:
                 self.dock.panel.withdraw()
