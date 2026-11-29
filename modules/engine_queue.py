@@ -93,6 +93,9 @@ def submit(runtime, text: str, source: str = "yazı", user: str | None = None, r
     text = text.strip()
     if not text:
         return False
+    # Aşağıdaki komut metinleri `_QUEUE_FREE_COMMANDS` ile aynı olmalı: liste
+    # "arayüz" tarafı, buradaki dallar "motor" tarafıdır. Ayrışmayı
+    # tests/test_kuyruksuz_komut_tek_kaynak.py yakalar (inceleme, 29 Kasım).
     command = runtime._tr_lower(text).strip(" .!")
     if command in ("sus", "yeter", "sesini kes", "konuşmayı kes"):
         # Voice-only interruption must not cancel Core work or an active request.
