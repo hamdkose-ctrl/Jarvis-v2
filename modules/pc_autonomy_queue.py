@@ -14,6 +14,7 @@ Kurallar:
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -227,6 +228,24 @@ def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
 
 _SEEN: set[str] = set()
 _LAST_SPOKEN: dict = {}
+
+
+_startup_basladi = False
+
+
+def startup_prepare_once() -> None:
+    """Açılışta **bir kez**, arka planda `startup_prepare()` (T66).
+
+    T54 kancası yalnız `gui.py` içindeydi; `python main.py` ve `web.py` girişlerinde
+    Outlook hiç açılmıyordu (salt-okuma incelemesi, 29 Kasım). Bayrak burada:
+    giriş dosyası küçük kalır (`main.py` ≤ 80 satır kuralı) ve kanca her girişten
+    aynı yerden geçer.
+    """
+    global _startup_basladi
+    if _startup_basladi:
+        return
+    _startup_basladi = True
+    threading.Thread(target=startup_prepare, name="is-maili-acilis", daemon=True).start()
 
 
 def startup_prepare() -> dict:
