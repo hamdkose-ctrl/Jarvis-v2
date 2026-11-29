@@ -29,6 +29,7 @@ class PencereKotayiYemez(unittest.TestCase):
         ayar = {"watch_enabled": True, "watch_quiet_start": 0, "watch_quiet_end": 1}
         pc_autonomy_queue._SEEN.clear()
         pc_autonomy_queue._LAST_SPOKEN.clear()
+        pc_autonomy_queue._BEKLEYEN.clear()
         with patch("config.load_settings", return_value=ayar), \
              patch.object(pc_autonomy_queue, "_inbox_and_calendar",
                           lambda: {"unread_mail": 67}), \

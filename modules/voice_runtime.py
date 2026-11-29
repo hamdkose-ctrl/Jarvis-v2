@@ -483,6 +483,10 @@ def announce_active(text: str, *, background: bool = True) -> bool:
     except ValueError:
         # No fallback to Edge or a different local identity.
         runtime.emit("system", "Seçilen ses kurulu değil; bildirim yalnız yazılı gösterildi.")
+        # Sözleşme "çağıran ne olduğunu bilsin": ses çıkmadıysa False. True dönmek
+        # uyanıklık bildirimini "söylendi" saydırıp kalıcı yutulmasına yol açıyordu
+        # (T70 inceleme turu 1).
+        return False
     return True
 
 
