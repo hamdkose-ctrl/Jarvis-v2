@@ -230,11 +230,39 @@ def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
             _LAST_SPOKEN = {"text": str(item["text"])[:160],
                             "at": time.time() if now is None else float(now)}
     awareness_watch.mark_seen(items, _SEEN)
+    if items:
+        # Boş tikte disk yazımı yok: `mark_seen` zaten değişiklik üretmiyor.
+        _hatirla()
     return items
 
 
 _SEEN: set[str] = set()
 _LAST_SPOKEN: dict = {}
+# Açılışta diskten okunduysa bildirimler kalıcıdır: aynı mail her açılışta
+# yeniden duyurulmaz. Bayrak kapalıyken (testler, gömülü kullanım) hiçbir
+# dosyaya yazılmaz.
+_AWARENESS_KALICI = False
+
+
+def restore_awareness() -> bool:
+    """Görülen olayları ve son bildirimi diskten yükle (açılışta bir kez)."""
+    global _AWARENESS_KALICI
+    from modules import awareness_state
+    veri = awareness_state.load()
+    _SEEN.update(veri['seen'])
+    son = veri.get('last') or {}
+    if son.get('at'):
+        _LAST_SPOKEN.update(son)
+    _AWARENESS_KALICI = True
+    return bool(veri['seen'] or son.get('at'))
+
+
+def _hatirla() -> None:
+    """Kalıcı kipte görülenleri/son bildirimi diske yaz."""
+    if not _AWARENESS_KALICI:
+        return
+    from modules import awareness_state
+    awareness_state.save(sorted(_SEEN), _LAST_SPOKEN)
 
 
 _startup_basladi = False
