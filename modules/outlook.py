@@ -47,7 +47,13 @@ def _launch() -> None:
     time.sleep(4)                         # profil ve gelen kutusu yüklensin
 
 
-def _inbox():
+def _inbox(*, create: bool = True):
+    """Gelen kutusu COM nesnesi. `create=False` ise **asla** yeni Outlook başlatılmaz.
+
+    Neden (salt-okuma incelemesi, 29 Kasım): `GetActiveObject` düşünce `CreateObject`
+    yedek yoldu ve Outlook kapalıyken uygulamayı sessizce açıyordu. Uyanıklık tikinde
+    (2 dk) "yalnız okur" sözü tutmuyordu; okuma yolu artık yalnız açık örneğe bağlanır.
+    """
     import comtypes
     import comtypes.client
     try:
@@ -57,6 +63,8 @@ def _inbox():
     try:
         app = comtypes.client.GetActiveObject("Outlook.Application", dynamic=True)
     except OSError:
+        if not create:
+            raise
         app = comtypes.client.CreateObject("Outlook.Application", dynamic=True)
     return app.GetNamespace("MAPI").GetDefaultFolder(6)      # 6 = Gelen Kutusu
 
@@ -193,7 +201,8 @@ def unread_summary() -> dict:
     if not sys.platform.startswith("win") or not installed() or not running():
         return {}
     try:
-        inbox = _inbox()
+        # Yalnız **açık** Outlook örneğine bağlan: tik yolunda uygulama başlatılmaz.
+        inbox = _inbox(create=False)
         items = inbox.Items.Restrict("[UnRead] = True")
         if not items.Count:
             return {}
