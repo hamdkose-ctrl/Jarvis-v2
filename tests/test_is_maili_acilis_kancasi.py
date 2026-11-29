@@ -1,7 +1,8 @@
-"""Açılış iş maili kancası yalnız GUI'de kalmasın: motor bağlamı kurulunca bir kez tetiklenir."""
+"""Açılış iş maili kancası yalnız GUI'de kalmasın; **giriş noktası** tetikler, bağlam değil."""
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import main
@@ -37,17 +38,27 @@ class AcilisKancasi(unittest.TestCase):
             time.sleep(0.2)
         self.assertEqual(len(sayac), 1)
 
-    def test_motor_baglami_hazirligi_tetikler(self):
+    def test_giris_noktasi_hazirligi_tetikler(self):
+        olay = threading.Event()
+        sahte_motor = SimpleNamespace(main=lambda ui=None: 'calisti')
+        with mock.patch.object(main, '_context', lambda: sahte_motor), \
+             mock.patch.object(paq, 'startup_prepare', side_effect=lambda: olay.set()):
+            self.assertEqual(main.main(), 'calisti')
+            self.assertTrue(olay.wait(5), 'main() hazırlığı tetiklemedi')
+
+    def test_baglam_kurmak_uygulama_baslatmaz(self):
+        # Testler motor bağlamını kuruyor: kanca buradan tetiklenirse CI'da
+        # gerçek Outlook açılır. Kanca giriş noktasında, bağlamda değil.
         class SahteMotor:
             pass
 
-        olay = threading.Event()
         with mock.patch('modules.engine_runtime.EngineContext', SahteMotor), \
              mock.patch('modules.engine_background._scheduled_brief', lambda *a, **k: None), \
              mock.patch('modules.task_queue.set_daily_notify', lambda f: None), \
-             mock.patch.object(paq, 'startup_prepare', side_effect=lambda: olay.set()):
+             mock.patch.object(paq, 'startup_prepare') as hazirlik:
             main._context()
-            self.assertTrue(olay.wait(5), 'bağlam kurulunca hazırlık çağrılmadı')
+            time.sleep(0.3)
+        self.assertFalse(hazirlik.called)
 
 
 if __name__ == '__main__':

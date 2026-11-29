@@ -23,12 +23,12 @@ def _context():
             runtime._morning_brief = lambda: engine_background._scheduled_brief(runtime, startup_delay=True)
             task_queue.set_daily_notify(lambda: engine_background._scheduled_brief(runtime))
             _context_instance = runtime
-            from modules import pc_autonomy_queue
-            pc_autonomy_queue.startup_prepare_once()   # açılış iş maili (T54/T66)
         return _context_instance
 
 
 def main(ui=None):
+    from modules import pc_autonomy_queue
+    pc_autonomy_queue.startup_prepare_once()   # açılış iş maili (T54/T66): yalnız gerçek giriş
     return _context().main(ui)
 
 
