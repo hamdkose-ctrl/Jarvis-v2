@@ -388,7 +388,12 @@ def unread_head() -> str | None:
     yeni mail hiç bildirilmiyordu. Kimlik değişimi bunu yakalar.
     """
     svc = _service("gmail", "v1")
-    veri = svc.users().messages().list(userId="me", q="is:unread", maxResults=1).execute()
+    # Kapsam **INBOX** olmalı: sayaç (`unread_count`) INBOX etiketinin
+    # `messagesUnread` değerini okuyor. Çıplak `is:unread` arşiv/etiketli postaları da
+    # saydığı için "68 okunmamış" derken saymadığı bir maili adıyla duyurabiliyordu
+    # (inceleme, 29 Kasım).
+    veri = svc.users().messages().list(
+        userId="me", q="is:unread in:inbox", maxResults=1).execute()
     mesajlar = veri.get("messages") or []
     return str(mesajlar[0]["id"]) if mesajlar else None
 
