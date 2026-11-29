@@ -64,6 +64,30 @@ class CaptureAndRecognizeAreSeparateSteps(unittest.TestCase):
         self.assertTrue(raw)
         recognize.assert_not_called()
 
+    def test_manual_finish_preserves_captured_pcm_and_closes_stream(self):
+        opened, closed = [], []
+        finish = threading.Event()
+
+        class ClickStream(_FakeStream):
+            def read(self, n):
+                result = super().read(n)
+                if result[0] == self.LOUD:
+                    finish.set()
+                return result
+
+        with patch.object(voice, "_input_device", return_value=None), patch.object(
+                voice.sd, "RawInputStream", lambda **kw: ClickStream(opened, closed)):
+            raw = voice.capture(finish=finish)
+        self.assertIn(_FakeStream.LOUD, raw)
+        self.assertEqual(closed, [True])
+
+    def test_manual_finish_before_capture_does_not_open_device(self):
+        finish = threading.Event()
+        finish.set()
+        with patch.object(voice.sd, "RawInputStream") as stream:
+            self.assertIsNone(voice.capture(finish=finish))
+            stream.assert_not_called()
+
     def test_listen_is_capture_then_recognize_of_exactly_that_recording(self):
         opened, closed = [], []
         with self._recording(opened, closed), patch.object(voice, "recognize"):

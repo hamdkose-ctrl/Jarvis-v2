@@ -53,6 +53,61 @@ class MascotDockTests(unittest.TestCase):
             bridge=Mock(),
         )
 
+    def test_talk_click_finishes_recording_without_changing_master_mic(self):
+        dock = mascot_dock.MascotDock(mascot_window.MascotWindow(self.runtime))
+        self.runtime.bridge.listen_once.return_value = True
+        try:
+            dock.toggle_talk()
+            first = self.runtime.bridge.listen_once.call_args.kwargs
+            self.assertFalse(first["finish"].is_set())
+            dock.toggle_talk()
+            self.assertTrue(first["finish"].is_set())
+            self.runtime.bridge.listen_once.assert_called_once()
+            self.runtime.bridge.set_flag.assert_not_called()
+            first["done"].set()
+            dock.toggle_talk()
+            self.assertEqual(self.runtime.bridge.listen_once.call_count, 2)
+            second = self.runtime.bridge.listen_once.call_args.kwargs
+            self.assertIsNot(first["finish"], second["finish"])
+            self.assertFalse(second["finish"].is_set())
+        finally:
+            dock.close()
+
+    def test_holographic_menu_order_and_real_routes(self):
+        from modules import mascot_hud, selfctl
+        self.assertEqual([item[0] for item in mascot_hud.ITEMS],
+                         ["sound", "files", "study", "chat", "mic", "phone", "team", "settings"])
+        self.assertEqual(len(mascot_hud.ITEMS), 8)
+        for page in mascot_hud.PAGES.values():
+            self.assertIn(page, selfctl.PAGES)
+        dock = mascot_dock.MascotDock(mascot_window.MascotWindow(self.runtime))
+        self.runtime._self_action = Mock()
+        try:
+            with patch.object(mascot_dock.threading, "Thread") as thread:
+                dock.navigate_hud("phone")
+                self.assertEqual(thread.call_args.kwargs["args"], ("nav", "tools|telefon"))
+                thread.return_value.start.assert_called_once_with()
+            dock.toggle_output()
+            self.runtime.bridge.set_flag.assert_called_once_with("speak", False)
+            menu = Mock()
+            dock.control_menu = menu
+            dock.dismiss_menu()
+            dock.dismiss_menu()
+            menu.destroy.assert_called_once_with()
+        finally:
+            dock.close()
+
+    def test_holographic_menu_fits_small_and_secondary_monitors(self):
+        from modules.mascot_hud import fit
+        for screen in ((0, 0, 800, 600), (-1280, 0, 0, 720)):
+            x, y = screen[0] + 20, screen[1] + 20
+            w, h, left, top = fit([screen], x, y)
+            self.assertLessEqual(left + w, screen[2])
+            self.assertLessEqual(top + h, screen[3])
+            self.assertGreaterEqual(left, screen[0])
+            self.assertGreaterEqual(top, screen[1])
+            self.assertAlmostEqual(w / h, 4 / 3, places=2)
+
     def test_desktop_subscription_is_not_browser_presence(self):
         hub = self.runtime.hub
         with patch.object(web.engine, "pc_profile", return_value=self.profile):
@@ -113,9 +168,51 @@ class MascotDockTests(unittest.TestCase):
         image, inset = mascot_bubble.artwork(260, 90, trail, anchor)
         self.assertEqual((image.size, inset), ((285, 90), 25))
         self.assertEqual(image.getpixel((0, 0)), mascot_window.KEY_RGB)
-        self.assertEqual(image.getpixel((130, 45)), mascot_window.KEY_RGB)
+        self.assertEqual(image.getpixel((130, 45)), (12, 21, 33))
         trail_area = image.crop((0, 0, inset, 90))
         self.assertGreater(len(trail_area.getcolors(inset * 90)), 1)
+
+    def test_caption_waits_for_mapped_image_and_follows_actual_screen_position(self):
+        mascot = mascot_window.MascotWindow(self.runtime)
+        mascot.root = Mock()
+        mascot.window = Mock()
+        mascot.label = Mock()
+        mascot.window.winfo_x.return_value = 10
+        mascot.window.winfo_y.return_value = 0
+        mascot.window.winfo_viewable.return_value = False
+        mascot.label.winfo_viewable.return_value = True
+        mascot.label.winfo_rootx.return_value = 900
+        mascot.label.winfo_rooty.return_value = 600
+        mascot.label.winfo_width.return_value = 160
+        mascot.label.winfo_height.return_value = 206
+        dock = mascot_dock.MascotDock(mascot)
+        dock.bubble = Mock()
+        dock.bubble_canvas = Mock()
+        dock.bubble.winfo_viewable.return_value = True
+        dock._bubble_layout = (1, 260, 90, 236, 76)
+        monitors = [(0, 0, 1600, 900)]
+        try:
+            with patch.object(mascot_window, "windows_monitors", return_value=monitors), patch(
+                    "PIL.ImageTk.PhotoImage", return_value=object()) as photo:
+                dock._follow_bubble()
+                dock.bubble.geometry.assert_not_called()
+                mascot.window.winfo_viewable.return_value = True
+                dock._follow_bubble()
+                x, y, _, _ = mascot_bubble.place((900, 600, 160, 206), 260, 90, monitors)
+                dock.bubble.geometry.assert_called_once_with(f"260x115+{x}+{y}")
+                dock._follow_bubble()
+                self.assertEqual(photo.call_count, 1)
+                mascot.label.winfo_rooty.return_value = 400
+                dock._follow_bubble()
+                x, y, _, _ = mascot_bubble.place((900, 400, 160, 206), 260, 90, monitors)
+                dock.bubble.geometry.assert_called_with(f"260x115+{x}+{y}")
+                self.assertEqual(photo.call_count, 2)
+                self.assertEqual(dock.bubble.geometry.call_count, 2)
+                dock.dismiss_bubble()
+                dock._follow_bubble()
+                self.assertEqual(dock.bubble.geometry.call_count, 2)
+        finally:
+            dock.close()
 
     def test_caption_dispatch_preserves_owner_and_state(self):
         dock = mascot_dock.MascotDock(mascot_window.MascotWindow(self.runtime))
@@ -179,7 +276,8 @@ class MascotDockTests(unittest.TestCase):
                 self.assertEqual(dock.active_rid, "")
                 dock.open_console()
                 self.runtime._show_main.assert_called_once()
-                self.runtime.bridge.listen_once.assert_not_called()
+                self.runtime.bridge.listen_once.assert_called_once()
+                self.runtime.bridge.set_flag.assert_not_called()
                 observations.put(None)
             except BaseException as exc:
                 observations.put(exc)
@@ -217,7 +315,23 @@ class MascotDockTests(unittest.TestCase):
         def observe():
             dock = mascot.dock
             dock.next_jobs = float("inf")
-            after_visibility(mascot.window, True, mascot_visible, "main mascot")
+            after_visibility(mascot.window, True, menu_open, "main mascot")
+
+        def menu_open():
+            dock = mascot.dock
+            mascot._menu(SimpleNamespace(x_root=mascot.label.winfo_rootx(),
+                                          y_root=mascot.label.winfo_rooty()))
+            self.assertIsNotNone(dock.control_menu)
+            after_visibility(dock.control_menu, True, menu_visible, "visual control menu")
+
+        def menu_visible():
+            dock = mascot.dock
+            self.assertGreaterEqual(dock.control_menu.winfo_width(), 300)
+            self.assertEqual(len(dock._hud.controls), 8)
+            self.assertIsNotNone(dock._hud.photo)
+            dock.dismiss_menu()
+            self.assertIsNone(dock.control_menu)
+            mascot_visible()
 
         def mascot_visible():
             dock = mascot.dock
@@ -230,6 +344,9 @@ class MascotDockTests(unittest.TestCase):
             contents = [dock.bubble_canvas.itemcget(item, "text")
                         for item in dock.bubble_canvas.find_withtag("message")]
             self.assertEqual(contents, ["Merhaba, hoş geldin."])
+            self.assertEqual(dock._bubble_bounds[:2],
+                             (mascot.label.winfo_rootx(), mascot.label.winfo_rooty()))
+            self.assertIsNotNone(dock.bubble_photo)
             dock.open_bubble()
             after_visibility(dock.bubble, False, welcome_hidden, "dismissed welcome")
 
@@ -238,7 +355,15 @@ class MascotDockTests(unittest.TestCase):
             mascot.label.event_generate("<ButtonPress-1>", x=70, y=60)
             mascot.label.event_generate("<ButtonRelease-1>", x=70, y=60)
             self.assertIsNone(dock.panel)
-            self.runtime.bridge.listen_once.assert_not_called()
+            self.runtime.bridge.listen_once.assert_called_once()
+            request = self.runtime.bridge.listen_once.call_args.kwargs
+            self.assertFalse(request["finish"].is_set())
+            mascot.label.event_generate("<ButtonPress-1>", x=70, y=60)
+            mascot.label.event_generate("<ButtonRelease-1>", x=70, y=60)
+            self.assertTrue(request["finish"].is_set())
+            self.runtime.bridge.listen_once.assert_called_once()
+            self.runtime.bridge.set_flag.assert_not_called()
+            request["done"].set()
             with patch.object(dock, "show_bubble", wraps=dock.show_bubble) as show:
                 dock._event({"user": "hamdi", "k": "state", "t": "listening"})
                 show.assert_called_once_with("Dinliyorum…", seconds=5, view=None)
@@ -257,7 +382,7 @@ class MascotDockTests(unittest.TestCase):
         def reply_visible():
             dock = mascot.dock
             self.assertIsNone(dock.panel)
-            self.assertEqual(dock.badge, "")
+            self.assertFalse(hasattr(mascot, "badge"))
             self.assertEqual([dock.bubble_canvas.itemcget(item, "text")
                               for item in dock.bubble_canvas.find_withtag("message")],
                              ["Sesli yanıt"])
@@ -270,7 +395,8 @@ class MascotDockTests(unittest.TestCase):
 
         def compose_visible():
             dock = mascot.dock
-            dock.entry.insert(0, "Bugün ne var?")
+            self.assertEqual(dock.entry.winfo_class(), "Text")
+            dock.entry.insert("1.0", "Bugün ne var?")
             self.runtime.bridge.send.return_value = True
             dock.send()
             root.after(180, verify_send)

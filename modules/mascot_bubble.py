@@ -30,7 +30,7 @@ def place(bounds, body_width, body_height, monitors):
 
 
 def artwork(body_width, body_height, trail, anchor):
-    """Draw a small aqua reflection beneath the type, with no enclosing shape."""
+    """Draw a compact readable caption and a light trail toward the hood."""
     scale = 3
     pad = 25
     offset = pad if trail == "left" else 0
@@ -38,6 +38,11 @@ def artwork(body_width, body_height, trail, anchor):
     height = body_height + (pad if trail == "down" else 0)
     layer = Image.new("RGBA", (width * scale, height * scale))
     pencil = ImageDraw.Draw(layer)
+    # Opaque inner surface keeps text legible over bright desktop backgrounds.
+    # Only the rounded exterior remains color-key transparent.
+    pencil.rounded_rectangle(
+        (offset * scale, 0, (offset + body_width) * scale - 1, body_height * scale - 1),
+        radius=12 * scale, fill="#0c1521", outline="#304759", width=scale)
 
     if trail == "down":
         origin = (anchor, body_height)
