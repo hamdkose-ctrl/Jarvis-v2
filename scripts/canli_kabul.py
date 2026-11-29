@@ -37,7 +37,10 @@ def kontrol_gmail() -> dict:
 def kontrol_drive() -> dict:
     try:
         from modules import drive_readonly
-        drive, _docs = drive_readonly.services()
+        # services() üç istemci döndürür (drive, docs, sheets). İki değere açmak
+        # ValueError atıyordu: Drive jetonu geçerliyken bile satır "fail" yazıyordu
+        # (salt-okuma incelemesi, 29 Kasım).
+        drive = drive_readonly.services()[0]
         dosyalar = drive_readonly.list_files(drive, limit=3)
         return _sonuc("Drive", "pass", f"{len(dosyalar)} dosya okundu")
     except PermissionError as e:
@@ -48,14 +51,22 @@ def kontrol_drive() -> dict:
 
 
 def kontrol_owa() -> dict:
+    """Klasik Outlook (COM) gelen kutusu; OWA değil — adı da bunu söyler.
+
+    Outlook kurulu değilse `unread_mail` istisna atmaz, açıklama metni döner;
+    eski hâli bu metni "pass" sayıyordu (yalan kabul). Artık önce kurulum
+    kontrol edilir, yoksa "skip".
+    """
     try:
         from modules import outlook
+        if not outlook.installed():
+            return _sonuc("Outlook (masaüstü)", "skip", "Outlook kurulu değil")
         metin = outlook.unread_mail(limit=1)
         if not isinstance(metin, str) or not metin.strip():
-            return _sonuc("Outlook (OWA)", "fail", "boş cevap")
-        return _sonuc("Outlook (OWA)", "pass", metin.strip().splitlines()[0][:60])
+            return _sonuc("Outlook (masaüstü)", "fail", "boş cevap")
+        return _sonuc("Outlook (masaüstü)", "pass", metin.strip().splitlines()[0][:60])
     except Exception as e:       # noqa: BLE001
-        return _sonuc("Outlook (OWA)", "fail", f"{type(e).__name__}: {e}")
+        return _sonuc("Outlook (masaüstü)", "fail", f"{type(e).__name__}: {e}")
 
 
 def kontrol_cdp(port: int = 9222) -> dict:
