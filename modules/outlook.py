@@ -202,10 +202,9 @@ def unread_summary() -> dict:
         # Kimlik (EntryID) pazarlıksız: gönderen+konu aynı olan ikinci mail
         # ("RE: Toplantı", günlük otomatik rapor) bu alan olmadan hiç duyurulmuyordu
         # — Gmail'de T47 ile çözülen kusurun aynısı (salt-okuma incelemesi, 29 Kasım).
-        try:
-            kimlik = str(it.EntryID or "")
-        except Exception:
-            kimlik = ""
+        # Geniş `except` yok (mimari kural): alan yoksa getattr varsayılanı döner;
+        # COM hatası dıştaki `except`'e düşer ve tek yerden kaydedilir.
+        kimlik = str(getattr(it, "EntryID", "") or "")
         return {"count": int(items.Count),
                 "id": kimlik,
                 "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
