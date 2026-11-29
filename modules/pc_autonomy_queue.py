@@ -333,6 +333,10 @@ def _announce(text: str) -> bool:
         return False
     try:
         from modules import voice_runtime
+        # Ses kapalıyken `announce_active` "ele alındı" diye True döner; "konuşuldu"
+        # sanıp `_LAST_SPOKEN`'a yazmamak için önce gerçekten konuşulabilir mi diye sor.
+        if not voice_runtime.speaking_allowed():
+            return False
         return bool(voice_runtime.announce_active(text, background=True))
     except Exception:
         _record_failure("modules/pc_autonomy_queue.py:_announce")
