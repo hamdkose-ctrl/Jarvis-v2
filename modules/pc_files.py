@@ -10,10 +10,11 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from config import DATA_DIR
 from modules import pc_hands
 from modules.diagnostics import record_failure as _record_failure
 
-SANDBOX = Path.home() / ".jarvis" / "sandbox"
+SANDBOX = DATA_DIR / "sandbox"
 ASK = "“{name}” adıyla kaydetmemi istiyorsun. Dosya diske yazılacak; onaylıyor musun?"
 DONE = "Kaydettim: {name} ({size} bayt)."
 FAILED = "Kaydedemedim: {reason}"
