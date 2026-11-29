@@ -6,6 +6,7 @@ Microsoft hesabı ya da uygulama kaydı gerekmez: Windows'un COM arayüzü kulla
 from modules.diagnostics import record_failure as _record_failure
 import re
 import sys
+import threading
 import time
 
 _MAIL = r"(?:g?mail|e-?posta|eposta|ileti)['’]?\w*"
@@ -47,7 +48,13 @@ def _launch() -> None:
     time.sleep(4)                         # profil ve gelen kutusu yüklensin
 
 
-def _inbox():
+def _inbox(*, create: bool = True):
+    """Gelen kutusu COM nesnesi. `create=False` ise **asla** yeni Outlook başlatılmaz.
+
+    Neden (salt-okuma incelemesi, 29 Kasım): `GetActiveObject` düşünce `CreateObject`
+    yedek yoldu ve Outlook kapalıyken uygulamayı sessizce açıyordu. Uyanıklık tikinde
+    (2 dk) "yalnız okur" sözü tutmuyordu; okuma yolu artık yalnız açık örneğe bağlanır.
+    """
     import comtypes
     import comtypes.client
     try:
@@ -57,6 +64,8 @@ def _inbox():
     try:
         app = comtypes.client.GetActiveObject("Outlook.Application", dynamic=True)
     except OSError:
+        if not create:
+            raise
         app = comtypes.client.CreateObject("Outlook.Application", dynamic=True)
     return app.GetNamespace("MAPI").GetDefaultFolder(6)      # 6 = Gelen Kutusu
 
@@ -183,6 +192,94 @@ def ensure_open() -> bool:
     return running()
 
 
+# COM'da zaman aşımı parametresi yok; okuma bu bütçeyi aşarsa tik boş döner.
+_OKUMA_ZAMAN_ASIMI = 8.0
+# Tek uçuş: takılı bir okuma varken ikincisi başlatılmaz. Nesil sayacı, bütçenin
+# üç katını aşmış (bayat) bir okumayı düşürüp yenisine izin verir. Bu bilerek
+# sınırlıdır: her bayatlama takılı bir COM işçisini bırakır, bu yüzden süreç
+# başına en fazla `_AZAMI_NESIL` okuma uçar; sonrasında okuma, işçilerden biri
+# dönene kadar kapalı kalır (sınırsız iş parçacığı/proxy birikiminden iyi).
+_DURUM_KILIDI = threading.Lock()
+_UCUS = {"suruyor": False, "basladi": 0.0, "nesil": 0}
+_AZAMI_NESIL = 3
+
+
+def _zaman_asimli(fn, seconds: float | None = None):
+    """`fn()` sonucunu sınırlı süre bekle; süre aşılırsa `TimeoutError`.
+
+    İş parçacığı daemon: takılı kalan COM çağrısı süreç çıkışını engellemez.
+    Aynı anda tek okuma uçar; okuma bayatlarsa (bütçenin üç katı) yeni okuma
+    başlar ve eskisinin sonucu artık yazılmaz.
+    """
+    butce = _OKUMA_ZAMAN_ASIMI if seconds is None else seconds
+    mesgul = False
+    with _DURUM_KILIDI:
+        simdi = time.monotonic()
+        if _UCUS["suruyor"]:
+            if (simdi - _UCUS["basladi"] < 3.0 * butce
+                    or _UCUS["nesil"] + 1 >= _AZAMI_NESIL):
+                mesgul = True
+            else:
+                _UCUS["nesil"] += 1      # bayat: eskisi artık sonuç yazmaz
+        if not mesgul:
+            _UCUS["suruyor"] = True
+            _UCUS["basladi"] = simdi
+            nesil = _UCUS["nesil"]
+
+    if mesgul:
+        # Tanı, durum kilidi dışında yazılır: dosya yazımı kilidi tutarken canlı
+        # işçinin uyandırmasını geciktirip sahte zaman aşımı üretiyordu.
+        hata = TimeoutError("Önceki Outlook okuması hâlâ sürüyor")
+        try:
+            raise hata
+        except TimeoutError:
+            _record_failure("modules/outlook.py:_zaman_asimli:busy")
+        raise hata
+
+    kutu: dict = {}
+    bitti = threading.Event()
+
+    def _calistir():
+        try:
+            kutu["sonuc"] = fn()
+        except Exception:
+            _record_failure("modules/outlook.py:_zaman_asimli:worker")
+            kutu["hata"] = sys.exc_info()[1]
+        finally:
+            with _DURUM_KILIDI:
+                if _UCUS["nesil"] == nesil:
+                    _UCUS["suruyor"] = False     # önce boşalt, sonra uyandır
+            bitti.set()
+
+    try:
+        threading.Thread(target=_calistir, name="outlook-okuma", daemon=True).start()
+    except BaseException:
+        # İş parçacığı hiç başlamadıysa bekleme durumu asılı kalmasın.
+        with _DURUM_KILIDI:
+            if _UCUS["nesil"] == nesil:
+                _UCUS["suruyor"] = False
+        raise
+    if not bitti.wait(butce):
+        hata = TimeoutError("Outlook yanıt vermedi")
+        try:
+            raise hata
+        except TimeoutError:
+            _record_failure("modules/outlook.py:_zaman_asimli:timeout")
+        raise hata
+    with _DURUM_KILIDI:
+        if _UCUS["nesil"] != nesil:
+            # Bu okuma bayatladı: sonucu yazılmaz, çağıran boş dönsün.
+            hata = TimeoutError("Outlook okuması bayatladı")
+            try:
+                raise hata
+            except TimeoutError:
+                _record_failure("modules/outlook.py:_zaman_asimli:stale")
+            raise hata
+    if "hata" in kutu:
+        raise kutu["hata"]
+    return kutu.get("sonuc") or {}
+
+
 def unread_summary() -> dict:
     """Okunmamış iş maillerinin sayısı ve en yenisi — **Outlook'u açmaz**.
 
@@ -193,19 +290,37 @@ def unread_summary() -> dict:
     if not sys.platform.startswith("win") or not installed() or not running():
         return {}
     try:
-        inbox = _inbox()
-        items = inbox.Items.Restrict("[UnRead] = True")
-        if not items.Count:
-            return {}
-        items.Sort("[ReceivedTime]", True)
-        it = items.Item(1)
-        return {"count": int(items.Count),
-                "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
-                "subject": re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "",
-                                  str(it.Subject or "").strip(), flags=re.I)[:60]}
+        # COM'da zaman aşımı parametresi yok: Outlook yanıt vermezse uyanıklık tiki
+        # kilitleniyordu (inceleme, 29 Kasım). Okuma sınırlı süre beklenir; tanı
+        # satırını `_zaman_asimli` yazar (busy/timeout/worker), burada tekrarlanmaz.
+        return _zaman_asimli(_ozet_oku)
+    except TimeoutError:
+        return {}
     except Exception:
         _record_failure("modules/outlook.py:unread_summary")
         return {}
+
+
+def _ozet_oku() -> dict:
+    """`unread_summary` gövdesi: açık Outlook örneğinden özet (uygulama açmaz)."""
+    # Yalnız **açık** Outlook örneğine bağlan: tik yolunda uygulama başlatılmaz.
+    inbox = _inbox(create=False)
+    items = inbox.Items.Restrict("[UnRead] = True")
+    if not items.Count:
+        return {}
+    items.Sort("[ReceivedTime]", True)
+    it = items.Item(1)
+    # Kimlik (EntryID) pazarlıksız: gönderen+konu aynı olan ikinci mail
+    # ("RE: Toplantı", günlük otomatik rapor) bu alan olmadan hiç duyurulmuyordu
+    # — Gmail'de T47 ile çözülen kusurun aynısı (salt-okuma incelemesi, 29 Kasım).
+    # Geniş `except` yok (mimari kural): alan yoksa getattr varsayılanı döner;
+    # COM hatası çağırandaki `except`'e düşer ve tek yerden kaydedilir.
+    kimlik = str(getattr(it, "EntryID", "") or "")
+    return {"count": int(items.Count),
+            "id": kimlik,
+            "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
+            "subject": re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "",
+                              str(it.Subject or "").strip(), flags=re.I)[:60]}
 
 
 def search_recent(keywords: list[str], days: int = 30, limit: int = 5, scan: int = 200) -> list[dict]:

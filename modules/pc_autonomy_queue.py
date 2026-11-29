@@ -14,6 +14,7 @@ Kurallar:
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -229,6 +230,32 @@ _SEEN: set[str] = set()
 _LAST_SPOKEN: dict = {}
 
 
+_startup_basladi = False
+_startup_kilidi = threading.Lock()
+
+
+def startup_prepare_once() -> None:
+    """Açılışta **bir kez**, arka planda `startup_prepare()` (T66).
+
+    T54 kancası yalnız `gui.py` içindeydi; `python main.py` ve `web.py` girişlerinde
+    Outlook hiç açılmıyordu (salt-okuma incelemesi, 29 Kasım). Bayrak burada:
+    giriş dosyası küçük kalır (`main.py` ≤ 80 satır kuralı) ve kanca her girişten
+    aynı yerden geçer.
+    """
+    global _startup_basladi
+    # Oku-karşılaştır-yaz kilitsiz olursa iki giriş noktası aynı anda Outlook açar.
+    with _startup_kilidi:
+        if _startup_basladi:
+            return
+        _startup_basladi = True
+    try:
+        threading.Thread(target=startup_prepare, name="is-maili-acilis", daemon=True).start()
+    except Exception:
+        _record_failure("modules/pc_autonomy_queue.py:startup_prepare_once")
+        with _startup_kilidi:
+            _startup_basladi = False
+
+
 def startup_prepare() -> dict:
     """Açılışta bir kez: iş maili açıksa Outlook'u açar (T54).
 
@@ -289,6 +316,7 @@ def _inbox_and_calendar() -> dict:
             state["work_mail_unread"] = int(ozet.get("count") or 0)
             state["work_mail_from"] = ozet.get("sender") or ""
             state["work_mail_subject"] = ozet["subject"]
+            state["work_mail_id"] = ozet.get("id") or ""
     except Exception:
         _record_failure("modules/pc_autonomy_queue.py:_inbox_and_calendar:workmail")
     try:
@@ -332,6 +360,10 @@ def _announce(text: str) -> bool:
         return False
     try:
         from modules import voice_runtime
+        # Ses kapalıyken `announce_active` "ele alındı" diye True döner; "konuşuldu"
+        # sanıp `_LAST_SPOKEN`'a yazmamak için önce gerçekten konuşulabilir mi diye sor.
+        if not voice_runtime.speaking_allowed():
+            return False
         return bool(voice_runtime.announce_active(text, background=True))
     except Exception:
         _record_failure("modules/pc_autonomy_queue.py:_announce")

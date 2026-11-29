@@ -388,7 +388,12 @@ def unread_head() -> str | None:
     yeni mail hiç bildirilmiyordu. Kimlik değişimi bunu yakalar.
     """
     svc = _service("gmail", "v1")
-    veri = svc.users().messages().list(userId="me", q="is:unread", maxResults=1).execute()
+    # Kapsam **INBOX** olmalı: sayaç (`unread_count`) INBOX etiketinin
+    # `messagesUnread` değerini okuyor. Çıplak `is:unread` arşiv/etiketli postaları da
+    # saydığı için "68 okunmamış" derken saymadığı bir maili adıyla duyurabiliyordu
+    # (inceleme, 29 Kasım).
+    veri = svc.users().messages().list(
+        userId="me", q="is:unread in:inbox", maxResults=1).execute()
     mesajlar = veri.get("messages") or []
     return str(mesajlar[0]["id"]) if mesajlar else None
 
@@ -400,7 +405,15 @@ def unread_head_info() -> dict | None:
     bilmeden bakmak zorundaydı (kullanıcı şikâyeti 28 Kasım). Kimlik zaten alınıyor
     (T47); yalnız `metadata` başlıkları ekleniyor, gövde hiç okunmuyor.
     """
-    head = unread_head()
+    # Liste çağrısı geçici olarak düşerse (HttpError 503 vb.) kimliksiz yola dönülür:
+    # sayaç bildirimi yine çalışır. Kayıt **zorunlu** (mimari kural: geniş yakalama
+    # tanılama yazar) ama `diagnostics.record_failure` aynı yer/tür için dakikada en
+    # çok bir satır yazar — eskiden çağıranda her tikte yeni kayıt oluşuyordu.
+    try:
+        head = unread_head()
+    except Exception:
+        _record_failure("modules/google_api.py:unread_head_info:list")
+        return None
     if not head:
         return None
     try:

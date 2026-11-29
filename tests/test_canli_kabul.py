@@ -66,6 +66,47 @@ class Drive(unittest.TestCase):
         with patch("modules.drive_readonly.services", side_effect=RuntimeError("bozuk")):
             self.assertEqual(canli.kontrol_drive()["durum"], "fail")
 
+class DriveCalisanYol(unittest.TestCase):
+    def test_uc_degerli_istemciden_drive_kullanilir(self):
+        drive, docs, sheets = object(), object(), object()
+        with patch("modules.drive_readonly.services",
+                   return_value=(drive, docs, sheets)), \
+             patch("modules.drive_readonly.list_files", return_value=[1, 2, 3]) as liste:
+            sonuc = canli.kontrol_drive()
+        self.assertEqual(sonuc["durum"], "pass")
+        self.assertIs(liste.call_args.args[0], drive)
+
+
+class Outlook(unittest.TestCase):
+    def test_kurulu_degilse_pass_demez(self):
+        with patch("modules.outlook.installed", return_value=False):
+            sonuc = canli.kontrol_owa()
+        self.assertEqual(sonuc["durum"], "skip")
+
+    def test_metin_gelirse_pass(self):
+        with patch("modules.outlook.installed", return_value=True), \
+             patch("modules.outlook.unread_mail", return_value="1 okunmamış: Furkan"):
+            sonuc = canli.kontrol_owa()
+        self.assertEqual(sonuc["durum"], "pass")
+        self.assertIn("Furkan", sonuc["kanit"])
+
+class CikisKodu(unittest.TestCase):
+    def test_fail_varsa_bir_doner(self):
+        sahte = [canli._sonuc("Gmail", "pass", "ok"), canli._sonuc("Drive", "fail", "bozuk")]
+        with patch.object(canli, "topla", lambda: sahte):
+            akis = io.StringIO()
+            with redirect_stdout(akis):
+                kod = canli.main(["--json"])
+        self.assertEqual(kod, 1)
+
+    def test_skip_basaridir(self):
+        sahte = [canli._sonuc("Gmail", "skip", "bağlı değil"), canli._sonuc("Drive", "pass", "ok")]
+        with patch.object(canli, "topla", lambda: sahte):
+            akis = io.StringIO()
+            with redirect_stdout(akis):
+                kod = canli.main(["--json"])
+        self.assertEqual(kod, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

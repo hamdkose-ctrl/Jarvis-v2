@@ -49,6 +49,11 @@ def in_quiet_hours(hour: int, bounds: tuple[int, int] = (QUIET_START, QUIET_END)
     return start <= hour < end
 
 
+# Konuşma sırası: zaman-kritik olan önce (takvim), pencere yerleşik ilk sırasını korur
+# (T48: kullanıcı pencere bildirimini açtıysa önce o söylenir). Listede olmayan tür en sona.
+_KONUSMA_ONCELIGI = {"window": 0, "calendar": 1, "workmail": 2, "mail": 3}
+
+
 def candidates(state: dict, *, seen: set[str], now: float | None = None,
                hour: int | None = None,
                quiet: tuple[int, int] = (QUIET_START, QUIET_END),
@@ -85,7 +90,11 @@ def candidates(state: dict, *, seen: set[str], now: float | None = None,
         # İş maili (T52): kimlik gönderen+konu; aynı mail tekrar söylenmez.
         is_gonderen = str(state.get("work_mail_from") or "").strip()
         is_metin = f"Yeni iş maili {is_gonderen}: {is_konu}" if is_gonderen else f"Yeni iş maili: {is_konu}"
-        items.append(_item("workmail", is_metin, f"{is_gonderen}|{is_konu}"))
+        # Kimlik varsa parmak izi kimliktir: aynı gönderen + aynı konu (RE:, günlük
+        # rapor) ikinci kez gelirse yine duyurulur. Kimlik yoksa eski davranış.
+        is_kimlik = str(state.get("work_mail_id") or "").strip()
+        marker = f"{is_kimlik}|{is_gonderen}|{is_konu}" if is_kimlik else f"{is_gonderen}|{is_konu}"
+        items.append(_item("workmail", is_metin, marker))
     minutes = state.get("next_event_minutes")
     if isinstance(minutes, (int, float)) and 0 <= minutes <= 30:
         # Parmak izi olay kimliği + ufuk dilimi. Eski kod kalan dakikayı kullanıyordu:
@@ -101,6 +110,10 @@ def candidates(state: dict, *, seen: set[str], now: float | None = None,
     fresh = [item for item in items if item["key"] not in seen]
     konusulan = [item for item in fresh if item["kind"] not in sessiz_turler]
     sessiz = [item for item in fresh if item["kind"] in sessiz_turler]
+    # Sıra önem sırasıdır, üretim sırası değil: tik başına tek konuşma hakkı var.
+    # Takvim zaman-kritiktir ("5 dakika sonra"); mail sırası yüzünden bir sonraki
+    # tike (≈2 dk) kayınca uyarı "3 dakika sonra" diyordu (inceleme, 29 Kasım).
+    konusulan.sort(key=lambda item: _KONUSMA_ONCELIGI.get(item["kind"], len(_KONUSMA_ONCELIGI)))
     # Kota yalnız konuşulabilir türler için; sessiz türler günlüğe yazılır ama sıra yemez.
     return konusulan[:MAX_PER_TICK] + sessiz
 
