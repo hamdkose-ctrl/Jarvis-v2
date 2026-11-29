@@ -1403,7 +1403,9 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
         self.assertTrue(lane.stop_unconfirmed())
         self.assertFalse(voice_runtime.handoff_to_listen(timeout=0.2))  # mic stays protected
         self.assertNotIn(("state", "idle"), self.rt.emitted)    # no silence claim
-        self.assertTrue(any(k == "system" and "kesilemedi" in m for k, m in self.rt.emitted))
+        self.assertTrue(any(k == "system" and "kesilemedi" in m for k, m in self.rt.emitted),
+                        msg="emitted=%r busy=%s stop=%s closed=%s" % (
+                            self.rt.emitted, lane.is_busy(), lane.stop_unconfirmed(), lane._closed))
 
     def test_confirmed_cut_still_frees_the_mic_and_claims_idle(self):
         # The protection must not become a permanent lock: when the device does
@@ -1416,7 +1418,9 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
         self.assertTrue(done.wait(2))
         self.assertFalse(lane.stop_unconfirmed())
         self.assertTrue(voice_runtime.handoff_to_listen(timeout=0.5))
-        self.assertIn(("state", "idle"), self.rt.emitted)
+        self.assertIn(("state", "idle"), self.rt.emitted,
+                      msg="emitted=%r busy=%s stop=%s closed=%s" % (
+                          self.rt.emitted, lane.is_busy(), lane.stop_unconfirmed(), lane._closed))
 
     def test_next_playback_that_ends_clears_an_unconfirmed_cut(self):
         # The flag describes the newest word about the speaker, not a latch: a
