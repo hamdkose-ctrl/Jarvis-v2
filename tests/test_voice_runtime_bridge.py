@@ -1380,9 +1380,7 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
 
     def say_and_hear(self, lane, text):
         done = lane.say("alice", "tr_kadin", text)
-        # Paylaşımlı runner'da (bu makinede yerel validation da koşuyor) sabit 2 s
-        # bütçe 0.2 s marjla doluyordu: yerelde 1.2–1.8 s. Bütçe geniş, iddialar aynı.
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 2
         while ("state", "speaking") not in self.rt.emitted and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertIn(("state", "speaking"), self.rt.emitted)   # real playback boundary
@@ -1399,7 +1397,7 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
         lane = self.cut_lane(mci)
         done = self.say_and_hear(lane, "Kesilmeyi reddeden ses")
         lane.interrupt()
-        self.assertTrue(done.wait(20))
+        self.assertTrue(done.wait(2))
         self.assertIn("stop jarvis_tts", mci.commands)          # the cut was asked for
         self.assertFalse(lane.is_busy())                        # worker/queue not stuck
         self.assertTrue(lane.stop_unconfirmed())
@@ -1415,7 +1413,7 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
         lane = self.cut_lane(mci)
         done = self.say_and_hear(lane, "Kesilebilen ses")
         lane.interrupt()
-        self.assertTrue(done.wait(20))
+        self.assertTrue(done.wait(2))
         self.assertFalse(lane.stop_unconfirmed())
         self.assertTrue(voice_runtime.handoff_to_listen(timeout=0.5))
         self.assertIn(("state", "idle"), self.rt.emitted)
@@ -1506,7 +1504,7 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
         voice_runtime.register(lane)
         with patch.object(voice_edge, "_mci_send", return_value=winmm):
             done = lane.say("alice", "tr_kadin", "Ses hiç başlamadı")
-            self.assertTrue(done.wait(20))
+            self.assertTrue(done.wait(2))
         self.assertEqual(synthesis, ["Ses hiç başlamadı"])   # the exact voice was tried once
         self.assertNotIn(("state", "speaking"), self.rt.emitted)  # never claimed as speaking
         self.assertTrue(any("üretilemedi" in message for _k, message in self.rt.emitted))
