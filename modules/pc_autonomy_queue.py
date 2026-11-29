@@ -200,6 +200,35 @@ def announce_state() -> dict:
     return dict(_LAST_SPOKEN)
 
 
+# Söylenemeyen adaylar bellekte kısa süre bekletilir: kaynak bir sonraki tikte
+# aynı olayı üretmese de (mail bir kez gelir, takvim olayı geçer) bildirim
+# kaybolmasın. Süre dolunca düşer; tavan bellektedir.
+_BEKLEME_SURESI = 900.0
+_BEKLEYEN_TAVAN = 20
+_BEKLEYEN: dict[str, tuple[dict, float]] = {}
+
+
+def _bekleyenler(simdi: float, adaylar: list[dict]) -> list[dict]:
+    """Süresi dolmamış, hâlâ görülmemiş bekleyenleri adaylara ekle."""
+    for anahtar, (_, son) in list(_BEKLEYEN.items()):
+        if son <= simdi or anahtar in _SEEN:
+            _BEKLEYEN.pop(anahtar, None)
+    mevcut = {item["key"] for item in adaylar}
+    ek = [item for anahtar, (item, _) in _BEKLEYEN.items() if anahtar not in mevcut]
+    return adaylar + ek
+
+
+def _bekleyene_yaz(simdi: float, kalan: list[dict]) -> None:
+    """Söylenemeyenleri beklemeye al; en eski süreli kayıt tavanı aşınca düşer."""
+    for item in kalan:
+        if item["key"] in _SEEN:
+            continue
+        _BEKLEYEN[item["key"]] = (item, simdi + _BEKLEME_SURESI)
+    while len(_BEKLEYEN) > _BEKLEYEN_TAVAN:
+        en_eski = min(_BEKLEYEN, key=lambda anahtar: _BEKLEYEN[anahtar][1])
+        _BEKLEYEN.pop(en_eski, None)
+
+
 def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
     """Uyanıklık (A8): kapalıysa hiç aday üretmez; adaylar yalnız günlüğe yazılır.
 
@@ -221,10 +250,17 @@ def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
     # Mail/takvim geri geldi (kullanıcı isteği 26 Kasım 16:5x): "bir şey olduğunda söylesin".
     state.update(_inbox_and_calendar())
     speak_windows = _truthy(settings.get("watch_window_notice"))
+    simdi = time.time() if now is None else float(now)
+    sessiz = awareness_watch.in_quiet_hours(
+        time.localtime(simdi).tm_hour if hour is None else hour,
+        awareness_watch.quiet_bounds(settings))
     items = awareness_watch.candidates(
         state, seen=_SEEN, hour=hour,
         quiet=awareness_watch.quiet_bounds(settings),
         sessiz_turler=() if speak_windows else ("window",))
+    if not sessiz:
+        # Sessiz saatte bekleyenler konuşulmaz; süre biterse düşer.
+        items = _bekleyenler(simdi, items)
     # Ses açık, ama **gereksiz bilgi yok** (kullanıcı isteği 26 Kasım): pencere değişimi
     # gibi zaten gözünün önünde olan şeyler konuşulmaz; yalnız günlüğe yazılır.
     global _LAST_SPOKEN
@@ -232,6 +268,7 @@ def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
     # günlüğe yazılan pencere) olaylar. Ses hatası/ kapalı ses bir bildirimi
     # kalıcı olarak yutmasın: söylenemeyen olay sonraki tikte yeniden denenir.
     isaretle: list[dict] = []
+    kalan: list[dict] = []
     for item in items:
         if runtime is not None and hasattr(runtime, "log"):
             runtime.log.info("uyanıklık: %s", item["text"])
@@ -241,13 +278,16 @@ def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
         # Yalnız **gerçekten söylenen** bildirim kaydedilir; ses kapalıyken ya da
         # konuşma başarısızken teşhis "son bildirim" göstermemeli (yanlış tanı).
         if _announce(item["text"]):
-            _LAST_SPOKEN = {"text": str(item["text"])[:160],
-                            "at": time.time() if now is None else float(now)}
+            _LAST_SPOKEN = {"text": str(item["text"])[:160], "at": simdi}
             isaretle.append(item)
+            _BEKLEYEN.pop(item["key"], None)
+        else:
+            # Ses hatası/kapalı ses: kaybolmasın, kısa süre bekleyip yeniden dene.
+            kalan.append(item)
     if isaretle:
         awareness_watch.mark_seen(isaretle, _SEEN)
+    _bekleyene_yaz(simdi, kalan)
     if isaretle:
-        simdi = time.time() if now is None else float(now)
         for item in isaretle:
             if item.get("kind") in _KALICI_TURLER and item.get("kalici", True):
                 _SEEN_TS[item["key"]] = simdi

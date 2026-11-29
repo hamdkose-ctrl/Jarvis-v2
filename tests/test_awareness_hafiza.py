@@ -27,6 +27,7 @@ class Hafiza(unittest.TestCase):
         self.enterContext(patch.object(pc_autonomy_queue, "_LAST_SPOKEN", {}))
         self.enterContext(patch.object(pc_autonomy_queue, "_AWARENESS_KALICI", False))
         self.enterContext(patch.object(pc_autonomy_queue, "_AWARENESS_YUKLENDI", False))
+        self.enterContext(patch.object(pc_autonomy_queue, "_BEKLEYEN", {}))
 
     def tearDown(self):
         self._dizin.cleanup()
@@ -125,6 +126,27 @@ class Hafiza(unittest.TestCase):
              patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: {}):
             rapor = pc_autonomy_queue.observation_report(_AYARLAR)
         self.assertIn("son bildirim", rapor)
+
+    def test_ses_hatasindan_sonra_kaynak_bosalsa_da_yeniden_denenir(self):
+        # Kaynak (mail bir kez gelir) boşalsa bile bekleyen aday tekrar denenir.
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        self.assertEqual(len(self._tik(durum, ses=False)), 1)
+        self.assertEqual(len(self._tik({}, ses=True)), 1)
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
+        self.assertEqual(self._tik({}, ses=True), [])
+
+    def test_bekleyen_suresi_dolunca_dusurulur(self):
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        self.assertTrue(pc_autonomy_queue._BEKLEYEN)
+        self.assertEqual(self._tik({}, ses=True), [])
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
 
     def test_ses_hatasinda_olay_goruldu_sayilmaz(self):
         # Canlı kusur (ses kapalı/hata): olay "görüldü" yazılıp bir daha

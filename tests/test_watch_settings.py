@@ -12,6 +12,8 @@ class _Runtime:
 class Settings(unittest.TestCase):
     def setUp(self):
         pc_autonomy_queue._SEEN.clear()
+        pc_autonomy_queue._LAST_SPOKEN.clear()
+        pc_autonomy_queue._BEKLEYEN.clear()
 
     def test_real_setting_opens_the_watch(self):
         with patch("config.load_settings", return_value={"watch_enabled": True, "watch_voice": True, "watch_window_notice": True, "watch_quiet_start": 0, "watch_quiet_end": 1}), \

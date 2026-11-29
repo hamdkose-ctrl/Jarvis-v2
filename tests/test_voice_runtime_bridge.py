@@ -224,6 +224,18 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
             self.assertTrue(voice_runtime.announce_active("do not play"))
         lane.say.assert_not_called()
 
+    def test_missing_voice_reports_not_delivered(self):
+        # Seçilen ses kurulu değilse yalnız yazılı gösterim olur; çağıran "söylendi"
+        # sanıp bildirimi görüldü yazmamalı (T70 inceleme turu 1).
+        lane = Mock()
+        lane.runtime = self.rt
+        lane.say.side_effect = ValueError("ses kurulu değil")
+        with patch("modules.voice_runtime.active", return_value=lane):
+            self.assertFalse(voice_runtime.announce_active("notice"))
+        lane.say.assert_called_once()
+        self.assertIn(("system", "Seçilen ses kurulu değil; bildirim yalnız yazılı gösterildi."),
+                      self.rt.emitted)
+
     def test_disabled_piper_config_still_owns_output_with_exact_edge(self):
         self._config(enabled=False)
         lane, enabled = voice_runtime.maybe_start(self.rt)
