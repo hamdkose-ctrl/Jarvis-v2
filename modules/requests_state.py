@@ -152,6 +152,19 @@ def register(user, rid, seconds=90, *, execution_seconds=None):
             raise
     return True
 
+
+def known(user, rid) -> bool:
+    """Bu istek kimliği daha önce alındı mı (kuyrukta, çalışıyor ya da bitmiş)?
+
+    Arayüz ağ hatasında aynı kimlikle yeniden dener; isteğin gerçekten alınıp
+    alınmadığını ayırt etmek için yalnızca sorar, yeni iş kaydı açmaz.
+    """
+    if not isinstance(rid, str) or not rid:
+        return False
+    with _lock:
+        return (user, rid) in _records or _archived((user, rid))
+
+
 def register_background(user, rid, seconds=90):
     """Queue cancellable work atomically with the parent's cancellation check."""
     with _lock:
