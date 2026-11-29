@@ -447,6 +447,18 @@ def invalidate(**selectors) -> int:
         return 0
 
 
+def speaking_allowed() -> bool:
+    """Ses gerçekten açık mı: kanal var ve `speak` bayrağı açık.
+
+    `announce_active()` sessizlikte de "ele alındı" diye True döner; bir bildirimin
+    gerçekten konuşulduğunu çağıran yalnız buradan anlar ("son bildirim" teşhisi).
+    """
+    lane = active()
+    if lane is None:
+        return not _BLOCK_LEGACY
+    return bool(lane.runtime.flags.get("speak", True))
+
+
 def announce_active(text: str, *, background: bool = True) -> bool:
     """Route direct local notices/STT feedback through the same owner when active.
 
@@ -458,6 +470,9 @@ def announce_active(text: str, *, background: bool = True) -> bool:
         return bool(_BLOCK_LEGACY)
     runtime = lane.runtime
     if not runtime.flags.get("speak", True):
+        # Sessizlikte de **True**: sözleşme "ele alındı" demek, "seslendirildi" değil
+        # (çağıran eski ses yoluna düşmesin). Konuşulup konuşulmadığını çağıran
+        # `speaking_allowed()` ile sorar.
         return True  # mute never starts a new private-mode voice notice
     owner = runtime.pc_profile()
     voice_key = owner.data["prefs"].get("voice") or "tr_erkek"
