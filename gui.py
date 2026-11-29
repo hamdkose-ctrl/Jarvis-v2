@@ -52,6 +52,7 @@ def _start_work_mail() -> None:
     try:
         from modules import pc_autonomy_queue
         pc_autonomy_queue.startup_prepare_once()
+        pc_autonomy_queue.restore_awareness()
     except Exception:  # noqa: BLE001 - açılış yardımcısı asla uygulamayı düşürmez
         _record_failure('gui.py:_start_work_mail')
 
