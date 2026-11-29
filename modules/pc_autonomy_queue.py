@@ -228,20 +228,27 @@ def watch_tick(runtime=None, *, hour=None, now=None) -> list[dict]:
     # Ses açık, ama **gereksiz bilgi yok** (kullanıcı isteği 26 Kasım): pencere değişimi
     # gibi zaten gözünün önünde olan şeyler konuşulmaz; yalnız günlüğe yazılır.
     global _LAST_SPOKEN
+    # Görülen sayılanlar: yalnız **gerçekten söylenen** (ya da bilerek yalnız
+    # günlüğe yazılan pencere) olaylar. Ses hatası/ kapalı ses bir bildirimi
+    # kalıcı olarak yutmasın: söylenemeyen olay sonraki tikte yeniden denenir.
+    isaretle: list[dict] = []
     for item in items:
         if runtime is not None and hasattr(runtime, "log"):
             runtime.log.info("uyanıklık: %s", item["text"])
         if item.get("kind") == "window" and not speak_windows:
+            isaretle.append(item)
             continue
         # Yalnız **gerçekten söylenen** bildirim kaydedilir; ses kapalıyken ya da
         # konuşma başarısızken teşhis "son bildirim" göstermemeli (yanlış tanı).
         if _announce(item["text"]):
             _LAST_SPOKEN = {"text": str(item["text"])[:160],
                             "at": time.time() if now is None else float(now)}
-    awareness_watch.mark_seen(items, _SEEN)
-    if items:
+            isaretle.append(item)
+    if isaretle:
+        awareness_watch.mark_seen(isaretle, _SEEN)
+    if isaretle:
         simdi = time.time() if now is None else float(now)
-        for item in items:
+        for item in isaretle:
             if item.get("kind") in _KALICI_TURLER and item.get("kalici", True):
                 _SEEN_TS[item["key"]] = simdi
         # Boş tikte disk yazımı yok.

@@ -31,11 +31,11 @@ class Hafiza(unittest.TestCase):
     def tearDown(self):
         self._dizin.cleanup()
 
-    def _tik(self, durum=None):
+    def _tik(self, durum=None, ses=True):
         with patch("config.load_settings", return_value=_AYARLAR), \
              patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
              patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum or {}), \
-             patch("modules.voice_runtime.announce_active", return_value=True):
+             patch("modules.voice_runtime.announce_active", return_value=ses):
             return pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12)
 
     def _yeniden_basla(self):
@@ -125,6 +125,21 @@ class Hafiza(unittest.TestCase):
              patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: {}):
             rapor = pc_autonomy_queue.observation_report(_AYARLAR)
         self.assertIn("son bildirim", rapor)
+
+    def test_ses_hatasinda_olay_goruldu_sayilmaz(self):
+        # Canlı kusur (ses kapalı/hata): olay "görüldü" yazılıp bir daha
+        # duyurulmuyordu; disk hafızasıyla bu kalıcı oluyordu.
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        self.assertEqual(len(self._tik(durum, ses=False)), 1)
+        self.assertEqual(pc_autonomy_queue._SEEN, set())
+        self.assertFalse(self.yol.exists())
+        # Ses geri gelince aynı olay yine denenir ve söylenir.
+        self.assertEqual(len(self._tik(durum, ses=True)), 1)
+        self.assertTrue(pc_autonomy_queue._SEEN)
+        self.assertTrue(self.yol.exists())
+        # Söylendikten sonra tekrar duyurulmaz.
+        self.assertEqual(self._tik(durum, ses=True), [])
 
     def test_ikinci_restore_bellekteki_daha_yeni_degeri_ezmez(self):
         pc_autonomy_queue.restore_awareness()
