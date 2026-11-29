@@ -43,3 +43,22 @@ class Live3DStateTests(unittest.TestCase):
         rt._show_main.assert_called_once()
         surface.toggle()
         self.assertFalse(surface.is_visible())
+
+
+    def test_no_legacy_mascot_or_asset_fallback(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        for path in ("modules/mascot_window.py", "modules/mascot_face_runtime.py",
+                     "modules/mascot_dock.py", "modules/mascot_hud.py",
+                     "modules/mascot_bubble.py", "webui/mascot.js", "webui/mascot"):
+            self.assertFalse((root / path).exists(), path)
+        web = (root / "web.py").read_text(encoding="utf-8")
+        entry = web.split("def _start_mascot()", 1)[1].split("def serve(", 1)[0]
+        self.assertIn("mascot_live3d.start", entry)
+        self.assertNotIn("mascot_window", entry)
+        self.assertNotIn("_run_widget()", web.split("    mascot_ready =", 1)[1])
+        html = (root / "webui" / "nx.html").read_text(encoding="utf-8")
+        self.assertNotIn("/mascot.js", html)
+        home = (root / "webui" / "home-console.js").read_text(encoding="utf-8")
+        self.assertIn('id="reactor-canvas"', home)
+        self.assertNotIn('class="mascot"', home)

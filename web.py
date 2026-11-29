@@ -1664,16 +1664,11 @@ def _start_tray() -> None:
 
 def _start_mascot() -> bool:
     """Windows'ta birincil masaüstü yüzeyi gerçekten hazır olana kadar bekle."""
-    from modules import mascot_window, mascot_live3d
+    from modules import mascot_live3d
     try:
-        if mascot_live3d.start(sys.modules[__name__], default=True):
-            return True
+        return bool(mascot_live3d.start(sys.modules[__name__], default=True))
     except Exception:
         _record_failure('web.py:live3d_start')
-    try:
-        return bool(mascot_window.start(sys.modules[__name__], default=True))
-    except Exception:       # noqa: BLE001 - masaüstü süsü açılışı düşürmesin
-        _record_failure('web.py:_start_mascot')
         return False
 
 
@@ -1772,8 +1767,6 @@ def main() -> None:
     release_guard.ready("web")
     threading.Thread(target=_watchdog, daemon=True).start()
     try:
-        if not mascot_ready:
-            _run_widget()           # eski tercih veya maskot başlatılamazsa erişim
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
