@@ -67,7 +67,7 @@ function render(navigation=false){
     if(S.page==='study'&&(navigation||focusedStudy))$('#studyq')?.focus();
     if(focused)$('#dock input')?.focus();
   }
-  drawDevelopment();updateHome();drawHomeMessages();drawAtt();drawMiniPreview();globalThis.Mascot?.set(S.orb);
+  drawDevelopment();updateHome();drawHomeMessages();drawAtt();drawMiniPreview();
 }
 document.addEventListener('click',e=>{
   const g=e.target.closest('[data-go]');if(g){e.preventDefault();go(g.dataset.go);return}
@@ -1248,7 +1248,6 @@ async function drawSettings(){
     srow('spark','Proaktif öneriler','İlgili bir risk ya da fırsat görünce “Burada dikkat et” / “Bunu da düşünebilirsin” der',sw('proactive_suggestions',u.proactive_suggestions!==false))+
     srow('grid','Masaüstü görünürlüğü','Maskotu göster veya gizle',`<button class="sw ${u.widget_on!==false?'on':''}" data-act="wset" data-v="${u.widget_on!==false?0:1}"></button>`)+
     srow('eye','Maskotla başlat','Windows açılışında küçük Jarvis kartını kullanır; yeniden başlatınca uygulanır',`<button class="sw ${u.mascot_window===true?'on':''}" data-act="sset" data-k="mascot_window" data-v="${u.mascot_window===true?0:1}"></button>`)+
-    srow('eye','Boşta tıklamayı geçir','Yalnız boşta tıklama alttaki pencereye geçer; sürükleme ve sağ tık menüsü için kapalı bırakın. Varsayılan kapalı, yeniden başlatınca uygulanır',`<button class="sw ${u.mascot_click_through===true?'on':''}" data-act="sset" data-k="mascot_click_through" data-v="${u.mascot_click_through===true?0:1}"></button>`)+
     srow('globe','Şehir','Hava durumu için (boş = konumundan bulur)',`<input class="sel" id="city" style="max-width:200px" value="${esc((sn.prefs||{}).city||'')}" placeholder="İstanbul">`))}
   else if(k==='kullanici'){let keys=[];try{keys=await api('user_keys')}catch(e){}const me=(sn.user||{}).name;
     h+=sbox('user','Kullanıcılar','Her kullanıcı kendi hafızası, sohbeti ve kendi API anahtarıyla çalışır; anahtarlar paylaşılmaz.',
@@ -1534,7 +1533,7 @@ function applyTheme(){const t=(S.ui||{}).nx_theme||'dark';const dark=t==='dark'|
 // ======================================================================= veri ve olaylar
 async function refresh(){const oldUser=((S.snap||{}).user||{}).name;try{S.snap=await api('snapshot')}catch(e){return}
   if(oldUser&&oldUser!==((S.snap||{}).user||{}).name){S.files=null;S.att=[];S.noteSelected=null;S.noteText='';S.noteTitle='';ACT.ntimageclear();document.querySelectorAll('.noteviewer').forEach(el=>el.click());S.hist=null;S.live=[];S.chat=[];S.day=null;S.since=0;S.waiting=false;S.sdoc=0;S.sans='';S.studyDraft='';S.studySourceOpen=false;S.mathDraft='';S.mathAttachment='';S.mathResponse=null;S.studyPdfPage=null;S.studySelection=null;S.mathUploadBusy=false;S.slesson=null;S.sov=null;S.squiz=null;S.sres=null;S.smedia=null;S.quizBusy=false;S.mockBusy=false;S.studyLessonRequest=null;S.studyQuizRequest=null;S.studyMediaRequest=null;S.studyOverviewRequest=null;S.studyBusy=false;S._sovLoading=0;await loadHist();render()}
-  if(!S.snap)return;S.orb=S.snap.orb||'idle';dockState();globalThis.Mascot?.set(S.orb);
+  if(!S.snap)return;S.orb=S.snap.orb||'idle';dockState();
   {const pk=JSON.stringify(((S.snap.study||{}).pending)||[]);if(S.page==='study'&&S._spk!==undefined&&pk!==S._spk){const was=S._spk;S._spk=pk;S.sov=null;render();const pd=S.snap.study.pending||[];if(pd.some(x=>x.state==='error'))toast('Bir kaynak eklenemedi; ayrıntı listede.','bad');else if(pd.length<JSON.parse(was).length)toast('Çalışma kaynağı eklendi.')}S._spk=pk;
    clearTimeout(S._spt);if(pk!=='[]'&&pk.includes('running'))S._spt=setTimeout(refresh,3000)}drawDevelopment();updateHome();
   if(oldUser&&oldUser!==((S.snap||{}).user||{}).name&&S.page==='team')render()}
@@ -1555,7 +1554,7 @@ function onEvent(m){
   else if(k==='step'){onStep(m);return}
   else if(k==='system'){toast(String(m.t).slice(0,180));S.live.push({role:'system',text:m.t,ts:Date.now()/1000});S.waiting=false;drawMsgs()}
   else if(k==='state'){
-    S.orb=m.t||'idle';dockState();speechStateEvent(S.orb);updateHomeStatus();globalThis.Mascot?.set(S.orb);
+    S.orb=m.t||'idle';dockState();speechStateEvent(S.orb);updateHomeStatus();
     $$('.mic').forEach(button=>button.classList.toggle('live',S.orb==='listening'));
   }
   else if(k==='speech'){speechEvent(m);return}
