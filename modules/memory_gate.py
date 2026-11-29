@@ -14,12 +14,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from config import DATA_DIR
 from modules.diagnostics import record_failure as _record_failure
 
 MAX_TURNS = 40
 MAX_CHARS = 12_000
 SUMMARY_KEEP = 12
-PIN_FILE = Path.home() / ".jarvis" / "bellek" / "sabitler.json"
+PIN_FILE = DATA_DIR / "bellek" / "sabitler.json"
 
 
 def plan(history: list[dict]) -> dict:
@@ -54,7 +55,7 @@ def resolve_reference(text: str, last_action: dict | None) -> dict | None:
             "window": last_action.get("window") or ""}
 
 
-LAST_FILE = Path.home() / ".jarvis" / "bellek" / "son-adim.json"
+LAST_FILE = DATA_DIR / "bellek" / "son-adim.json"
 
 
 def record_action(capability: str, args: dict, result: dict | None = None) -> dict:

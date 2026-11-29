@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from config import DATA_DIR
+
 RISKY = ("sil", "kaldır", "ödeme", "gönder", "onayla", "paylaş", "yayınla", "iptal", "sıfırla")
 FORBIDDEN = ("şifre", "password", "banka", "kredi kartı", "cvv", "pin kodu")
-SANDBOX = Path.home() / ".jarvis" / "sandbox"
+SANDBOX = DATA_DIR / "sandbox"
 
 
 def _fold(text: str) -> str:
