@@ -1430,15 +1430,17 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
         mci = CutWinmm(stop_code=0, after_stop="stopped")
         lane = self.cut_lane(mci)
         bitmeden = []
+        kutu = {}
         asil = self.rt.emit
 
         def emit(kind, message, extra=""):
             if (kind, message) == ("state", "idle"):
-                bitmeden.append(done.is_set())
+                bitmeden.append(kutu["done"].is_set())
             asil(kind, message, extra)
 
         self.rt.emit = emit
         done = self.say_and_hear(lane, "Sıra korunmalı")
+        kutu["done"] = done
         lane.interrupt()
         self.assertTrue(done.wait(2))
         self.assertEqual(bitmeden, [False])   # idle, done set edilmeden yazıldı

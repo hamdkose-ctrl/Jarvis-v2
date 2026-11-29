@@ -784,7 +784,8 @@ class VoiceLane:
         A receipt still has to tell the user (notice or idle) after the queue is
         freed. Waking the waiting caller first let it read the UI state that the
         same thread was about to write, so the same flow passed or failed by
-        timing; completion is signalled only once the presentation is done.
+        timing; completion is signalled only once the presentation was attempted
+        (it is suppressed, not delayed, when the lane is already closing).
         """
         with self._lock:
             entry = self._outstanding.pop(request_id, None)
@@ -867,8 +868,9 @@ class VoiceLane:
                 self._stop_unconfirmed = True
             elif receipt.played and receipt.status in {"played", "cancelled"}:
                 self._stop_unconfirmed = False
-        entry = self._forget(receipt.request_id, signal=False)
+        entry = None
         try:
+            entry = self._forget(receipt.request_id, signal=False)
             self._pace_report(receipt)
             if self._closed:
                 return
