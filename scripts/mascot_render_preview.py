@@ -150,69 +150,99 @@ def body_axes(rig):
     return Matrix((side, forward, up)).transposed().to_quaternion()
 
 
-def palm_axes(rig, side):
-    bones = {key(b.name): b for b in rig.data.bones}
-    def point(suffix):
-        return rig.matrix_world @ bones[side + "hand" + suffix].head_local
-    direction = (point("middle1") - point("")).normalized()
-    across = point("index1") - point("pinky1")
-    across = (across - direction * across.dot(direction)).normalized()
-    normal = across.cross(direction).normalized()
-    return Matrix((across, direction, normal)).transposed().to_quaternion()
+def pose_bones(rig):
+    return {key(b.name): b for b in rig.pose.bones}
 
 
-def absolute_arm_offsets(source, target, pairs):
-    # GLB rest pose is arms-down while Mixamo's bind pose can be arms-out.
-    # Pure rest-relative rotation transfer therefore points the elbows and hands
-    # in the wrong direction. Align body frames, then map absolute arm directions
-    # and preserve palm axes rather than assuming identical bone rolls.
-    alignment = body_axes(target) @ body_axes(source).inverted()
-    palms = {side: alignment @ palm_axes(source, side) @ palm_axes(target, side).inverted()
-             for side in ("left", "right")}
-    result = {}
-    for src, dst, _ in pairs:
-        name = key(dst.name)
-        side = next((x for x in ("left", "right") if name.startswith(x)), None)
-        if side is None or not name[len(side):].startswith(("arm", "forearm", "hand")):
-            continue
-        a = alignment @ (source.matrix_world @ src.bone.matrix_local).to_quaternion()
-        b = (target.matrix_world @ dst.bone.matrix_local).to_quaternion()
-        if name.startswith(side + "hand"):
-            neutral = palms[side] @ b
-            swing = (neutral @ Vector((0, 1, 0))).rotation_difference(a @ Vector((0, 1, 0)))
-            neutral = swing @ neutral
-        else:
-            swing = (b @ Vector((0, 1, 0))).rotation_difference(a @ Vector((0, 1, 0)))
-            neutral = swing @ b
-        result[dst.name] = a.inverted() @ neutral
-    return alignment, result
+def point(rig, bone):
+    return rig.matrix_world @ bone.head
 
 
-def apply_motion_pose(source, target, pairs, alignment, offsets):
-    # Parents are solved first; local matrix_basis then reproduces each desired
-    # world rotation while keeping target bone lengths and joint positions.
-    def depth(b):
-        n = 0
-        while b.parent:
-            n += 1
-            b = b.parent
-        return n
-    for src, dst, basis in sorted(pairs, key=lambda pair: depth(pair[1])):
+def direction(rig, a, b):
+    return (point(rig, b) - point(rig, a)).normalized()
+
+
+def palm_frame(rig, bones, side):
+    def p(suffix):
+        return point(rig, bones[side + "hand" + suffix])
+    along = (p("middle1") - p("")).normalized()
+    across = p("index1") - p("pinky1")
+    across = (across - along * across.dot(along)).normalized()
+    normal = across.cross(along).normalized()
+    return Matrix((across, along, normal)).transposed().to_quaternion()
+
+
+def turn_world(rig, bone, delta):
+    current = (rig.matrix_world @ bone.matrix).to_quaternion()
+    bone.rotation_mode = "QUATERNION"
+    bone.rotation_quaternion = (
+        bone.rotation_quaternion @ current.inverted() @ delta @ current
+    ).normalized()
+    bpy.context.view_layer.update()
+
+
+def solve_segment(source, target, sb, tb, alignment, a, b):
+    desired = alignment @ direction(source, sb[a], sb[b])
+    actual = direction(target, tb[a], tb[b])
+    turn_world(target, tb[a], actual.rotation_difference(desired))
+    return math.degrees(direction(target, tb[a], tb[b]).angle(desired))
+
+
+def apply_motion_pose(source, target, pairs, alignment):
+    # Start with the imported animation's local rotations, then solve the
+    # anatomical joint directions. Bone heads, not imported bone-tail/roll
+    # conventions, define the actual arm and finger segment axes.
+    for src, dst, basis in pairs:
         dst.rotation_mode = "QUATERNION"
-        if dst.name in offsets:
-            desired = alignment @ (source.matrix_world @ src.matrix).to_quaternion() @ offsets[dst.name]
-            rest = dst.bone.matrix_local.to_quaternion()
-            if dst.parent:
-                parent_rest = dst.parent.bone.matrix_local.to_quaternion()
-                parent_pose = dst.parent.matrix.to_quaternion()
-                base = target.matrix_world.to_quaternion() @ parent_pose @ parent_rest.inverted() @ rest
-            else:
-                base = target.matrix_world.to_quaternion() @ rest
-            dst.rotation_quaternion = base.inverted() @ desired
-        else:
-            dst.rotation_quaternion = basis @ src.matrix_basis.to_quaternion() @ basis.inverted()
-        bpy.context.view_layer.update()
+        dst.rotation_quaternion = basis @ src.matrix_basis.to_quaternion() @ basis.inverted()
+    bpy.context.view_layer.update()
+    sb, tb = pose_bones(source), pose_bones(target)
+    errors = {}
+    for side in ("left", "right"):
+        for a, b in (("shoulder", "arm"), ("arm", "forearm"), ("forearm", "hand")):
+            errors[side + a] = solve_segment(source, target, sb, tb, alignment, side+a, side+b)
+        desired = alignment @ palm_frame(source, sb, side)
+        actual = palm_frame(target, tb, side)
+        turn_world(target, tb[side+"hand"], desired @ actual.inverted())
+        # First phalanx rotations move the finger tips but not their bases.
+        for finger in ("thumb", "index", "middle", "ring", "pinky"):
+            prefix = side + "hand" + finger
+            for k in (1, 2):
+                a, b = prefix+str(k), prefix+str(k+1)
+                if a in sb and b in sb and a in tb and b in tb:
+                    errors[a] = solve_segment(source, target, sb, tb, alignment, a, b)
+        q = palm_frame(target, tb, side).rotation_difference(desired)
+        errors[side+"palm"] = math.degrees(min(q.angle, 2*math.pi-q.angle))
+    return errors
 
+
+def skeleton_comparison(source, target, out, name):
+    # These are actual imported FBX joint positions, not a simulated human mesh.
+    # The files are animation-only; show both rigs from front and side.
+    panels = []
+    for rig, label in ((source, "Original FBX"), (target, "JARVIS transfer")):
+        bones = pose_bones(rig)
+        origin = point(rig, bones["hips"])
+        axes = body_axes(rig).inverted()
+        scale = (point(rig, bones["head"]) - origin).length
+        positions = {k: axes @ (point(rig, b) - origin) / scale for k,b in bones.items()}
+        for axis, view in ((0,"front"), (1,"side")):
+            index = len(panels)
+            ox, oy = (index % 2) * 280 + 140, (index // 2) * 330 + 180
+            def xy(v):
+                return ox + v[axis]*88, oy - v.z*88
+            parts = [f'<text x="{ox}" y="{oy-155}" text-anchor="middle" fill="white" font-size="13">{label} / {view}</text>']
+            for k,b in bones.items():
+                if not b.parent or key(b.parent.name) not in positions:
+                    continue
+                x,y = xy(positions[k]); px,py = xy(positions[key(b.parent.name)])
+                color = "#38d8f5" if k.startswith("left") else "#f6b35a" if k.startswith("right") else "#b7c9d8"
+                parts.append(f'<line x1="{px:.2f}" y1="{py:.2f}" x2="{x:.2f}" y2="{y:.2f}" stroke="{color}" stroke-width="2"/>')
+                parts.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="2" fill="{color}"/>')
+            panels.extend(parts)
+    (out / (name + ".svg")).write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="660" viewBox="0 0 560 660"><rect width="560" height="660" fill="#17212b"/>'+''.join(panels)+'</svg>',
+        encoding="utf-8")
 
 def preview_motion(scene, rig, path, name, out):
     imported = import_objects(bpy.ops.import_scene.fbx, path)
@@ -225,21 +255,44 @@ def preview_motion(scene, rig, path, name, out):
         if end <= start:
             raise ValueError("Empty motion")
         pairs, missing = mapped_bones(source, rig)
-        alignment, offsets = absolute_arm_offsets(source, rig, pairs)
+        alignment = body_axes(rig) @ body_axes(source).inverted()
         for obj in imported:
             obj.hide_render = True
-        # These are inspection poses, not approved retargeted animations.
-        for index, fraction in enumerate((0.15, 0.35, 0.55, 0.75, 0.95)):
+        fps = scene.render.fps / scene.render.fps_base
+        diagnostics = []
+        def evaluate(fraction):
             frame = start + fraction * (end - start)
             scene.frame_set(math.floor(frame), subframe=frame % 1)
             reset_pose(rig)
-            apply_motion_pose(source, rig, pairs, alignment, offsets)
+            return apply_motion_pose(source, rig, pairs, alignment)
+        # Paired source/target joint diagrams and actual skin renders.
+        for index, fraction in enumerate((0.0, 0.25, 0.5, 0.75, 1.0)):
+            errors = evaluate(fraction)
+            diagnostics.append({"fraction":fraction, "angle_error_deg":errors})
+            skeleton_comparison(source, rig, out, name+"_joints_"+str(index))
             render(scene, out, name + "_" + str(index))
+        if name == "wave_gesture":
+            sequence = out / "sequence"
+            sequence.mkdir(exist_ok=True)
+            # Six seconds of the original complete FBX motion; no invented keyframes.
+            # Low resolution/samples are for motion review only, not runtime assets.
+            scene.render.resolution_percentage = 50
+            scene.cycles.samples = 16
+            try:
+                for index in range(72):
+                    evaluate(index / 71)
+                    render(scene, sequence, f"{index:03d}")
+            finally:
+                scene.render.resolution_percentage = 100
+                scene.cycles.samples = 64
         return {"source": path.name, "action": action.name,
                 "frame_range": [float(start), float(end)],
-                "scene_fps": scene.render.fps / scene.render.fps_base,
+                "scene_fps": fps,
                 "mapped_bones": len(pairs), "missing_bones": missing,
-                "absolute_arm_bones": len(offsets), "source_duration_seconds": float(end-start) / (scene.render.fps / scene.render.fps_base)}
+                "source_duration_seconds": float(end-start) / fps,
+                "source_meshes": sum(obj.type=="MESH" for obj in imported),
+                "preview_duration_seconds": 6 if name=="wave_gesture" else None,
+                "diagnostics": diagnostics}
     finally:
         for obj in imported:
             bpy.data.objects.remove(obj, do_unlink=True)

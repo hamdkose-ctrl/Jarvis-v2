@@ -171,6 +171,13 @@ def observation_report(settings=None, *, hour=None) -> str:
     minutes = state.get("next_event_minutes")
     if isinstance(minutes, (int, float)):
         parts.append(f"sıradaki iş {int(minutes)} dakika sonra")
+    try:
+        from modules import browser_readonly
+        sayi = browser_readonly.tabs_brief()
+        if sayi:
+            parts.append(f"tarayıcıda {sayi} sekme")
+    except Exception:       # noqa: BLE001
+        _record_failure('modules/pc_autonomy_queue.py:observation_report:browser')
     last = _LAST_SPOKEN
     if last.get("at"):
         parts.append("son bildirim " + time.strftime("%H:%M", time.localtime(float(last["at"]))))

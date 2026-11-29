@@ -17,7 +17,7 @@ jobs:
       - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender python3-numpy
+          sudo apt-get install -y blender python3-numpy ffmpeg
           blender --version
           blender -b --factory-startup --python-exit-code 1 --python-expr "import sys, numpy; print(sys.version); print('Blender NumPy:', numpy.__version__)"
           python3 -m py_compile scripts/mascot_render_preview.py
@@ -86,6 +86,10 @@ jobs:
         run: |
           blender -b --factory-startup --python-exit-code 1 --python scripts/mascot_render_preview.py -- "$RUNNER_TEMP/mascot-source.zip" preview
           test -s preview/report.json
+          test "$(find preview/sequence -name '*.png' | wc -l)" -eq 72
+          ffmpeg -hide_banner -loglevel error -y -framerate 12 -i preview/sequence/%03d.png -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' -c:v libx264 -pix_fmt yuv420p preview/wave_gesture_6s.mp4
+          test -s preview/wave_gesture_6s.mp4
+          rm -r preview/sequence
       - name: Upload preview evidence
         if: always()
         uses: actions/upload-artifact@v4
