@@ -1,13 +1,16 @@
 """Phase 4C: explicit, model-safe contracts for read-only browser observation."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import threading
 import time
+import urllib.request
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any, Callable, Iterable
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 
 class ReadonlyBrowserError(ValueError):
@@ -145,10 +148,18 @@ def cdp_endpoint(raw: str | None = None) -> str:
     salt-okuma sınırı bunu kapsamaz.
     """
     deger = raw if raw is not None else (os.environ.get("JARVIS_CDP_URL") or _CDP_VARSAYILAN)
-    parsed = urlsplit(str(deger))
+    try:
+        parsed = urlsplit(str(deger))
+    except ValueError:
+        raise ReadonlyBrowserError("CDP adresi çözülemedi.")
     if parsed.scheme not in {"http", "https"} or parsed.hostname not in _LOOPBACK:
         raise ReadonlyBrowserError("CDP adresi yalnız bu makinede (http, loopback) olabilir.")
-    return str(deger).rstrip("/")
+    if parsed.username or parsed.password:
+        raise ReadonlyBrowserError("CDP adresi kimlik bilgisi içeremez.")
+    if parsed.query or parsed.fragment:
+        raise ReadonlyBrowserError("CDP adresinde sorgu/parça olamaz.")
+    # Doğrulanan parçalardan yeniden kur: kullanılan adres denetlenen adres olsun.
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")).rstrip("/")
 
 
 def _sade_url(value: str) -> str:
@@ -159,7 +170,41 @@ def _sade_url(value: str) -> str:
         return ""
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return ""
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+    try:
+        port = parsed.port
+    except ValueError:
+        return ""
+    konak = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    netloc = konak if port is None else f"{konak}:{port}"
+    return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+
+
+class _YerelRedirect(urllib.request.HTTPRedirectHandler):
+    """Yönlendirme her adımda yeniden doğrulanır: loopback dışına çıkılamaz."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        cdp_endpoint(urljoin(req.full_url, newurl))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _opener() -> Any:
+    """Proxy kapalı, yönlendirmesi denetlenen açıcı.
+
+    `urlopen` ortam değişkenlerindeki `HTTP_PROXY`'yi kullanır; o zaman
+    "loopback" denetimi fiilen bağlanılan hedefi garanti etmezdi.
+    """
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _YerelRedirect())
+
+
+_OPENER = _opener()
+
+
+def _soket_zaman_asimi(yanit: Any, kalan: float) -> None:
+    """Kalan bütçeyi soketin zaman aşımına yaz (desteklenmiyorsa sessiz geç)."""
+    try:
+        yanit.fp.raw._sock.settimeout(kalan)   # type: ignore[union-attr]
+    except (AttributeError, OSError):
+        return
 
 
 def open_tabs(endpoint: str | None = None, *, opener=None, timeout: float = 2.0) -> dict:
@@ -171,13 +216,29 @@ def open_tabs(endpoint: str | None = None, *, opener=None, timeout: float = 2.0)
     """
     kok = cdp_endpoint(endpoint)
     if opener is None:
-        import urllib.request
-        opener = urllib.request.urlopen
+        opener = _OPENER.open
+    # Bütçe toplam süredir: soket zaman aşımı her `recv` için ayrı sayılır,
+    # damlatan bir yanıt yoksa 200 KB'ı sınırsız bekletirdi.
+    butce = max(0.05, float(timeout))
+    bitis = time.monotonic() + butce
     try:
-        with opener(kok + "/json/list", timeout=timeout) as yanit:
-            ham = yanit.read(200_000)
-        kayitlar = json.loads(ham or b"[]")
-    except (OSError, ValueError):
+        with opener(kok + "/json/list", timeout=butce) as yanit:
+            parcalar: list[bytes] = []
+            okunan = 0
+            while okunan < 200_000:
+                kalan = bitis - time.monotonic()
+                if kalan <= 0:
+                    raise TimeoutError("CDP yanıtı bütçeyi aştı")
+                # Soket zaman aşımı her okuma için kalan bütçeye çekilir:
+                # `read` istenen bayt gelene kadar bloklar, `read1` gelmez.
+                _soket_zaman_asimi(yanit, kalan)
+                parca = yanit.read1(min(65_536, 200_000 - okunan))
+                if not parca:
+                    break
+                parcalar.append(parca)
+                okunan += len(parca)
+        kayitlar = json.loads(b"".join(parcalar) or b"[]")
+    except (OSError, ValueError, http.client.HTTPException):
         # Hata değil, olağan durum: tarayıcı hata ayıklama portuyla açık değil.
         return {"state": "unavailable", "reason": "cdp_yok"}
     sekmeler: list[dict[str, str]] = []
@@ -195,6 +256,7 @@ def open_tabs(endpoint: str | None = None, *, opener=None, timeout: float = 2.0)
 
 _TARAMA_TTL = 20.0
 _TARAMA = {"at": 0.0, "sayi": 0}
+_TARAMA_KILIDI = threading.Lock()
 
 
 def tabs_brief(now: float | None = None, *, timeout: float = 0.5) -> int:
@@ -204,13 +266,17 @@ def tabs_brief(now: float | None = None, *, timeout: float = 0.5) -> int:
     yanıt anında döner, iki saniyelik bağlantı beklemesi rapora yansımaz.
     """
     simdi = time.monotonic() if now is None else now
-    if simdi - _TARAMA["at"] < _TARAMA_TTL:
-        return int(_TARAMA["sayi"])
+    with _TARAMA_KILIDI:
+        if simdi - _TARAMA["at"] < _TARAMA_TTL:
+            return int(_TARAMA["sayi"])
     try:
         sayi = len(open_tabs(None, timeout=timeout).get("tabs") or [])
     except ReadonlyBrowserError:
         sayi = 0
-    _TARAMA.update({"at": simdi, "sayi": sayi})
+    # `at` ve `sayi` birlikte yazılır: arada giren thread eski sayıyı 20 sn
+    # dondurmasın.
+    with _TARAMA_KILIDI:
+        _TARAMA.update({"at": simdi, "sayi": sayi})
     return sayi
 
 

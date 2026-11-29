@@ -1,6 +1,8 @@
 """Açık tarayıcı sekmeleri salt okunur listelenir; adres jetonları dışarı çıkmaz."""
+import http.client
 import json
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -81,6 +83,99 @@ class AcikSekmeler(unittest.TestCase):
         rapor = pc_autonomy_queue.observation_report({})
         self.assertNotIn("sekme", rapor)
 
+class _Proxy(BaseHTTPRequestHandler):
+    """Vekil sunucu taklidi: isteği kendisi yanıtlar, hedefe gitmez."""
+
+    def do_GET(self):
+        govde = json.dumps([{"type": "page", "url": "https://proxy.example/x",
+                            "title": "proxy"}]).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(govde)))
+        self.end_headers()
+        self.wfile.write(govde)
+
+    def log_message(self, *args):
+        pass
+
+
+class _Yonlendiren(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(302)
+        self.send_header("Location", "http://192.0.2.1/json/list")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class _Damlatan(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "100000")
+        self.end_headers()
+        try:
+            for _ in range(100):
+                self.wfile.write(b" " * 1000)
+                self.wfile.flush()
+                time.sleep(0.05)
+        except OSError:
+            return
+
+    def log_message(self, *args):
+        pass
+
+
+class Guvenlik(unittest.TestCase):
+    def _sun(self, isleyici):
+        sunucu = ThreadingHTTPServer(("127.0.0.1", 0), isleyici)
+        self.enterContext(sunucu)
+        threading.Thread(target=sunucu.serve_forever, daemon=True).start()
+        self.addCleanup(sunucu.shutdown)
+        return "http://127.0.0.1:%d" % sunucu.server_address[1]
+
+    def test_ortam_vekili_kullanilmaz(self):
+        # HTTP_PROXY ayarlıysa urlopen isteği vekile yollar: loopback denetimi
+        # fiilen bağlanılan hedefi garanti etmezdi.
+        vekil = self._sun(_Proxy)
+        self.enterContext(mock.patch.dict("os.environ", {"HTTP_PROXY": vekil,
+                                            "http_proxy": vekil}))
+        sonuc = readonly.open_tabs("http://127.0.0.1:9222", timeout=0.3)
+        self.assertEqual(sonuc, {"state": "unavailable", "reason": "cdp_yok"})
+
+    def test_yonlendirme_uzaga_cikamaz(self):
+        kok = self._sun(_Yonlendiren)
+        sonuc = readonly.open_tabs(kok, timeout=0.5)
+        self.assertEqual(sonuc.get("state"), "unavailable")
+
+    def test_damlatan_yanit_butceyi_asamaz(self):
+        kok = self._sun(_Damlatan)
+        basla = time.monotonic()
+        sonuc = readonly.open_tabs(kok, timeout=0.4)
+        gecen = time.monotonic() - basla
+        self.assertEqual(sonuc.get("state"), "unavailable")
+        self.assertLess(gecen, 1.2, f'bütçe aşıldı: {gecen:.2f} sn')
+
+    def test_bozuk_durum_satiri_kullanilamaz_doner(self):
+        # BadStatusLine OSError/ValueError değil; yakalanmazsa rapor arıza kaydı basar.
+        kok = self._sun(_Damlatan)
+        self.enterContext(mock.patch.object(
+            readonly, "_OPENER",
+            mock.Mock(open=mock.Mock(side_effect=http.client.BadStatusLine("GARBAGE")))))
+        sonuc = readonly.open_tabs(kok, timeout=0.3)
+        self.assertEqual(sonuc, {"state": "unavailable", "reason": "cdp_yok"})
+
+    def test_kimlik_bilgili_adres_reddedilir(self):
+        with self.assertRaises(readonly.ReadonlyBrowserError):
+            readonly.cdp_endpoint("http://kullanici:parola@127.0.0.1:9222")
+        with self.assertRaises(readonly.ReadonlyBrowserError):
+            readonly.cdp_endpoint("http://[::1")
+
+    def test_sekme_adresinden_kimlik_atilir(self):
+        self.assertEqual(readonly._sade_url("https://kullanici:parola@ornek.example/x?jeton=1"),
+                         "https://ornek.example/x")
 
 if __name__ == '__main__':
     unittest.main()
