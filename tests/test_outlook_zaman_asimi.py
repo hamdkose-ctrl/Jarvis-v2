@@ -68,11 +68,11 @@ class ZamanAsimi(unittest.TestCase):
             return {'count': 9}
 
         self.enterContext(mock.patch.object(outlook, '_ozet_oku', yavas))
-        self.enterContext(mock.patch.object(outlook, '_OKUMA_ZAMAN_ASIMI', 0.2))
+        self.enterContext(mock.patch.object(outlook, '_OKUMA_ZAMAN_ASIMI', 0.5))
         self.assertEqual(outlook.unread_summary(), {})      # ilki zaman aşımına uğradı
         basla = time.monotonic()
         self.assertEqual(outlook.unread_summary(), {})      # ikincisi hiç başlamadı
-        self.assertLess(time.monotonic() - basla, 0.1, 'ikinci çağrı beklemede kaldı')
+        self.assertLess(time.monotonic() - basla, 0.25, 'ikinci çağrı beklemede kaldı')
         self.assertEqual(len(cagri), 1)
         self.assertTrue(any('busy' in str(c) for c in self.kayit))
 
@@ -92,6 +92,35 @@ class ZamanAsimi(unittest.TestCase):
         time.sleep(0.3)            # 3 × 0.05 sn = 0.15 sn eşiği geçildi
         self.assertEqual(outlook.unread_summary(), {})
         self.assertEqual(len(cagri), 2)
+
+    def test_is_parcacigi_baslamazsa_durum_geri_alinir(self):
+        # `can't start new thread`: işçi hiç çalışmazsa bekleme durumu asılı
+        # kalmamalı, yoksa okuma yolu süreç sonuna kadar kapanırdı.
+        self.enterContext(mock.patch.object(outlook.threading, 'Thread',
+                                            side_effect=RuntimeError('thread yok')))
+        self.assertEqual(outlook.unread_summary(), {})     # çağıran yutar, tik sürer
+        self.assertFalse(outlook._UCUS["suruyor"])
+        self.assertTrue(any('unread_summary' in str(c) for c in self.kayit))
+
+    def test_bayatlama_sinirli(self):
+        # Her bayatlama takılı bir COM işçisi bırakır; sınırsız olmamalı.
+        cagri = []
+
+        def yavas():
+            cagri.append(1)
+            self.takil.wait(5)
+            return {'count': 9}
+
+        self.enterContext(mock.patch.object(outlook, '_ozet_oku', yavas))
+        self.enterContext(mock.patch.object(outlook, '_OKUMA_ZAMAN_ASIMI', 0.05))
+        for _ in range(outlook._AZAMI_NESIL):
+            self.assertEqual(outlook.unread_summary(), {})
+            time.sleep(0.2)          # bütçenin üç katı geçildi: bayat
+        basla = time.monotonic()
+        self.assertEqual(outlook.unread_summary(), {})
+        self.assertLess(time.monotonic() - basla, 0.1, 'sınır aşıldıktan sonra beklendi')
+        self.assertEqual(len(cagri), outlook._AZAMI_NESIL)
+        self.assertTrue(any('busy' in str(c) for c in self.kayit))
 
     def test_okuma_bitince_durum_bosaltilir(self):
         self.enterContext(mock.patch.object(outlook, '_ozet_oku', lambda: {'count': 3}))

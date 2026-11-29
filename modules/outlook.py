@@ -195,10 +195,13 @@ def ensure_open() -> bool:
 # COM'da zaman aşımı parametresi yok; okuma bu bütçeyi aşarsa tik boş döner.
 _OKUMA_ZAMAN_ASIMI = 8.0
 # Tek uçuş: takılı bir okuma varken ikincisi başlatılmaz. Nesil sayacı, bütçenin
-# üç katını aşmış (bayat) bir okumayı düşürüp yenisine izin verir; eskisinin
-# sonucu yazılmaz, yoksa her tik bir iş parçacığı daha bırakır ve takılma büyür.
+# üç katını aşmış (bayat) bir okumayı düşürüp yenisine izin verir. Bu bilerek
+# sınırlıdır: her bayatlama takılı bir COM işçisini bırakır, bu yüzden süreç
+# başına en fazla `_AZAMI_NESIL` okuma uçar; sonrasında okuma, işçilerden biri
+# dönene kadar kapalı kalır (sınırsız iş parçacığı/proxy birikiminden iyi).
 _DURUM_KILIDI = threading.Lock()
 _UCUS = {"suruyor": False, "basladi": 0.0, "nesil": 0}
+_AZAMI_NESIL = 3
 
 
 def _zaman_asimli(fn, seconds: float | None = None):
@@ -209,20 +212,29 @@ def _zaman_asimli(fn, seconds: float | None = None):
     başlar ve eskisinin sonucu artık yazılmaz.
     """
     butce = _OKUMA_ZAMAN_ASIMI if seconds is None else seconds
+    mesgul = False
     with _DURUM_KILIDI:
         simdi = time.monotonic()
         if _UCUS["suruyor"]:
-            if simdi - _UCUS["basladi"] < 3.0 * butce:
-                hata = TimeoutError("Önceki Outlook okuması hâlâ sürüyor")
-                try:
-                    raise hata
-                except TimeoutError:
-                    _record_failure("modules/outlook.py:_zaman_asimli:busy")
-                raise hata
-            _UCUS["nesil"] += 1          # bayat: eskisi artık sonuç yazmaz
-        _UCUS["suruyor"] = True
-        _UCUS["basladi"] = simdi
-        nesil = _UCUS["nesil"]
+            if (simdi - _UCUS["basladi"] < 3.0 * butce
+                    or _UCUS["nesil"] + 1 >= _AZAMI_NESIL):
+                mesgul = True
+            else:
+                _UCUS["nesil"] += 1      # bayat: eskisi artık sonuç yazmaz
+        if not mesgul:
+            _UCUS["suruyor"] = True
+            _UCUS["basladi"] = simdi
+            nesil = _UCUS["nesil"]
+
+    if mesgul:
+        # Tanı, durum kilidi dışında yazılır: dosya yazımı kilidi tutarken canlı
+        # işçinin uyandırmasını geciktirip sahte zaman aşımı üretiyordu.
+        hata = TimeoutError("Önceki Outlook okuması hâlâ sürüyor")
+        try:
+            raise hata
+        except TimeoutError:
+            _record_failure("modules/outlook.py:_zaman_asimli:busy")
+        raise hata
 
     kutu: dict = {}
     bitti = threading.Event()
@@ -254,6 +266,15 @@ def _zaman_asimli(fn, seconds: float | None = None):
         except TimeoutError:
             _record_failure("modules/outlook.py:_zaman_asimli:timeout")
         raise hata
+    with _DURUM_KILIDI:
+        if _UCUS["nesil"] != nesil:
+            # Bu okuma bayatladı: sonucu yazılmaz, çağıran boş dönsün.
+            hata = TimeoutError("Outlook okuması bayatladı")
+            try:
+                raise hata
+            except TimeoutError:
+                _record_failure("modules/outlook.py:_zaman_asimli:stale")
+            raise hata
     if "hata" in kutu:
         raise kutu["hata"]
     return kutu.get("sonuc") or {}
