@@ -90,6 +90,23 @@ class Outlook(unittest.TestCase):
         self.assertEqual(sonuc["durum"], "pass")
         self.assertIn("Furkan", sonuc["kanit"])
 
+class CikisKodu(unittest.TestCase):
+    def test_fail_varsa_bir_doner(self):
+        sahte = [canli._sonuc("Gmail", "pass", "ok"), canli._sonuc("Drive", "fail", "bozuk")]
+        with patch.object(canli, "topla", lambda: sahte):
+            akis = io.StringIO()
+            with redirect_stdout(akis):
+                kod = canli.main(["--json"])
+        self.assertEqual(kod, 1)
+
+    def test_skip_basaridir(self):
+        sahte = [canli._sonuc("Gmail", "skip", "bağlı değil"), canli._sonuc("Drive", "pass", "ok")]
+        with patch.object(canli, "topla", lambda: sahte):
+            akis = io.StringIO()
+            with redirect_stdout(akis):
+                kod = canli.main(["--json"])
+        self.assertEqual(kod, 0)
+
 
 if __name__ == '__main__':
     unittest.main()
