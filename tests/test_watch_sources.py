@@ -17,11 +17,23 @@ class Sources(unittest.TestCase):
         self.assertLessEqual(state["next_event_minutes"], 10)
 
     def test_not_connected_returns_empty(self):
-        with mock.patch("modules.google_api.connected", return_value=False):
+        # İş maili ayrı kaynak: burada da boş olmalı, yoksa test makinanın
+        # gerçek Outlook'una bağlı kalır (açık Outlook + okunmamış mail → kırmızı).
+        with mock.patch("modules.google_api.connected", return_value=False), \
+             mock.patch("modules.outlook.unread_summary", return_value={}):
             self.assertEqual(pc_autonomy_queue._inbox_and_calendar(), {})
 
+    def test_work_mail_is_independent_of_google_connection(self):
+        with mock.patch("modules.google_api.connected", return_value=False), \
+             mock.patch("modules.outlook.unread_summary",
+                        return_value={"count": 2, "id": "e1", "sender": "A", "subject": "S"}):
+            state = pc_autonomy_queue._inbox_and_calendar()
+        self.assertEqual(state["work_mail_unread"], 2)
+        self.assertNotIn("unread_mail", state)
+
     def test_failure_is_recorded_not_raised(self):
-        with mock.patch("modules.google_api.connected", side_effect=RuntimeError("boom")):
+        with mock.patch("modules.google_api.connected", side_effect=RuntimeError("boom")), \
+             mock.patch("modules.outlook.unread_summary", return_value={}):
             self.assertEqual(pc_autonomy_queue._inbox_and_calendar(), {})
 
     def test_watch_tick_uses_the_sources(self):
