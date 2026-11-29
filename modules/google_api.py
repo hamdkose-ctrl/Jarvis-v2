@@ -400,7 +400,13 @@ def unread_head_info() -> dict | None:
     bilmeden bakmak zorundaydı (kullanıcı şikâyeti 28 Kasım). Kimlik zaten alınıyor
     (T47); yalnız `metadata` başlıkları ekleniyor, gövde hiç okunmuyor.
     """
-    head = unread_head()
+    # Liste çağrısı geçici olarak düşerse (HttpError 503 vb.) **sessizce** kimliksiz
+    # yola dönülür: sayaç bildirimi yine çalışır. Eskiden bu hata korumasızdı ve
+    # her 2 dakikalık tikte ERROR satırı yazıyordu (salt-okuma incelemesi, 29 Kasım).
+    try:
+        head = unread_head()
+    except Exception:
+        return None
     if not head:
         return None
     try:
