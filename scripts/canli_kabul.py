@@ -106,7 +106,9 @@ def main(argv: list[str] | None = None) -> int:
         print(rapor(satirlar))
         print()
         print("pass = gerçek hesaptan ölçüldü · skip = bu makinede ölçülemedi · fail = ölçüldü ve bozuk")
-    return 0
+    # Çıkış kodu: "ölçüldü ve bozuk" (fail) otomasyonda görünmeli. `skip` başarıdır —
+    # bu makinede ölçülemedi demek, bozuk demek değil (salt-okuma incelemesi, 29 Kasım).
+    return 1 if any(s["durum"] == "fail" for s in satirlar) else 0
 
 
 if __name__ == "__main__":
