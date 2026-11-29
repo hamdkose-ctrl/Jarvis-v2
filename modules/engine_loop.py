@@ -477,15 +477,24 @@ def main(runtime, ui=None):
                     _emit_idle_if_silent(runtime, voice_session)
                 continue
 
+            if kind == "listen" and not runtime.flags.get("mic", True):
+                # Hard mute is checked before either manual or ordinary capture.
+                # Release a queued mascot click session even if capture never starts.
+                try:
+                    _emit_idle_if_silent(runtime, voice_session)
+                finally:
+                    if len(event) == 4 and event[2] is not None:
+                        event[2].set()
+                continue
+
             if kind == "listen":
                 finish, done, owner = event[1:] if len(event) == 4 else (None, None, None)
                 try:
-                    if not runtime.flags.get("mic", True):
-                        _emit_idle_if_silent(runtime, voice_session)
-                        continue
                     if owner is not None and (owner != runtime.pc_profile().slug or finish.is_set()):
                         continue
-                    # Keep the existing physical speaker handoff and single microphone lock.
+                    # A finished queue is not evidence of an audible output stop.
+                    # Both a live speaker and an unconfirmed stop require a verified
+                    # physical handoff before capture can own the device.
                     if not _prepare_manual_listen(runtime, voice_session):
                         continue
                     runtime.pause_listening.set()
