@@ -148,6 +148,56 @@ class Hafiza(unittest.TestCase):
         self.assertEqual(self._tik({}, ses=True), [])
         self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
 
+    def test_bekleyenler_tik_basina_tek_konusma(self):
+        # İnceleme turu 2: ses düzelince 20 bekleyen bildirim birden konuşuluyordu.
+        from modules import awareness_watch
+        pc_autonomy_queue.restore_awareness()
+        for i in range(3):
+            item = awareness_watch._item("mail", f"mail {i}", f"m{i}")
+            pc_autonomy_queue._BEKLEYEN[item["key"]] = (item, 1060.0)
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: {}), \
+             patch("modules.voice_runtime.announce_active", return_value=True) as say:
+            items = pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        self.assertEqual(say.call_count, 1)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(len(pc_autonomy_queue._BEKLEYEN), 2)
+
+    def test_basarisiz_deneme_suresi_uzatmaz(self):
+        # Süre ilk denemede sabitlenir; her başarısızlık süreyi uzatırsa eski
+        # bildirim kalıcı olarak tavanı işgal eder.
+        durum = {"unread_mail": 3, "mail_head": "id-1"}
+        pc_autonomy_queue.restore_awareness()
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        son = next(iter(pc_autonomy_queue._BEKLEYEN.values()))[1]
+        self.assertEqual(son, 1900.0)
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: {}), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1100.0)
+        self.assertEqual(next(iter(pc_autonomy_queue._BEKLEYEN.values()))[1], 1900.0)
+        self.assertEqual(self._tik({}, ses=True), [])
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
+
+    def test_takvim_metni_bekletilmez(self):
+        # "5 dakika sonra" bekletilirse toplantı başladıktan sonra söylenir.
+        durum = {"next_event_minutes": 5, "next_event_id": "e1"}
+        pc_autonomy_queue.restore_awareness()
+        with patch("config.load_settings", return_value=_AYARLAR), \
+             patch("modules.pc_autonomy_queue.foreground_window", return_value=""), \
+             patch.object(pc_autonomy_queue, "_inbox_and_calendar", lambda: durum), \
+             patch("modules.voice_runtime.announce_active", return_value=False):
+            items = pc_autonomy_queue.watch_tick(_Runtime(_AYARLAR), hour=12, now=1000.0)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(pc_autonomy_queue._BEKLEYEN, {})
+        self.assertEqual(self._tik({}, ses=True), [])
+
     def test_ses_hatasinda_olay_goruldu_sayilmaz(self):
         # Canlı kusur (ses kapalı/hata): olay "görüldü" yazılıp bir daha
         # duyurulmuyordu; disk hafızasıyla bu kalıcı oluyordu.
