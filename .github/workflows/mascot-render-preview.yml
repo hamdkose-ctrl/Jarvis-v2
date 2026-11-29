@@ -23,7 +23,7 @@ jobs:
       - name: Verify actual headless render
         run: |
           mkdir -p preview
-          blender -b --factory-startup --python-exit-code 1 --python-expr "import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.samples=1; s.render.resolution_x=32; s.render.resolution_y=32; s.render.resolution_percentage=100; s.render.filepath=__import__('os').path.abspath('preview/blender_smoke.png'); bpy.ops.render.render(write_still=True)"
+          blender -b --factory-startup --python-exit-code 1 --python-expr "import bpy; s=bpy.context.scene; s.render.engine='CYCLES'; s.cycles.samples=1; s.cycles.device='CPU'; s.cycles.use_denoising=False; s.render.resolution_x=32; s.render.resolution_y=32; s.render.resolution_percentage=100; s.render.filepath=__import__('os').path.abspath('preview/blender_smoke.png'); bpy.ops.render.render(write_still=True)"
           test -s preview/blender_smoke.png
       - name: Fetch original source without committing it
         env:

@@ -73,7 +73,9 @@ def setup_scene(objects):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = 24
-    scene.cycles.use_denoising = True
+    # Ubuntu Blender 4.0.2 is built without OpenImageDenoiser.
+    scene.cycles.use_denoising = False
+    scene.cycles.samples = 64
     scene.render.resolution_x = 480
     scene.render.resolution_y = 618
     scene.render.resolution_percentage = 100
