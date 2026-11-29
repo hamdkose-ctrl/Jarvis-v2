@@ -400,7 +400,15 @@ def unread_head_info() -> dict | None:
     bilmeden bakmak zorundaydı (kullanıcı şikâyeti 28 Kasım). Kimlik zaten alınıyor
     (T47); yalnız `metadata` başlıkları ekleniyor, gövde hiç okunmuyor.
     """
-    head = unread_head()
+    # Liste çağrısı geçici olarak düşerse (HttpError 503 vb.) kimliksiz yola dönülür:
+    # sayaç bildirimi yine çalışır. Kayıt **zorunlu** (mimari kural: geniş yakalama
+    # tanılama yazar) ama `diagnostics.record_failure` aynı yer/tür için dakikada en
+    # çok bir satır yazar — eskiden çağıranda her tikte yeni kayıt oluşuyordu.
+    try:
+        head = unread_head()
+    except Exception:
+        _record_failure("modules/google_api.py:unread_head_info:list")
+        return None
     if not head:
         return None
     try:
