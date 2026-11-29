@@ -199,7 +199,14 @@ def unread_summary() -> dict:
             return {}
         items.Sort("[ReceivedTime]", True)
         it = items.Item(1)
+        # Kimlik (EntryID) pazarlıksız: gönderen+konu aynı olan ikinci mail
+        # ("RE: Toplantı", günlük otomatik rapor) bu alan olmadan hiç duyurulmuyordu
+        # — Gmail'de T47 ile çözülen kusurun aynısı (salt-okuma incelemesi, 29 Kasım).
+        # Geniş `except` yok (mimari kural): alan yoksa getattr varsayılanı döner;
+        # COM hatası dıştaki `except`'e düşer ve tek yerden kaydedilir.
+        kimlik = str(getattr(it, "EntryID", "") or "")
         return {"count": int(items.Count),
+                "id": kimlik,
                 "sender": str(it.SenderName or "").strip() or "Bilinmeyen",
                 "subject": re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "",
                                   str(it.Subject or "").strip(), flags=re.I)[:60]}

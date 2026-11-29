@@ -85,7 +85,11 @@ def candidates(state: dict, *, seen: set[str], now: float | None = None,
         # İş maili (T52): kimlik gönderen+konu; aynı mail tekrar söylenmez.
         is_gonderen = str(state.get("work_mail_from") or "").strip()
         is_metin = f"Yeni iş maili {is_gonderen}: {is_konu}" if is_gonderen else f"Yeni iş maili: {is_konu}"
-        items.append(_item("workmail", is_metin, f"{is_gonderen}|{is_konu}"))
+        # Kimlik varsa parmak izi kimliktir: aynı gönderen + aynı konu (RE:, günlük
+        # rapor) ikinci kez gelirse yine duyurulur. Kimlik yoksa eski davranış.
+        is_kimlik = str(state.get("work_mail_id") or "").strip()
+        marker = f"{is_kimlik}|{is_gonderen}|{is_konu}" if is_kimlik else f"{is_gonderen}|{is_konu}"
+        items.append(_item("workmail", is_metin, marker))
     minutes = state.get("next_event_minutes")
     if isinstance(minutes, (int, float)) and 0 <= minutes <= 30:
         # Parmak izi olay kimliği + ufuk dilimi. Eski kod kalan dakikayı kullanıyordu:
