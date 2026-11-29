@@ -84,7 +84,9 @@ def candidates(state: dict, *, seen: set[str], now: float | None = None,
             metin = f"Yeni mail {gonderen}: {konu}" if gonderen else f"Yeni mail: {konu}"
         else:
             metin = f"{unread} okunmamış mail var."
-        items.append(_item("mail", metin, marker))
+        # Sayıya dayalı parmak izi (başlık yokken) kalıcı saklanmaz: sayı aynı kalıp
+        # mail değişince yeniden başlatma bildirimi sonsuza kadar yutardı.
+        items.append(_item("mail", metin, marker, kalici=bool(str(state.get("mail_head") or "").strip())))
     is_konu = str(state.get("work_mail_subject") or "").strip()
     if is_konu:
         # İş maili (T52): kimlik gönderen+konu; aynı mail tekrar söylenmez.
@@ -124,6 +126,12 @@ def mark_seen(items: list[dict], seen: set[str]) -> set[str]:
     return seen
 
 
-def _item(kind: str, text: str, marker: str) -> dict:
+def _item(kind: str, text: str, marker: str, *, kalici: bool = True) -> dict:
+    """Tek aday. `kalici=False`: parmak izi diske yazılmaz (süreç ömrü kadardır)."""
     digest = hashlib.sha1(f"{kind}:{marker}".encode("utf-8")).hexdigest()[:12]
-    return {"key": digest, "kind": kind, "text": text}
+    item = {"key": digest, "kind": kind, "text": text}
+    if not kalici:
+        # Alan yalnız gerektiğinde eklenir: mevcut testlerin tam sözlük
+        # karşılaştırmaları bozulmasın.
+        item["kalici"] = False
+    return item
