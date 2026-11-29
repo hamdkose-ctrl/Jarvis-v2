@@ -72,7 +72,6 @@ def setup_scene(objects):
         raise ValueError("Invalid character height")
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 24
     # Ubuntu Blender 4.0.2 is built without OpenImageDenoiser.
     scene.cycles.use_denoising = False
     scene.cycles.samples = 64
@@ -86,24 +85,24 @@ def setup_scene(objects):
     if scene.world is None:
         scene.world = bpy.data.worlds.new("Preview world")
     scene.world.use_nodes = True
-    scene.world.node_tree.nodes.get("Background").inputs["Strength"].default_value = 0.3
+    scene.world.node_tree.nodes.get("Background").inputs["Strength"].default_value = 0.12
     data = bpy.data.cameras.new("Preview camera")
     camera = bpy.data.objects.new("Preview camera", data)
     scene.collection.objects.link(camera)
     camera.location = center + Vector((0, -3 * height, 0.04 * height))
     aim(camera, center)
     data.type = "ORTHO"
-    data.ortho_scale = height * 1.22
+    data.ortho_scale = height * 1.08
     data.clip_end = max(100, height * 10)
     data.clip_start = max(0.0001, height * 0.001)
     scene.camera = camera
     # Soft frontal fill and two side lights; inspect the actual hood recess.
     # This preserves the original PBR textures, not an artificial screen outline.
     for name, offset, power, size in (
-        ("Key", (-1, -2, 1.5), 900, 1.2),
-        ("Left face fill", (-1, -1.5, 0.45), 220, 0.8),
-        ("Right face fill", (1, -1.5, 0.45), 220, 0.8),
-        ("Rim", (0, 1, 1.3), 500, 0.8),
+        ("Key", (-1, -2, 1.5), 180, 1.2),
+        ("Left face fill", (-1, -1.5, 0.45), 45, 0.8),
+        ("Right face fill", (1, -1.5, 0.45), 45, 0.8),
+        ("Rim", (0, 1, 1.3), 100, 0.8),
     ):
         lamp = bpy.data.lights.new(name, "AREA")
         lamp.energy = power * height ** 2
@@ -140,6 +139,81 @@ def mapped_bones(source, target):
     return pairs, missing
 
 
+def body_axes(rig):
+    bones = {key(b.name): b for b in rig.data.bones}
+    def point(name):
+        return rig.matrix_world @ bones[name].head_local
+    side = (point("leftarm") - point("rightarm")).normalized()
+    up = point("head") - point("hips")
+    up = (up - side * up.dot(side)).normalized()
+    forward = up.cross(side).normalized()
+    return Matrix((side, forward, up)).transposed().to_quaternion()
+
+
+def palm_axes(rig, side):
+    bones = {key(b.name): b for b in rig.data.bones}
+    def point(suffix):
+        return rig.matrix_world @ bones[side + "hand" + suffix].head_local
+    direction = (point("middle1") - point("")).normalized()
+    across = point("index1") - point("pinky1")
+    across = (across - direction * across.dot(direction)).normalized()
+    normal = across.cross(direction).normalized()
+    return Matrix((across, direction, normal)).transposed().to_quaternion()
+
+
+def absolute_arm_offsets(source, target, pairs):
+    # GLB rest pose is arms-down while Mixamo's bind pose can be arms-out.
+    # Pure rest-relative rotation transfer therefore points the elbows and hands
+    # in the wrong direction. Align body frames, then map absolute arm directions
+    # and preserve palm axes rather than assuming identical bone rolls.
+    alignment = body_axes(target) @ body_axes(source).inverted()
+    palms = {side: alignment @ palm_axes(source, side) @ palm_axes(target, side).inverted()
+             for side in ("left", "right")}
+    result = {}
+    for src, dst, _ in pairs:
+        name = key(dst.name)
+        side = next((x for x in ("left", "right") if name.startswith(x)), None)
+        if side is None or not name[len(side):].startswith(("arm", "forearm", "hand")):
+            continue
+        a = alignment @ (source.matrix_world @ src.bone.matrix_local).to_quaternion()
+        b = (target.matrix_world @ dst.bone.matrix_local).to_quaternion()
+        if name.startswith(side + "hand"):
+            neutral = palms[side] @ b
+            swing = (neutral @ Vector((0, 1, 0))).rotation_difference(a @ Vector((0, 1, 0)))
+            neutral = swing @ neutral
+        else:
+            swing = (b @ Vector((0, 1, 0))).rotation_difference(a @ Vector((0, 1, 0)))
+            neutral = swing @ b
+        result[dst.name] = a.inverted() @ neutral
+    return alignment, result
+
+
+def apply_motion_pose(source, target, pairs, alignment, offsets):
+    # Parents are solved first; local matrix_basis then reproduces each desired
+    # world rotation while keeping target bone lengths and joint positions.
+    def depth(b):
+        n = 0
+        while b.parent:
+            n += 1
+            b = b.parent
+        return n
+    for src, dst, basis in sorted(pairs, key=lambda pair: depth(pair[1])):
+        dst.rotation_mode = "QUATERNION"
+        if dst.name in offsets:
+            desired = alignment @ (source.matrix_world @ src.matrix).to_quaternion() @ offsets[dst.name]
+            rest = dst.bone.matrix_local.to_quaternion()
+            if dst.parent:
+                parent_rest = dst.parent.bone.matrix_local.to_quaternion()
+                parent_pose = dst.parent.matrix.to_quaternion()
+                base = target.matrix_world.to_quaternion() @ parent_pose @ parent_rest.inverted() @ rest
+            else:
+                base = target.matrix_world.to_quaternion() @ rest
+            dst.rotation_quaternion = base.inverted() @ desired
+        else:
+            dst.rotation_quaternion = basis @ src.matrix_basis.to_quaternion() @ basis.inverted()
+        bpy.context.view_layer.update()
+
+
 def preview_motion(scene, rig, path, name, out):
     imported = import_objects(bpy.ops.import_scene.fbx, path)
     source = armature(imported)
@@ -151,6 +225,7 @@ def preview_motion(scene, rig, path, name, out):
         if end <= start:
             raise ValueError("Empty motion")
         pairs, missing = mapped_bones(source, rig)
+        alignment, offsets = absolute_arm_offsets(source, rig, pairs)
         for obj in imported:
             obj.hide_render = True
         # These are inspection poses, not approved retargeted animations.
@@ -158,15 +233,13 @@ def preview_motion(scene, rig, path, name, out):
             frame = start + fraction * (end - start)
             scene.frame_set(math.floor(frame), subframe=frame % 1)
             reset_pose(rig)
-            for s, t, basis in pairs:
-                t.rotation_mode = "QUATERNION"
-                t.rotation_quaternion = basis @ s.matrix_basis.to_quaternion() @ basis.inverted()
-            bpy.context.view_layer.update()
+            apply_motion_pose(source, rig, pairs, alignment, offsets)
             render(scene, out, name + "_" + str(index))
         return {"source": path.name, "action": action.name,
                 "frame_range": [float(start), float(end)],
                 "scene_fps": scene.render.fps / scene.render.fps_base,
-                "mapped_bones": len(pairs), "missing_bones": missing}
+                "mapped_bones": len(pairs), "missing_bones": missing,
+                "absolute_arm_bones": len(offsets), "source_duration_seconds": float(end-start) / (scene.render.fps / scene.render.fps_base)}
     finally:
         for obj in imported:
             bpy.data.objects.remove(obj, do_unlink=True)
