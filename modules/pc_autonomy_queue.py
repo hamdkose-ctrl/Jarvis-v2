@@ -18,10 +18,11 @@ import threading
 import time
 from pathlib import Path
 
+from config import DATA_DIR
 from modules import pc_autonomy
 from modules.diagnostics import record_failure as _record_failure
 
-QUEUE_FILE = Path.home() / ".jarvis" / "autonomy" / "queue.json"
+QUEUE_FILE = DATA_DIR / "autonomy" / "queue.json"
 DAILY_STEP_BUDGET = 20
 DISABLED = "Otonomi kapalı; kuyruktaki işleri çalıştırmadım."
 QUEUED = "“{goal}” kuyruğa eklendi."

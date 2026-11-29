@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from config import DATA_DIR
 from modules.diagnostics import record_failure as _record_failure
 
 SR = 16_000
@@ -35,7 +36,7 @@ _MEL_CACHE: dict[int, np.ndarray] = {}
 
 
 def model_path(root: Path | str | None = None) -> Path:
-    base = Path(root) if root else Path.home() / ".jarvis" / "turn_models"
+    base = Path(root) if root else DATA_DIR / "turn_models"
     return base / MODEL_NAME
 
 

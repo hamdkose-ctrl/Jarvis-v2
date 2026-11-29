@@ -11,7 +11,9 @@ class Sandbox(unittest.TestCase):
     def test_names_are_confined_to_sandbox(self):
         path = pc_files.sandbox_path("deneme.txt")
         self.assertIn("sandbox", str(path))
-        self.assertTrue(str(path).startswith(str(pc_files.SANDBOX)))
+        # SANDBOX yapılandırılabilir bir kök; kısa (8.3) yol biçiminde resolve
+        # edilmiş yolla metin karşılaştırması yanlış negatif veriyordu.
+        self.assertTrue(str(path).startswith(str(pc_files.SANDBOX.resolve())))
 
     def test_path_traversal_is_neutralised(self):
         path = pc_files.sandbox_path("../../kotu.txt")

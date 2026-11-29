@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from config import DATA_DIR
 from modules.diagnostics import record_failure as _record_failure
 
 TITLE = "WhatsApp"
@@ -205,7 +206,7 @@ def open_search(name: str) -> dict:
             "next": "Ekrandaki sonuçlardan hangisi doğru kişi? Onaylamadan mesaj yazmam."}
 
 
-PENDING_FILE = Path.home() / ".jarvis" / "bellek" / "whatsapp-bekleyen.json"
+PENDING_FILE = DATA_DIR / "bellek" / "whatsapp-bekleyen.json"
 
 
 def _pending_path():
