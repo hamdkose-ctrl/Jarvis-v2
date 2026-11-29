@@ -17,8 +17,9 @@ jobs:
       - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender
+          sudo apt-get install -y blender python3-numpy
           blender --version
+          blender -b --factory-startup --python-exit-code 1 --python-expr "import sys, numpy; print(sys.version); print('Blender NumPy:', numpy.__version__)"
           python3 -m py_compile scripts/mascot_render_preview.py
       - name: Verify actual headless render
         run: |
