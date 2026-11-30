@@ -88,6 +88,48 @@ class UpdateBlockerTests(unittest.TestCase):
             (root / '.v2_kontrol_gecici').mkdir(); (root / '.v2_kontrol_gecici' / 'a.json').write_text('{}', encoding='utf-8')
             self.assertEqual(set(git_publish._publishable_files()), {'main.py'})
 
+    def test_desktop_source_and_generated_map_share_publish_policy(self):
+        from modules import git_publish
+        sources = {
+            'desktop/live3d/main.cjs': b'module.exports = 1;',
+            'desktop/live3d/motion-catalog.mjs': b'export const n = 1;',
+            'desktop/live3d/assets/model_glb.glb': b'glTF\x00\r\n',
+            'desktop/live3d/assets/idle.fbx': b'Kaydara FBX Binary\x00\r\n',
+            'webui/home-console-map.js': b'canonical map',
+        }
+        outputs = {
+            'desktop/live3d/world-map.js': b'generated',
+            'desktop/live3d/node_modules/demo/index.cjs': b'dependency',
+            'desktop/live3d/backend/settings.json': b'private',
+            'models/local.glb': b'private model',
+            'misc/local.fbx': b'not a desktop asset',
+            'misc/local.cjs': b'not a desktop source',
+            'desktop/live3d/elsewhere/local.fbx': b'not an asset folder',
+        }
+        for rel in sources:
+            self.assertTrue(updater._publishable_path(rel), rel)
+        for rel in outputs:
+            self.assertFalse(updater._publishable_path(rel), rel)
+        self.assertFalse(updater._publishable_path('/desktop/live3d/world-map.js'))
+        self.assertFalse(updater._publishable_path(r'desktop\live3d\world-map.js'))
+        with tempfile.TemporaryDirectory() as td, patch.object(updater, 'ROOT', Path(td)), \
+                patch.object(git_publish, 'ROOT', Path(td)):
+            root = Path(td)
+            for rel, data in {**sources, **outputs}.items():
+                f = root / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(data)
+            self.assertEqual(git_publish._publishable_files(), sources)
+            raw = json.dumps({'tree': [
+                {'path': rel, 'type': 'blob', 'sha': blob_sha(data)}
+                for rel, data in sources.items()
+            ]}).encode()
+            with patch.object(updater, '_get', return_value=raw):
+                self.assertEqual(updater._source_changes_against('desktop'), [])
+                changed = 'desktop/live3d/assets/model_glb.glb'
+                (root / changed).write_bytes(b'changed binary')
+                self.assertEqual(updater._source_changes_against('desktop'), [changed])
+
     def test_acceptance_detail_names_files(self):
         from modules import acceptance_checks
         status = {'sync_state': 'local_changes', 'local_change_details': [{'path': 'main.py', 'kind': "GitHub'dakinden farklı"}]}

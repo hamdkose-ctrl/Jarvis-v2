@@ -13,6 +13,13 @@
   (message.send, alıcı=bitaneme, gövde=merhaba); B3 80/80, muhafız 36/36, amaç-parite 7/7.
 - **Açık kalan:** `ho-con-01/02` telefon alıntısı doğrulanamıyor (429 ile tükenen tekrarlar),
   `ho-neg-07` ölçüt/veri çelişkisi (salt okuma `mail.read` "etki" sayılıyor); ikisi de bu PR dışı.
+### 2026-12-01 — PR #967: masaüstü arayüzü kaynak yayınlama/güncelleme uyumu
+
+- **Bulgu:** Windows CI'da `test_gitignored_outputs_are_never_publishable` üretilecek `desktop/live3d/world-map.js` dosyasının yayın filtresinde açık kaldığını gösterdi. Ayrıca masaüstü CJS/MJS ve GLB/FBX kaynakları eski uzantı filtresinin dışında kalıyordu.
+- **Kod adayı:** `modules/publish_policy.py` üretilen haritayı kapsam dışında bırakır; CJS/MJS yalnız masaüstü arayüzünde, GLB/FBX yalnız maskot varlık klasöründe kapsam içidir. `modules/git_publish.py` aynı ortak politikayı kullanır.
+- **Kanıt adayı:** `tests/test_update_blockers.py::UpdateBlockerTests.test_desktop_source_and_generated_map_share_publish_policy` gerçek dosya taraması ve kaynak karşılaştırması için eklendi. Önceki CI yol haritası kapısında durdu; yeni SHA için Windows CI ve PC watcher kabulü henüz yok.
+- **Açık kalan:** motor entegrasyonu, Electron açılışı, gerçek Windows maskot/ses kabulü ve eski arayüzün kaldırılması bu düzeltmeyle tamamlanmış değildir.
+
 ### 2026-12-01 — T92: cp1254 konsol kodlaması turu düşürüyordu
 
 - **Bulgu (DOĞRULANDI, canlı ekran görüntüsü):** 30 Kasım 22:06 turunda arayüzde ham

@@ -1,0 +1,56 @@
+import unittest, sys, tempfile, threading, json
+from types import SimpleNamespace, ModuleType
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import Mock
+modules=ModuleType('modules');modules.__path__=[];sys.modules['modules']=modules
+for name in ('diagnostics','hooks','llm','mascot_settings','nxapi'):
+    m=ModuleType('modules.'+name);setattr(modules,name,m);sys.modules[m.__name__]=m
+modules.diagnostics.record_failure=Mock();modules.hooks.register=Mock()
+modules.llm.owner_context=lambda owner:nullcontext();modules.mascot_settings._pinned=lambda runtime,profile:nullcontext()
+from mascot_office import perform,OfficeRequests
+class StudyTests(unittest.TestCase):
+    def setUp(self):
+        d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup);self.path=Path(d.name)/'ders.pdf';self.path.write_bytes(b'pdf');modules.nxapi.allowed=lambda p:self.path if str(p)==str(self.path) else None
+        self.profile=SimpleNamespace(slug='alice',name='Alice');self.rid='a'*32
+        self.bridge=Mock();self.bridge.study_status.return_value={'mode':'teacher','docs':[]};self.bridge.study_overview.return_value={'stats':{},'hoca':{'lesson':None}}
+        self.runtime=SimpleNamespace(_p=lambda:self.profile,bridge=self.bridge)
+    def call(self,action,**args):return perform(self.runtime,'study',{'action':action,**({'owner':'alice'} if action!='read' else {}),**args},self.rid)
+    def test_read_real_contract(self):
+        r=self.call('read');self.assertEqual(r['owner'],'alice');self.assertEqual(r['result']['status']['mode'],'teacher');self.bridge.study_overview.assert_called_once_with()
+    def test_mode_and_book(self):
+        self.call('mode',mode='math');self.bridge.study_mode.assert_called_once_with('math');self.call('add',path=str(self.path));self.bridge.study_add_path.assert_called_once_with(str(self.path))
+    def test_exam_metadata(self):
+        self.call('exam_add',path=str(self.path),year=2025,period='1',session='2');self.bridge.study_add_exam_path.assert_called_once_with(str(self.path),2025,'1','2')
+        with self.assertRaises(ValueError):self.call('exam_add',path=str(self.path),year=1999)
+    def test_source_and_page_selection(self):
+        self.call('preview',doc=1,page=2);self.bridge.study_source_preview.assert_called_once_with(1,2)
+        selection={'image_id':'source:1:2','page':2,'box':[.1,.2,.6,.8]};self.call('ask',question='Anlat',mode='source',doc=1,selection=selection);self.bridge.study_answer_with_context.assert_called_once_with('Anlat','source',1,selection)
+    def test_math_and_clear(self):
+        self.call('math',question='Çöz',path=str(self.path),selection=None);self.bridge.study_math.assert_called_once_with('Çöz',str(self.path),None);self.call('math_clear');self.bridge.study_math_clear.assert_called_once_with()
+    def test_lesson_uses_existing_study_engine(self):
+        self.bridge.study_lesson.return_value={'text':'Konu anlatımı','topic':'Hücre'}
+        result=self.call('lesson',topic='Hücre',course='',mk='',simpler=False)
+        self.bridge.study_lesson.assert_called_once_with('Hücre','','',False)
+        self.assertEqual(result['result']['text'],'Konu anlatımı')
+    def test_quiz_attempt_identity(self):
+        self.call('quiz',mk='math',topic='geometri');self.bridge.study_quiz_next.assert_called_once_with('math','geometri');self.call('answer',qid='Q1',choice='B',attempt='attempt1');self.bridge.study_quiz_answer.assert_called_once_with('Q1','B','attempt1');self.call('wrong');self.bridge.study_wrong_next.assert_called_once_with()
+    def test_mock_session_identity(self):
+        self.call('mock_start',count=20);self.bridge.study_mock_start.assert_called_once_with(20);self.call('mock_answer',qid='Q2',choice='D',session='mock1');self.bridge.study_mock_answer.assert_called_once_with('Q2','D','mock1')
+    def test_plan_and_reminder(self):
+        cfg={'exam_date':'2027-06-01','minutes':60,'time':'18:00','days':[1,3]};self.call('plan',cfg=cfg);self.bridge.study_plan_set.assert_called_once_with(cfg);self.call('reminders');self.bridge.study_plan_reminders.assert_called_once_with()
+    def test_hoca_and_voice_existing_methods(self):
+        self.call('hoca',text='hoca modu: hücre');self.bridge.send.assert_called_once_with('hoca modu: hücre',self.rid);self.call('speak',text='Ders');self.bridge.study_speak.assert_called_once_with('Ders');self.call('stop');self.bridge.stop_speaking.assert_called_once_with()
+    def test_reject_stale_owner_path_and_selection(self):
+        for action,kwargs in [('add',{'owner':'bob','path':str(self.path)}),('add',{'path':'outside'}),('math',{'question':'x','selection':{'image_id':'id','box':[.9,.9,.1,.1]}})]:
+            with self.assertRaises(ValueError):self.call(action,**kwargs)
+        self.bridge.study_add_path.assert_not_called();self.bridge.study_math.assert_not_called()
+    def test_owner_switch_during_read(self):
+        def switch():self.profile=SimpleNamespace(slug='bob',name='Bob');return {}
+        self.bridge.study_overview.side_effect=switch
+        with self.assertRaises(ValueError):self.call('read')
+    def test_rpc_dispatch(self):
+        done=threading.Event();messages=[]
+        def write(data):messages.append(json.loads(data));done.set()
+        rpc=OfficeRequests(self.runtime,write,threading.Event());rpc.request({'op':'study','id':self.rid,'args':{'action':'read'}});self.assertTrue(done.wait(2));self.assertTrue(messages[0]['ok']);self.assertEqual(messages[0]['data']['owner'],'alice')
+if __name__=='__main__':unittest.main(verbosity=2)

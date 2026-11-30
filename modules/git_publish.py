@@ -275,14 +275,9 @@ def _publishable_files() -> dict[str, bytes]:
         for name in files:
             p = bp / name
             rel = p.relative_to(ROOT)
-            if (name in _PUBLISH_SKIP_NAMES or name.startswith(".env.")
-                    or (p.suffix.lower() not in _PUBLISH_EXT and name not in {".gitignore", ".gitattributes"}
-                        and rel.as_posix() != "modules/desktop_uia.ps1")):
-                continue
-            if any(part in _PUBLISH_SKIP_PARTS for part in rel.parts):
-                continue
+            # Use the same policy as update/source comparison, including scoped desktop assets.
             import updater
-            if not updater._publishable_path(rel.as_posix()):   # kabul raporu gibi yerel çıktılar yayınlanmaz
+            if not updater._publishable_path(rel.as_posix()):
                 continue
             try:
                 if p.stat().st_size > 20_000_000:

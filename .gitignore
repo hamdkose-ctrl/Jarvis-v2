@@ -60,3 +60,6 @@ v2_kabul_sonucu*.json
 
 # Geçici yerel dosyalar
 tmp/
+
+# Generated desktop map (canonical source: webui/home-console-map.js)
+/desktop/live3d/world-map.js

@@ -1,0 +1,163 @@
+import {frameBudget,mascotHz} from './render-budget.mjs';
+import {createLiveEyes} from './face-live.mjs';
+import {expressionForMotion} from './face-motion.mjs';
+import {names,oneShot,LiveMotion,stateFace} from './motion-catalog.mjs';
+import * as THREE from 'three';
+import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const api=window.desktopDemo,stage=document.getElementById('stage'),message=document.getElementById('message');
+let colorProfile='balanced',applyProfile=null,liveEyes=null,eyeStatus='Gözler hazırlanıyor';
+let eyeMode='idle',eyeError='',eyesEnabled=true;
+let mixer,model,action,current='rest',wanted='wave',ready=false,fps=0,bindInfo='',requestId=0;
+let jarvisMode='demo',jarvisState=null,mouthLevel=0,mouthAt=-Infinity;
+const liveMotion=new LiveMotion();
+const activeActions=new Set();
+let fade=null,danceWide=false;
+function useDanceLayout(wide){if(danceWide!==wide){danceWide=wide;api.setDanceLayout(wide);}}
+const fadeSeconds=.32;
+function report(extra=''){api.status(`PBR GLB · ${names[current]} · ${fps} FPS · ${colorProfile==='balanced'?'Dengeli renk':'Orijinal renk'}\n${bindInfo} · ${eyeStatus} · Göz modu: ${eyeMode}${extra?'\n'+extra:''}`);}
+function failure(e){message.hidden=false;message.textContent='3D deneme: '+e.message;report(e.message);console.error(e);}
+function setEyeMode(mode){
+  eyeMode=mode;
+  if(!liveEyes){eyeStatus=eyeError?'Göz katmanı HATA: '+eyeError:'Gözler hazırlanıyor';return;}
+  liveEyes.state(mode);
+  if(!eyesEnabled){eyeStatus='Sabit gözler';return;}
+  if(mode==='speaking') eyeStatus='Canlı gözler · Konuşma';
+  else if(mode==='thinking') eyeStatus='Canlı gözler · Odak';
+  else eyeStatus=liveEyes?('Canlı gözler · '+({happy:'Mutlu',sad:'Üzgün',surprised:'Şaşkın',sleepy:'Uykulu',shy:'Utangaç'}[mode]||'Doğal')):'Sabit gözler';
+}
+
+// The GLB has one shared diffuse atlas. Grade its pixels without changing UVs,
+// normals, metallic/roughness maps, geometry or the original file.
+function smooth(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
+function gradeRGB(r,g,b,target=null,offset=0){
+  const y=.2126*r+.7152*g+.0722*b;
+  const neutral=1-smooth(14,60,Math.max(r,g,b)-Math.min(r,g,b));
+  const white=smooth(155,235,y)*neutral;
+  const dark=(1-smooth(22,105,y))*neutral;
+  const cyan=smooth(18,90,Math.min(g,b)-r)*smooth(80,175,Math.min(g,b));
+  // Retain texture detail rather than replacing the fabric with flat colors.
+  const cloth=neutral*smooth(100,170,y)*(1-.65*smooth(190,250,y));
+  const f=1-.065*white-.21*dark-.12*cloth;
+  const out=target||[0,0,0];
+  out[offset]=Math.round(Math.max(0,Math.min(255,r*f+2*white-12*cyan)));
+  out[offset+1]=Math.round(Math.max(0,Math.min(255,g*f-1*white+1*cyan)));
+  out[offset+2]=Math.round(Math.max(0,Math.min(255,b*f-2*white+2*cyan)));
+  return out;
+}
+function makeGradedMap(original){
+  const image=original.image,canvas=document.createElement('canvas');
+  canvas.width=image.width;canvas.height=image.height;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx||!canvas.width||!canvas.height)throw new Error('Renk dokusu okunamadı');
+  ctx.drawImage(image,0,0);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),d=pixels.data;
+  for(let i=0;i<d.length;i+=4){gradeRGB(d[i],d[i+1],d[i+2],d,i);}
+  ctx.putImageData(pixels,0,0);
+  const map=original.clone();map.source=new THREE.Source(canvas);map.needsUpdate=true;return map;
+}
+// Preserve the approved camera, model normalization and animation code.
+async function init(){
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(34,300/390,.01,100);
+camera.position.set(0,1.3,4);camera.lookAt(0,1,0);
+const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'default'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0,0);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.9;stage.append(renderer.domElement);
+const pmrem=new THREE.PMREMGenerator(renderer),room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();pmrem.dispose();const hemi=new THREE.HemisphereLight(0xffffff,0x606d7e,1.2);scene.add(hemi);const light=new THREE.DirectionalLight(0xffffff,1.8);light.position.set(-3,5,6);scene.add(light);const fill=new THREE.DirectionalLight(0xffffff,.7);fill.position.set(4,2,-4);scene.add(fill);
+let layout={wide:false,normalHeight:stage.clientHeight};
+// A larger viewport needs a larger FOV to keep the character the same size in pixels.
+let renderW=0,renderH=0;
+const size=()=>{const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);if(w!==renderW||h!==renderH){renderer.setSize(w,h,false);renderW=w;renderH=h;}camera.aspect=w/h;const ratio=layout.wide?h/Math.max(1,layout.normalHeight):1;camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(34/2))*ratio));camera.updateProjectionMatrix();};
+api.onLayout(info=>{layout=info;size();});size();new ResizeObserver(size).observe(stage);
+const modelFetch=fetch('./assets/model_glb.glb');void clipFor('idle').catch(e=>console.warn('Bekleme ön yükleme:',e));const data=await modelFetch;if(!data.ok)throw new Error('GLB dosyası okunamadı');const gltf=await new GLTFLoader().parseAsync(await data.arrayBuffer(),'');model=gltf.scene;model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model),sz=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());if(!Number.isFinite(sz.y)||sz.y<=0)throw new Error('Geçersiz model boyutu');const wrapper=new THREE.Group(),inner=new THREE.Group();inner.add(model);inner.position.set(-center.x,-bounds.min.y,-center.z);wrapper.add(inner);wrapper.scale.setScalar(1.85/sz.y);scene.add(wrapper);
+const materials=new Set(),graded=new Map();model.traverse(o=>{if(o.isMesh){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.map)materials.add(m);}});
+for(const m of materials){if(!graded.has(m.map))graded.set(m.map,makeGradedMap(m.map));}
+const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}));
+try{liveEyes=await createLiveEyes(pairs,gradeRGB);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
+applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=balanced?1.05:1.2;light.intensity=balanced?1.60:1.8;fill.intensity=.7;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.needsUpdate=true;}report();};
+applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('finished',onMotionFinished);mixer.addEventListener('loop',onMotionLoop);ready=true;message.hidden=true;
+const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);mixer.update(dt);const next=liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
+renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
+await switchMotion(wanted);
+}
+const cache=new Map();
+async function clipFor(id){
+  if(cache.has(id))return cache.get(id);
+  const loading=(async()=>{const r=await fetch(`./assets/${id}.fbx`);if(!r.ok)throw new Error('FBX okunamadı: '+id);const src=new FBXLoader().parse(await r.arrayBuffer(),'');const c=src.animations?.[0];if(!c)throw new Error('FBX hareketi bulunamadı: '+id);return c;})();
+  cache.set(id,loading);
+  try{return await loading;}catch(e){if(cache.get(id)===loading)cache.delete(id);throw e;}
+}
+// Interruption-safe weighted blend. Imported FBX clips are unchanged.
+function beginFade(next){
+  const weights=new Map([...activeActions].map(a=>[a,a.getEffectiveWeight()]));
+  fade={next,weights,elapsed:0};
+}
+function advanceFade(dt){
+  if(!fade)return;
+  const f=fade;f.elapsed=Math.min(fadeSeconds,f.elapsed+dt);
+  const t=f.elapsed/fadeSeconds,u=t*t*(3-2*t);
+  for(const [a,initial] of f.weights){
+    a.setEffectiveWeight(initial+( (a===f.next?1:0)-initial)*u);
+  }
+  if(t>=1){
+    for(const a of [...activeActions])if(a!==f.next){a.stop();activeActions.delete(a);}
+    fade=null;
+    if(current!=='breakdance_ending')useDanceLayout(false);
+  }
+}
+function onMotionFinished(event){
+  if(event.action===action&&oneShot.has(current)&&wanted===current){
+    const next=jarvisMode==='demo'?'idle':liveMotion.finished(current);
+    if(next)void switchMotion(next);
+  }
+}
+function onMotionLoop(event){
+  if(event.action!==action||current!==wanted)return;
+  const next=liveMotion.loop(current);if(next)void switchMotion(next);
+}
+async function switchMotion(id){
+  if(!Object.hasOwn(names,id))return;
+  wanted=id;const ticket=++requestId;if(!ready)return;
+  try{
+    if(id==='rest'){
+      action=null;beginFade(null);current=id;setEyeMode('idle');bindInfo='Orijinal sabit poz';message.hidden=true;report();return;
+    }
+    const clip=await clipFor(id);
+    if(ticket!==requestId)return;
+    const bad=[];for(const t of clip.tracks){try{const p=THREE.PropertyBinding.parseTrackName(t.name),n=THREE.PropertyBinding.findNode(model,p.nodeName);if(!n||!(p.propertyName in n))bad.push(t.name);}catch{bad.push(t.name);}}
+    if(bad.length)throw new Error(`${id}: ${bad.length} uyumsuz kanal; mevcut hareket korundu.`);
+    const next=mixer.clipAction(clip),alreadyActive=activeActions.has(next);
+    // Do not rewind a looping animation when the same state is selected again.
+    if(next===action&&!oneShot.has(id)&&next.isRunning())return;
+    const previousWeight=alreadyActive?next.getEffectiveWeight():0;
+    if(!alreadyActive||oneShot.has(id)||!next.isRunning())next.reset();
+    next.setEffectiveWeight(previousWeight).setEffectiveTimeScale(1);
+    next.clampWhenFinished=oneShot.has(id);
+    next.setLoop(oneShot.has(id)?THREE.LoopOnce:THREE.LoopRepeat,oneShot.has(id)?1:Infinity);
+    if(id==='breakdance_ending')useDanceLayout(true);
+    next.play();activeActions.add(next);action=next;beginFade(next);
+    current=id;
+    setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):expressionForMotion(id));
+    bindInfo=`Kanal ${clip.tracks.length}/${clip.tracks.length} · ${clip.duration.toFixed(2)} sn · Orijinal FBX · ${oneShot.has(id)?'Tek sefer':'Döngü'}`;message.hidden=true;report();
+  }catch(e){if(ticket===requestId){wanted=current;failure(e);}}
+}
+api.onJarvisState(info=>{
+  const next=liveMotion.receive(info.mode,info.state);jarvisMode=info.mode;jarvisState=info.state;
+  // Update audio even when the state has not changed; do not restart clips.
+  mouthLevel=jarvisMode==='connected'&&jarvisState==='speaking'?info.mouthLevel||0:0;mouthAt=performance.now();liveEyes?.audio(mouthLevel);
+  if(next){setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');void switchMotion(next);}
+});
+api.onMotion(id=>{if(id.startsWith('eyes_')){
+  if(!liveEyes){report('Göz katmanı başlatılamadı: '+(eyeError||'henüz yükleniyor'));return;}
+  eyesEnabled=id!=='eyes_fixed';
+  if(id==='eyes_auto'||id==='eyes_fixed'){liveEyes.auto(eyesEnabled);setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):expressionForMotion(current));}
+  else if(id==='eyes_blink'){liveEyes.blink();eyeStatus='Canlı gözler · Kırpma';}
+  else if(id==='eyes_double'){liveEyes.doubleBlink();eyeStatus='Canlı gözler · Çift kırpma';}
+  else if(id==='eyes_wink_left'||id==='eyes_wink_right'){liveEyes.wink(id==='eyes_wink_left'?'left':'right');eyeStatus='Canlı gözler · Tek göz kırpma';}
+  else if(id==='eyes_demo'){liveEyes.demo();eyeStatus='Canlı gözler · İfade demosu';}
+  else {const mode=({eyes_happy:'happy',eyes_sad:'sad',eyes_surprised:'surprised',eyes_sleepy:'sleepy',eyes_shy:'shy',eyes_talk:'speaking',eyes_focus:'thinking'})[id];if(mode){liveEyes.expression(mode);eyeStatus='Canlı gözler · İfade testi';}}
+  report();return;}
+if(id==='color_original'||id==='color_balanced'){colorProfile=id==='color_original'?'original':'balanced';applyProfile?.();return;}if(jarvisMode==='demo')void switchMotion(id);});
+let press=null;stage.addEventListener('pointerdown',e=>{if(e.button!==0||document.body.classList.contains('hud-open'))return;press={x:e.screenX,y:e.screenY,moved:false,id:e.pointerId};stage.setPointerCapture(e.pointerId);api.startDrag();});
+stage.addEventListener('pointermove',e=>{if(!press||press.id!==e.pointerId)return;if(Math.hypot(e.screenX-press.x,e.screenY-press.y)>5)press.moved=true;if(press.moved)api.moveDrag();});
+function end(e,click){if(!press||press.id!==e.pointerId)return;const moved=press.moved;press=null;api.endDrag();if(click&&!moved){if(jarvisMode==='demo')void switchMotion(wanted==='talk'||wanted==='talk2'?'idle':'talk');else if(jarvisMode==='connected')api.talk();}}
+stage.addEventListener('pointerup',e=>end(e,true));stage.addEventListener('pointercancel',e=>end(e,false));stage.addEventListener('lostpointercapture',e=>end(e,false));stage.addEventListener('contextmenu',e=>{e.preventDefault();api.menu();});
+init().catch(failure);
