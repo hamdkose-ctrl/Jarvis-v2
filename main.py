@@ -6,6 +6,8 @@ import sys as _sys
 from types import ModuleType as _ModuleType
 from threading import RLock as _RLock
 from modules.diagnostics import record_failure as _record_failure
+from modules import console_encoding
+console_encoding.enable()
 if __name__ == '__main__':
     if '--devices' not in _sys.argv:
         import instance as _instance
