@@ -17,6 +17,7 @@ import uuid
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import Mock, patch
+from log_helpers import detach_new_log_handlers
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fx
@@ -202,11 +203,11 @@ class _BrainCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        previous_handlers = engine_runtime.logging.getLogger().handlers[:]
         with patch.object(engine_runtime, "DATA_DIR", Path(self.temp.name)):
             self.ctx = engine_runtime.EngineContext()
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
-        from test_mail_calendar_fixes import _release_logs
-        self.addCleanup(_release_logs, self.temp.name)
+        self.addCleanup(detach_new_log_handlers, previous_handlers)
         self.owner = self.ctx.profile.slug
         self.ctx.system_control = Mock(windows_settings=Mock(return_value=None))
         self.ctx.profile.data["items"] = []

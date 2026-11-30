@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from pathlib import Path
+from log_helpers import detach_new_log_handlers
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -175,7 +176,9 @@ class RetiredModuleTests(unittest.TestCase):
         self.assertNotIn("intent_router", engine_runtime._DEPENDENCIES)
         self.assertNotIn("route", engine_runtime._HANDLERS["engine_tools"])
         self.assertNotIn("_resolve_doc", engine_runtime._HANDLERS["engine_tools"])
+        before = engine_runtime.logging.getLogger().handlers[:]
         context = engine_runtime.EngineContext()
+        self.addCleanup(detach_new_log_handlers, before)
         for name in ("intent_router", "route", "_resolve_doc", "_context_prompt"):
             self.assertFalse(hasattr(context, name), name)
 
@@ -216,7 +219,10 @@ class CanonicalRouteAuthorityTests(unittest.TestCase):
     def test_engine_facade_has_no_route_door_to_wrap(self):
         from modules import engine_runtime
         self.assertNotIn("route", engine_runtime._HANDLERS["engine_tools"])
-        self.assertFalse(hasattr(engine_runtime.EngineContext(), "route"))
+        before = engine_runtime.logging.getLogger().handlers[:]
+        context = engine_runtime.EngineContext()
+        self.addCleanup(detach_new_log_handlers, before)
+        self.assertFalse(hasattr(context, "route"))
 
     def test_core_handler_uses_the_projection_by_name(self):
         used = identities(source("engine_commands"))

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
-from test_brain_b3c1 import detach_new_log_handlers  # noqa: F401  (log kilidi temizliği)
+from log_helpers import detach_new_log_handlers  # noqa: F401  (log kilidi temizliği)
 from modules import brain_core_map, brain_entry, brain_precedence, engine_runtime, main_planner, reminder_parse, requests_state
 from modules.brain_contracts import ConversationRelation, RequestKind
 

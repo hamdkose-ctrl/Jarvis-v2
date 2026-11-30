@@ -9,6 +9,7 @@ from contextlib import nullcontext
 import unittest
 import uuid
 from pathlib import Path
+from log_helpers import detach_new_log_handlers
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (installs the shared test stubs)
@@ -23,20 +24,13 @@ class _Pipeline(unittest.TestCase):
     def setUp(self):
         self.temp = temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root_logger = logging.getLogger()
-        previous_handlers = set(root_logger.handlers)
+        previous_handlers = logging.getLogger().handlers[:]
         with patch.object(engine_runtime, "DATA_DIR", Path(temp.name)):
             self.ctx = engine_runtime.EngineContext()
 
-        def close_test_handlers():
-            # EngineContext kök logger'a DATA_DIR/jarvis.log handler'ı ekliyor; kapatılmazsa
-            # Windows'ta tutamak açık kalır ve yukarıdaki temp.cleanup PermissionError verir.
-            for handler in list(root_logger.handlers):
-                if handler not in previous_handlers:
-                    root_logger.removeHandler(handler)
-                    handler.close()
-
-        self.addCleanup(close_test_handlers)
+        # EngineContext kök logger'a DATA_DIR/jarvis.log handler'ı ekler; kapatılmazsa
+        # Windows'ta tutamak açık kalır ve yukarıdaki temp.cleanup PermissionError verir.
+        self.addCleanup(detach_new_log_handlers, previous_handlers)
         # requests_state._journal import anında canlı ~/.jarvis/requests.json'a bağlanır: turn'ler
         # testi geçici kayda yazmalı, kullanıcının günlüğünü ve arşiv SQLite'ını hiç değiştirmemeli.
         journal = patch.object(requests_state, "_journal", Path(temp.name) / "requests.json")

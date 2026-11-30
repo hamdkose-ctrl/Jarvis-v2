@@ -3,6 +3,7 @@ from modules import core_brain_adapter
 import ast
 import contextlib
 from pathlib import Path
+from log_helpers import detach_new_log_handlers
 import tempfile
 import threading
 import time
@@ -24,16 +25,10 @@ ROOT=Path(__file__).resolve().parents[1]
 class ModularEngineTests(unittest.TestCase):
     def context(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
-        root_logger=engine_runtime.logging.getLogger()
-        previous_handlers=set(root_logger.handlers)
+        previous_handlers=engine_runtime.logging.getLogger().handlers[:]
         with patch.object(engine_runtime,'DATA_DIR',Path(temp.name)):
             context=engine_runtime.EngineContext()
-        def close_test_handlers():
-            for handler in list(root_logger.handlers):
-                if handler not in previous_handlers:
-                    root_logger.removeHandler(handler)
-                    handler.close()
-        self.addCleanup(close_test_handlers)
+        self.addCleanup(detach_new_log_handlers, previous_handlers)
         self.addCleanup(context._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         def close_voice_lane():
             from modules import voice_runtime

@@ -16,6 +16,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from log_helpers import detach_new_log_handlers
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -52,18 +53,11 @@ class _CanonicalAuthorityHarness(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         _isolate_profiles(self, Path(self.temp.name))
-        root_logger = engine_runtime.logging.getLogger()
-        previous_handlers = set(root_logger.handlers)
+        previous_handlers = engine_runtime.logging.getLogger().handlers[:]
         with patch.object(engine_runtime, "DATA_DIR", Path(self.temp.name)):
             self.ctx = engine_runtime.EngineContext()
 
-        def close_test_handlers():
-            for handler in list(root_logger.handlers):
-                if handler not in previous_handlers:
-                    root_logger.removeHandler(handler)
-                    handler.close()
-
-        self.addCleanup(close_test_handlers)
+        self.addCleanup(detach_new_log_handlers, previous_handlers)
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         self.owner = self.ctx.profile.slug
         self.ctx.emit = Mock()

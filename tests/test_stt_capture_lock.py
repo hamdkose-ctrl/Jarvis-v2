@@ -20,6 +20,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from log_helpers import detach_new_log_handlers
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import speech_recognition as sr
 from modules import engine_loop, engine_voice, voice
@@ -129,17 +131,11 @@ class CaptureLockScope(unittest.TestCase):
         from modules import engine_runtime
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root_logger = engine_runtime.logging.getLogger()
-        previous = set(root_logger.handlers)
+        previous = engine_runtime.logging.getLogger().handlers[:]
         with patch.object(engine_runtime, "DATA_DIR", Path(temp.name)):
             context = engine_runtime.EngineContext()
 
-        def close_handlers():
-            for handler in list(root_logger.handlers):
-                if handler not in previous:
-                    root_logger.removeHandler(handler)
-                    handler.close()
-        self.addCleanup(close_handlers)
+        self.addCleanup(detach_new_log_handlers, previous)
         self.addCleanup(context._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         return context
 
