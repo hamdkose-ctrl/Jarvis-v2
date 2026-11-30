@@ -3,7 +3,7 @@
 Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod değiştiğinde bu dosya da aynı PR'da güncellenir. Alana özgü ayrıntı `docs/agents/` altındadır.
 
 ## Çalışma kuralları
-- `docs/agents/nobet.md` (11 bölüm)
+- `docs/agents/nobet.md` (12 bölüm)
 
 - `docs/agents/persona.md`: B09/10 + Karar 3 (1 bölüm)
 
