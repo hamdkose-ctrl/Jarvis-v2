@@ -327,6 +327,41 @@ def remove_worktree(root: Path, target: Path) -> None:
             + str(target) + ". Çalışan test/Watcher süreçlerini kontrol et."
         )
 
+def prune_stale_worktrees(root: Path, *, base: Path | None = None,
+                          keep: Path | None = None, age_hours: float = 72.0,
+                          now: float | None = None) -> list[str]:
+    """Yarıda kalan kabul koşularından artakalan worktree klasörlerini temizler.
+
+    Yarıda kesilen bir koşu kendi klasörünü silemiyor; bu klasörler zamanla
+    yüzlerce MB tutuyor. `age_hours` altındaki (muhtemelen canlı) ve `keep`
+    verilen klasöre dokunulmaz. Silinemeyen klasör sessizce yutulmaz, adı
+    döndürülür; temizlik asla koşuyu durdurmaz.
+    """
+    base = Path(base) if base is not None else Path(tempfile.gettempdir()) / "jarvis-pc-acceptance"
+    if base.is_symlink() or not base.is_dir():
+        return []
+    cutoff = (now if now is not None else time.time()) - age_hours * 3600.0
+    keep_path = keep.resolve() if keep is not None else None
+    remaining: list[str] = []
+    for child in sorted(base.iterdir()):
+        if child.is_symlink() or not child.is_dir():
+            continue
+        if keep_path is not None and child.resolve() == keep_path:
+            continue
+        try:
+            if child.stat().st_mtime > cutoff:
+                continue
+        except OSError:
+            continue
+        try:
+            remove_worktree(root, child)
+        except RuntimeError:
+            pass
+        if child.exists() or child.is_symlink():
+            remaining.append(str(child))
+    if root.is_dir():
+        run(["git", "worktree", "prune"], cwd=root, check=False)
+    return remaining
 
 def acceptance_details(worktree: Path) -> list[dict]:
     path = worktree / "v2_kabul_sonucu.json"
@@ -733,6 +768,9 @@ def main() -> int:
             print(f"Jarvis PC test watcher başladı: {root}")
             print(f"İzlenen ref: {args.pattern}")
             print(f"Sonuç: {report_path}")
+            leftover = prune_stale_worktrees(root)
+            if leftover:
+                print(f"Eski kabul klasörü temizlenemedi: {len(leftover)}", flush=True)
             while True:
                 try:
                     changed = once(
