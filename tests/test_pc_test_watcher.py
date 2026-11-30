@@ -504,5 +504,40 @@ class ForcedRefAcceptanceTests(unittest.TestCase):
         self.assertEqual(captured.get('github_pr_comment'),
                          {'state': 'skipped', 'reason': 'forced_ref'})
 
+    def test_cleanup_failure_keeps_archived_pass(self):
+        """Windows'ta geçici klasör silinemese de arşivlenmiş PASS sonucu korunmalı."""
+        sha = 'c' * 40
+        captured = {}
+        saved = []
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            with mock.patch.object(watcher, 'remote_heads',
+                                   return_value=[{'sha': sha,
+                                                 'ref': 'refs/remotes/origin/main',
+                                                 'time': 1}]), \
+                    mock.patch.object(watcher, 'changed_paths', return_value=[]), \
+                    mock.patch.object(watcher, 'add_worktree', return_value=None), \
+                    mock.patch.object(watcher, 'remove_worktree',
+                                      side_effect=RuntimeError('dosya kilitli')), \
+                    mock.patch.object(watcher, 'run_suite',
+                                      return_value={'status': 'passed',
+                                                    'validation': {'exit_code': 0}}), \
+                    mock.patch.object(watcher, 'archive_report',
+                                      side_effect=lambda _path, rep: captured.update(rep)), \
+                    mock.patch.object(watcher, 'save_json',
+                                      side_effect=lambda _p, data: saved.append(data)):
+                ok = watcher.once(tmp_path, tmp_path / 'state.json', tmp_path / 'last.json',
+                                  watcher.DEFAULT_PATTERN, desktop=False, news=False,
+                                  forced_ref='origin/main')
+
+        self.assertTrue(ok)
+        self.assertEqual(captured.get('status'), 'passed')
+        warned = [data for data in saved
+                  if isinstance(data, dict) and 'cleanup_warning' in data]
+        # Aynı sözlük birden çok kez kaydedilebilir; tek bir sonuç nesnesi olmalı.
+        self.assertEqual(len({id(data) for data in warned}), 1)
+        self.assertEqual(warned[0]['status'], 'passed')
+        self.assertIn('dosya kilitli', warned[0]['cleanup_warning'])
+
 if __name__ == '__main__':
     unittest.main()

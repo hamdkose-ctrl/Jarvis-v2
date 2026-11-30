@@ -671,7 +671,17 @@ def once(root: Path, state_path: Path, report_path: Path, pattern: str, *, deskt
         print(json.dumps(result, ensure_ascii=False, indent=2))
     finally:
         if archived:
-            remove_worktree(root, worktree)
+            try:
+                remove_worktree(root, worktree)
+            except RuntimeError as exc:
+                # Kanıt zaten arşivlendi; Windows'ta kilitli dosya yüzünden
+                # geçici klasör silinememesi sonucu "watcher_error"a çevirmemeli.
+                result["cleanup_warning"] = str(exc)
+                print(f"Uyarı: {exc}", flush=True)
+                try:
+                    save_json(report_path, result)
+                except OSError:
+                    pass
         else:
             print("Rapor arşivlenemedi; kabul worktree kanıtı korundu.", flush=True)
     status = "passed" if result.get("status") == "passed" else "failed"
