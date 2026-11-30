@@ -69,7 +69,7 @@ class CanonicalOfficeTests(unittest.TestCase):
 '''
         v40=install.patch_team(base);v41=install.patch_team_live(v40)
         self.assertEqual(install.patch_team_v41(v41,True),base)
-        p=self.root/'team_center.py';p.write_text(v40,encoding='utf-8')
+        p=self.root/'team_center.py';p.write_bytes(v40.encode('utf-8'))
         with patch.object(install,'TEAM_BASE',install.blob(base.encode())):
             old,new=install.prepared_team_v41(p);self.assertEqual(old,v40.encode());self.assertEqual(new,v41.encode());p.write_bytes(new)
             self.assertEqual(install.prepared_team_v41(p),(new,new));p.write_bytes(new+b'\n# unrelated change\n')
