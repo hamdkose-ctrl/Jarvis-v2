@@ -8,7 +8,9 @@ olmayan kişiler ("Bitanem" gibi) için numara yok → mesaj gitmiyordu (canlı 
 Güvenlik sınırı (kaldırılan eski GUI yolundan farkı):
 - Arama **yalnız arar ve sonuçları gösterir**; kişi seçmez.
 - Yazma/gönderme `confirm=True` olmadan **yapılmaz**; onayı kullanıcı verir.
-- Enter tek başına hiçbir zaman basılmaz.
+- Enter, yazılan metin **ekranda görüldükten sonra** basılır; görülmezse gönderilmez
+  (canlı bulgu 1 Aralık 00:30: odak arama kutusundayken yapıştırma hiçbir yere düşmedi,
+  Jarvis yine de "gönderme komutunu uyguladım" dedi).
 """
 from __future__ import annotations
 
@@ -159,17 +161,47 @@ def search_query(name: str) -> str:
     return variants[0] if variants else ""
 
 
-def _no_results_on_screen() -> bool:
-    """WhatsApp "sonuç yok" durumunu ekrandan okur (aday doğrulaması)."""
+def _screen_text() -> str | None:
+    """Ekrandaki yazıyı tek metin olarak okur; okuyamazsa None (bilinmez, boş değil)."""
     try:
         from modules import pc_vision
         words = pc_vision.read_screen()
     except Exception:
-        _record_failure("modules/whatsapp_ui.py:_no_results_on_screen")
-        return False
-    text = " ".join(str(row.get("text") or "") for row in words).casefold()
+        _record_failure("modules/whatsapp_ui.py:_screen_text")
+        return None
+    return " ".join(str(row.get("text") or "") for row in words)
+
+
+def _screen_visible(body: str) -> bool | None:
+    """Yazılan metin ekranda görünüyor mu? None = ekran okunamadı.
+
+    OCR küçük yazıda kelime düşürebilir; bu yüzden tam eşitlik değil, 4+ harfli
+    kelimelerin en az %60'ının görünmesi aranır. Hiç yapıştırılmamış metinde oran 0'dır."""
     from modules.pc_hands import _fold
-    folded = _fold(text)
+    import re
+
+    def _words(value: str) -> list[str]:
+        return [w for w in re.findall(r"[0-9a-zçğıöşü]+", _fold(value)) if len(w) >= 4]
+
+    screen = _screen_text()
+    if screen is None:
+        return None
+    haystack = " " + " ".join(_words(screen)) + " "
+    wanted = _words(body)
+    if not wanted:
+        probe = _fold(body).strip()
+        return bool(probe) and probe in _fold(screen)
+    hits = sum(1 for word in wanted if " " + word + " " in haystack)
+    return hits / len(wanted) >= 0.6
+
+
+def _no_results_on_screen() -> bool:
+    """WhatsApp "sonuç yok" durumunu ekrandan okur (aday doğrulaması)."""
+    screen = _screen_text()
+    if screen is None:
+        return False
+    from modules.pc_hands import _fold
+    folded = _fold(screen.casefold())
     return "bulunamadi" in folded or "no chats found" in folded or "sonuc yok" in folded
 
 
@@ -271,9 +303,26 @@ def send_text(text: str, *, confirm: bool = False) -> dict:
         write_clipboard(body)
         time.sleep(0.15)
         pyautogui.hotkey("ctrl", "v")
-        time.sleep(0.4)
+        time.sleep(0.45)
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:send_text")
+        return {"status": "failed", "text": "Mesajı yazamadım; göndermedim."}
+    # Canlı bulgu (1 Aralık 00:30): odak arama kutusundayken yapıştırma hiçbir yere
+    # düşmediği hâlde "gönderme komutunu uyguladım" dendi. Enter ancak metin ekranda
+    # görüldükten sonra basılır; görülmezse gönderilmez.
+    visible = _screen_visible(body)
+    if visible is None:
+        return {"status": "needs_user",
+                "text": "Mesajı yazdım mı ekrandan doğrulayamadım; Enter’a basmadım. "
+                        "Sohbet kutusunda metni görüyorsan kendin gönder."}
+    if not visible:
+        return {"status": "failed",
+                "text": "Mesajı WhatsApp’ın yazma alanına yazamadım; göndermedim. "
+                        "Sohbeti açıp “gönder” de."}
+    try:
         pyautogui.press("enter")
     except Exception:
         _record_failure("modules/whatsapp_ui.py:send_text")
-        return {"status": "failed", "text": "Mesajı yazamadım/gönderemedim."}
-    return {"status": "done", "text": "Gönderme komutunu uyguladım; teslimi doğrulayamıyorum."}
+        return {"status": "failed", "text": "Mesajı yazdım ama Enter’a basamadım; göndermedim."}
+    return {"status": "done",
+            "text": "Mesajı yazdım ve Enter’a bastım; teslimi doğrulayamıyorum."}

@@ -156,5 +156,76 @@ class Raising(unittest.TestCase):
             self.assertEqual(whatsapp_ui.show()["status"], "done")
 
 
+class SendVerification(unittest.TestCase):
+    """Canlı bulgu (1 Aralık 00:30): odak arama kutusundayken yapıştırma hiçbir yere düşmedi,
+    Jarvis yine de "gönderme komutunu uyguladım" dedi. Artık Enter, metin ekranda görülmeden
+    basılmaz; görülmezse gönderilmediği söylenir."""
+
+    @staticmethod
+    def _gui():
+        gui = mock.MagicMock()
+        pressed = []
+        gui.hotkey = lambda *keys: pressed.append(("hotkey",) + keys)
+        gui.press = lambda key: pressed.append((key,))
+        return gui, pressed
+
+    def _run(self, screen, text="merhaba"):
+        gui, pressed = self._gui()
+        with mock.patch.dict(sys.modules, {"pyautogui": gui}), \
+             mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
+             mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
+             mock.patch.object(whatsapp_ui, "_screen_text", return_value=screen):
+            result = whatsapp_ui.send_text(text, confirm=True)
+        return result, pressed
+
+    def test_text_that_never_landed_is_not_reported_as_sent(self):
+        result, pressed = self._run("arama: bitaneme")
+        self.assertEqual(result["status"], "failed")
+        self.assertNotIn(("enter",), pressed)
+        self.assertIn("göndermedim", result["text"])
+        self.assertNotIn("uyguladım", result["text"])
+
+    def test_enter_is_pressed_only_after_the_text_is_visible(self):
+        result, pressed = self._run("Bi Tanem ... merhaba ... Bir mesaj yazın")
+        self.assertEqual(result["status"], "done")
+        self.assertIn(("enter",), pressed)
+        self.assertIn("teslimi doğrulayamıyorum", result["text"])
+
+    def test_an_unreadable_screen_never_presses_enter(self):
+        result, pressed = self._run(None)
+        self.assertEqual(result["status"], "needs_user")
+        self.assertNotIn(("enter",), pressed)
+        self.assertIn("Enter", result["text"])
+
+    def test_an_unverified_send_keeps_the_pending_message(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bekleyen.json"
+            gui, pressed = self._gui()
+            with mock.patch.object(whatsapp_ui, "_pending_path", return_value=path), \
+                 mock.patch.dict(sys.modules, {"pyautogui": gui}), \
+                 mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
+                 mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
+                 mock.patch.object(whatsapp_ui, "_screen_text", return_value="bos"):
+                whatsapp_ui.remember_pending("bitanem", "merhaba")
+                result = whatsapp_ui.send_pending(confirm=True)
+                self.assertEqual(result["status"], "failed")
+                self.assertEqual("merhaba", whatsapp_ui.pending()["text"])
+        self.assertNotIn(("enter",), pressed)
+
+    def test_visibility_folds_case_and_turkish_letters(self):
+        with mock.patch.object(whatsapp_ui, "_screen_text", return_value="MERHABA dünya"):
+            self.assertTrue(whatsapp_ui._screen_visible("Merhaba Dünya"))
+
+    def test_visibility_tolerates_ocr_dropping_one_word(self):
+        screen = "toplantı beş dakika erteleniyc"
+        with mock.patch.object(whatsapp_ui, "_screen_text", return_value=screen):
+            self.assertTrue(whatsapp_ui._screen_visible("toplantı beş dakika erteleniyor"))
+
+    def test_a_single_stray_word_is_not_the_message(self):
+        with mock.patch.object(whatsapp_ui, "_screen_text", return_value="arama merhaba"):
+            self.assertFalse(whatsapp_ui._screen_visible("merhaba toplantı yarın sabah"))
+
 if __name__ == "__main__":
     unittest.main()

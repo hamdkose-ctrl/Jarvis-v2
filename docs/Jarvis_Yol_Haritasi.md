@@ -2,6 +2,16 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-01 — T94: WhatsApp gönderimi doğrulanmadan "gönderdim" demiyor
+
+- **Bulgu (DOĞRULANDI, ekran görüntüsü 00:30):** "gönder" sonrası Jarvis "gönderme komutunu
+  uyguladım" dedi; sohbette yeni mesaj yok, yazma alanı boş. `send_text` yapıştırıp Enter’a basıyor
+  ve hiç doğrulamadan `done` dönüyordu.
+- **Düzeltme:** OCR ile metin ekranda görülmeden Enter basılmaz; görülmezse `failed` ("göndermedim"),
+  ekran okunamazsa `needs_user` ("doğrulayamadım, istersen kendin gönder"); bekleyen mesaj korunur.
+- **Test:** `SendVerification` 6 yeni test (23/23), B3 80/80, muhafız 36/36.
+- **Açık:** teslim kanıtlanamaz (cümle bunu söyler); canlı uçtan uca "gönder" denemesi yapılmadı
+  (açık sohbete yazmak yan etki olurdu).
 ### 2026-12-01 — T93: WhatsApp yeteneği model tanımında kanalıyla yazılı
 
 - **Bulgu (DOĞRULANDI):** canlıda "whatsapp tan bitaneme merhaba yaz" iki tur üst üste "WhatsApp
