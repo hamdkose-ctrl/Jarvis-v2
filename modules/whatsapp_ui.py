@@ -161,31 +161,58 @@ def search_query(name: str) -> str:
     return variants[0] if variants else ""
 
 
+def _window_rect() -> tuple[int, int, int, int] | None:
+    """WhatsApp penceresinin ekran dikdörtgeni; pencere yoksa/ölçülemezse None."""
+    found = window()
+    if not found:
+        return None
+    try:
+        import win32gui
+        left, top, right, bottom = win32gui.GetWindowRect(found["handle"])
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:_window_rect")
+        return None
+    if right - left < 200 or bottom - top < 200:
+        return None
+    # DPI: win32 koordinatı 96 dpi'ye sanallaştırılırken ekran görüntüsü fiziksel piksel
+    # olabilir. Ölçülen canlı hata (1 Aralık): 800x600 sanal pencere, 1500 px ekranda
+    # yazma şeridini kesiyordu. Oranı ekran genişliğinden hesapla.
+    try:
+        import ctypes
+        from PIL import ImageGrab
+        logical_w = ctypes.windll.user32.GetSystemMetrics(0)
+        physical_w = ImageGrab.grab().size[0]
+        if logical_w and physical_w > logical_w:
+            scale = physical_w / logical_w
+            left, top, right, bottom = (round(v * scale) for v in (left, top, right, bottom))
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:_window_rect:dpi")
+    return (max(0, left), max(0, top), right, bottom)
+
+
 def _screen_text() -> str | None:
-    """Ekrandaki yazıyı tek metin olarak okur; okuyamazsa None (bilinmez, boş değil)."""
+    """WhatsApp penceresindeki yazıyı okur; okuyamazsa None (bilinmez, boş değil).
+
+    Tüm ekran değil pencere okunur: arkadaki tarayıcı metni "mesaj yazıldı" sanılmasın
+    (1 Aralık ölçümü: tarayıcıdaki "mesaj/yazın" kelimeleri kısa bir mesajı doğruladı)."""
     try:
         from modules import pc_vision
-        words = pc_vision.read_screen()
+        words = pc_vision.read_screen(bbox=_window_rect())
     except Exception:
         _record_failure("modules/whatsapp_ui.py:_screen_text")
         return None
     return " ".join(str(row.get("text") or "") for row in words)
 
 
-def _screen_visible(body: str) -> bool | None:
-    """Yazılan metin ekranda görünüyor mu? None = ekran okunamadı.
-
-    OCR küçük yazıda kelime düşürebilir; bu yüzden tam eşitlik değil, 4+ harfli
-    kelimelerin en az %60'ının görünmesi aranır. Hiç yapıştırılmamış metinde oran 0'dır."""
+def _text_visible(body: str, screen: str) -> bool:
+    """Metin ekranda görünüyor mu? OCR küçük yazıda kelime düşürebilir; tam eşitlik
+    değil, 4+ harfli kelimelerin en az %60'ı aranır. Hiç yapıştırılmamış metinde oran 0."""
     from modules.pc_hands import _fold
     import re
 
     def _words(value: str) -> list[str]:
         return [w for w in re.findall(r"[0-9a-zçğıöşü]+", _fold(value)) if len(w) >= 4]
 
-    screen = _screen_text()
-    if screen is None:
-        return None
     haystack = " " + " ".join(_words(screen)) + " "
     wanted = _words(body)
     if not wanted:
@@ -193,6 +220,34 @@ def _screen_visible(body: str) -> bool | None:
         return bool(probe) and probe in _fold(screen)
     hits = sum(1 for word in wanted if " " + word + " " in haystack)
     return hits / len(wanted) >= 0.6
+
+
+def _screen_visible(body: str) -> bool | None:
+    screen = _screen_text()
+    return None if screen is None else _text_visible(body, screen)
+
+
+def _compose_text() -> str | None:
+    """Pencerenin alt şeridi (yazma alanı) — sohbet geçmişindeki kelimeler sayılmasın."""
+    rect = _window_rect()
+    if not rect:
+        return None
+    left, top, right, bottom = rect
+    try:
+        from modules import pc_vision
+        words = pc_vision.read_screen(bbox=(left, max(top, bottom - 140), right, bottom))
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:_compose_text")
+        return None
+    return " ".join(str(row.get("text") or "") for row in words)
+
+
+def _compose_visible(body: str) -> bool | None:
+    """Yazma alanında mı? Alt şerit okunamazsa tüm pencereye düşer (göndermeyi kilitlemesin)."""
+    band = _compose_text()
+    if band and band.strip():
+        return _text_visible(body, band)
+    return _screen_visible(body)
 
 
 def _no_results_on_screen() -> bool:
@@ -297,9 +352,18 @@ def send_text(text: str, *, confirm: bool = False) -> dict:
     if not confirm:
         return {"status": "needs_confirm",
                 "text": f"“{body}” mesajını göndereyim mi? Onay vermeden göndermem."}
+    opened = show()
+    if opened["status"] != "done":
+        return opened
     try:
         import pyautogui
         from modules.pc_hands import write_clipboard
+        # Odak arama kutusunda kalabiliyor (canlı bulgu): önce yazma alanına tıkla.
+        rect = _window_rect()
+        if rect:
+            left, _top, right, bottom = rect
+            pyautogui.click(left + int((right - left) * 0.55), bottom - 35)
+            time.sleep(0.25)
         write_clipboard(body)
         time.sleep(0.15)
         pyautogui.hotkey("ctrl", "v")
@@ -310,7 +374,7 @@ def send_text(text: str, *, confirm: bool = False) -> dict:
     # Canlı bulgu (1 Aralık 00:30): odak arama kutusundayken yapıştırma hiçbir yere
     # düşmediği hâlde "gönderme komutunu uyguladım" dendi. Enter ancak metin ekranda
     # görüldükten sonra basılır; görülmezse gönderilmez.
-    visible = _screen_visible(body)
+    visible = _compose_visible(body)
     if visible is None:
         return {"status": "needs_user",
                 "text": "Mesajı yazdım mı ekrandan doğrulayamadım; Enter’a basmadım. "

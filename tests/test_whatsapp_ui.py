@@ -171,7 +171,8 @@ class SendVerification(unittest.TestCase):
 
     def _run(self, screen, text="merhaba"):
         gui, pressed = self._gui()
-        with mock.patch.dict(sys.modules, {"pyautogui": gui}), \
+        with mock.patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
+             mock.patch.dict(sys.modules, {"pyautogui": gui}), \
              mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
              mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
              mock.patch.object(whatsapp_ui, "_screen_text", return_value=screen):
@@ -204,6 +205,7 @@ class SendVerification(unittest.TestCase):
             path = Path(folder) / "bekleyen.json"
             gui, pressed = self._gui()
             with mock.patch.object(whatsapp_ui, "_pending_path", return_value=path), \
+                 mock.patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
                  mock.patch.dict(sys.modules, {"pyautogui": gui}), \
                  mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
                  mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
@@ -213,6 +215,56 @@ class SendVerification(unittest.TestCase):
                 self.assertEqual(result["status"], "failed")
                 self.assertEqual("merhaba", whatsapp_ui.pending()["text"])
         self.assertNotIn(("enter",), pressed)
+
+    def test_the_whatsapp_window_is_raised_before_typing(self):
+        gui, pressed = self._gui()
+        order = []
+        with mock.patch.object(whatsapp_ui, "show",
+                               side_effect=lambda: order.append("show") or {"status": "done", "text": ""}), \
+             mock.patch.dict(sys.modules, {"pyautogui": gui}), \
+             mock.patch("modules.pc_hands.write_clipboard", lambda value: order.append("clip") or True), \
+             mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
+             mock.patch.object(whatsapp_ui, "_screen_text", return_value="merhaba"):
+            whatsapp_ui.send_text("merhaba", confirm=True)
+        self.assertEqual("show", order[0])
+        self.assertIn(("enter",), pressed)
+
+    def test_the_message_box_is_clicked_before_pasting(self):
+        gui, pressed = self._gui()
+        clicks = []
+        gui.click = lambda x, y: clicks.append((x, y))
+        with mock.patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
+             mock.patch.object(whatsapp_ui, "_window_rect", return_value=(100, 100, 900, 700)), \
+             mock.patch.dict(sys.modules, {"pyautogui": gui}), \
+             mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
+             mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
+             mock.patch.object(whatsapp_ui, "_compose_text", return_value="merhaba"):
+            whatsapp_ui.send_text("merhaba", confirm=True)
+        self.assertEqual(1, len(clicks))
+        self.assertEqual(540, clicks[0][0])
+        self.assertEqual(665, clicks[0][1])
+
+    def test_a_missing_window_types_nothing(self):
+        gui, pressed = self._gui()
+        with mock.patch.object(whatsapp_ui, "show", return_value={"status": "no_window", "text": "yok"}), \
+             mock.patch.dict(sys.modules, {"pyautogui": gui}), \
+             mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
+             mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None):
+            result = whatsapp_ui.send_text("merhaba", confirm=True)
+        self.assertEqual("no_window", result["status"])
+        self.assertEqual([], pressed)
+
+    def test_screen_reading_is_scoped_to_the_whatsapp_window(self):
+        seen = {}
+
+        def fake_read(bbox=None):
+            seen["bbox"] = bbox
+            return [{"text": "merhaba"}]
+
+        with mock.patch.object(whatsapp_ui, "_window_rect", return_value=(10, 20, 800, 600)), \
+             mock.patch("modules.pc_vision.read_screen", fake_read):
+            self.assertEqual("merhaba", whatsapp_ui._screen_text())
+        self.assertEqual((10, 20, 800, 600), seen["bbox"])
 
     def test_visibility_folds_case_and_turkish_letters(self):
         with mock.patch.object(whatsapp_ui, "_screen_text", return_value="MERHABA dünya"):
