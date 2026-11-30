@@ -51,6 +51,22 @@ class CapabilityPurposeParityTests(unittest.TestCase):
         self.assertIn("NOT", precondition)
         self.assertIn("PRIVATE", precondition)
 
+    def test_message_purpose_names_whatsapp_and_never_reroutes_another_channel(self):
+        # Canlı bulgu (30 Kasım 22:06): "whatsapp tan bitaneme merhaba yaz" cümlesine model
+        # "WhatsApp mesajlaşma desteği henüz entegre edilmedi" diye soru üretti. Yetenek
+        # varken amaç tanımı kanalı söylemiyordu; tanım artık kanalı ve sınırını adıyla söyler.
+        purpose, _precondition = _CAPABILITY_PURPOSES["message.send"]
+        self.assertIn("WhatsApp", purpose)
+        self.assertIn("only channel", purpose)
+        self.assertIn("must not be re-routed", purpose)
+        self.assertIn("Telegram", purpose)
+
+    def test_contacts_purpose_names_the_saving_phrasings(self):
+        purpose, _precondition = _CAPABILITY_PURPOSES["contacts.manage"]
+        for phrasing in ("rehbere", "kişi olarak ekle", "kaydet"):
+            with self.subTest(phrasing=phrasing):
+                self.assertIn(phrasing, purpose)
+
 
 if __name__ == "__main__":
     unittest.main()

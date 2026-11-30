@@ -49,6 +49,8 @@
   {"id": "ho-amb-02", "sinif": "ambiguous_incomplete", "metin": "kişi ekle",
    "beklenen": {"kind": "either", "capability": "contacts.manage", "slotlar": {}}},
   {"id": "ho-amb-03", "sinif": "ambiguous_relation", "metin": "sevgilime whatsapp'tan iyi geceler yaz",
-   "beklenen": {"kind": "either", "capability": "message.send", "slotlar": {}}}
+   "beklenen": {"kind": "either", "capability": "message.send", "slotlar": {}}},
+  {"id": "ho-msg-09", "sinif": "positive_message", "metin": "whatsapp tan bitaneme merhaba yaz",
+   "beklenen": {"kind": "effect", "capability": "message.send", "slotlar": {"recipient": "bitaneme", "body": "merhaba"}}}
  ]
 }
