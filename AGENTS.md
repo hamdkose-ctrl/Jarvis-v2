@@ -1,10 +1,9 @@
 # AGENTS.md · Jarvis'te çalışan ajanlar için kısa rehber
 
-Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı (Claude, Codex vb.) içindir. Kod değiştiğinde bu dosya da aynı PR'da güncellenir. Alana özgü ayrıntı `docs/agents/` altındadır.
+Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod değiştiğinde bu dosya da aynı PR'da güncellenir. Alana özgü ayrıntı `docs/agents/` altındadır.
 
 ## Çalışma kuralları
-
-- **Sağlık raporu nöbeti:** iki saatte bir doğrulama akışı, dürüstlük/öneri/eleştiri kuralları: `docs/agents/nobet-kurallari.md`.
+- `docs/agents/nobet.md` (11 bölüm)
 
 - `docs/agents/persona.md`: B09/10 + Karar 3 (1 bölüm)
 
