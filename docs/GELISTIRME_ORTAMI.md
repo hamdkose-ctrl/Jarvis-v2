@@ -128,7 +128,14 @@ Kişisel ve bilgisayara özel olduğu için kopyalanmaz, commit'lenmez:
 
 ## Kota tercihleri
 
-Genel çalışma tercihleri [AGENTS.md](../AGENTS.md) içindeki "Kota çalışma tercihleri" maddesindedir; aşağıdakiler bunu araçlara uygular.
+Genel çalışma tercihleri [AGENTS.md](../AGENTS.md) içindeki "Kota çalışma tercihleri" maddesindedir; aşağıdakiler onu araçlara uygular. Genel maddeler:
+
+- Model kotasını gereksiz harcama; ilgili dosyalara odaklan.
+- Uzun çıktılarda hataları ve başarısız adımları göster, başarıları kısa özetle.
+- Başarılı bir kontrolü yeni bir neden (kod değişti, hata düzeldi) olmadan tekrarlama.
+- Alt ajanları yalnız ihtiyaç olduğunda kullan; `jarvis-kural-denetcisi` yalnız Hamdi açıkça isterse veya PR öncesi son incelemede çalışır.
+- İş sonunda kısa bir durum kaydı bırak: yapılanlar, doğrulananlar, doğrulanmayanlar (açık işler `docs/BEKLEYEN_ISLER.md`'de).
+- Gerekli testleri ve güvenlik kontrollerini atlama; tasarruf bunların pahasına yapılmaz.
 
 - Geliştirme sırasında **canlı Gemini/Groq çağrısı yapılmaz**; testler taklit kullanır ve gerçek modele gitmez. Yeni Gemini çağrısı eklenecekse önce plan ve onay gerekir.
 - Denetçi ajanı yalnız açık istekle veya PR öncesinde çalışır.

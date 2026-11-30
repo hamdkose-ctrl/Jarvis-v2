@@ -22,13 +22,7 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 - **Kişisel veri depoya girmez:** `%USERPROFILE%\.jarvis` (ayarlar, kullanıcılar, anahtarlar, günlük), `.venv` ve model dosyaları depoya eklenmez.
 - **Anahtarlar kullanıcıya özeldir:** Her kullanıcı kendi Gemini/Groq anahtarını kullanır, kullanıcılar arasında yedeğe düşülmez (`docs/MIMARI_KURALLAR_v5.7.md`). Ücretli sağlayıcılar otomatik havuza girmez.
 - **Ses değişikliklerinde temkinli ol:** Gürültü, TV/YouTube ve hoparlör yankısı gerçek ortamda kolay ters teper. Yeni davranış ayarla açılır olmalı. Gereksiz Gemini çağrısı eklenmez (kota).
-- **Kota çalışma tercihleri:** Model kotasını gereksiz harcama; aşağıdakiler yukarıdaki kuralların yerine geçmez, onlarla birlikte uygulanır.
-  - İlgili dosyalara odaklan.
-  - Uzun çıktılarda hataları ve başarısız adımları göster, başarıları kısa özetle.
-  - Başarılı bir kontrolü yeni bir neden (kod değişti, hata düzeldi) olmadan tekrarlama.
-  - Alt ajanları yalnız ihtiyaç olduğunda kullan. `jarvis-kural-denetcisi` yalnız Hamdi açıkça isterse veya PR öncesi son incelemede çalışır (`docs/GELISTIRME_ORTAMI.md`).
-  - İş sonunda kısa bir durum kaydı bırak: yapılanlar, doğrulananlar, doğrulanmayanlar (açık işler `docs/BEKLEYEN_ISLER.md`'de tutulur).
-  - Gerekli testleri ve güvenlik kontrollerini atlama; tasarruf bunların pahasına yapılmaz.
+- **Kota çalışma tercihleri:** Model kotasını gereksiz harcama; ayrıntılar `docs/GELISTIRME_ORTAMI.md` "Kota tercihleri" bölümünde.
 
 - **Router V2:** Sabit hazır roller. İki deneme, Gemini 429→Groq 413 için tek hazır yedek. Göç `docs/architecture/JARVIS_ROUTER_V2_IMPLEMENTATION_AND_RETIREMENT_MAP.md`.
 
