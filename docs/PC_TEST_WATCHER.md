@@ -22,6 +22,17 @@ Başlatma:
 - Sürekli: `scripts\pc_test_watcher.bat`
 - Oturum açılışında otomatik: `powershell -ExecutionPolicy Bypass -File scripts\install_pc_test_watcher_task.ps1`
 
+### Birleşmiş `main` için kabul (30 Kasım 2026)
+
+Normal turda watcher yalnız açık PR dallarını izler; birleşmiş bir commit için aday üretmez.
+Doğrudan ref zorlanabilir:
+
+`py -3.13 -X utf8 scripts\pc_test_watcher.py --once --ref origin/main`
+
+- Açık PR şartı aranmaz; `refs/remotes/origin/main` aday olur ve her çağrı yeni kanıt üretir.
+- PR yorumu yazılmaz (`github_pr_comment.state=skipped`).
+- Rapor yine `reports/<sha>.json` altına arşivlenir.
+
 Raporlar `%LOCALAPPDATA%\Jarvis\pc-acceptance` altında tutulur. Her SHA yalnız bir kez test edilir; PASS/FAIL sonrası otomatik tekrar yoktur, yeni SHA yeni kabul turu başlatır. Doğrulama yalnız gözetlenen kökteki `.venv\Scripts\python.exe` ile çalışır; bu yorumlayıcı yoksa sistem Python'una düşülmez, başlamadan "ortam eksik" sonucu kaydedilir.
 
 ### Validation sırasında çıktı
