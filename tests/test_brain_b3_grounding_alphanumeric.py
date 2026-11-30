@@ -1,4 +1,4 @@
-"""PR #530 altıncı güvenlik turu: bitişik HARF+RAKAM dizisi bölünemez.
+r"""PR #530 altıncı güvenlik turu: bitişik HARF+RAKAM dizisi bölünemez.
 
 Beşinci tur dayanak kıyaslamasını alt dizeden kelime/sayı **token sınırına** taşıdı. Ancak
 tokenlaştırıcı `[0-9]+|[^\W\d_]+` harflerle rakamları AYRI token sayıyor, dolayısıyla tek bir

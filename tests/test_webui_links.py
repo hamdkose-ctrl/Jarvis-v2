@@ -19,13 +19,13 @@ class ClickableSourceLinksTests(unittest.TestCase):
     def test_urls_become_links_in_chat_text(self):
         self.assertIn('target="_blank"', self.text)
         self.assertIn('rel="noopener noreferrer"', self.text)
-        self.assertIn("https?:\/\/", self.text)      # yalnız http(s) adresler bağlanır
+        self.assertIn(r"https?:\/\/", self.text)      # yalnız http(s) adresler bağlanır
 
     def test_only_http_schemes_are_linked(self):
         # javascript:/data: gibi şemalar bağlanmaz; desende yalnız https? var.
         body = self.text[self.text.index("function inl(s){"):]
         body = body[:body.index("'<b>$1</b>'")]
-        self.assertIn("https?:\/\/", body)
+        self.assertIn(r"https?:\/\/", body)
         self.assertNotIn("javascript:", body)
 
     def test_linkify_runs_before_bold_rewrite(self):
