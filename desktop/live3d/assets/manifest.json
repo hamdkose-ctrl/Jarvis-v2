@@ -1,0 +1,122 @@
+{
+  "model_glb": {
+    "source": "base_basic_pbr.glb",
+    "file": "model_glb.glb",
+    "sha256": "9eeb5d883e8d900d5248735da313247dba12cecb4341f5467e20fae5d9e6ea25"
+  },
+  "wave": {
+    "source": "Jarvis/Waving.fbx",
+    "file": "wave.fbx",
+    "sha256": "beb99c2c34c3878b1f66a2c11f0404634e25d83770fdd63d606b6a771a9b0d8d"
+  },
+  "wave_alt": {
+    "source": "Jarvis/Yeni klasör/Waving.fbx",
+    "file": "wave_alt.fbx",
+    "sha256": "1310bf982c0bb648fd1c13019108a16a3ab994414aae0ef9fde7fd5e767558e1"
+  },
+  "idle": {
+    "source": "Jarvis/Yeni klasör/Breathing Idle (1).fbx",
+    "file": "idle.fbx",
+    "sha256": "491b9ed9fcb34827502c3b8843027e3aed0f962b90be7e36ebf44020ae438b4b"
+  },
+  "talk": {
+    "source": "Jarvis/Talking.fbx",
+    "file": "talk.fbx",
+    "sha256": "f334ce0b86b73811fd0c93309d7be766c3d66585131406815ad32adb3c7526a9"
+  },
+  "talk2": {
+    "source": "Jarvis/Talking (1).fbx",
+    "file": "talk2.fbx",
+    "sha256": "9e6bdd666570b962bb241685834a6b0ac449d3b6aaa320a2d7b72c0d570d55bd"
+  },
+  "work": {
+    "source": "Jarvis/Searching Files High.fbx",
+    "file": "work.fbx",
+    "sha256": "3c3b34ff679a853ac98f06b4ec05e530af825eb20ab3172c3098fe7cb42ce10e"
+  },
+  "standing": {
+    "source": "Jarvis/Yeni klasör/Male Standing Pose.fbx",
+    "file": "standing.fbx",
+    "sha256": "b7d54cb68ddfaa42fcd6212a6c1b10e4babbf9c42b3973057bf78b5a307e5159"
+  },
+  "briefcase": {
+    "source": "Jarvis/Standing W_Briefcase Idle.fbx",
+    "file": "briefcase.fbx",
+    "sha256": "8cff1a8fa44df62844488a6f6db1d55d3d52bf9dd4b91d07e27bb904fd234399"
+  },
+  "offensive": {
+    "source": "Jarvis/Offensive Idle.fbx",
+    "file": "offensive.fbx",
+    "sha256": "5ae696a0279d831f750d9e1ba03f4de703788419c6320ad9fabe54b02af110c6"
+  },
+  "texting": {
+    "source": "Jarvis/Texting While Standing.fbx",
+    "file": "texting.fbx",
+    "sha256": "928e08b1245b5ed930a7387d6993600ac4d9591df15be8eb56c5e6d6b6069360"
+  },
+  "happy": {
+    "source": "Jarvis/Yeni klasör/Happy Idle (1).fbx",
+    "file": "happy.fbx",
+    "sha256": "1b02baea525d7e46bf296386a8daf76f5b554e5f89504e73ebe26824dad2b431"
+  },
+  "sad": {
+    "source": "Jarvis/Yeni klasör/Sad Idle.fbx",
+    "file": "sad.fbx",
+    "sha256": "57548bbf933d8fddb64e8a221f7a714a9e1f6e2e6bf65247300ba3b7395b84d0"
+  },
+  "agree": {
+    "source": "Jarvis/Yeni klasör/Agreeing.fbx",
+    "file": "agree.fbx",
+    "sha256": "2ae6c4cc59b6c08fe33af25b9a3f4d9c4c7b64e02ac91394605114d3fe72a44f"
+  },
+  "gesture": {
+    "source": "Jarvis/Yeni klasör/Arm Gesture.fbx",
+    "file": "gesture.fbx",
+    "sha256": "e6ee0b8aaebc5aed61e29e93e0fb9ad9f75737bd270926ad23a861ef169f4063"
+  },
+  "bashful": {
+    "source": "Jarvis/Yeni klasör/Bashful.fbx",
+    "file": "bashful.fbx",
+    "sha256": "c6b61ba049cd9f19b835f8689981495145dc858510d37eb39603209ecd59b6b0"
+  },
+  "shrug": {
+    "source": "Jarvis/Yeni klasör/Shrugging.fbx",
+    "file": "shrug.fbx",
+    "sha256": "f7a61c96cb4980bcd01bda8d83c024730ae442655f9e01cce53adff676d85c46"
+  },
+  "surprised": {
+    "source": "Jarvis/Yeni klasör/Surprised.fbx",
+    "file": "surprised.fbx",
+    "sha256": "69dee276e65d4cddeb3db64b018586b749996f17899874a2ff6731ff9f6d8993"
+  },
+  "yell": {
+    "source": "Jarvis/Yeni klasör/Yelling.fbx",
+    "file": "yell.fbx",
+    "sha256": "b4c0788c76c71347d4f4c984920c3e41053f9e1413eb3785495b341ce45338dc"
+  },
+  "hiphop": {
+    "source": "Jarvis/Yeni klasör/Hip Hop Dancing (1).fbx",
+    "file": "hiphop.fbx",
+    "sha256": "98acf14429b7ac69e73b1cb8730df3acc64e713dfb4dfa25ff7b55950768c8f3"
+  },
+  "breakdance_uprock": {
+    "source": "Jarvis/Yeni klasör/Breakdance Uprock Var 1.fbx",
+    "file": "breakdance_uprock.fbx",
+    "sha256": "60c36cb65984eacd7eab186d7b52f32f2d341bbb76f5ff654b54d288e0a0012e"
+  },
+  "breakdance_ending": {
+    "source": "Jarvis/Yeni klasör/Breakdance Ending 2.fbx",
+    "file": "breakdance_ending.fbx",
+    "sha256": "eb9d3451d6a2ee6f2871a31c0bb30a821ca096155e220f19c0cd52aa8413269f"
+  },
+  "music": {
+    "source": "Jarvis/Listening To Music.fbx",
+    "file": "music.fbx",
+    "sha256": "49f8472f560035bba2b38fcaa88a26b0960b3d0d27e2b6cce1d13836657934ea"
+  },
+  "music2": {
+    "source": "Jarvis/Yeni klasör/Listening To Music.fbx",
+    "file": "music2.fbx",
+    "sha256": "0d3e2502ad56a3c22f920d95d2c00374cd6f5254ee14c981dfe41f775d7db2b7"
+  }
+}

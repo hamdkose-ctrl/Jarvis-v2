@@ -1,0 +1,55 @@
+import unittest, sys, tempfile, threading, json
+from types import SimpleNamespace, ModuleType
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import Mock
+modules=ModuleType('modules');modules.__path__=[];sys.modules['modules']=modules
+for name in ('diagnostics','hooks','llm','mascot_settings','nxapi'):
+    m=ModuleType('modules.'+name);setattr(modules,name,m);sys.modules[m.__name__]=m
+modules.diagnostics.record_failure=Mock();modules.hooks.register=Mock()
+modules.llm.owner_context=lambda owner:nullcontext();modules.mascot_settings._pinned=lambda runtime,profile:nullcontext()
+from mascot_office import perform,OfficeRequests
+class FilesTests(unittest.TestCase):
+    def setUp(self):
+        d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup);self.base=Path(d.name)
+        self.root=self.base/'Documents';self.jarvis=self.root/'Jarvis Dosyaları';self.jarvis.mkdir(parents=True)
+        self.a=self.jarvis/'a.pdf';self.a.write_bytes(b'pdf');self.b=self.root/'b.txt';self.b.write_text('hello');self.out=self.base/'other';self.out.write_text('outside')
+        self.profile=SimpleNamespace(slug='alice',name='Alice');self.rid='a'*32
+        modules.nxapi.FILES_DIR=self.jarvis;modules.nxapi.home_folder=lambda n:self.root if n=='Documents' else None;modules.nxapi.ACTIONS={'analiz':'analiz'}
+        def allowed(raw):
+            p=Path(raw).resolve();return p if p==self.root or self.root in p.parents else None
+        modules.nxapi.allowed=allowed
+        def row(p):return dict(path=str(p),name=p.name,ext=p.suffix[1:],size=p.stat().st_size,mtime=p.stat().st_mtime,where='Belgeler',secret='hidden')
+        report=dict(folder=str(self.root),total_files=2,truncated=False,by_extension={'pdf':1,'txt':1},duplicate_groups=[],similar_groups=[],empty=[],old=[],temp=[])
+        self.bridge=SimpleNamespace(files_list=Mock(return_value={'files':[row(self.a),row(self.b)],'dir':str(self.jarvis)}),files_search=Mock(return_value=[row(self.b)]),file_preview=Mock(return_value={'owner':'alice','image':'data:image/webp;base64,YQ=='}),file_open=Mock(return_value=True),files_dir_open=Mock(return_value=True),file_do=Mock(return_value='command'),send=Mock(return_value=True),file_inventory_run=Mock(return_value=report),file_inventory_excel=Mock(return_value={'path':str(self.root/'report.xlsx')}),folder_import=Mock(return_value={'ok':2,'total':2}))
+        self.runtime=SimpleNamespace(_p=lambda:self.profile,bridge=self.bridge)
+    def call(self,action,**args):return perform(self.runtime,'files',{'action':action,**args},self.rid)
+    def test_list_real_roots(self):
+        d=self.call('list',force=True);self.assertEqual([x['folder'] for x in d['files']],[0,2]);self.assertNotIn('secret',d['files'][0]);self.bridge.files_list.assert_called_once_with(True)
+    def test_search(self):
+        d=self.call('search',owner='alice',query='hello');self.assertEqual(d['files'][0]['path'],str(self.b));self.bridge.files_search.assert_called_once_with('hello')
+    def test_preview_and_open(self):
+        self.call('preview',owner='alice',path=str(self.a));self.bridge.file_preview.assert_called_once_with(str(self.a),'alice');self.call('open',owner='alice',path=str(self.a),reveal=True);self.bridge.file_open.assert_called_once_with(str(self.a),True)
+    def test_action_and_attach(self):
+        self.call('do',owner='alice',path=str(self.a),operation='analiz');self.bridge.file_do.assert_called_once_with(str(self.a),'analiz');d=self.call('attach',owner='alice',paths=[str(self.a),str(self.b)]);self.assertEqual([x['name'] for x in d['files']],['a.pdf','b.txt']);self.bridge.send.assert_not_called()
+    def test_compare_uses_existing_chat(self):
+        self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.send.assert_called_once_with(f'"{self.a}" "{self.b}" dosyalarını karşılaştır',self.rid)
+        with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])
+    def test_inventory_excel(self):
+        d=self.call('inventory',owner='alice',path=str(self.root));self.assertEqual(d['total_files'],2);self.assertEqual(d['groups']['empty']['count'],0);self.call('excel',owner='alice',path=str(self.root));self.bridge.file_inventory_excel.assert_called_once_with(str(self.root))
+    def test_stale_owner_invalid_path_and_operation(self):
+        for kwargs in [dict(owner='bob',path=str(self.a),operation='analiz'),dict(owner='alice',path=str(self.out),operation='analiz'),dict(owner='alice',path=str(self.a),operation='delete')]:
+            with self.assertRaises(ValueError):self.call('do',**kwargs)
+        self.bridge.file_do.assert_not_called()
+        with self.assertRaises(ValueError):self.call('attach',owner='alice',paths=[str(self.a),str(self.out)])
+    def test_import_and_dir(self):
+        self.call('import_folder',owner='alice',path=str(self.root));self.bridge.folder_import.assert_called_once_with(str(self.root));self.call('dir',owner='alice');self.bridge.files_dir_open.assert_called_once_with()
+    def test_owner_switch_during_listing(self):
+        def listing(*a):self.profile=SimpleNamespace(slug='bob',name='Bob');return {'files':[],'dir':str(self.jarvis)}
+        self.bridge.files_list.side_effect=listing
+        with self.assertRaises(ValueError):self.call('list',force=False)
+    def test_rpc_dispatch(self):
+        done=threading.Event();messages=[]
+        def write(data):messages.append(json.loads(data));done.set()
+        rpc=OfficeRequests(self.runtime,write,threading.Event());rpc.request({'op':'files','id':self.rid,'args':{'action':'list','force':False}});self.assertTrue(done.wait(2));self.assertTrue(messages[0]['ok'])
+if __name__=='__main__':unittest.main(verbosity=2)

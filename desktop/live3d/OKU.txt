@@ -1,0 +1,15 @@
+JARVIS - Masaustu Arayuzu
+
+Bu klasor Electron tabanli maskot ve arac pencerelerini icerir. Motor, Brain, Core ve Scheduler ana JARVIS kaynaklarinda kalir.
+
+GECICI KURULUM (PR #967 entegrasyonu tamamlanana kadar)
+1. JARVIS ve maskotu kapatin.
+2. BAGLA.bat ile gercek JARVIS-v2 kaynak klasorunu secin.
+3. JARVIS'i normal baslaticisindan acin.
+4. KONTROL.bat kurulum butunlugunu denetler; canli kabul degildir.
+5. KABUL.bat ile fiziksel Windows kontrollerini gerceklestirin. Rapor: %LOCALAPPDATA%\Jarvis\pc-acceptance\ui_v63_latest.json
+
+world-map.js kurulum sirasinda ana webui/home-console-map.js kaynagindan uretilir; ikinci bir kaynak dosya olarak izlenmez.
+
+KABUL DURUMU
+Fiziksel maskot acilisi, ses, motor baglantilari, performans ve Windows kabulunun dogrulanmasi gerekiyor. Kaynak yamalarini dogrudan depoya entegre etme isi de acik. GitHub CI ve ayni commit SHA icin PC watcher PASS olmadan merge yapilmaz. Eski kontrol merkezi, gercek islevlerin esdegerligi kanitlanana kadar kurtarma yolu olarak korunur.

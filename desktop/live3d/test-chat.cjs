@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),Module=require('node:module');
+const {createOfficeRPC}=require('./office-rpc.cjs');
+const events={},windows=[];let ready;const started=new Promise(r=>ready=r);const area={x:0,y:0,width:1920,height:1080};
+const mock={app:{whenReady:()=>Promise.resolve(),on(){},quit(){}},protocol:{registerSchemesAsPrivileged(){},handle(){}},BrowserWindow:class{constructor(){this.webContents={mainFrame:{},send(){},setWindowOpenHandler(){},on(){},session:{setPermissionRequestHandler(){}}};windows.push(this)}on(){}once(){}async loadURL(){ready()}isDestroyed(){return false}getBounds(){return{x:0,y:0,width:300,height:400}}setBounds(){}show(){}focus(){}},screen:{getPrimaryDisplay:()=>({workArea:area}),getDisplayMatching:()=>({workArea:area})},ipcMain:{on(n,f){events[n]=f},handle(n,f){events[n]=f}},dialog:{showErrorBox(t,e){throw Error(e)}}};
+const old=Module._load;Module._load=function(n,...a){return n==='electron'?mock:old.call(this,n,...a)};try{require('./main.cjs')}finally{Module._load=old}
+(async()=>{await started;const wc=windows[0].webContents,e={sender:wc,senderFrame:wc.mainFrame};const read={action:'read',past:false};
+ assert.equal((await events['demo:chat'](e,read)).ok,false);events['demo:menu'](e);
+ assert.match((await events['demo:chat'](e,read)).error,/Geçersiz/);events['demo:workspace'](e,'chat');await new Promise(r=>setImmediate(r));const w=windows[1].webContents,we={sender:w,senderFrame:w.mainFrame};assert.match((await events['demo:chat'](we,read)).error,/motoru bağlı değil/);assert.match((await events['demo:chat'](we,{action:'upload',owner:'alice',paths:['C:\\secret']})).error,/Geçersiz/);
+ assert.match((await events['demo:chat']({sender:{},senderFrame:{}},read)).error,/Geçersiz/);
+ assert.match((await events['demo:chat'](e,{action:'upload',owner:'alice',paths:['C:\\secret']})).error,/Geçersiz/);
+ assert.equal((await events['demo:chat-pick'](e,'alice')).ok,false);
+ let sent;const rpc=createOfficeRPC(line=>sent=JSON.parse(line),()=>true);const pending=rpc.call('chat',{action:'send',owner:'alice',text:'merhaba'});assert.equal(sent.op,'chat');assert.equal(sent.args.text,'merhaba');rpc.reply({id:sent.id,ok:true,data:{owner:'alice',queued:true}});assert.equal((await pending).data.queued,true);
+ console.log('PASS: actual Electron chat IPC offline/untrusted/renderer-upload guards, real RPC envelope and reply');
+})().catch(e=>{console.error(e);process.exitCode=1});

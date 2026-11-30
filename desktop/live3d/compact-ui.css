@@ -1,0 +1,162 @@
+/* Shared compact desktop surface. Content (files, messages, documents, names,
+   model IDs and typed values) is never rewritten. Turkish casing follows lang=tr. */
+:root{--ui-bg:#061722;--ui-panel:#0a222e;--ui-line:#285862;--ui-accent:#62e5ee;--ui-text:#e4f3f7;--ui-muted:#91bac5;--ui-head:62px;--ui-foot:30px;--ui-gap:10px;--ui-radius:10px;--ui-font:13px 'Segoe UI',Arial,sans-serif}
+body.compact-ui{font:var(--ui-font);color:var(--ui-text);background:var(--ui-bg);--bg:var(--ui-bg);--panel:var(--ui-panel);--side:var(--ui-panel);--line:var(--ui-line);--text:var(--ui-text);--muted:var(--ui-muted);--accent:var(--ui-accent);--cyan:var(--ui-accent);--metin:var(--ui-text);--soluk:var(--ui-muted);--vurgu:var(--ui-accent)}
+.compact-ui>header{height:var(--ui-head);min-height:var(--ui-head);padding:8px 14px;gap:10px;background:#071b25;border-bottom:1px solid var(--ui-line);display:flex;align-items:center;flex-shrink:0}
+.compact-ui>header img{width:42px;height:42px;object-fit:contain;flex:none}
+.compact-ui>header .brand,.compact-ui>header .head-title strong{font-size:18px;font-weight:700;letter-spacing:.15px;color:var(--ui-text);line-height:1.25}
+.compact-ui>header .brand span,.compact-ui>header .brand b,.compact-ui>header .head-title strong span{color:var(--ui-accent)}
+.compact-ui>header .brand small,.compact-ui>header .head-title span{font-size:11px;color:var(--ui-muted);letter-spacing:0;line-height:1.25}
+.compact-ui>header .head-title strong span{font-size:inherit;color:var(--ui-accent)}
+.compact-ui>footer{min-height:var(--ui-foot);padding:5px 14px;gap:8px;background:#071b25;border-top:1px solid var(--ui-line);color:var(--ui-muted);font-size:11px;display:flex;align-items:center;justify-content:space-between;flex:none}
+.compact-ui button,.compact-ui input,.compact-ui select,.compact-ui textarea{font:inherit;letter-spacing:0}
+.compact-ui button{min-height:30px;padding:6px 9px;border-radius:7px;line-height:1.25}
+.compact-ui input:not([type=checkbox]):not([type=radio]):not([type=range]),.compact-ui select,.compact-ui textarea{padding:7px 9px;border-radius:7px}
+.compact-ui input::placeholder,.compact-ui textarea::placeholder{text-transform:capitalize}
+.compact-ui :is(button,label,summary,legend,.head,.brand,.head-title,.eyebrow,.group-title,.section-head h1,.section-head h2,.card-title h2,.daily-card h3,.section-body>h2,.nav .bottom,.compact-count,.daily-muted,.status,.connection,#mode-status,#status,#feedback,#notice,.empty,#availability,#workspace-info,.guide-content p){text-transform:capitalize}
+/* Keep user-entered content and source identifiers unchanged, including in rows. */
+.compact-ui :is(.file-info,.file-row,.daily-record>div:first-child,.daily-note summary,.daily-note p,.answer,.docscroll,.preview,.job strong,.job p,#description,#model-summary,#skills,#contract-list,#archive,#activity,#roster button,.study-text,.qr-item input){text-transform:none}
+.compact-ui :is(.panel,.phone-card,.scene-panel,.group,.daily-card,.section-card){border-radius:var(--ui-radius);box-shadow:none}
+.compact-ui :is(h1,h2,h3){font-weight:650;letter-spacing:0}
+.compact-ui :is(h1,h2){font-size:16px}
+.compact-ui h3{font-size:14px}
+.compact-ui small{font-size:11px;line-height:1.4}
+.compact-ui :is(.head,.bar){min-height:40px;padding:8px 10px;gap:7px;font-size:13px;letter-spacing:0}
+.compact-ui :is(.head svg,.nav svg,.compact-tabs svg){width:17px;height:17px}
+/* Files, Study, Daily: the same shell, top/footer, spacing and grid density. */
+.workspace-ui>header .switch{margin-left:auto;gap:5px;flex:none}
+.workspace-ui>header .switch[hidden]{display:none}
+.workspace-ui>header .top-right{gap:5px;min-width:0;margin-left:0}
+.workspace-ui>header .switch[hidden]+.top-right{margin-left:auto}
+.workspace-ui>header .top-right input{width:clamp(88px,13vw,155px)}
+.workspace-ui>header .top-right select{max-width:155px}
+.workspace-ui>header .top-right svg{width:15px;height:15px}
+.workspace-ui #app,.workspace-ui #app.study{padding:var(--ui-gap);gap:var(--ui-gap);grid-template-columns:158px minmax(0,1.05fr) minmax(0,1fr)}
+.workspace-ui .nav{padding:8px;gap:6px;overflow:auto}
+.workspace-ui .nav button{font-size:12px;min-height:36px;padding:7px 8px;gap:7px}
+.workspace-ui .nav .bottom{padding:8px;font-size:11px;line-height:1.4}
+.workspace-ui .file-list{padding:8px;gap:6px}
+.workspace-ui .file-row{min-height:48px;padding:7px;gap:7px}
+.workspace-ui .file-type{padding:8px 5px;min-width:34px;font-size:11px}
+.workspace-ui .file-info small{font-size:11px;margin-top:3px}
+.workspace-ui .preview{margin:8px;padding:10px;min-height:85px}
+.workspace-ui .actions{gap:5px;padding:0 8px 8px}
+.workspace-ui .actions button{min-height:32px;padding:6px 7px;font-size:12px}
+.workspace-ui .count,.workspace-ui .file-tools,.workspace-ui .docbar,.workspace-ui .study-form{padding:7px 8px;gap:5px}
+.workspace-ui .docbar select{max-width:100%}
+.workspace-ui .answer,.workspace-ui .docscroll,.workspace-ui .section-body{padding:10px}
+.workspace-ui .answer h2,.workspace-ui .section-body h2{font-size:16px}
+.workspace-ui .section-card{padding:10px;margin-bottom:8px}
+.workspace-ui main.daily.compact{padding:var(--ui-gap);gap:var(--ui-gap)}
+.workspace-ui .compact-head{min-height:42px;padding:6px 9px}
+.workspace-ui .compact .daily-grid{gap:var(--ui-gap);padding:var(--ui-gap)}
+.workspace-ui .compact .daily-card{padding:10px;gap:7px}
+.workspace-ui .daily-grid>.empty:only-child{grid-column:1/-1;align-self:start;text-align:left;border:1px solid var(--ui-line);background:var(--ui-panel);border-radius:8px;padding:12px}
+/* Settings and phone use the same surface tokens and spacing. */
+.settings-ui .shell aside{width:158px;padding:10px 8px;gap:10px;overflow:auto}
+.settings-ui .shell nav button{padding:8px;gap:7px;font-size:12px}
+.settings-ui .shell main{padding:12px 14px}
+.settings-ui .section-head{margin-bottom:12px;gap:8px}
+.settings-ui .section-head h1{margin:5px 0;font-size:18px}
+.settings-ui .group{margin-bottom:12px}
+.settings-ui .search{height:32px;padding:0 7px}
+.settings-ui .row{padding:8px 10px}
+.phone-ui main.phone-dashboard{gap:var(--ui-gap);padding:var(--ui-gap)}
+.phone-ui .phone-card{padding:10px;gap:7px}
+.phone-ui .phone-card p{font-size:12px;line-height:1.4}
+.phone-ui .phone-actions .action,.phone-ui .phone-actions select{font-size:12px;min-height:30px}
+.phone-ui #pairings{inset:var(--ui-head) 0 var(--ui-foot)}
+/* Office starts as a light roster; 3D rendering is opt-in. */
+.office-ui>main{grid-template-columns:minmax(0,1fr) 300px;gap:var(--ui-gap);padding:var(--ui-gap)}
+.office-ui .bar{flex-wrap:wrap;justify-content:space-between}
+.office-ui .buttons{gap:5px;flex-wrap:wrap}
+.office-ui .panel{padding:10px}
+.office-ui .panel h2{margin:0 0 8px;font-size:14px}
+.office-ui .panel+.panel{margin-top:8px}
+.office-ui aside{gap:8px}
+.office-ui .office-tabs{gap:4px}
+.office-ui .office-tabs button{min-width:65px;font-size:12px;padding:6px}
+.office-ui #roster button{padding:7px;min-height:32px;font-size:12px}
+.office-ui .connection{font-size:11px;padding:5px 8px;white-space:nowrap}
+.office-ui .scene-placeholder{flex:1;display:grid;place-content:center;text-align:center;gap:10px;padding:18px;color:var(--ui-muted)}
+.office-ui .scene-placeholder b{font-size:16px;color:var(--ui-text)}
+.office-ui .scene-placeholder p{max-width:310px;margin:0;line-height:1.6}
+.office-ui .scene-placeholder button{justify-self:center}
+.office-ui .scene-panel:not(.scene-active) .ofis3d{display:none}
+.office-ui .scene-panel.scene-active .scene-placeholder{display:none}
+.office-ui #scene-open[hidden]{display:none!important}
+/* The frameless mascot/HUD is a different surface by design; share typography
+   without applying the rectangular shell to the mascot or speech text. */
+#hud-root :is(button,.hud-notice){text-transform:capitalize;letter-spacing:0}
+#hud-root input::placeholder{text-transform:capitalize}
+@media(max-width:900px){.workspace-ui>header .brand{font-size:15px}.workspace-ui>header img{width:34px;height:34px}.workspace-ui>header{gap:6px;padding:6px 9px}.workspace-ui>header .top-right{flex-wrap:wrap;justify-content:flex-end}.workspace-ui>header .switch{gap:3px}.workspace-ui>header button{padding:5px 6px;font-size:12px}.workspace-ui #app,.workspace-ui #app.study{grid-template-columns:128px minmax(0,1fr) minmax(0,1fr)}.office-ui>main{grid-template-columns:minmax(0,1fr) 260px}}
+@media(max-width:740px){.workspace-ui>header{height:auto;min-height:var(--ui-head);flex-wrap:wrap}.workspace-ui>header .top-right{flex:1 1 100%;justify-content:flex-end}.workspace-ui #app,.workspace-ui #app.study{grid-template-columns:110px minmax(0,1fr);overflow:auto}.workspace-ui #app>.panel:last-child{grid-column:2;min-height:230px}.workspace-ui #app>.panel.wide{grid-column:2}.workspace-ui #app.daily.compact>.panel{min-height:0}.workspace-ui .compact .daily-grid{grid-template-columns:1fr}.office-ui>main{grid-template-columns:minmax(0,1fr);overflow:auto}.office-ui .scene-panel{min-height:230px}.office-ui aside{overflow:visible}}
+/* Override earlier per-view sizing rules, including Daily's former special case. */
+.workspace-ui.compact-workspace>header.top{height:var(--ui-head);min-height:var(--ui-head);padding:8px 14px;gap:10px}
+.workspace-ui.compact-workspace>header.top img{width:42px;height:42px}
+.workspace-ui.compact-workspace>header.top .brand{font-size:18px;letter-spacing:.15px}
+.workspace-ui.compact-workspace>header.top button{font-size:13px;padding:6px 9px}
+.workspace-ui.compact-workspace>footer{padding:5px 14px;font-size:11px;min-height:var(--ui-foot)}
+.workspace-ui .head,.office-ui .bar{border-bottom-color:var(--ui-line)}
+.compact-ui :is(.row-label,.notice,.aside-bottom small,.phone-card p,.phone-guide summary,.guide-content p,.scene-placeholder,.scene-settings small,.scene-settings label,.panel>small,.daily-card>label,.daily-card>small,.daily-card>.empty,.study-form button,.docbar button,.file-tools button,.count,.section-head p,.head-title>span,.ofis3d-oda){text-transform:capitalize}
+/* A compact roster-first layout avoids wasting space before 3D is requested. */
+.office-ui>main:not(:has(.scene-active)){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.office-ui>main:not(:has(.scene-active)) .scene-placeholder{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;text-align:left;padding:10px;gap:10px}
+.office-ui>main:not(:has(.scene-active)) .scene-placeholder p{max-width:none;flex:1;min-width:160px;font-size:12px}
+.office-ui>main:not(:has(.scene-active)) .scene-placeholder #scene-progress:empty{display:none}
+.office-ui>main:not(:has(.scene-active)) .scene-placeholder #scene-progress:not(:empty){flex-basis:100%;color:var(--ui-accent)}
+.office-ui>main:not(:has(.scene-active)) #reset,.office-ui>main:not(:has(.scene-active)) #pause{display:none}
+.office-ui>main:not(:has(.scene-active)) #tab-members:not([hidden]){display:grid;grid-template-columns:minmax(180px,1fr) minmax(250px,1.6fr);gap:10px;align-items:start}
+.office-ui>main:not(:has(.scene-active)) #tab-members>.panel+.panel{margin:0}
+.office-ui>main:not(:has(.scene-active)) aside{padding:0}
+.office-ui>main:not(:has(.scene-active)) .office-tabs button{flex:0 1 auto;min-width:100px}
+.office-ui .scene-panel:not(.scene-active){overflow:visible;z-index:1}
+.office-ui .scene-panel:not(.scene-active) #error{display:none}
+@media(max-width:900px){.workspace-ui.compact-workspace>header.top{gap:6px;padding:6px 9px}.workspace-ui.compact-workspace>header.top .brand{font-size:15px}.workspace-ui.compact-workspace>header.top img{width:34px;height:34px}.workspace-ui.compact-workspace>header.top button{font-size:12px;padding:5px 6px}}
+@media(max-width:740px){.workspace-ui.compact-workspace>header.top{height:auto}.office-ui>main:not(:has(.scene-active)) #tab-members:not([hidden]){grid-template-columns:1fr}.office-ui>main:not(:has(.scene-active)) .scene-panel{min-height:0}.office-ui>main:not(:has(.scene-active)) .office-tabs button{min-width:65px}}
+/* Chat is a full compact surface; the radial launcher is restored on Back. */
+/* Shared workspace, one conversation pane, optional in-place tool panel. */
+.workspace-ui #workbench{flex:1;min-height:0;min-width:0;display:flex;overflow:hidden}
+.workspace-ui #app{flex:1;min-width:0;min-height:0}
+.workspace-ui #app[hidden],.workspace-ui #chat-pane[hidden],.workspace-ui [hidden]{display:none!important}
+.workspace-ui #workbench.with-chat{padding:var(--ui-gap);gap:var(--ui-gap)}
+.workspace-ui #chat-pane{flex:1;min-width:0;min-height:0;background:var(--ui-panel);border-color:var(--ui-line);overflow:hidden}
+.workspace-ui #workbench.with-tool #chat-pane{flex:1 1 56%;}
+.workspace-ui #workbench.with-tool #app{flex:1 1 44%;padding:0;min-width:0}
+.workspace-ui #workbench.with-tool #app .daily-grid{grid-template-columns:minmax(0,1fr);align-content:start;gap:8px;padding:8px;flex:1}
+.workspace-ui #workbench.with-tool #app .compact-head{gap:4px}
+.workspace-ui #workbench.with-tool #app .vision-stage{min-height:110px;height:auto;aspect-ratio:16/9;max-height:210px}
+.workspace-ui #workbench.with-tool #app .vision-actions button{flex:1 1 auto;font-size:11px;min-height:30px;padding:6px 7px}
+.workspace-ui #workbench.with-tool #app .map-module canvas{height:200px}
+.workspace-ui .context-heading{display:flex;gap:7px;align-items:center;color:var(--ui-accent);font-size:13px}
+.workspace-ui .conversation-head{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--ui-line);flex:none}
+.workspace-ui .conversation-head>div:first-child{display:grid;gap:3px;min-width:0}
+.workspace-ui .conversation-head b{font-size:14px;color:var(--ui-accent)}
+.workspace-ui .conversation-head small{color:var(--ui-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-ui .conversation-actions,.workspace-ui .conversation-tools,.workspace-ui .conversation-compose-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.workspace-ui .conversation-tools{padding:7px 10px;border-bottom:1px solid var(--ui-line);background:#081d27;flex:none}
+.workspace-ui .conversation-tools button,.workspace-ui .conversation-actions button{font-size:12px;min-height:30px;padding:6px 8px}
+.workspace-ui .conversation-log{display:flex;flex-direction:column;gap:9px;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px;scrollbar-color:#29717b #081e29;scrollbar-width:thin}
+.workspace-ui .conversation-hint{margin:4px 0;color:var(--ui-muted);text-align:center;text-transform:capitalize}
+.workspace-ui .conversation-message{flex:none;max-width:min(88%,730px);align-self:flex-start;padding:9px 11px;border:1px solid var(--ui-line);border-radius:9px;background:#071b25;overflow-wrap:anywhere}
+.workspace-ui .conversation-message.user{align-self:flex-end;background:#103a46;border-color:#36808b}
+.workspace-ui .conversation-message.system{color:var(--ui-muted);max-width:100%;background:transparent;border-style:dashed}
+.workspace-ui .conversation-message small{color:var(--ui-muted);font-size:11px;display:block;margin-bottom:4px}
+.workspace-ui .conversation-message p{margin:0;white-space:pre-wrap;line-height:1.55;text-transform:none;user-select:text}
+.workspace-ui #conversation-form{display:grid;gap:7px;padding:10px;border-top:1px solid var(--ui-line);flex:none}
+.workspace-ui #conversation-input{width:100%;resize:vertical;min-height:52px;max-height:110px;line-height:1.5;background:#061923}
+.workspace-ui .conversation-compose-actions .conversation-send{margin-left:auto;background:#16616b;border-color:#4cc3cb;font-weight:600;min-width:88px}
+.workspace-ui #conversation-files{padding:6px 10px;max-height:80px;overflow:auto;display:flex;flex-wrap:wrap;gap:4px;flex:none}
+.workspace-ui #conversation-files button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;text-transform:none}
+.workspace-ui #conversation-recovery{display:flex;gap:7px;align-items:center;padding:7px 10px;border-top:1px solid var(--ui-line);font-size:11px;color:#e9c58d;max-height:90px;overflow:auto;flex:none}
+.workspace-ui #conversation-recovery span{overflow-wrap:anywhere;flex:1;white-space:pre-wrap}
+.workspace-ui #conversation-status{font-size:11px;color:var(--ui-muted);padding:5px 10px;min-height:26px;text-transform:capitalize;flex:none}
+.workspace-ui .daily-overview{display:grid;grid-template-columns:minmax(130px,1.25fr) repeat(3,minmax(0,1fr));gap:7px;padding:9px 10px;border-bottom:1px solid var(--ui-line);flex:none}
+.workspace-ui .daily-overview>div,.workspace-ui .daily-overview>button{background:#071b25;border:1px solid var(--ui-line);border-radius:7px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:8px;gap:4px;text-align:left}
+.workspace-ui .daily-overview small{color:var(--ui-muted);text-transform:capitalize}
+.workspace-ui .daily-overview b{color:var(--ui-accent);font-size:15px;text-transform:capitalize}
+.workspace-ui .top-right{flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:950px){.workspace-ui>header{height:auto;min-height:var(--ui-head);flex-wrap:wrap}.workspace-ui>header .top-right{flex:1 1 auto}.workspace-ui>header .brand{font-size:16px}.workspace-ui .conversation-actions button{font-size:11px;padding:5px 6px}.workspace-ui #workbench.with-tool #chat-pane{flex:1 1 52%}.workspace-ui #workbench.with-tool #app{flex:1 1 48%}}
+@media(max-width:650px){.workspace-ui #workbench.with-tool{overflow:auto;flex-direction:column}.workspace-ui #workbench.with-tool #chat-pane{flex:0 0 54%;min-height:250px}.workspace-ui #workbench.with-tool #app{flex:1 0 46%;min-height:230px}.workspace-ui .daily-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.workspace-ui #chat-pane.checking-owner :is(#conversation-log,#conversation-form,#conversation-files,#conversation-recovery){visibility:hidden}
