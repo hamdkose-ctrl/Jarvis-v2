@@ -61,7 +61,7 @@ class PatchTests(unittest.TestCase):
             stored=save('alice',[{**base,'description':'','enabled':False}],rev(stored));self.assertEqual(stored[0]['description'],'');self.assertEqual(planner['catalog']('alice'),[])
     def test_map_copy_preserves_source_and_validates_identity(self):
         from unittest.mock import patch
-        from install import prepare_world_map,atomic
+        from patch_fixture import prepare_world_map,atomic
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'webui').mkdir();src=root/'webui'/'home-console-map.js';target=root/'world-map.js'
             data=b'window.JarvisHomeMap={mount(){}};\n';src.write_bytes(data)
