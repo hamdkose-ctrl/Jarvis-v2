@@ -1,5 +1,6 @@
 """PR7 Closeout-B3c-2: reminder creation as a Core intent running at the planner's precedence slot."""
 from modules import core_brain_adapter
+import logging
 import tempfile
 import unittest
 import uuid
@@ -8,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
+from test_brain_b3c1 import detach_new_log_handlers  # noqa: F401  (log kilidi temizliği)
 from modules import brain_core_map, brain_entry, brain_precedence, engine_runtime, main_planner, reminder_parse, requests_state
 from modules.brain_contracts import ConversationRelation, RequestKind
 
@@ -50,9 +52,13 @@ class ParserTests(unittest.TestCase):
 class Pipeline(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
+        before = list(logging.getLogger().handlers)
         self.addCleanup(temp.cleanup)
         with patch.object(engine_runtime, "DATA_DIR", Path(temp.name)):
             self.ctx = engine_runtime.EngineContext()
+        # EngineContext kendi log dosyasını açıyor; kapatılmazsa Windows geçici
+        # klasörü silemiyor (WinError 32). Temizlik, temp silmeden önce çalışır.
+        self.addCleanup(detach_new_log_handlers, before)
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         self.ctx.profile.data["events"] = []
         self.owner = self.ctx.profile.slug
@@ -177,6 +183,24 @@ class EndToEndTests(Pipeline):
         self.assertTrue(reply.startswith("Takvime ekledim: ilaç"))
         self.assertEqual(len(self.ctx.profile.data["events"]), 1)
 
+
+class PipelineLogCleanupTests(unittest.TestCase):
+    """Kendi log handler'ını kapatmayan Pipeline, Windows'ta geçici klasörü silemez (T82)."""
+
+    def test_pipeline_closes_its_log_handler_before_temp_cleanup(self):
+        root = logging.getLogger()
+        before = list(root.handlers)
+        try:
+            root.handlers[:] = []
+            case = Pipeline('runTest')
+            case.setUp()
+            added = [h for h in root.handlers if h not in before]
+            self.assertEqual(len(added), 1, 'EngineContext tek log handler açmalı')
+            log_path = Path(str(getattr(added[0], 'baseFilename', '')))
+            case.doCleanups()
+            self.assertFalse(log_path.exists(), 'geçici log dosyası silinebilmeliydi')
+        finally:
+            root.handlers[:] = before
 
 if __name__ == "__main__":
     unittest.main()
