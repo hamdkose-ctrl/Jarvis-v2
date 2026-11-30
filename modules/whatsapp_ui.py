@@ -250,6 +250,11 @@ def _compose_visible(body: str) -> bool | None:
     return _screen_visible(body)
 
 
+def compose_visible(text: str) -> bool | None:
+    """Yazma alanındaki metni ekrandan doğrular; None = ekran okunamadı (bilinmez)."""
+    return _compose_visible(text)
+
+
 def _no_results_on_screen() -> bool:
     """WhatsApp "sonuç yok" durumunu ekrandan okur (aday doğrulaması)."""
     screen = _screen_text()

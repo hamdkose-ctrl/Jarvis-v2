@@ -38,7 +38,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import test_brain_pr3_raw_text_authority as pr3a  # noqa: E402  (kanonical harness'ın tek sahibi)
-from modules import brain_core_map, engine_intents, messaging  # noqa: E402
+from modules import brain_core_map, engine_intents, messaging, whatsapp_ui  # noqa: E402
 from modules import brain_understanding as understanding  # noqa: E402
 from modules.brain_contracts import RequestKind  # noqa: E402
 
@@ -1070,7 +1070,9 @@ class SenderPhoneBoundaryTests(unittest.TestCase):
                 patch.object(messaging.os, "name", "nt"), \
                 patch.object(messaging.os, "startfile", create=True) as startfile, \
                 patch.object(messaging, "_find_window", return_value=True), \
-                patch.object(messaging, "_pause"):
+                patch.object(messaging, "_pause"), \
+                patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
+                patch.object(whatsapp_ui, "compose_visible", return_value=True):
             result = messaging._send_whatsapp("Ahmet", "selam & özel=yazı", "905321234567")
         startfile.assert_called_once_with(
             f"whatsapp://send?phone=905321234567&text={quote('selam & özel=yazı')}")

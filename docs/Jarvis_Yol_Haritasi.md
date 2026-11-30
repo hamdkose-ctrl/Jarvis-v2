@@ -2,6 +2,19 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-01 — T95: Numara yolunda Enter doğrulanmadan basılmıyor
+
+- **Bulgu (DOĞRULANDI, kayıt 00:29:43 + 00:30:02):** numara bilinen kişiye mesajda sohbet
+  `whatsapp://send` ile hazırlanıp körlemesine Enter basılıyor, sonuç ne olursa olsun
+  "gönderme komutunu uyguladım" deniyordu. Pencere öne gelmezse Enter başka uygulamaya gider;
+  1 Aralık’ta `SetForegroundWindow` gerçekten başarısız olmuştu.
+- **Düzeltme:** Enter’dan önce `whatsapp_ui.show()` ile pencerenin öne geldiği doğrulanır;
+  hazır metin yazma alanında görülmezse (6 × 0.5 sn yeniden bakış) Enter basılmaz ve
+  "göndermedim" denir. OCR yoksa yalnız pencere önde olması şartı korunur.
+- **Test:** `test_whatsapp_phone_send_verification` 5 test; B3 80/80, arka plan mesajlaşma 11/11,
+  `test_whatsapp_ui` 27/27, mimari muhafız OK.
+- **Açık:** teslim kanıtlanamaz; canlı numara denemesi yapılmadı (gerçek numaraya göndermek yan
+  etki olurdu); açılan sohbetin doğru kişi olduğu doğrulanmıyor.
 ### 2026-12-01 — T94: WhatsApp gönderimi doğrulanmadan "gönderdim" demiyor
 
 - **Bulgu (DOĞRULANDI, ekran görüntüsü 00:30):** "gönder" sonrası Jarvis "gönderme komutunu
@@ -9,7 +22,7 @@
   ve hiç doğrulamadan `done` dönüyordu.
 - **Düzeltme:** OCR ile metin ekranda görülmeden Enter basılmaz; görülmezse `failed` ("göndermedim"),
   ekran okunamazsa `needs_user` ("doğrulayamadım, istersen kendin gönder"); bekleyen mesaj korunur.
-- **Test:** `SendVerification` 6 yeni test (23/23), B3 80/80, muhafız 36/36.
+- **Test:** `SendVerification` 9 yeni test (27/27), B3 80/80, muhafız 36/36.
 - **Açık:** teslim kanıtlanamaz (cümle bunu söyler); canlı uçtan uca "gönder" denemesi yapılmadı
   (açık sohbete yazmak yan etki olurdu).
 ### 2026-12-01 — T93: WhatsApp yeteneği model tanımında kanalıyla yazılı
