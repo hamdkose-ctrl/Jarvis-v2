@@ -3,7 +3,7 @@ import queue, unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from install import SILENT_CAPTION, patch_silent_caption, upgrade, blob
+from patch_fixture import SILENT_CAPTION, patch_silent_caption, upgrade, blob
 
 SOURCE='''def frame(runtime, visible=None):
     data = {}

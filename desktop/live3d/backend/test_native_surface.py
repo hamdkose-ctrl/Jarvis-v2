@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
-from install import patch_native_surface, patch_window, prepared, blob
+from patch_fixture import patch_native_surface, patch_window, prepared, blob
 
 SURFACE='''class Surface:
     def __init__(self, runtime, process):

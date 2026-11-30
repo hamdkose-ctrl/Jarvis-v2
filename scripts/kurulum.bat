@@ -3,13 +3,13 @@ setlocal EnableExtensions
 set "APP_ROOT=%~dp0.."
 chcp 65001 >nul
 cd /d "%APP_ROOT%\"
-if /I "%~1"=="--desktop-only" goto desktop_only
 
 title JARVIS Kurulum
 set "LOG=%APP_ROOT%\kurulum.log"
 set "NEWVENV=%APP_ROOT%\.venv_install"
 set "VENV=%APP_ROOT%\.venv"
 set "OLDVENV=%APP_ROOT%\.venv_backup"
+if /I "%~1"=="--desktop-only" goto desktop_only
 
 >"%LOG%" echo ===== JARVIS KURULUM LOGU =====
 >>"%LOG%" echo Tarih: %date% %time%

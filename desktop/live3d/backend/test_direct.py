@@ -3,7 +3,7 @@ import unittest, copy, re, sys, tempfile
 from pathlib import Path
 from types import SimpleNamespace, ModuleType
 from unittest.mock import Mock, patch
-import install
+import patch_fixture as install
 
 # Exact validate_goal_plan source at 393ed45 (lines 77–114).
 STATE = '''def validate_goal_plan(plan):

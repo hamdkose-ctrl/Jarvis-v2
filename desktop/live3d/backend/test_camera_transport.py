@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import Mock,patch
 from contextlib import nullcontext
 from PIL import Image
-from install import patch_phone,patch_phone_pages,prepared,blob
+from patch_fixture import patch_phone,patch_phone_pages,prepared,blob
 
 # Isolated stand-in for the existing bridge contract; tests do not claim real Windows capture.
 modules=types.ModuleType('modules');modules.__path__=[];sys.modules['modules']=modules

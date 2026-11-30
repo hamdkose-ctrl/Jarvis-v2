@@ -8,7 +8,7 @@ for name in ('diagnostics','llm','mascot_settings','nxapi','screen_capture'):
     m=ModuleType('modules.'+name);setattr(modules,name,m);sys.modules[m.__name__]=m
 modules.diagnostics.record_failure=Mock();modules.llm.owner_context=lambda owner:nullcontext();modules.mascot_settings._pinned=lambda runtime,profile:nullcontext()
 from mascot_office import perform
-from install import patch_screen_capture
+from patch_fixture import patch_screen_capture
 class LegacyTools(unittest.TestCase):
     def setUp(self):
         self.profile=SimpleNamespace(slug='alice',name='Alice',data={});self.bridge=Mock();self.mode=None;self.engine=Mock();self.engine.set_share.side_effect=self.share

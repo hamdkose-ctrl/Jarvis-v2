@@ -3,7 +3,7 @@ import copy, sys, tempfile, unittest
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch, Mock
-import install
+import patch_fixture as install
 
 class CanonicalOfficeTests(unittest.TestCase):
     def setUp(self):
