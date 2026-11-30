@@ -13,6 +13,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from log_helpers import detach_new_log_handlers
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -81,9 +82,11 @@ class EngineFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temp.cleanup)
+        previous_handlers = engine_runtime.logging.getLogger().handlers[:]
         with patch.object(engine_runtime, "DATA_DIR", Path(self.temp.name)):
             self.ctx = engine_runtime.EngineContext()
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
+        self.addCleanup(detach_new_log_handlers, previous_handlers)
         self.owner = self.ctx.profile.slug
 
     def prepare(self, text: str):

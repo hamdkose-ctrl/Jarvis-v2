@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
-from test_brain_b3c1 import detach_new_log_handlers  # noqa: F401  (T86: geçici log kilidi)
+from log_helpers import detach_new_log_handlers  # noqa: F401  (T86: geçici log kilidi)
 import test_brain_production_entry as fx
 from modules import brain_core_map, brain_entry, brain_understanding, engine_runtime, requests_state
 

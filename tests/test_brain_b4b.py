@@ -6,6 +6,7 @@ import unittest
 import uuid
 from datetime import datetime
 from pathlib import Path
+from log_helpers import detach_new_log_handlers
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
@@ -77,18 +78,11 @@ class EndToEndTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        root_logger = engine_runtime.logging.getLogger()
-        previous_handlers = set(root_logger.handlers)
+        previous_handlers = engine_runtime.logging.getLogger().handlers[:]
         with patch.object(engine_runtime, "DATA_DIR", Path(self.temp.name)):
             self.ctx = engine_runtime.EngineContext()
 
-        def close_test_handlers():
-            for handler in list(root_logger.handlers):
-                if handler not in previous_handlers:
-                    root_logger.removeHandler(handler)
-                    handler.close()
-
-        self.addCleanup(close_test_handlers)
+        self.addCleanup(detach_new_log_handlers, previous_handlers)
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         self.owner = self.ctx.profile.slug
         self.ctx.system_control = Mock(windows_settings=Mock(return_value=None))

@@ -5,6 +5,7 @@ from contextlib import nullcontext
 import unittest
 import uuid
 from pathlib import Path
+from log_helpers import detach_new_log_handlers
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -97,18 +98,11 @@ class BareLevelTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         # test_engine_modular.context kalıbı: bu turda açılan kök log tutucusu kapanmadan
         # geçici klasör silinmez (Windows'ta jarvis.log kilidi).
-        root_logger = engine_runtime.logging.getLogger()
-        previous_handlers = set(root_logger.handlers)
+        previous_handlers = engine_runtime.logging.getLogger().handlers[:]
         with patch.object(engine_runtime, "DATA_DIR", Path(temp.name)):
             context = engine_runtime.EngineContext()
 
-        def close_test_handlers():
-            for handler in list(root_logger.handlers):
-                if handler not in previous_handlers:
-                    root_logger.removeHandler(handler)
-                    handler.close()
-
-        self.addCleanup(close_test_handlers)
+        self.addCleanup(detach_new_log_handlers, previous_handlers)
         self.addCleanup(context._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         context.system_control = Mock(set_volume=Mock(return_value=True), set_brightness_verified=Mock(return_value=True),
                                       windows_settings=Mock(return_value=None))

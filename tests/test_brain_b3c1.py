@@ -13,22 +13,8 @@ from modules import brain_core_map, brain_entry, brain_precedence, brain_underst
 from modules.brain_contracts import ContextReference
 
 
-def detach_new_log_handlers(before):
-    """Test sırasında kök logger'a eklenen dosya tutucularını kapat.
+from log_helpers import detach_new_log_handlers  # noqa: F401  (ortak log temizliği)
 
-    EngineContext, gerçek uygulamada bilinçli olarak `DATA_DIR/jarvis.log`
-    tutucusunu kök logger'a takar. Testte DATA_DIR geçici klasör olduğu için
-    tutucu kapatılmazsa Windows geçici klasörü silemez (WinError 32).
-    """
-    root = logging.getLogger()
-    for handler in list(root.handlers):
-        if handler in before:
-            continue
-        root.removeHandler(handler)
-        try:
-            handler.close()
-        except Exception:  # pragma: no cover - kapanış hatası kilidi büyütmesin
-            pass
 
 
 def file_ref(path, owner=fx.OWNER):
