@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict'),{PassThrough}=require('node:stream');
+const {attachParent}=require('./parent-state.cjs');const {createOfficeRPC}=require('./office-rpc.cjs');
+(async()=>{let on=true,requests=[],states=[],replies=[];const rpc=createOfficeRPC(line=>requests.push(JSON.parse(line)),()=>on,300);
+const stream=new PassThrough();attachParent(stream,s=>states.push(s),()=>rpc.clear(),r=>{replies.push(r);rpc.reply(r)});
+assert.equal((await rpc.call('shell',{})).ok,false);assert.equal(requests.length,0);
+on=false;assert.equal((await rpc.call('snapshot',{})).ok,false);on=true;
+const pending=rpc.call('snapshot',{});assert.equal(requests[0].op,'snapshot');assert.equal((await rpc.call('snapshot',{})).ok,false);
+const msg={v:1,kind:'office_reply',id:requests[0].id,ok:true,data:{owner:'tester',members:[],jobs:[],long:'x'.repeat(17000)}};
+const wire=JSON.stringify(msg)+'\n';stream.write(wire.slice(0,100));stream.write(wire.slice(100)+'{"v":1,"kind":"state","state":"speaking","mouthLevel":0.8}\n');const res=await pending;assert.equal(res.data.owner,'tester');assert.equal(res.data.long.length,17000);assert.equal(states.at(-1).mouthLevel,.8);assert.equal(replies.length,1);
+const submit=rpc.call('submit',{owner:'tester',text:'test'});const id=requests.at(-1).id;rpc.reply({id:'wrong',ok:true,data:{}});rpc.reply({id,ok:false,error:'red'});assert.deepEqual(await submit,{ok:false,error:'red'});
+const work=rpc.call('workspace',{owner:'tester',specialist:'research'});assert.equal(requests.at(-1).op,'workspace');rpc.reply({id:requests.at(-1).id,ok:true,data:{message:'ok'}});assert.equal((await work).ok,true);
+const verify=rpc.call('verify',{});rpc.clear();assert.equal((await verify).ok,false);stream.end();console.log('PASS: actual RPC + parent frame parser, large replies, single request, no unsupported operation, disconnected rejection');})().catch(e=>{console.error(e);process.exitCode=1});

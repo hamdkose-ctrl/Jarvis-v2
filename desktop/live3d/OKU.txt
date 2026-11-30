@@ -1,0 +1,51 @@
+JARVIS — V63 WINDOWS KABUL PAKETI
+
+V63: V62'nin tum arayuz islevleri korunuyor. KUR.bat artik yalniz manifestteki 75 UI dosyasini ve gercek dunya haritasini kurar; ayni klasordeki ZIP, rapor, eski yedek veya baska kullanici dosyalarini kopyalamaz. Paket hash kontrolu kaynak yamalarindan once yapilir. Dosyalar tek tek atomik yenilenir; tum UI ve kaynak kurulumu ortak bir atomik islem degildir. Hata olursa JARVIS'i baslatmadan BAGLA.bat tekrar calistirilabilir.
+
+GERCEK PC KABULU
+1. JARVIS'i tamamen kapat, paketi mevcut klasore cikar, BAGLA.bat calistir ve gercek kaynak klasorunu sec.
+2. Normal JARVIS baslaticisini kullan (BASLAT.bat yalniz gorsel onizleme).
+3. KABUL.bat calistir, ayni kaynak klasorunu sec. Kurulum, kaynak ve UI kimlikleri dogrulanir. Maskot bosta ve diger arac pencereleri kapaliyken Enter'a bas. 8 saniyelik Electron surec agaci RAM/CPU orneklemesi yapilir.
+4. Sekiz fiziksel test grubunu gercekten dene. E=hepsi basarili, H=en az bir hata, A=atla/denenmedi. Rapor her adimda yazilir; atlanan test PASS sayilmaz. Kullanici kayitlari okunmaz veya silinmez. Sonuc otomatik canli UAT degil, kullanicinin beyan ettigi fiziksel test kanitidir.
+5. %LOCALAPPDATA%\Jarvis\pc-acceptance\ui_v63_latest.json dosyasini gonder.
+
+DOGRULAMA: 174 Python testi, 26 JS test dosyasi (izole simule motor/arayuz). Main 7ebeb52a365da8a73cc2be42972dba76edf850b0; 16/16 yama hedefi uyumlu. GitHub'da acik PR bulunamadi. GitHub yazimi, Windows CI, fiziksel kabul ve exact-SHA PC Watcher henuz yok. GitHub aracinin metin dosyasi yazma yetenegi var ancak bu yerel paketteki GLB/FBX gibi ikili dosyalari aktaran bir yukleme yolu mevcut degil; bu nedenle eksik PR acilmadi. GitHub entegrasyonu bitmis sayilmaz. Eski kontrol merkezi fiziksel kabul/esdegerlik tamamlanmadan silinmedi. RAM ornekleri Electron agaci RSS toplamidir (paylasilan bellek tekrar sayilabilir); CPU yuzdesi bir mantiksal cekirdege gore. Acilis suresi ve tum motor RAM/CPU olcumu degildir. PC watcher raporu ayri, yerel UI kabul raporu ayri. Merge yetkisi veya kaniti uretmez.
+
+JARVIS — V62 BIRLESIK PAKET
+
+V62: V61 dahil. Ses kapaliyken aktif PC kullanicisinin gercek motor cevap olayi sureli balonda gosterilir. Hoca konu anlatimi ve matematik simgeleri iyilestirildi. Ajanlar bosken 6,5 sn, aktif gorev varken 2,5 sn; gizli pencerede otomatik sorgu yok. Form odaginda otomatik sorgu bekler; manuel yenileme korunur. Baglanti degisimi ve kapanis sonrasi gec snapshot kabul edilmez. Degismeyen uzman ayrintisi tekrar cizilmez. Kullanilmayan gizli HUD paneli ve CSS temizlendi, kapanista bekleyen RPC yanitlari serbest birakilir. Kurulum manifesti guncellendi.
+
+V62 dogrulama: 170 Python testi ve 26 JS test dosyasi basarili (taklit motor/Electron ve kaynak fonksiyon testleri). GitHub main 7ebeb52a365da8a73cc2be42972dba76edf850b0; 16 yama hedefi uyumlu. Fiziksel Windows, gercek RAM/CPU, canli model ve CI/PC watcher henuz kosulmadi. Eski kontrol merkezi fiziksel kabul tamamlanmadan silinmedi. GitHub yazimi yok.
+
+V60: Maskotun sekiz dugmeli menusundeki yazili komut artik buyuk Sohbet penceresini acmaz. Mevcut chat koprusunden etkin kullanici okunur ve mesaj tek kez ayni motora gonderilir. Motor kabul ederse menu kapanir; gercek ses oynarken mevcut konusma balonu maskot yaninda gorunur. V60 ilk halinde ses kapaliysa balon gosterilmiyordu; V61 bu eksigi tamamlar. Motor reddederse taslak korunur. Baglanti veya menu degisirse gonderilmemis istek iptal edilir. Gonderim sirasinda cift tiklama engellenir. Sohbet dugmesi ve dosya ekleme istegi mevcut buyuk sohbeti bilerek acar. V59 birlesik arayuz ve Python kaynak yamalari aynen korunur. GitHub kaynak yazimi yoktur.
+
+V60 dogrulama: 163 Python testi, 25 JS test dosyasi, Chromium HUD gercek JS/DOM testi basarili. Mock Electron: ilk hizli mesajda yeni pencere yok, mevcut sohbet penceresine reveal yok, tek owner-bound gonderim, red, anlik kontrol, eski menu ve guvensiz IPC reddi, acik Sohbet dugmesi. Gercek Windows, canli model ve fiziksel STT/TTS kabul edilmedi.
+
+KURULUM
+1. JARVIS'i ve maskot penceresini tamamen kapat.
+2. ZIP'i mevcut paket klasorune cikar, uzerine yaz.
+3. BAGLA.bat calistir. Soruldugunda gercek Jarvis-v2 kaynak klasorunu sec.
+4. Kurulum tamamlaninca normal JARVIS baslaticisini kullan. BASLAT.bat yalniz gorsel onizleme modudur.
+5. KONTROL.bat calistir, ayni kaynak klasorunu sec. Kurulu UI dosyalari, bagimlilik surumleri ve kaynak yamalari salt okunur denetlenir. PASS, yalniz kurulum butunlugu demektir; fiziksel kabul degildir.
+
+V59: Sohbet, Dosyalar, Calisma ve Gunluk tek Electron calisma penceresinde. Sekme gecisinde pencere yeniden acilmaz, boyutu resetlenmez. Ekran/PC, Mesajlar ve Haberler sohbetin saginda istege bagli acilir; sohbet ve taslaklar yerinde kalir. PC ve haber isteginin sonucu ayni sohbetten takip edilir. Gunluk: takvim, yapilacaklar, notlar ve bugun ozeti. Girilen metinler sekme degisiminde ve onizleme yenilemesinde korunur; basarili kayitta ilgili form temizlenir. Profil/gercek baglanti degisince eski kullanici verileri temizlenir. Sekiz dugmeli maskot menusu ve hizli komut alani korunur; eski HUD sohbetinin yerine tek sohbet yuzeyi kullanilir. Bu penceredeki motor istekleri sirali calisir. Diger pencerelerle ortak RPC siniri devam eder; agir isler sirasinda bekleme olabilir. Ajanlar, Telefon ve Ayarlar V58 ortak kompakt boyutunda; kendi pencerelerinde kaliyor. Python kaynak yamalari degismedi.
+
+V58: 1040x690 hedef boyutu; 62 px baslik, 42 px logo, 30 px alt cubuk ve kompakt yazilar. Ajanlar once liste ve gorevleri acar; 3D Ofisi Ac dugmesi agir modulu yukler.
+
+V57: V56'nin birlesik paketi. Maskot menusu ve gorunumu korunur. Kaynak degisikligi once bagimlilik kontrolunden gecer. Ajanlar kapanirken diger pencerelerin bekleyen istekleri iptal edilmez. Ayarlar baglanti durumunu alir, kopmada eski veri temizlenir. Dosyalar/Calisma/Gunluk eski baglantiya ait verileri temizler, gec gelen yanitlar reddedilir. Hoca istegi yeni sohbeti acar. Motor istek kilidi cevap verilmeden once birakilir. Ana renderer kapanirsa eski motorun mevcut kurtarma yolu devreye girebilir. Kalici yeni yedek klasoru olusturulmaz.
+
+KABUL LISTESI (gercek Windows PC; burada test edilmedi)
+[ ] Normal baslat: tek maskot, eski merkez normalde acilmaz. Sag tik menu, sol tik konus/durdur, tepsi uzerinden sohbet.
+[ ] Mikrofon ve hoparlor: dinleme, dusunme, calisma, konusma, sessizlik; gercek sesle agiz hareketi ve konusma balonu. Sus/dur ve tekrar konusma.
+[ ] Sohbet: yazili komut, gecmis, ek yukleme, motorun gercek cevabi. Uzun is surerken ikinci sesli komut.
+[ ] Dosya: gercek liste, PDF/gorsel onizleme, acma, analiz, sohbete ekleme, envanter.
+[ ] Calisma: kaynak, matematik, Hoca, cikmis soru, deneme, plan, video ve kaynak baglantisi.
+[ ] Gunluk: etkinlik, gorev, not ve kisi. Ekran/kamera: paylas, onizle, kapat, alan sec. WhatsApp kabul/teslimat ayrimi.
+[ ] Ajanlar: gercek gorev durumu, uzman secimi, iptal ve yetenek haritasi. Ayarlar: okuma/kayit. Telefon: eslestirme ve gercek kamera.
+[ ] Pencereleri tekrar ac/kapat, profil degistir, JARVIS'i kapat/yeniden baslat. RAM/CPU/acilis olcumu yap.
+
+DOGRULAMA
+V57 baz main: 84e4cbb639aff2ef3f019ce2c46961bc4dcb090c. V59 sadece yerel arayuz degisiklikleri; Python motoru V58 ile byte olarak ayni. GitHub'a yazilmadi. 163 Python testi ve 25 JavaScript test dosyasi basarili (izole test surecleri, taklit motor/Electron). V59 Chromium: ayni sohbet DOM'u, Ekran/PC onizlemesi, PC komutu, sohbet ve not taslagi/ekleri, not kaydi, hizli mesaj, native ek ve baglanti kopmasi; eszamanli IPC istek sayisi en fazla bir. V58 Chromium: ortak 62/42/30 px baslik/logo/alt cubuk (6 arac sayfasi ve sohbet), 3D modulu gec yukleme/ac-kapat (taklit WebGL), sohbet gonderme ve ekler, otomatik onizleme, taslak, matematik, video alani, baglanti kopma/yeniden kurulma, dosya temizleme. Gercek Windows, Electron 3D GPU, STT/TTS, fiziksel kamera, canli model/WhatsApp/YouTube, Windows CI ve exact-SHA PC Watcher kosulmadi. KONTROL.bat Windows'ta henuz kosulmadi.
+
+KALAN SINIRLAR
+Eski kontrol merkezi normal yol degil, kurtarma olarak korunur; kaynaklari fiziksel kabul ve esdegerlik olmadan silinmedi. Tam LaTeX/SVG matematik sunumu yok; temel kesir, kok, us ve adimlar mevcut. Dunya haritasi mevcut sabit Natural Earth kaynagidir, canli uydu yayini degildir. Haber motor istegidir, otomatik haber akisi degildir. Video gercek oynatimi ag ve YouTube izinlerine bagli. Ortak RPC bir eszamanli istekle sinirli; agir is sirasinda baska UI istegi gecici reddedilebilir. Ses ana motoru ayri kalir. Arac ekleme sihirbazi bilerek tasinmadi: gelistirici kontrollu entegrasyon. Hatasiz veya fiziksel kabul edilmis surum iddiasi yok.

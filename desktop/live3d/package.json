@@ -1,0 +1,14 @@
+{
+  "name": "jarvis-live-desktop-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone PBR GLB mascot preview",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "45.5.0",
+    "three": "0.169.0"
+  }
+}
