@@ -27,13 +27,17 @@ class _Runtime:
 
 
 class MicWhileWorkingTests(unittest.TestCase):
+    def _replace_config_module(self, module):
+        """Gerçek config modülünü geri koy; yoksa sonraki testler sahte modülü miras alır."""
+        previous = sys.modules.get("config")
+        sys.modules["config"] = module
+        self.addCleanup(lambda: sys.modules.__setitem__("config", previous)
+                        if previous is not None else sys.modules.pop("config", None))
+
     def _with_settings(self, settings):
         fake = types.ModuleType("config")
         fake.load_settings = lambda: settings
-        previous = sys.modules.get("config")
-        sys.modules["config"] = fake
-        self.addCleanup(lambda: sys.modules.__setitem__("config", previous)
-                        if previous is not None else sys.modules.pop("config", None))
+        self._replace_config_module(fake)
 
     def test_microphone_stays_open_while_the_turn_works_by_default(self):
         self._with_settings({})
@@ -48,8 +52,7 @@ class MicWhileWorkingTests(unittest.TestCase):
             def load_settings(self):
                 raise RuntimeError("ayar dosyası okunamadı")
 
-        sys.modules["config"] = Boom("config")
-        self.addCleanup(lambda: sys.modules.pop("config", None))
+        self._replace_config_module(Boom("config"))
         runtime = _Runtime()
         self.assertTrue(engine_loop._mic_stays_listening(runtime))
         self.assertIn("modules/engine_loop.py:mic_setting", runtime.recorded.calls)
