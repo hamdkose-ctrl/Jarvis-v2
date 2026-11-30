@@ -703,7 +703,8 @@ _CAPABILITY_PURPOSES = {
         "close a running Windows application the user named",
         "app is a bounded user-named application with no path; the existing close confirmation and permission gate are unchanged"),
     "contacts.manage": (
-        "add a new contact to or list the user's own contact book",
+        "add a new contact to or list the user's own contact book; saving a person and their number "
+        "is this capability even when phrased as 'rehbere ... kaydet', 'kişi olarak ekle', 'kişi kaydet' or 'numarasını kaydet'",
         "operation is one of add/list; add needs a grounded name and a phone the normalizer accepts; list carries no target; Core never invents numbers"),
     "desktop.windows.list": (
         "list the desktop windows that are currently open",
@@ -730,7 +731,10 @@ _CAPABILITY_PURPOSES = {
         "read a bounded mail view: inbox, important, work, awaiting reply or the first attachment",
         "source is one closed enum value; read-only, never a recipient, draft, send or raw mail parsing"),
     "message.send": (
-        "send a text message to a named contact through the user's existing messaging channel",
+        "send a text message on WhatsApp, the only channel Jarvis can send through; asking to tell or "
+        "inform a named person ('bilgisini ver', 'haber ver', 'söyle') is this capability; a request that "
+        "names a different app (Telegram, SMS, e-posta, Instagram, iMessage) is not this capability and "
+        "must not be re-routed to WhatsApp",
         "recipient and body are bounded and Core validates their shape only; the send approval and contact resolution stay with the existing owner and no number is fabricated"),
     "notes.read": (
         "read the user's notes as all, a count, one note, a topic/date search or a summary",
