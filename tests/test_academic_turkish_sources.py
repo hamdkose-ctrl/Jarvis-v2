@@ -279,7 +279,7 @@ class RepeatedGoalLineTests(unittest.TestCase):
 
 
 class NumberingSurvivesMarkdownTests(unittest.TestCase):
-    """Canlı kusur (22 Kasım 2026): "numara olsun" dendi, numaralar ekranda görünmedi.
+    r"""Canlı kusur (22 Kasım 2026): "numara olsun" dendi, numaralar ekranda görünmedi.
 
     Sebep arayüzde: `webui/nx.js` markdown'ı `^\s*\d+[.)]\s+` satırını numaralı listeye
     çevirip numarayı yutuyor; liste stili numarasız olduğu için ekranda hiç numara yok.
