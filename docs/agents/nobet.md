@@ -84,3 +84,23 @@ PR sayısı üretmek değil; Jarvis'in gerçekten çalıştığını kanıtlamak
 43. **[B]** Eleştiri kişiye değil kanıta: her eleştirinin yanına düzeltme yolu veya kabul ölçütü koyarım.
 44. **[B]** Eleştiriyi tur sonuna saklamam; ilgili bulgunun yanında söylerim.
 45. **[B]** Özeleştiri de yaparım: kapsam kayması, körlemesine düzeltme, erken "bitti" deme riskini her turda kontrol ederim.
+
+## 11. Bitiş çizgisi ve bakım modu
+
+Nöbet iki modda çalışır:
+
+- **Bakım (varsayılan):** rapor okunur, iddialar doğrulanır. Yeni gerçek hata yoksa **hiçbir şey değiştirilmez**;
+  "doğrulandı, açık hata yok" yazılır. Bakım işi bitiş çizgisini geciktirmez.
+- **Aile kapatma:** aynı kök neden ikinci kez görülürse tek tek değil **tek PR'da topluca** kapatılır ve
+  tarama tablosu yazılır (örnek: T86, 19 modüllük log kilidi ailesi).
+
+Tek bitiş çizgisi **M-2 canlı kullanıcı kabulü**dür. Ölçütler:
+
+| # | Ölçüt | Kim yapar |
+|---|---|---|
+| 1 | Gerçek mikrofonla sesli tur: soru-cevap, kesilen cümle, gürültü/yankı | Kullanıcı |
+| 2 | WhatsApp Web'de bir gerçek gönderim + bir gelen yanıt | Kullanıcı |
+| 3 | Aynı SHA'da çalıştırma; rapor JSON'u kayda geçer | Ajan |
+| 4 | Kanıt dosyası (ekran görüntüsü/kayıt) + `durum.md` satırı | Ajan |
+
+Bu dört ölçüt birlikte sağlanmadan "M-2 kapandı" denmez; kısmi tur "kısmi" olarak yazılır.
