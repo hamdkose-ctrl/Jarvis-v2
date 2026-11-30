@@ -101,12 +101,21 @@ class WebChat:
 
     def send(self, text: str, rid: str='') -> bool:
         runtime = self._runtime
+        profile = runtime._p()
         text = str(text).strip()
-        accepted = runtime.engine.submit(text, 'yazı', runtime._p().name, rid=rid or None)
+        accepted = runtime.engine.submit(text, 'yazı', profile.name, rid=rid or None)
         if accepted is False:
             from modules.engine_queue import queue_free_request
             if queue_free_request(text):
                 return False  # Immediate control: no assistant response will follow.
+            owner = getattr(profile, 'slug', '')
+            if text and rid and owner:
+                from modules import requests_state
+                if requests_state.known(owner, rid):
+                    # Arayüz ağ hatasında aynı kimlikle yeniden dener (nx.js api()).
+                    # İstek zaten alınmıştı: ona "hata" demek yanlış olurdu ve ikinci
+                    # kez çalıştırmak da yanlış olurdu; yeniden gönderimi onayla.
+                    return True
             raise ValueError('İstek kuyruğa alınmadı; boş veya daha önce gönderilmiş olabilir.')
         return True
 
