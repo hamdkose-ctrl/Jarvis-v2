@@ -1,5 +1,6 @@
 """PR7 Closeout-B3c-1: files.read -> Core doc_summary from a Brain-resolved file, end to end."""
 from modules import core_brain_adapter
+import logging
 import tempfile
 import unittest
 import uuid
@@ -10,6 +11,24 @@ import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fx
 from modules import brain_core_map, brain_entry, brain_precedence, brain_understanding, engine_runtime, nxapi, requests_state
 from modules.brain_contracts import ContextReference
+
+
+def detach_new_log_handlers(before):
+    """Test sırasında kök logger'a eklenen dosya tutucularını kapat.
+
+    EngineContext, gerçek uygulamada bilinçli olarak `DATA_DIR/jarvis.log`
+    tutucusunu kök logger'a takar. Testte DATA_DIR geçici klasör olduğu için
+    tutucu kapatılmazsa Windows geçici klasörü silemez (WinError 32).
+    """
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        if handler in before:
+            continue
+        root.removeHandler(handler)
+        try:
+            handler.close()
+        except Exception:  # pragma: no cover - kapanış hatası kilidi büyütmesin
+            pass
 
 
 def file_ref(path, owner=fx.OWNER):
@@ -63,6 +82,8 @@ class EndToEndTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        # LIFO: tutucular geçici klasör silinmeden önce kapanmalı.
+        self.addCleanup(detach_new_log_handlers, list(logging.getLogger().handlers))
         with patch.object(engine_runtime, "DATA_DIR", Path(self.temp.name)):
             self.ctx = engine_runtime.EngineContext()
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
@@ -194,3 +215,27 @@ class EndToEndTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LogHandlerIsolationTests(unittest.TestCase):
+    """Geçici DATA_DIR'e bağlı kök log tutucusu kapatılmazsa Windows klasörü silemez."""
+
+    def test_engine_context_log_handler_is_closed_before_temp_cleanup(self):
+        root = logging.getLogger()
+        before = list(root.handlers)
+        # Tam pakette başka testler kök logger'a tutucu bırakabilir; EngineContext
+        # yalnız tutucu yokken ekler, o yüzden burada temiz bir başlangıç kurulur.
+        root.handlers[:] = []
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                with patch.object(engine_runtime, "DATA_DIR", Path(tmp)):
+                    engine_runtime.EngineContext()
+                added = list(root.handlers)
+                self.assertEqual(len(added), 1, "EngineContext dosya tutucusu eklemedi")
+                self.assertEqual(Path(getattr(added[0], "baseFilename", "")).parent, Path(tmp))
+                root.removeHandler(added[0])
+                added[0].close()
+                # Tutucu kapandı: Windows artık log dosyasını silebiliyor (kilit yok).
+                (Path(tmp) / "jarvis.log").unlink()
+        finally:
+            detach_new_log_handlers(before)
+            root.handlers[:] = before
