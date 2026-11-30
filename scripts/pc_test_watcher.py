@@ -282,6 +282,27 @@ def branch_from_ref(ref: str) -> str:
     return ref[len(prefix):] if ref.startswith(prefix) else ref
 
 
+def normalize_remote_ref(value: str) -> str:
+    """Kullanıcı "origin/main" yazsa da tam uzak ref adını üret."""
+    ref = value.strip()
+    if ref.startswith("refs/remotes/"):
+        return ref
+    if ref.startswith("refs/heads/"):
+        return "refs/remotes/origin/" + ref[len("refs/heads/"):]
+    if ref.startswith("origin/"):
+        return "refs/remotes/" + ref
+    return "refs/remotes/origin/" + ref
+
+
+def pick_forced_candidate(rows: list[dict], ref: str) -> dict | None:
+    """Açık PR şartını atlayıp istenen uzak ref'i aday yapar (birleşmiş main gibi)."""
+    want = normalize_remote_ref(ref)
+    for item in rows:
+        if item["ref"] == want:
+            return item
+    return None
+
+
 def add_worktree(root: Path, sha: str, target: Path) -> None:
     if target.exists() or target.is_symlink():
         # Windows can hold a file handle open after a previous validation run.
@@ -595,18 +616,28 @@ def queue_status(root: Path, state_path: Path, report_path: Path, pattern: str) 
 
 
 def once(root: Path, state_path: Path, report_path: Path, pattern: str, *, desktop: bool, news: bool,
-         local_model: bool = False) -> bool:
+         local_model: bool = False, forced_ref: str | None = None) -> bool:
     state = load_state(state_path)
     seen = state.setdefault("seen", {})
-    open_refs = open_pr_refs(root)
-    if open_refs is None:
-        print("Açık PR listesi doğrulanamadı; fail-closed olarak test başlatılmadı.", flush=True)
-        return False
-    candidates = [item for item in remote_heads(root, pattern) if item["ref"] in open_refs]
-    recovered = reconcile_archived_reports(root, state_path, report_path, candidates, seen)
-    target = choose_candidate(candidates, seen)
-    if not target:
-        return recovered
+    remote = remote_heads(root, pattern)
+    if forced_ref:
+        # Elle zorlanan ref (ör. birleşmiş origin/main): açık PR şartı aranmaz ve
+        # "görüldü" kaydı yok sayılır; her çağrı yeni kanıt üretir.
+        target = pick_forced_candidate(remote, forced_ref)
+        if target is None:
+            print(f"Zorlanan ref bulunamadı: {forced_ref}", flush=True)
+            return False
+        recovered = False
+    else:
+        open_refs = open_pr_refs(root)
+        if open_refs is None:
+            print("Açık PR listesi doğrulanamadı; fail-closed olarak test başlatılmadı.", flush=True)
+            return False
+        candidates = [item for item in remote if item["ref"] in open_refs]
+        recovered = reconcile_archived_reports(root, state_path, report_path, candidates, seen)
+        target = choose_candidate(candidates, seen)
+        if not target:
+            return recovered
     paths = changed_paths(root, target["sha"])
     # Scope discovery never makes an optional live call on uncertainty.  The
     # validation gate still gives the PR a useful, non-destructive result.
@@ -630,7 +661,10 @@ def once(root: Path, state_path: Path, report_path: Path, pattern: str, *, deskt
         archive_report(report_path, result)
         archived = True
         print(f"[2/4] Test sonucu: {result.get('status')}", flush=True)
-        result["github_pr_comment"] = publish_pr_comment(root, target["ref"], result)
+        if forced_ref:
+            result["github_pr_comment"] = {"state": "skipped", "reason": "forced_ref"}
+        else:
+            result["github_pr_comment"] = publish_pr_comment(root, target["ref"], result)
         print("[4/4] Rapor yaziliyor...", flush=True)
         archive_report(report_path, result)
         save_json(report_path, result)
@@ -662,6 +696,7 @@ def main() -> int:
     parser.add_argument("--desktop", action="store_true", help="Kapsamdan bağımsız gerçek desktop kabulünü zorla")
     parser.add_argument("--news", action="store_true", help="Yavaş haber kabulünü ayrı final aşaması olarak çalıştır")
     parser.add_argument("--local-model", action="store_true", help="Gerçek yerel model UI/inference kabulünü zorla")
+    parser.add_argument("--ref", help="Belirli bir uzak ref'i (ör. origin/main) açık PR şartı olmadan kabul et; --once ile kullanılır")
     args = parser.parse_args()
 
     root = git_root()
@@ -672,6 +707,17 @@ def main() -> int:
         summary = queue_status(root, state_path, report_path, args.pattern)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0 if summary["state"] == "ok" else 1
+    if args.ref:
+        if not args.once:
+            print("--ref yalnız --once ile kullanılır.", file=sys.stderr)
+            return 2
+        print(f"Elle zorlanan ref: {normalize_remote_ref(args.ref)} (açık PR şartı atlandı)")
+        ok = once(
+            root, state_path, report_path, args.pattern,
+            desktop=args.desktop, news=args.news,
+            local_model=args.local_model, forced_ref=args.ref,
+        )
+        return 0 if ok else 1
     try:
         with single_watcher(local_dir / "pc_test_watcher.lock"):
             print(f"Jarvis PC test watcher başladı: {root}")

@@ -452,5 +452,57 @@ class PcTestWatcherTests(unittest.TestCase):
             })
 
 
+class ForcedRefAcceptanceTests(unittest.TestCase):
+    """Birleşmiş main gibi açık PR'ı olmayan commitler de kabul edilebilmeli."""
+
+    def test_normalize_remote_ref_accepts_common_forms(self):
+        self.assertEqual(watcher.normalize_remote_ref('origin/main'),
+                         'refs/remotes/origin/main')
+        self.assertEqual(watcher.normalize_remote_ref('refs/remotes/origin/main'),
+                         'refs/remotes/origin/main')
+        self.assertEqual(watcher.normalize_remote_ref('refs/heads/main'),
+                         'refs/remotes/origin/main')
+        self.assertEqual(watcher.normalize_remote_ref('main'),
+                         'refs/remotes/origin/main')
+
+    def test_pick_forced_candidate_finds_main(self):
+        rows = [{'sha': 'a' * 40, 'ref': 'refs/remotes/origin/main', 'time': 1}]
+        self.assertEqual(watcher.pick_forced_candidate(rows, 'origin/main')['sha'], 'a' * 40)
+        self.assertIsNone(watcher.pick_forced_candidate(rows, 'origin/yok'))
+
+    def test_forced_ref_skips_open_pr_and_pr_comment(self):
+        sha = 'b' * 40
+        captured = {}
+
+        def forbidden(*_args, **_kwargs):
+            raise AssertionError('forced ref açık PR listesine bakmamalı')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            with mock.patch.object(watcher, 'open_pr_refs', forbidden), \
+                    mock.patch.object(watcher, 'remote_heads',
+                                      return_value=[{'sha': sha,
+                                                    'ref': 'refs/remotes/origin/main',
+                                                    'time': 1}]), \
+                    mock.patch.object(watcher, 'changed_paths',
+                                      return_value=['scripts/pc_test_watcher.py']), \
+                    mock.patch.object(watcher, 'add_worktree', return_value=None), \
+                    mock.patch.object(watcher, 'remove_worktree', return_value=None), \
+                    mock.patch.object(watcher, 'run_suite',
+                                      return_value={'status': 'passed',
+                                                    'validation': {'exit_code': 0}}), \
+                    mock.patch.object(watcher, 'archive_report',
+                                      side_effect=lambda _path, rep: captured.update(rep)), \
+                    mock.patch.object(watcher, 'save_json', return_value=None):
+                ok = watcher.once(tmp_path, tmp_path / 'state.json', tmp_path / 'last.json',
+                                  watcher.DEFAULT_PATTERN, desktop=False, news=False,
+                                  forced_ref='origin/main')
+
+        self.assertTrue(ok)
+        self.assertEqual(captured.get('sha'), sha)
+        self.assertEqual(captured.get('status'), 'passed')
+        self.assertEqual(captured.get('github_pr_comment'),
+                         {'state': 'skipped', 'reason': 'forced_ref'})
+
 if __name__ == '__main__':
     unittest.main()
