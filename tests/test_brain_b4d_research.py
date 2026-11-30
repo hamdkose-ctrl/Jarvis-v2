@@ -1,5 +1,6 @@
 from modules import core_brain_adapter
 import dataclasses
+import logging
 import tempfile
 import unittest
 import uuid
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
+from test_brain_b3c1 import detach_new_log_handlers  # noqa: F401  (T86: geçici log kilidi)
 import test_brain_production_entry as fx
 from modules import brain_core_map, brain_entry, brain_understanding, engine_runtime, requests_state
 
@@ -93,9 +95,13 @@ class ResearchCoreValidationTests(unittest.TestCase):
 class ResearchEndToEndTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        before = list(logging.getLogger().handlers)
         self.addCleanup(self.temp.cleanup)
         with patch.object(engine_runtime, "DATA_DIR", Path(self.temp.name)):
             self.ctx = engine_runtime.EngineContext()
+        # EngineContext açtığı log dosyasını kapatmaz; Windows geçici klasörü
+        # silemez (WinError 32). Temizlik, temp silmeden önce çalışır (T86).
+        self.addCleanup(detach_new_log_handlers, before)
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         self.owner = self.ctx.profile.slug
         self.ctx.system_control = Mock(windows_settings=Mock(return_value=None))
