@@ -60,8 +60,11 @@ async def _recognize(bitmap) -> list[dict]:
     return words
 
 
-def read_screen() -> list[dict]:
-    """Ekrandaki tüm kelimeleri konumlarıyla döndürür (boş liste = okuyamadım)."""
+def read_screen(bbox: tuple[int, int, int, int] | None = None) -> list[dict]:
+    """Ekrandaki (veya bbox bölgesindeki) kelimeleri konumlarıyla döndürür.
+
+    bbox = (sol, üst, sağ, alt); verilmezse tüm ekran. Boş liste = okuyamadım."""
+
     try:
         import asyncio
         from PIL import ImageGrab
@@ -71,7 +74,7 @@ def read_screen() -> list[dict]:
         # Canlı istek (26 Kasım): "ekran gidip geliyor / fotoğraf çekiyor gibi" hissi.
         # Hangi işin ekranı okuduğu görülemiyordu; her okuma tek satır günlüğe yazılır.
         log.info("ekran okundu (OCR)")
-        image = ImageGrab.grab().convert("RGBA")
+        image = (ImageGrab.grab(bbox=bbox) if bbox else ImageGrab.grab()).convert("RGBA")
         width, height = image.size
         writer = DataWriter()
         writer.write_bytes(image.tobytes())
