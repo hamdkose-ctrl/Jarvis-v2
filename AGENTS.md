@@ -3,6 +3,7 @@
 Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod değiştiğinde bu dosya da aynı PR'da güncellenir. Alana özgü ayrıntı `docs/agents/` altındadır.
 
 ## Çalışma kuralları
+- **Yeni masaüstü arayüzü:** `desktop/live3d/` tek izlenen UI kaynağı; normal başlangıç `modules/mascot_live3d.py` üzerinden doğrulanmış yerel runtime kopyasını kullanır. Motor köprüleri `modules/` altında; ZIP kaynak yamalama yapılmaz. `kurulum.bat --desktop-only` mevcut Python ortamını yeniden kurmadan açıkça bağımlılık kurar. `tests/test_desktop_ui_suite.py` yeni arayüz testlerini zorunlu koşuma bağlar. Eski kontrol merkezi fiziksel kabul sonrasına kadar yalnız kurtarma yolu.
 - `docs/agents/nobet.md` (12 bölüm)
 
 - `docs/agents/persona.md`: B09/10 + Karar 3 (1 bölüm)

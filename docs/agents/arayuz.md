@@ -1,5 +1,11 @@
 # Masaüstünde Jarvis
 
+## Electron masaüstü kaynak entegrasyonu — 1 Aralık 2026
+
+- Normal başlangıç mevcut motorun `mascot_live3d.start()` yolundan; depodaki manifest kapsamı ve ana harita kaynağı yerel runtime'a eşlenir. Başlangıçta npm/ağ kurulumu yok; `kurulum.bat --desktop-only` mevcut Python ortamında açık kurulum/onarım komutudur. Eksik Electron binary için paket yeniden kurulmadan kendi kurulum betiği çağrılır.
+- Motorun 16 kaynak yaması doğrudan izlenen kaynaklara taşındı; 5 yardımcı modülün tek kopyası `modules/` altında. `BAGLA` ve ayrı `KUR` silindi; kaynak yamalayıcısının çalıştırılabilir kurulum girişi yok. Tarihsel test fixture ayrı kaldı.
+- Hazır olma kontrolü gerçek renderer ready protokolüne bağlıdır; stderr tanısı `LOCALAPPDATA/Jarvis/live3d/mascot-startup.log`. Önceki kontrol merkezi fiziksel kabul yapılana kadar hata kurtarmasıdır. Kabul henüz alınmadı; fiziksel GPU/masaüstü ve ses testleri ayrı.
+
 - Windows’ta maskot varsayılan başlangıç yüzeyi. İlk pencere hazırsa Komut Merkezi kullanıcının isteğiyle açılır. Ayar kapalıysa ya da pencere kurulamıyorsa önceki açılış akışı kullanılır. Maskotlu akışta eski küçük pencere açılmaz.
 - Açılışta maskot bir kez selam verir. Sesle uyandırmadan gelen dinleme durumu ve kısa yanıt, kapüşonun üstündeki yazıda gösterilir. Yanıta tıklamak ayrıntıyı açar. Son yanıt sağ tık menüsünden geri açılır. `Ctrl+Alt+J` yazı girişini açar. Sağ tık menüsü mikrofon ve görünürlük ayarlarına, tepsi maskota erişim sağlar.
 - Cevaplar ve durumlar mevcut Hub olaylarından gelir. Masaüstü dinleyicileri tarayıcı istemcisi sayılmaz. Kullanıcı değişince açık kart, ek, yanıt ve görev seçimi temizlenir. Bildirimler başka pencerenin odağını almadan gösterilir.
