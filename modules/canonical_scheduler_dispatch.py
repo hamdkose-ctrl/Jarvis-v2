@@ -321,6 +321,22 @@ def execute_offer(profile, offer, *, stop_event=None):
             # consumed by the explicit foreground command; the Scheduler,
             # not that command, is the only executor of this effect.
             goal_approval.verify_canonical(job, step)
+        # OFFICE_V41_SPECIALIST: assign the real step at its existing claim.
+        # This is attribution; tool and Core authority are unchanged.
+        # OFFICE_V42_PIN: take exact attribution from Core-accepted node.
+        if "specialist" in node:
+            if job.get("preferred_specialist") not in (None, node["specialist"]["id"]):
+                raise canonical_scheduler_lane.DispatchFenceError("Selected specialist does not match accepted plan.")
+            step["specialist"] = copy.deepcopy(node["specialist"])
+        elif job.get("preferred_specialist") is not None:
+            raise canonical_scheduler_lane.DispatchFenceError("Selected specialist missing from accepted plan.")
+        elif not isinstance(step.get("specialist"), dict):
+            from modules import team_center
+            try:
+                step["specialist"] = team_center.assign(selected.owner, step["tool"], job["request"])
+            except (OSError, ValueError, TypeError, KeyError):
+                _record_failure("canonical_scheduler_dispatch:specialist_attribution")
+                step["specialist"] = {"id": "jarvis", "name": "Jarvis · uzman kaydı okunamadı"}
         step["state"] = "running"
         step["started"] = True
         step["attempts"] = 1

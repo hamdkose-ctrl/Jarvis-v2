@@ -176,7 +176,16 @@ def _center_window(runtime, wait: float=15.0) -> None:
                 pass
         return
 
+def _reveal_native(runtime):
+    # MASCOT_V55_NATIVE: normal tray/show paths use the ready Electron surface.
+    surface = getattr(runtime, '_mascot', None)
+    reveal = getattr(surface, 'reveal_native', None)
+    return bool(callable(reveal) and reveal())
+
+
 def open_window(runtime, url: str) -> None:
+    if _reveal_native(runtime):
+        return
     # Tray, widget and startup can all arrive before the first SSE connection.
     # Reserve the launch until a window appears or the startup timeout expires.
     with runtime._window_lock:
@@ -244,6 +253,8 @@ def _aname(runtime) -> str:
 
 def _show_main(runtime) -> None:
     """Komut Merkezi'ni öne getirir (gizliyse gösterir, kapalıysa yeniden açar)."""
+    if _reveal_native(runtime):
+        return
     if runtime._win_action('show'):
         return
     with runtime.hub.lock:

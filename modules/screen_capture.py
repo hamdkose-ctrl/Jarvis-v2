@@ -72,7 +72,7 @@ def _select_region(destination):
     return True
 
 
-def capture(runtime):
+def capture(runtime, *, native_hidden=False):  # MASCOT_V541_CAPTURE
     if not runtime.sys.platform.startswith('win'):
         raise ValueError('Alan seçimi Windows masaüstü uygulamasında kullanılabilir.')
     if not _LOCK.acquire(blocking=False):
@@ -80,7 +80,7 @@ def capture(runtime):
     hidden = False
     try:
         hidden = runtime._win_action('hide')
-        if not hidden:
+        if not hidden and native_hidden is not True:
             raise ValueError('Jarvis penceresi gizlenemedi; ekran görüntüsü alınmadı.')
         runtime.time.sleep(0.25)
         with tempfile.TemporaryDirectory(prefix='jarvis-screen-') as folder:

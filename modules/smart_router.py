@@ -511,7 +511,9 @@ def _custom_plan(request):
 def plan(request: ModelRequest) -> RoutePlan:
     from modules import llm
     owner_path(request.owner)
-    with llm.owner_context(request.owner):return _plan_request(request)
+    # OFFICE_V44_MODEL: scope only worker routes; keep the original policy.
+    from modules import agent_model
+    with llm.owner_context(request.owner):return agent_model.plan(request,_plan_request)
 
 
 def _plan_request(request: ModelRequest) -> RoutePlan:

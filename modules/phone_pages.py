@@ -22,7 +22,7 @@ form{display:flex;gap:7px;align-items:flex-end;margin:10px 16px 0;padding:10px 0
 <header><button class="ub" id="usr" aria-label="Kullanıcı Seç"><span id="uav">?</span><span id="unm">Kullanıcı</span></button><div id="state" role="status" aria-live="polite">Hazır</div><div class="sp"></div><div class="st"><div class="dot" id="dot"></div><span id="stt">Bağlanıyor</span></div></header>
 <nav class="mobile-nav" aria-label="Sayfalar"><a class="active" href="/" aria-current="page">Sohbet</a><a href="/notes.html">Notlar</a><button id="tools-open" type="button">Araçlar</button><button class="ib" id="spk" title="Sesli Cevap" aria-label="Sesli Cevap">&#128266;</button><button class="ib" id="stop" title="Sustur" aria-label="Sustur">&#9632;</button></nav>
 
-<dialog id="tools"><button id="tools-close" aria-label="Kapat">✕</button><h2>Araçlar</h2><button class="ur" id="tool-photo">Fotoğraf Çek</button><button class="ur" id="tool-user">Kullanıcı Seç</button><button class="ur" id="install">Ana Ekrana Ekle</button><a class="ur" href="/siri">Siri Bağlantısı</a></dialog>
+<section id="live-camera-panel" hidden><p id="live-camera-status" role="status">Kamera kapalı.</p><video id="live-camera-video" muted playsinline autoplay style="width:100%;max-height:180px;object-fit:contain"></video><button id="live-camera-stop" disabled>Kamera paylaşımını durdur</button></section><dialog id="tools"><button id="tools-close" aria-label="Kapat">✕</button><h2>Araçlar</h2><button class="ur" id="tool-photo">Fotoğraf Çek</button><button class="ur" id="tool-live-camera">Canlı kamera paylaş</button><button class="ur" id="tool-user">Kullanıcı Seç</button><button class="ur" id="install">Ana Ekrana Ekle</button><a class="ur" href="/siri">Siri Bağlantısı</a></dialog>
 <div id="chat" role="log" aria-label="Sohbet Geçmişi"></div>
 <div id="shade"></div><div id="sheet"><h3>Kullanıcılar</h3><div id="ulist"></div><div class="nu"><input id="nun" placeholder="Yeni kullanıcı adı" autocomplete="off"><button id="nub">Ekle</button></div></div>
 <div id="hint"></div>
@@ -127,6 +127,36 @@ async function connect(){try{if(pairCode){const r=await fetch("/api/pair",{metho
  if(isSecureContext)await fetch("/api/web-session",{method:"POST",headers:{"X-Token":localStorage.jk},credentials:"same-origin"}).catch(()=>{});
  await loadU();poll();setInterval(()=>{if(!document.hidden)loadU()},8000)}catch(e){setMode("off");hintSet(e.message);toast(e.message)}}
 connect();
+// PHONE_V49_CAMERA: explicit local browser sharing, no audio, no background capture.
+(()=>{
+ const button=$('tool-live-camera'),stopButton=$('live-camera-stop'),video=$('live-camera-video'),status=$('live-camera-status'),panel=$('live-camera-panel');
+ let stream=null,session=null,token='',timer=null,epoch=0,inflight=null;
+ const setStatus=s=>{status.textContent=s;};
+ function post(op,sid,key,jpeg){const body={op,session:sid};if(jpeg!==undefined)body.jpeg=jpeg;
+  const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),4500);
+  return fetch('/api/live-camera',{method:'POST',headers:{'X-Token':key,'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:op==='stop',signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Kamera bağlantısı reddedildi.');return r.json();}).finally(()=>clearTimeout(deadline));}
+ function stop(message='Kamera paylaşımı kapalı.'){
+  ++epoch;clearTimeout(timer);timer=null;const sid=session,key=token,pending=inflight;session=null;token='';
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;button.disabled=false;stopButton.disabled=true;setStatus(message);
+  if(sid){post('stop',sid,key).catch(()=>{});if(pending)pending.catch(()=>{}).then(()=>post('stop',sid,key)).catch(()=>{});}
+ }
+ async function tick(ticket){if(ticket!==epoch||!stream||!session)return;
+  try{if(document.hidden||localStorage.jk!==token)throw Error('Kamera paylaşımı durduruldu.');
+   if(video.readyState>=2&&video.videoWidth&&video.videoHeight){const c=document.createElement('canvas'),scale=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));c.width=Math.max(1,Math.round(video.videoWidth*scale));c.height=Math.max(1,Math.round(video.videoHeight*scale));c.getContext('2d').drawImage(video,0,0,c.width,c.height);const jpg=c.toDataURL('image/jpeg',0.55).split(',')[1];inflight=post('frame',session,token,jpg);await inflight;if(ticket!==epoch)return;inflight=null;setStatus('Kamera paylaşılıyor · JARVIS önizlemesi açık olabilir.');}
+   if(ticket===epoch)timer=setTimeout(()=>tick(ticket),1000);
+  }catch(e){if(ticket===epoch)stop('Kamera paylaşımı kesildi. Yeniden başlatabilirsin.');}
+ }
+ button.onclick=async()=>{if(stream||button.disabled)return;panel.hidden=false;$('tools').close();button.disabled=true;stopButton.disabled=false;const ticket=++epoch;
+  try{if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||!localStorage.jk)throw Error('HTTPS ve telefon eşleştirmesi gerekli.');
+   const acquired=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}},audio:false});if(ticket!==epoch||document.hidden){acquired.getTracks().forEach(t=>t.stop());if(ticket===epoch)stop();return;}
+   stream=acquired;video.srcObject=stream;video.muted=true;await video.play();if(ticket!==epoch)return;
+   session=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');token=localStorage.jk;
+   stream.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{if(ticket===epoch)stop();},{once:true}));
+   inflight=post('start',session,token);await inflight;if(ticket!==epoch)return;inflight=null;await tick(ticket);
+  }catch(e){if(ticket===epoch)stop('Kamera başlatılamadı: '+String(e.message||e));}
+ };
+ stopButton.onclick=()=>stop();addEventListener('pagehide',()=>stop());document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+})();
 </script><script src="/mobile-install.js"></script></body></html>"""
 
 
