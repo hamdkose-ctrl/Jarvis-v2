@@ -11,7 +11,7 @@ modules.llm.owner_context=lambda owner:nullcontext();modules.mascot_settings._pi
 from mascot_office import perform,OfficeRequests
 class FilesTests(unittest.TestCase):
     def setUp(self):
-        d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup);self.base=Path(d.name)
+        d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup);self.base=Path(d.name).resolve()
         self.root=self.base/'Documents';self.jarvis=self.root/'Jarvis Dosyaları';self.jarvis.mkdir(parents=True)
         self.a=self.jarvis/'a.pdf';self.a.write_bytes(b'pdf');self.b=self.root/'b.txt';self.b.write_text('hello');self.out=self.base/'other';self.out.write_text('outside')
         self.profile=SimpleNamespace(slug='alice',name='Alice');self.rid='a'*32
