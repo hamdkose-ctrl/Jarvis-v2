@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -402,6 +403,26 @@ class QualificationCandidateTargetTests(unittest.TestCase):
         with patch.object(smart_router, 'plan', return_value=smart_router.RoutePlan(specs, (), 1)):
             self.assertEqual(smart_router.qualification_candidate('owner').model, 'q-1')
             self.assertEqual(smart_router.qualification_candidate('owner', provider='gemini').model, 'g-1')
+
+
+class RealProfileTests(unittest.TestCase):
+    def test_runner_loads_config_before_unittest_mock(self):
+        # T73: `unittest.mock` importu config'i test moduna düşürüyordu; araç gerçek
+        # anahtarları göremiyor, her ücretsiz rota PROVIDER_CONFIGURATION_REQUIRED
+        # oluyor ve canlı semantik kabul hiç ölçülemiyordu.
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {k: v for k, v in os.environ.items() if k != 'JARVIS_DATA_DIR'}
+            env['USERPROFILE'] = tmp
+            env['HOME'] = tmp
+            code = ("import sys;sys.path.insert(0,r'%s');"
+                    "import scripts.brain_output_diagnose_holdout;"
+                    "import config;print(config.DATA_DIR)") % ROOT
+            out = subprocess.run([sys.executable, '-X', 'utf8', '-c', code],
+                                 capture_output=True, text=True, env=env, cwd=str(ROOT))
+            self.assertEqual(out.returncode, 0, out.stderr[-500:])
+            data_dir = Path(out.stdout.strip().splitlines()[-1])
+        self.assertEqual(data_dir, Path(tmp) / '.jarvis')
+        self.assertNotIn('jarvis-test-data-', str(data_dir))
 
 
 class CaptureHeadTests(unittest.TestCase):
