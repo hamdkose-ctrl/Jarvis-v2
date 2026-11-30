@@ -1,5 +1,6 @@
 """Primary live 3D presentation; engine remains the sole authority."""
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -259,22 +260,43 @@ def start(runtime, *, default=False):
     with _lock:
         if _surface and _surface.active and _surface.process.poll() is None:
             return True
+        log = logging.getLogger("jarvis")
         root = installation()
         if root is None:
+            log.warning("Maskot: LOCALAPPDATA bulunamadi.")
+            return False
+        # Synchronize only tracked UI payload from the current checkout. Never install npm on startup.
+        try:
+            from desktop.live3d.backend.deploy_ui import deploy, verify_dependencies
+            verify_dependencies(root)
+            deploy(root)
+        except (OSError, ValueError, KeyError, TypeError):
+            record_failure("mascot_live3d:runtime_preflight")
             return False
         exe = root / "node_modules" / "electron" / "dist" / "electron.exe"
         required = (exe, root / "main.cjs", root / "parent-state.cjs",
                     root / "assets" / "model_glb.glb", root / "node_modules" / "three" / "build" / "three.module.js")
-        if not all(p.is_file() for p in required):
+        missing = [p.name for p in required if not p.is_file()]
+        if missing:
+            log.warning("Maskot: gerekli dosyalar eksik: %s", ", ".join(missing))
             return False
         env = os.environ.copy()
         env.pop("ELECTRON_RUN_AS_NODE", None)
-        process = subprocess.Popen([str(exe), str(root), "--jarvis-parent"], cwd=str(root),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
-        surface = Surface(runtime, process)
+        # Single overwritten diagnostic, not accumulating backup/log copies.
+        with (root / "mascot-startup.log").open("wb") as diagnostic:
+            process = subprocess.Popen([str(exe), str(root), "--jarvis-parent"], cwd=str(root),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostic, env=env)
+        try:
+            surface = Surface(runtime, process)
+        except Exception:
+            process.terminate()
+            record_failure("mascot_live3d:surface_init")
+            return False
         threading.Thread(target=surface.read, name="jarvis-live3d-input", daemon=True).start()
         threading.Thread(target=surface.pump, name="jarvis-live3d-state", daemon=True).start()
-        if not surface.ready.wait(15) or surface.stopped.is_set() or process.poll() is not None:
+        if not surface.ready.wait(30) or surface.stopped.is_set() or process.poll() is not None:
+            log.warning("Maskot: renderer hazir degil (exit=%s); tanı: %s",
+                        process.poll(), root / "mascot-startup.log")
             surface.close()
             return False
         runtime._mascot = surface

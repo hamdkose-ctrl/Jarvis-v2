@@ -1,8 +1,9 @@
 """V63 PC acceptance: read-only evidence, user-confirmed physical tests, no merge or test fabrication."""
 from pathlib import Path
 import datetime,hashlib,json,os,statistics,subprocess,sys,time
-from install import install,atomic
-from verify_install import verify_files,HERE
+from release_guard import atomic
+from .verify_install import verify_files
+from .deploy_ui import HERE, PROJECT
 
 CHECKS=(
  ('quick_chat','Maskot sag tik menusu, hizli mesaj, buyuk pencere kendiliginden acilmadan cevap; ses kapaliyken cevap balonu.'),
@@ -73,18 +74,13 @@ def watcher(root,local):
 
 def main():
     if sys.platform!='win32':raise ValueError('Bu kabul araci gercek Windows PC icindir.')
-    if len(sys.argv)>1:root=Path(sys.argv[1]).resolve()
-    else:
-        from tkinter import Tk,filedialog
-        win=Tk();win.withdraw();selected=filedialog.askdirectory(title='Gercek Jarvis-v2 kaynak klasorunu sec');win.destroy()
-        if not selected:raise ValueError('Kaynak klasoru secilmedi.')
-        root=Path(selected).resolve()
+    root=PROJECT
     try:import psutil
     except ImportError:
         psutil=None
         py=root/'.venv/Scripts/python.exe'
         if py.is_file() and Path(sys.executable).resolve()!=py.resolve():
-            return subprocess.call([str(py),str(Path(__file__).resolve()),str(root)])
+            return subprocess.call([str(py),'-m','desktop.live3d.backend.acceptance'],cwd=root)
     local=Path(os.environ['LOCALAPPDATA'])/'Jarvis/pc-acceptance';local.mkdir(parents=True,exist_ok=True)
     target=local.parent/'live3d';out=local/'ui_v63_latest.json'
     report={'schema':'jarvis-ui-v63-pc-acceptance','started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'integrity':'incomplete','physical':{},'windows_ci':'not_checked','merge_authorized':False,'evidence_kind':'local_install_and_user_confirmed_physical_tests'}
@@ -92,7 +88,7 @@ def main():
         report['status']=outcome(report);atomic(out,(json.dumps(report,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
     save()
     try:
-        install(root,verify_only=True);verify_files(target);report['integrity']='passed';report['before']=fingerprint(root,target);save()
+        verify_files(target);report['integrity']='passed';report['before']=fingerprint(root,target);save()
         print('\nJARVIS normal baslatilmis ve maskot gorunur olsun. Tum arac pencerelerini kapatip maskotu bosta birakin.')
         input('Hazir olunca Enter: ')
         if psutil is None:

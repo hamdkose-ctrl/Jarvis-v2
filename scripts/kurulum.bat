@@ -3,6 +3,7 @@ setlocal EnableExtensions
 set "APP_ROOT=%~dp0.."
 chcp 65001 >nul
 cd /d "%APP_ROOT%\"
+if /I "%~1"=="--desktop-only" goto desktop_only
 
 title JARVIS Kurulum
 set "LOG=%APP_ROOT%\kurulum.log"
@@ -74,6 +75,10 @@ echo [7/8] Kurulum dogrulaniyor...
 "%NEWVENV%\Scripts\python.exe" -c "from google import genai; import speech_recognition, sounddevice, psutil, pypdf, docx, openpyxl, reportlab, requests, PIL, numpy, faster_whisper, markitdown; from playwright.sync_api import sync_playwright; p=sync_playwright().start(); from pathlib import Path; assert Path(p.chromium.executable_path).is_file(); p.stop(); print('core and bundled imports OK')" >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_dogrulama
 
+echo Masaustu maskot bagimliliklari ve arayuzu hazirlaniyor...
+"%NEWVENV%\Scripts\python.exe" -X utf8 -m desktop.live3d.backend.deploy_ui --install >>"%LOG%" 2>&1
+if errorlevel 1 goto hata_masaustu
+
 echo [8/8] Dogrulanan ortam devreye aliniyor...
 rem Yeni ortam tamamen dogrulanmadan mevcut calisan .venv'e dokunulmaz.
 if exist "%OLDVENV%" if not exist "%VENV%" (
@@ -105,6 +110,19 @@ echo Kurulum kaydi: kurulum.log
 >>"%LOG%" echo KURULUM BASARILI
 pause
 exit /b 0
+
+:desktop_only
+if exist "%VENV%\Scripts\python.exe" (
+    "%VENV%\Scripts\python.exe" -X utf8 -m desktop.live3d.backend.deploy_ui --install
+    if errorlevel 1 exit /b 1
+    exit /b 0
+)
+echo Mevcut Python ortami bulunamadi. Normal kurulum.bat calistirin.
+exit /b 1
+
+:hata_masaustu
+echo HATA: Masaustu arayuzu kurulamadi. Ayrinti kurulum.log dosyasinda.
+goto hata_son
 
 :python_yok
 echo.

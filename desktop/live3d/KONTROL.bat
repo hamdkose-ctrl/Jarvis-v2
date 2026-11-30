@@ -1,14 +1,11 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-where py >nul 2>&1
-if errorlevel 1 goto python
-py -3 backend\verify_install.py %*
+cd /d "%~dp0..\.."
+if not exist ".venv\Scripts\python.exe" (
+ echo Once kurulum.bat calistirin.
+ exit /b 1
+)
+".venv\Scripts\python.exe" -X utf8 -m desktop.live3d.backend.verify_install
 set "RESULT=%errorlevel%"
-goto done
-:python
-python backend\verify_install.py %*
-set "RESULT=%errorlevel%"
-:done
 pause
 exit /b %RESULT%
