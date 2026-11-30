@@ -539,5 +539,50 @@ class ForcedRefAcceptanceTests(unittest.TestCase):
         self.assertEqual(warned[0]['status'], 'passed')
         self.assertIn('dosya kilitli', warned[0]['cleanup_warning'])
 
+
+class PruneStaleWorktreesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / 'repo'
+        self.root.mkdir()
+        self.base = Path(self.tmp.name) / 'jarvis-pc-acceptance'
+        self.base.mkdir()
+
+    def _dir(self, name, age_hours, now):
+        path = self.base / name
+        path.mkdir()
+        (path / 'iz.txt').write_text('eski kosu', encoding='utf-8')
+        stamp = now - age_hours * 3600
+        import os
+        os.utime(path, (stamp, stamp))
+        return path
+
+    def test_old_leftovers_are_removed_and_fresh_dirs_kept(self):
+        now = 1_800_000_000.0
+        old = self._dir('main-aaaa-bbbb', 100, now)
+        fresh = self._dir('main-cccc-dddd', 1, now)
+        with mock.patch.object(watcher, 'run') as run_mock:
+            remaining = watcher.prune_stale_worktrees(self.root, base=self.base, now=now)
+        self.assertEqual(remaining, [])
+        self.assertFalse(old.exists(), 'eski artık klasör silinmeli')
+        self.assertTrue(fresh.exists(), 'yeni klasör canlı koşu olabilir, korunmalı')
+        prune_calls = [c for c in run_mock.call_args_list if 'prune' in c.args[0]]
+        self.assertEqual(len(prune_calls), 1, 'git worktree prune bir kez çağrılmalı')
+
+    def test_kept_and_unremovable_dirs_are_reported_without_raising(self):
+        now = 1_800_000_000.0
+        kept = self._dir('main-eeee-ffff', 100, now)
+        locked = self._dir('main-gggg-hhhh', 100, now)
+        def fake_remove(root, target):
+            raise RuntimeError('dosya kullanılıyor')
+        with mock.patch.object(watcher, 'remove_worktree', side_effect=fake_remove), \
+                mock.patch.object(watcher, 'run'):
+            remaining = watcher.prune_stale_worktrees(self.root, base=self.base,
+                                                      keep=kept, now=now)
+        self.assertEqual(remaining, [str(locked)])
+        self.assertTrue(kept.exists(), 'keep verilen klasöre dokunulmamalı')
+        self.assertTrue(locked.exists(), 'silinemeyen klasör yerinde kalır')
+
 if __name__ == '__main__':
     unittest.main()
