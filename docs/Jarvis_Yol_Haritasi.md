@@ -2,6 +2,17 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-01 — T92: cp1254 konsol kodlaması turu düşürüyordu
+
+- **Bulgu (DOĞRULANDI, canlı ekran görüntüsü):** 30 Kasım 22:06 turunda arayüzde ham
+  `'charmap' codec can't encode character '\U0001f4a4'` hatası göründü ve cevap yarım kaldı.
+  Launcher `DEVNULL` ile başlatınca stdout cp1254 oluyor; emoji taşıyan `print()` turu düşürüyordu.
+- **Düzeltme:** `modules/console_encoding.py::enable()` stdout/stderr'i UTF-8 + `errors="replace"`
+  yapar; `gui.py` ve `main.py` ilk `print`ten önce çağırır.
+- **Ölçülen:** `tests/test_console_encoding.py` 6/6 (alt süreç: cp1254 emoji print önce exit 1,
+  sonra exit 0 + UTF-8 çıktı); mimari muhafız 36/36; T92 girişi `docs/yol_haritasi_girisler/T92.md`.
+- **Dürüst sınır:** Kodlama çökmesi kapandı; aynı turdaki yanlış "WhatsApp entegre edilmedi"
+  cümlesi bu dilimin kapsamı dışında (anlama katmanı cümleyi `message.send` olarak sınıflıyor).
 - Uçtan uca kabul Windows’ta fiziksel mikrofon/hoparlör, pencere odağı ve global kısayol ile yapılır. Çoklu monitör ve DPI davranışı aynı kabulde kontrol edilir.
 
 ### 2026-11-28 — T24: sınıflandırma testi ortam durumuna bağlıydı

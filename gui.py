@@ -6,6 +6,10 @@ Eski Tk pencere arayüzü (pages/pages2/panel/chatview/theme) 2026-10-05 kaldır
 from modules.diagnostics import record_failure as _record_failure
 import os
 import sys
+from modules import console_encoding
+# Yönlendirilmiş Windows stdout'u cp1254 olabilir; model/araç metni emoji taşırsa
+# print() turu düşürüyordu. Kodlamayı süreç başında sabitle (canlı bulgu 30 Kasım).
+console_encoding.enable()
 import threading
 import tkinter as tk
 from modules import startup_metrics
