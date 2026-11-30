@@ -126,6 +126,12 @@ jobs:
       - name: Sözdizimi kontrolü
         if: steps.sinif.outputs.agir != 'false'
         run: py -3.13 -m compileall -q -x '(^|[\\/])(\.venv|\.ci-venv|android|tmp)[\\/]' .
+      - name: Ajan doküman testleri (hızlı yol)
+        # Belge-only PR'da tam paket atlanır; ama AGENTS.md veya docs/agents değişikliği
+        # kendi kurallarını (boyut, dizin, bağlantı) kırabilir. T85'te iki regresyon tam
+        # paket koşan bir sonraki PR'a kadar gizli kaldı; bu adım onu kapatır.
+        if: steps.sinif.outputs.agir == 'false'
+        run: py -3.13 -X utf8 -m unittest discover -s tests -p "test_agents_*.py"
       - name: Tam doğrulama (Python, JavaScript ve smoke)
         if: steps.sinif.outputs.agir != 'false'
         env:
