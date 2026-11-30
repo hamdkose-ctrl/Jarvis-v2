@@ -2,6 +2,17 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-01 — T93: WhatsApp yeteneği model tanımında kanalıyla yazılı
+
+- **Bulgu (DOĞRULANDI):** canlıda "whatsapp tan bitaneme merhaba yaz" iki tur üst üste "WhatsApp
+  mesajlaşma desteği henüz entegre edilmedi" cevabını aldı; aynı belirsiz tanım "telegramdan ali'ye
+  yaz" cümlesini WhatsApp gönderimine çevirdi (holdout'ta yanlış etki).
+- **Düzeltme:** `message.send` amacı WhatsApp'ı tek kanal olarak adlandırır, başka uygulama adını
+  reddeder; `contacts.manage` amacı kaydetme ifadelerini taşır; holdout'a canlı cümle eklendi.
+- **Ölçülen:** 24 cümlede niyet 18/24 → **21/24**; yanlış etki **1 → 0**; yeni `ho-msg-09` geçti
+  (message.send, alıcı=bitaneme, gövde=merhaba); B3 80/80, muhafız 36/36, amaç-parite 7/7.
+- **Açık kalan:** `ho-con-01/02` telefon alıntısı doğrulanamıyor (429 ile tükenen tekrarlar),
+  `ho-neg-07` ölçüt/veri çelişkisi (salt okuma `mail.read` "etki" sayılıyor); ikisi de bu PR dışı.
 ### 2026-12-01 — T92: cp1254 konsol kodlaması turu düşürüyordu
 
 - **Bulgu (DOĞRULANDI, canlı ekran görüntüsü):** 30 Kasım 22:06 turunda arayüzde ham
