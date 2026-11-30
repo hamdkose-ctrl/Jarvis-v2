@@ -4,6 +4,8 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı (Claude, Codex
 
 ## Çalışma kuralları
 
+- **Sağlık raporu nöbeti:** iki saatte bir doğrulama akışı, dürüstlük/öneri/eleştiri kuralları: `docs/agents/nobet-kurallari.md`.
+
 - `docs/agents/persona.md`: B09/10 + Karar 3 (1 bölüm)
 
 - **VOICE:** `docs/agents/ses-video.md`; tek ses sahibi.
