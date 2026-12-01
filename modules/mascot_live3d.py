@@ -81,6 +81,11 @@ class Surface:
                 raw = self.process.stdout.readline(4096)
                 if not raw:
                     break
+                # Electron açılışta stdout'a boş bir CRLF satırı yazıyor (\r\n); bu bir
+                # mesaj değil. JSON hatası sayılırsa her açılışta log'a sahte bir
+                # "mascot_live3d:input" ERROR'ı ve Traceback düşüyor (1 Aralık canlı bulgusu).
+                if not raw.strip():
+                    continue
                 if not raw.endswith(b"\n"):
                     continue
                 try:

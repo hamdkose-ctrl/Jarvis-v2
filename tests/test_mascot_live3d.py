@@ -90,3 +90,31 @@ class Live3DStateTests(unittest.TestCase):
             rt.hub.state = "speaking"
             cancel.set()
             self.assertEqual(json.loads(mascot_live3d.frame(rt))["mouthLevel"], 0)
+
+class Live3DReaderTests(unittest.TestCase):
+    def _surface(self, lines):
+        from unittest.mock import Mock
+        process = Mock()
+        process.stdout.readline.side_effect = lines
+        rt = SimpleNamespace(config=SimpleNamespace(load_settings=lambda: {"widget_on": True}))
+        return mascot_live3d.Surface(rt, process)
+
+    def test_blank_windows_line_is_not_an_error(self):
+        from unittest.mock import patch
+        # Canlı log (1 Aralık 02:06): Electron açılışta b"\r\n" yazıyor; json.loads
+        # "line 2 column 1 (char 2)" hatası veriyordu ve her açılışta sahte ERROR +
+        # Traceback kaydediliyordu. Boş satır mesaj değildir.
+        surface = self._surface([b"\r\n", b"\r", b"\n",
+                                 b'{"v": 1, "kind": "ready"}\n', b""])
+        with patch.object(mascot_live3d, "record_failure") as failure:
+            surface.read()
+        failure.assert_not_called()
+        self.assertTrue(surface.ready.is_set())
+
+    def test_real_garbage_is_still_reported(self):
+        from unittest.mock import patch
+        surface = self._surface([b'{"v": 1, "kind": "ready"}\n', b'{"v":1,\n', b""])
+        with patch.object(mascot_live3d, "record_failure") as failure:
+            surface.read()
+        failure.assert_called_once_with("mascot_live3d:input")
+        self.assertTrue(surface.ready.is_set())
