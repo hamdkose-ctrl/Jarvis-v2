@@ -302,6 +302,16 @@ class FileCommandTests(unittest.TestCase):
                 self.assertTrue(main_documents.explicit_ui_file_command(
                     f'"C:/Docs/report.pdf" {action}', runtime._FILE_CMD))
 
+    def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
+        from modules import nxapi, main_documents
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)/'rapor.pdf';p.write_bytes(b'pdf')
+            with patch.object(nxapi,'allowed',return_value=p):
+                for operation in nxapi.ACTIONS:
+                    with self.subTest(operation=operation):
+                        self.assertTrue(main_documents.explicit_ui_file_command(
+                            nxapi.action_command(str(p),operation),self.runtime()._FILE_CMD))
+
     def test_disallowed_file_and_followup_without_paths(self):
         from modules import main_documents, nxapi
         with patch.object(nxapi, "allowed", return_value=None):

@@ -662,6 +662,10 @@ def main(runtime, ui=None):
                             if claimed is not None:
                                 explicit_read = ('__foreground_goal__', claimed[0], claimed[1])
                     entry = None
+                    if source == 'dosyalar':
+                        # The native file panel supplied an exact path and closed operation.
+                        # Revalidate inside the ordinary owner-bound, cancellable engine turn.
+                        explicit_read = ('__file_panel__', cmd)
                     if explicit_read is None:
                         # Model gerektirmeyen komutlar (saat, ses, medya, bilinen
                         # uygulama) burada biter: anlama modeli hiç çağrılmaz.
@@ -727,6 +731,14 @@ def main(runtime, ui=None):
                                     voice_session,
                                     lambda: goal_executor.run(runtime, explicit_read[2]),
                                 )
+                                brain_feedback, brain_job_id = None, None
+                            elif isinstance(explicit_read, tuple) and explicit_read[0] == '__file_panel__':
+                                from modules import main_documents, session_state
+                                session_state.clear_property(runtime._session())
+                                session_state.clear_note(runtime._session())
+                                out = _turn_with_listening_foreground(voice_session, lambda: main_documents._file_command(runtime, explicit_read[1]))
+                                if out is None:
+                                    out = 'Dosya işlemi doğrulanamadı; işlem başlatılmadı.'
                                 brain_feedback, brain_job_id = None, None
                             elif explicit_read is not None:
                                 out, brain_feedback, brain_job_id = explicit_read, None, None

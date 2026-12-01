@@ -193,16 +193,24 @@ def _files(runtime, args, request_id):
                 if runtime.bridge.files_dir_open() is not True:raise ValueError('Klasör açılamadı.')
                 result = {'opened':True}
             elif action == 'do' and set(args) == {'action','owner','path','operation'} and isinstance(args['operation'],str) and args['operation'] in nxapi.ACTIONS:
-                result = {'command':runtime.bridge.file_do(checked(args['path']),args['operation'])}
+                result = {'command':runtime.bridge.file_do(checked(args['path']),args['operation'],request_id),'rid':request_id}
             elif action in ('attach','compare') and set(args) == {'action','owner','paths'} and isinstance(args['paths'],list) and 1 <= len(args['paths']) <= 10:
                 paths = list(dict.fromkeys(checked(raw) for raw in args['paths']))
                 if action == 'compare':
                     if len(paths)<2:raise ValueError('En az iki farklı dosya seç.')
-                    command = ' '.join('"'+p+'"' for p in paths)+' dosyalarını karşılaştır'
-                    if len(command)>12000:raise ValueError('Dosya yolları çok uzun.')
-                    if runtime.bridge.send(command,request_id) is not True:raise ValueError('İstek kuyruğa alınmadı.')
-                    result = {'command':command}
+                    result = {'command':runtime.bridge.file_compare(paths,request_id),'rid':request_id}
                 else:result = {'files':[{'path':p,'name':Path(p).name} for p in paths]}
+            elif action == 'result' and set(args)=={'action','owner','rid'} and isinstance(args['rid'],str) and _ID.fullmatch(args['rid']):
+                from modules import requests_state
+                rid=args['rid']
+                state=requests_state.request_state(owner,rid)
+                replies=[]
+                if state is not None:
+                    with runtime.engine._event_lock:
+                        replies=[str(e.get('text',''))[:24000] for e in runtime.engine.event_log
+                                 if e.get('rid')==rid and e.get('user')==profile.name and
+                                 e.get('source')=='dosyalar' and e.get('kind')=='assistant'][-3:]
+                result={'rid':rid,'state':state,'replies':replies}
             elif action in ('inventory','excel') and set(args) == {'action','owner','path'}:
                 path = checked(args['path'],True)
                 if action == 'excel':result = runtime.bridge.file_inventory_excel(path)

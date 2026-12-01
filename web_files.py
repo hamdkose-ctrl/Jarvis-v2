@@ -121,13 +121,32 @@ class WebFiles:
                 'old': len(report.old_file_candidates),
                 'temp': len(report.temp_name_candidates)}
 
-    def file_do(self, path: str, action: str) -> str:
+    def file_do(self, path: str, action: str, rid: str='') -> str:
         runtime = self._runtime
         from modules import nxapi
         cmd = nxapi.action_command(str(path), str(action))
-        accepted = runtime.engine.submit(cmd, 'yazı', runtime._p().name)
+        if rid:
+            from modules import main_documents
+            if not main_documents.explicit_ui_file_command(cmd,runtime.engine._FILE_CMD):
+                raise ValueError('Dosya yolu veya işlem biçimi desteklenmiyor.')
+        accepted = runtime.engine.submit(cmd, 'dosyalar' if rid else 'yazı', runtime._p().name, **({'rid':rid} if rid else {}))
         if accepted is False:
             raise ValueError('İstek kuyruğa alınmadı; işlemi yeniden gönder.')
+        return cmd
+
+    def file_compare(self, paths: list, rid: str) -> str:
+        from modules import nxapi, main_documents
+        runtime = self._runtime
+        if not 2 <= len(paths) <= 10:
+            raise ValueError('Karşılaştırma için 2–10 belge seç.')
+        checked = [nxapi.allowed(p) for p in paths]
+        if any(p is None or not p.is_file() for p in checked) or len(set(checked)) != len(checked):
+            raise ValueError('Karşılaştırılacak dosyalar doğrulanamadı.')
+        cmd = ' '.join('"'+str(p)+'"' for p in checked)+' dosyalarını karşılaştır'
+        if not main_documents.explicit_ui_file_command(cmd,runtime.engine._FILE_CMD):
+            raise ValueError('Dosya yolu veya işlem biçimi desteklenmiyor.')
+        if runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid) is not True:
+            raise ValueError('İstek kuyruğa alınmadı.')
         return cmd
 
     def file_open(self, path: str, reveal: bool=False) -> bool:

@@ -64,6 +64,8 @@ def _file_command(runtime, command: str) -> str | None:
                 '\nDosya olarak almak istersen çıktı al de.')
     as_files = [str(p) for p in paths]
     images = [x for x in as_files if x.lower().endswith(runtime._IMG_EXT)]
+    if 'karşılaştır' in act and (len(paths)<2 or images):
+        return 'Karşılaştırma için en az iki metin içeren belge seç. Görsel karşılaştırma bu işlemde desteklenmiyor.'
     if not images and 'dönüştür' not in act and 'donustur' not in act and workbench.wants(act, as_files):
         try:   # belge masası: önemli yerler tablosu, karşılaştırma, birleştirme, gruplama
             return workbench.handle(runtime.profile.slug, as_files, m.group(2).strip())

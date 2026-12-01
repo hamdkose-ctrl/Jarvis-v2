@@ -272,16 +272,16 @@ def _shape_files(rows: list[dict], limit: int) -> dict:
 
 # Arayüz düğmesi -> komut cümlesi (main._file_route bunları yapay zekâya sormadan doğrudan çalıştırır)
 ACTIONS = {
-    "analiz": "dosyasını kapsamlı analiz et",
+    "analiz": "dosyasını analiz et",
     "ozet": "dosyasını özetle",
     "excel": "dosyasını Excel'e dönüştür",
     "word": "dosyasını Word'e dönüştür",
     "pdf": "dosyasını PDF'e dönüştür",
     "cevir": "dosyasını İngilizceye çevir",
     "cevir_tr": "dosyasını Türkçeye çevir",
-    "gorsel": "görselini analiz et",
-    "metin": "görselindeki metni çıkar",
-    "telefon": "dosyasını telefona gönder",
+    "gorsel": "analiz et",
+    "metin": "metni çıkar",
+    "telefon": "telefona gönder",
     "gorsellestir": "dosyasını görselleştir",
 }
 

@@ -6,6 +6,8 @@
 
 - İkinci düzeltme: seçili klasörde sayfalı liste/ad arama, açıkça sınırlı yerel içerik araması (KB'ye kayıt yok), Word/Excel/metin önizlemesi ve önbellek yenileme hatası. Sonuç teslimi ve typed dosya yürütme açık. Windows CI/PC kabulü henüz doğrulanmadı.
 
+- Üçüncü düzeltme: native düğmelerin kapalı UI protokolü etiketleri eşleşir; dosyalar kaynaklı kuyruk isteği mevcut aktif tur ve dosya yürütücüsünde genel anlama modeli olmadan işlenir. İstek kimliğine bağlı motor cevapları dosya panelinde gösterilir (son 10 yerel görünüm, motor olay günlüğü sınırı; 'istek kapandı' başarı kanıtı değildir). İçerik üretimi model gerektirebilir; serbest sohbet yolu değişmedi. Tam typed end-to-end taşıma yapılmadı. Windows CI/PC ve fiziksel kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

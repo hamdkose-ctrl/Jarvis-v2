@@ -21,7 +21,7 @@ class FilesTests(unittest.TestCase):
         modules.nxapi.allowed=allowed
         def row(p):return dict(path=str(p),name=p.name,ext=p.suffix[1:],size=p.stat().st_size,mtime=p.stat().st_mtime,where='Belgeler',secret='hidden')
         report=dict(folder=str(self.root),total_files=2,truncated=False,by_extension={'pdf':1,'txt':1},duplicate_groups=[],similar_groups=[],empty=[],old=[],temp=[])
-        self.bridge=SimpleNamespace(files_list=Mock(return_value={'files':[row(self.a),row(self.b)],'dir':str(self.jarvis)}),files_search=Mock(return_value=[row(self.b)]),file_preview=Mock(return_value={'owner':'alice','image':'data:image/webp;base64,YQ=='}),file_open=Mock(return_value=True),files_dir_open=Mock(return_value=True),file_do=Mock(return_value='command'),send=Mock(return_value=True),file_inventory_run=Mock(return_value=report),file_inventory_excel=Mock(return_value={'path':str(self.root/'report.xlsx')}),folder_import=Mock(return_value={'ok':2,'total':2}))
+        self.bridge=SimpleNamespace(files_list=Mock(return_value={'files':[row(self.a),row(self.b)],'dir':str(self.jarvis)}),files_search=Mock(return_value=[row(self.b)]),file_preview=Mock(return_value={'owner':'alice','image':'data:image/webp;base64,YQ=='}),file_open=Mock(return_value=True),files_dir_open=Mock(return_value=True),file_do=Mock(return_value='command'),file_compare=Mock(return_value='compare command'),send=Mock(return_value=True),file_inventory_run=Mock(return_value=report),file_inventory_excel=Mock(return_value={'path':str(self.root/'report.xlsx')}),folder_import=Mock(return_value={'ok':2,'total':2}))
         self.runtime=SimpleNamespace(_p=lambda:self.profile,bridge=self.bridge)
     def call(self,action,**args):return perform(self.runtime,'files',{'action':action,**args},self.rid)
     def test_list_real_roots(self):
@@ -39,9 +39,9 @@ class FilesTests(unittest.TestCase):
     def test_preview_and_open(self):
         self.call('preview',owner='alice',path=str(self.a));self.bridge.file_preview.assert_called_once_with(str(self.a),'alice');self.call('open',owner='alice',path=str(self.a),reveal=True);self.bridge.file_open.assert_called_once_with(str(self.a),True)
     def test_action_and_attach(self):
-        self.call('do',owner='alice',path=str(self.a),operation='analiz');self.bridge.file_do.assert_called_once_with(str(self.a),'analiz');d=self.call('attach',owner='alice',paths=[str(self.a),str(self.b)]);self.assertEqual([x['name'] for x in d['files']],['a.pdf','b.txt']);self.bridge.send.assert_not_called()
+        self.call('do',owner='alice',path=str(self.a),operation='analiz');self.bridge.file_do.assert_called_once_with(str(self.a),'analiz',self.rid);d=self.call('attach',owner='alice',paths=[str(self.a),str(self.b)]);self.assertEqual([x['name'] for x in d['files']],['a.pdf','b.txt']);self.bridge.send.assert_not_called()
     def test_compare_uses_existing_chat(self):
-        self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.send.assert_called_once_with(f'"{self.a}" "{self.b}" dosyalarını karşılaştır',self.rid)
+        self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.file_compare.assert_called_once_with([str(self.a),str(self.b)],self.rid);self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])
     def test_inventory_excel(self):
         d=self.call('inventory',owner='alice',path=str(self.root));self.assertEqual(d['total_files'],2);self.assertEqual(d['groups']['empty']['count'],0);self.call('excel',owner='alice',path=str(self.root));self.bridge.file_inventory_excel.assert_called_once_with(str(self.root))
