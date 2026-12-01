@@ -905,7 +905,7 @@ def _mail_read_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     source = arguments.get("source")
     if type(source) is not str or source not in {
-            "inbox", "important", "work", "work_important", "combined",
+            "inbox", "count", "important", "work", "work_important", "combined",
             "awaiting_mine", "awaiting_theirs", "first_attachments", "first_attachment_read"}:
         return None
     return {"source": source}

@@ -405,7 +405,7 @@ def _argument_shape(capability_id: str) -> dict[str, Any]:
                 "argument_sources": ["hint"],
                 "constraint": "read-only calendar and email headers; never send or modify records"}
     if capability_id == "mail.read":
-        return {"source": ["inbox", "important", "work", "work_important", "combined", "awaiting_mine", "awaiting_theirs", "first_attachments", "first_attachment_read"],
+        return {"source": ["inbox", "count", "important", "work", "work_important", "combined", "awaiting_mine", "awaiting_theirs", "first_attachments", "first_attachment_read"],
                 "constraint": "read-only mail summary; never draft, send, attach or change a provider account; "
                               "select the requested Gmail/Outlook source explicitly"}
     if capability_id == "finance.alert.manage":

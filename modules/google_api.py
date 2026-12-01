@@ -28,6 +28,7 @@ def _record_failure(context, *, credential_error=False):
         _diagnostic_failure(context)
 
 from config import DATA_DIR
+from modules import mail_brief
 
 CRED = DATA_DIR / "google_credentials.json"
 TOKEN = DATA_DIR / "google_token.json"
@@ -290,7 +291,29 @@ def _friendly(exc: Exception, what: str) -> str:
     return f"{what}: {t}"
 
 
-def unread_mail(limit: int = 5) -> str:
+def unread_count_text() -> str:
+    """Yalnız sayı: "57 okunmamış e-postan var." — liste için unread_mail çağrılır.
+
+    Neden ayrı (T102, canlı bulgu 1 Aralık 2026): "kaç mail var?" sorusuna cevap,
+    sayı + 5 ham başlık döküyordu; kullanıcı yalnız sayıyı istiyor.
+    """
+    problem = _ready()
+    if problem:
+        return problem
+    try:
+        n = unread_count()
+    except Exception as exc:
+        _record_failure('modules/google_api.py:unread_count_text')
+        return _friendly(exc, "Mail sayısına bakamadım")
+    return f"{n} okunmamış e-postan var." if n else "Okunmamış e-postan yok."
+
+
+def unread_mail(limit: int = 3) -> str:
+    """Okunmamış mailler: sayı + en çok `limit` satır; aynı gönderen tek satırda.
+
+    Eski hâli 5 ham başlığı tek cümleye diziyordu (500+ karakter). Artık satırlar
+    ayrı, konu kısaltılmış, aynı gönderen gruplanmış (T102).
+    """
     problem = _ready()
     if problem:
         return problem
@@ -299,17 +322,19 @@ def unread_mail(limit: int = 5) -> str:
         total = svc.users().labels().get(userId="me", id="INBOX").execute().get("messagesUnread", 0)
         if not total:
             return "Okunmamış e-postan yok."
-        ids = svc.users().messages().list(userId="me", q="is:unread in:inbox", maxResults=limit).execute() \
+        # Gönderen gruplaması için sınırdan biraz fazla oku; satır sayısı limit ile sınırlı.
+        istenen = max(limit, 3) * 2
+        ids = svc.users().messages().list(userId="me", q="is:unread in:inbox", maxResults=istenen).execute() \
             .get("messages", [])
-        lines = []
+        kayitlar = []
         for m in ids:
             msg = svc.users().messages().get(userId="me", id=m["id"], format="metadata",
                                              metadataHeaders=["From", "Subject"]).execute()
             h = {x["name"]: x["value"] for x in msg["payload"]["headers"]}
             sender = re.sub(r"\s*<.*?>", "", h.get("From", "")).strip(' "') or "Bilinmeyen"
-            lines.append(f"{sender}: {h.get('Subject', '(konusuz)')}")
-        more = f" (ilk {len(lines)} tanesi)" if total > len(lines) else ""
-        return f"{total} okunmamış e-postan var{more}: " + "; ".join(lines) + "."
+            kayitlar.append((sender, h.get("Subject", "(konusuz)")))
+        return (f"{total} okunmamış e-postan var:\n"
+                + "\n".join(mail_brief.satirlar(kayitlar, limit)))
     except Exception as exc:
         _record_failure('modules/google_api.py:unread_mail')
         return _friendly(exc, "E-postalara bakamadım")
