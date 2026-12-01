@@ -5,6 +5,7 @@ This dispatcher does not classify again or create a new request identity.
 """
 from __future__ import annotations
 
+from modules import turn_metrics
 from modules.diagnostics import record_failure as _record_failure
 
 
@@ -96,6 +97,8 @@ def execute_screen_text(runtime, operation: str) -> str:
 def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str:
     from modules import app_actions, requests_state
     requests_state.check()
+    # Tur ölçümü: bu turda kaç eylem çalıştı (Faz 5: araç çağrısı sayısı).
+    turn_metrics.note_action(getattr(runtime, '_cur_rid', ''), intent)
     match intent:
         case "windows_settings_open":
             return runtime.system_control.open_windows_settings(str(a.get("page") or ""))

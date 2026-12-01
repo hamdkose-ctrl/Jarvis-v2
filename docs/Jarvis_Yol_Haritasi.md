@@ -23,6 +23,14 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T112: Tur başına eylem sayısı ölçülüyor (Faz 5)
+
+- **Sorun:** tur kaydı süre/sonuç yazıyor, tur içinde kaç eylem çalıştığını yazmıyordu
+- **Düzeltme:** `turn_metrics.note_action`, `finish` satıra `n` yazar (eylem yoksa alan yok);
+  `engine_intents.dispatch` sayar; `summary` yalnız veri varsa `Eylem:` satırı ekler
+- **Kanıt:** 5/5 OK; kırmızı-before `AttributeError: ... no attribute '_ACTS'`; komşular
+  9/9 + 8/8 + 11/11
+- **Açık:** sayılan niyet sayısıdır; `n` yalnız yeni turlarda dolar; parent/child izleme yok
 ### 2026-12-01 — T111: Hata satırı tur kimliğini taşıyor (Faz 5 korelasyon)
 
 - **Sorun:** `İşlem başarısız: ...` satırında tur kimliği yoktu; ERROR’u tura bağlamak zaman
