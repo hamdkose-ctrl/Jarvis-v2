@@ -26,6 +26,9 @@ _LOCK = threading.Lock()
 _STARTS: dict[str, tuple[float, str, str, str]] = {}
 # Tur içinde çalışan eylem (niyet) sayısı: "kaç araç çalıştı" ölçümü. rid -> adet.
 _ACTS: dict[str, int] = {}
+_TRAJ: dict[str, list[str]] = {}
+_TRAJ_MAX = 20
+_TRAJ_KEEP = 500
 _ACTS_MAX = 999
 _TR = timezone(timedelta(hours=3))
 _MAX_BYTES = 2_000_000
@@ -89,6 +92,12 @@ def note_action(rid, name: str = '') -> None:
             return
         with _LOCK:
             _ACTS[key] = min(_ACTS.get(key, 0) + 1, _ACTS_MAX)
+            # Trajectory: eylemlerin adı ve sırası; sayaç 999'a kadar, sıra 20 adım.
+            if key not in _TRAJ and len(_TRAJ) >= _TRAJ_KEEP:
+                _TRAJ.pop(next(iter(_TRAJ)), None)   # bitmemiş turlar belleği şişirmesin
+            order = _TRAJ.setdefault(key, [])
+            if len(order) < _TRAJ_MAX:
+                order.append(_clean(name, 32))
     except Exception:
         _record_failure('modules/turn_metrics.py:note_action')   # ölçüm hatası turu etkilemez
 
@@ -100,6 +109,7 @@ def finish(rid, outcome: str = 'ok', note: str = '') -> None:
         with _LOCK:
             began = _STARTS.pop(key, None)
             actions = _ACTS.pop(key, 0)
+            trajectory = _TRAJ.pop(key, [])
         if began is None:
             return
         from modules import diagnostics
@@ -116,6 +126,8 @@ def finish(rid, outcome: str = 'ok', note: str = '') -> None:
             row['par'] = parent         # alt işin bağlı olduğu ana tur kimliği
         if actions:
             row['n'] = actions          # tur içinde çalışan eylem (niyet) sayısı
+        if trajectory:
+            row['traj'] = trajectory    # eylemlerin sırası (trajectory), en çok 20 adım
         if note:
             row['not'] = _clean(note, 60)
         record(row, owner)
