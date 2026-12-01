@@ -35,6 +35,10 @@ class StudyTests(unittest.TestCase):
                 self.call('ask',question='Devam',mode='teacher',doc=0,selection=None,context=bad)
     def test_math_and_clear(self):
         self.call('math',question='Çöz',path=str(self.path),selection=None);self.bridge.study_math.assert_called_once_with('Çöz',str(self.path),None);self.call('math_clear');self.bridge.study_math_clear.assert_called_once_with()
+    def test_fresh_math_is_explicit_and_cannot_reuse_old_attachment(self):
+        self.call('math',question='2x=10',path='',selection=None,fresh=True)
+        self.bridge.study_math.assert_called_once_with('2x=10','',None,fresh=True)
+        with self.assertRaises(ValueError):self.call('math',question='2x=10',path=str(self.path),selection=None,fresh=True)
     def test_lesson_uses_existing_study_engine(self):
         self.bridge.study_lesson.return_value={'text':'Konu anlatımı','topic':'Hücre'}
         result=self.call('lesson',topic='Hücre',course='',mk='',simpler=False)

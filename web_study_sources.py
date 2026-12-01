@@ -4,9 +4,9 @@ import re
 
 class WebStudySources:
 
-    def study_math(self, question: str='', attachment_path: str='', selection=None) -> dict:
+    def study_math(self, question: str='', attachment_path: str='', selection=None, *, fresh=False) -> dict:
         from modules import math_tutor
-        return math_tutor.solve(self._study_dependencies.current_profile(), str(question), str(attachment_path), selection)
+        return math_tutor.solve(self._study_dependencies.current_profile(), str(question), str(attachment_path), selection, **({'fresh':True} if fresh else {}))
 
     def study_math_preview(self, page: int=1) -> dict:
         from modules import math_tutor

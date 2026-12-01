@@ -307,7 +307,7 @@ def _crop(image, selection, reference):
         return source.crop(bounds).convert('RGB')
 
 
-def solve(profile, question='', attachment_path='', selection=None):
+def solve(profile, question='', attachment_path='', selection=None, *, fresh=False):
     llm.set_user_context(profile.slug)
     with _LOCK:
         state = study._state(profile)
@@ -315,6 +315,10 @@ def solve(profile, question='', attachment_path='', selection=None):
         revision = state.get('math_revision',0)
         previous_scope = state.get('math_scope')
         reference = dict(state.get('math_attachment') or {})
+    if fresh:
+        if selection is not None or attachment_path:
+            raise ValueError('Yeni kaynaksız soru eski alan veya dosya içeremez.')
+        reference = {}
     data = b''
     if selection and not isinstance(selection, dict):
         raise ValueError('Geçersiz sayfa veya alan seçimi.')
@@ -331,7 +335,7 @@ def solve(profile, question='', attachment_path='', selection=None):
     if not (reference.get('pdf') or pdf_bytes):
         visual_scope['page'] = None
     same_scope = previous_scope == visual_scope or (previous_scope is None and not selection and not reference.get('pdf'))
-    active_turns = turns if same_scope and not attachment_path else []
+    active_turns = turns if same_scope and not attachment_path and not fresh else []
     history = [{'role':t['role'], 'text':re.sub(r'!\[[^\]]*\]\([^\s]+\)', '', t['text'])[:5000]} for t in active_turns]
     goal = 'solve' if wants_solution(question) else 'explain_only'
     scope = 'selection' if selection and not (reference.get('pdf') and selection.get('full_page') is True) else 'question'

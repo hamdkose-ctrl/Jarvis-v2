@@ -55,6 +55,20 @@ class OriginalPageTests(unittest.TestCase):
         self.assertEqual(mt.preview(self.profile, 2)['image_id'], view['image_id'])
         mt.clear(self.profile); self.assertFalse(saved.exists())
 
+    def test_fresh_math_question_does_not_send_or_retain_old_pdf(self):
+        with patch.object(mt.llm,'ask_image',return_value=self.reply):
+            mt.solve(self.profile,'Önceki PDF sorusu',str(self.path))
+        saved=study._dir(self.profile)/'math'/self.profile.data['study']['math_attachment']['pdf']
+        with patch.object(mt.llm,'ask',return_value=self.reply) as model, patch.object(mt.llm,'ask_image') as image:
+            mt.solve(self.profile,'2x + 4 = 10',fresh=True)
+            image.assert_not_called()
+            prompt=json.loads(model.call_args.args[0].split('\n')[0])
+            self.assertEqual(prompt['attachment'],{})
+            self.assertEqual(prompt['previous'],[])
+        self.assertEqual(self.profile.data['study']['math_attachment'],{})
+        self.assertFalse(saved.exists())
+        self.assertEqual(len(self.profile.data['study']['math_turns']),2)
+
     def test_math_history_keeps_only_the_active_pdf_area(self):
         with patch.object(mt.llm, 'ask_image', return_value=self.reply):
             mt.solve(self.profile, 'İlk sayfanın özel sorusu', str(self.path))

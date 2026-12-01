@@ -289,7 +289,11 @@ def _study(runtime, args, request_id):
                 if set(context)!=fields or any(not isinstance(context[k],str) or len(context[k])>limit for k,limit in (('topic',200),('question',4000),('answer',12000)) if k in fields):
                     raise ValueError('Geçersiz önceki çalışma yanıtı.')
                 result=bridge.study_answer_with_context(question,mode,doc,selected,context=context)
-        elif action == 'math':result=bridge.study_math(text('question',12000,True),path() if args.get('path') else '',selection())
+        elif action == 'math':
+            fresh=args.get('fresh',False)
+            if type(fresh) is not bool or (fresh and (args.get('path') or args.get('selection') is not None)):
+                raise ValueError('Geçersiz yeni matematik sorusu.')
+            result=bridge.study_math(text('question',12000,True),path() if args.get('path') else '',selection(),**({'fresh':True} if fresh else {}))
         elif action == 'math_clear':result=bridge.study_math_clear()
         elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True)
         elif action == 'speak':result=bridge.study_speak(text('text',6000))
