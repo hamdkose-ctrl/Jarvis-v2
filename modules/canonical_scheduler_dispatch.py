@@ -233,15 +233,6 @@ def execute_offer(profile, offer, *, stop_event=None):
         return False
 
     from modules import llm
-    current = llm._key_context.get()
-    if current is not None and current != selected.owner:
-        raise PermissionError("Canonical worker owner context mismatch.")
-    with llm.owner_context(selected.owner):
-        return _execute_owned_offer(profile, offer, stop_event=stop_event)
-
-
-def _execute_owned_offer(profile, offer, *, stop_event=None):
-    selected = offer.selection
     root = goal_executor._owner_root(selected.owner)
     record_path = execution_record.path_for(root, selected.job_id)
     with goal_job_control.locked(root, selected.job_id):
@@ -343,7 +334,9 @@ def _execute_owned_offer(profile, offer, *, stop_event=None):
         elif not isinstance(step.get("specialist"), dict):
             from modules import team_center
             try:
-                step["specialist"] = team_center.assign(selected.owner, step["tool"], job["request"])
+                # Scheduler ownership is already bound to the accepted offer and profile.
+                with llm.owner_context(selected.owner):
+                    step["specialist"] = team_center.assign(selected.owner, step["tool"], job["request"])
             except (OSError, ValueError, TypeError, KeyError):
                 _record_failure("canonical_scheduler_dispatch:specialist_attribution")
                 step["specialist"] = {"id": "jarvis", "name": "Jarvis · uzman kaydı okunamadı"}
@@ -399,7 +392,7 @@ def _execute_owned_offer(profile, offer, *, stop_event=None):
             effect_scope = (scheduler_resource_gate.effect_worker(
                 goal_executor._RESOURCE_LEASES, identity, selected,
             ) if effect_kind else nullcontext())
-            with effect_scope:
+            with effect_scope, llm.owner_context(selected.owner):
                 result = specialist_orchestrator.execute_step(
                     runtime, job, worker_step, identity,
                 )
