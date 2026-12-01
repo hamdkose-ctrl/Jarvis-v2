@@ -311,6 +311,7 @@ _BASE_ARGUMENT_SHAPES = {
     "weather.city.set": {"location": "lowercase city name explicitly supplied as the user's new preference", "argument_sources": ["location"]},
     "weather.city.reset": {"arguments": {}, "constraint": "only an explicit request to remove the saved city preference; never infer a reset from weather chat"},
     "message.send": {"recipient": "verbatim recipient name, or empty if missing", "body": "verbatim message, or empty if missing", "argument_sources": ["recipient", "body"]},
+    "message.read": {"channel": ["whatsapp"], "scope": ["last"], "constraint": "read the latest visible WhatsApp chat message only; no recipient, body, send, click or navigation"},
     "contacts.manage": {"operation": ["add", "list"], "name": "verbatim contact name for add", "phone": "verbatim phone number for add", "argument_sources": ["name", "phone"]},
     "files.read": {"operation": list(_FILE_OPERATIONS), "target": "language only for translate", "format": ["xlsx", "docx", "pdf"], "constraint": "use file_N reference_slots, never a path; one slot except compare=2..10 and list=0; target only for translate, format only for convert or requested summary/analyze export"},
     "files.mutate": {"operation": ["rename", "move", "create", "undo"], "folder": ["masaüstü", "indirilenler", "belgeler", "resimler"], "name": "verbatim new filename for rename/create", "content": "verbatim content for create, empty for an empty file", "argument_sources": ["name", "content"], "constraint": "rename/move selects one file_N slot; create/undo selects none; never provide path or mutation object; create only desktop/downloads/documents"},
@@ -736,6 +737,9 @@ _CAPABILITY_PURPOSES = {
         "names a different app (Telegram, SMS, e-posta, Instagram, iMessage) is not this capability and "
         "must not be re-routed to WhatsApp",
         "recipient and body are bounded and Core validates their shape only; the send approval and contact resolution stay with the existing owner and no number is fabricated"),
+    "message.read": (
+        "read the latest visible message in the currently open WhatsApp chat",
+        "read-only: no recipient, no body, no click, no send and no fallback to mail; if the WhatsApp screen cannot be read, say so instead of inventing a message"),
     "notes.read": (
         "read the user's notes as all, a count, one note, a topic/date search or a summary",
         "which is one closed view; one selects exactly one note_N and summary may select one or none; search uses at most three topic words and/or a bounded window; never a note id"),

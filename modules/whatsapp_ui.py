@@ -117,7 +117,11 @@ def _raise_window(handle: int) -> bool:
         if _foreground() == handle:
             return True
         try:
-            win32gui.SwitchToThisWindow(handle, True)
+            switch = getattr(win32gui, "SwitchToThisWindow", None)
+            if switch is None:
+                import ctypes
+                switch = ctypes.windll.user32.SwitchToThisWindow
+            switch(handle, True)
         except Exception:
             _record_failure("modules/whatsapp_ui.py:_raise_window:switch")
         if _foreground() == handle:
