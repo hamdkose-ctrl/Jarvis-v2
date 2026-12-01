@@ -110,10 +110,19 @@ class _Warm:
         loop = self._ensure_loop()
         if loop is None:
             return None
+        future = None
         try:
-            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout)
+            future = asyncio.run_coroutine_threadsafe(coro, loop)
+            return future.result(timeout)
+        except TimeoutError:
+            # Sıcak bağlantı isteğe bağlı: yavaş açılış/ağda süre aşımı arıza değil,
+            # çağıran bugünkü edge_tts yoluna düşer (canlı 1 Aralık: her açılışta
+            # "voice_edge_warm.py:run; TimeoutError" ERROR satırı yazıyordu).
+            if future is not None:
+                future.cancel()
+            return None
         except Exception:
-            # Zaman aşımı/iş parçacığı hatası: çağıran bugünkü yola düşer.
+            # İş parçacığı/bağlantı hatası: çağıran bugünkü yola düşer.
             _record_failure("modules/voice_edge_warm.py:run")
             return None
 

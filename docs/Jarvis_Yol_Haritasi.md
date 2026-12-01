@@ -23,6 +23,16 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T106: Sıcak Edge bağlantısının süre aşımı arıza değil (her açılıştaki ERROR kalktı)
+
+- **Bulgu (DOĞRULANDI, canlı):** 13:48 ve 14:20 açılışlarında
+  `modules/voice_edge_warm.py:run; TimeoutError` ERROR olarak yazıldı; modülün kendi
+  sözleşmesi sıcak yolu isteğe bağlı sayıyor.
+- **Düzeltme:** `_run` içinde `TimeoutError` ayrı yakalanır (gelecek iptal edilir, `None`
+  döner, arıza kaydı yok); diğer hatalar `_record_failure` ile kalmaya devam eder.
+- **Kanıt:** yeni test düzeltme öncesi kırmızı (`_record_failure` 1 kez çağrıldı), sonrası
+  2/2 OK; komşular 4/4 + 4/4 + 25/25; muhafız ve sürüklenme OK.
+- **Açık:** ağ mı Edge mi olduğu ölçülmedi; ses davranışı değişmedi (yalnız log sınıfı).
 ### 2026-12-01 — T105: ComputerWorker pilotu gerçek UIA sınırlarını taşıyor (canlı gözlem artık tamamlanıyor)
 
 - **Bulgu (DOĞRULANDI, canlı 14:05):** `desktop_uia.ps1` kontrol satırında `bounds` yoktu;
