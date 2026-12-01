@@ -23,6 +23,20 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T97: Launcher beklenmedik çıkışta Jarvis'i yeniden başlatıyor
+
+- **Bulgu (DOĞRULANDI, 1 Aralık canlı):** Jarvis üç kez sessizce öldü (02:31, 04:23, 06:05);
+  `jarvis.log` son satırı performans kaydıydı, kapanış logu ve Event Log/WER izi yoktu.
+  `launcher.supervise()` kod 0 dışında bir kodla döndüğünde yeniden başlatma denemiyor ve
+  çıkışı loglamıyordu; "automatic recovery" sözü kodda karşılıksızdı.
+- **Düzeltme:** `_run_gui` çocuk süreci izler; kod 0 ise durur, değilse 5 sn arayla en fazla
+  3 kez yeniden dener (4 koşu). Her çıkış kodu/süresi `jarvis.log`'a INFO yazılır; sınır
+  aşılınca kurtarmanın durduğu kaydedilir.
+- **Test:** `test_launcher_recovery` 3/3 (önce `FAILED`, sonra `OK`); `test_safe_updater` 20/20,
+  `test_safe_release` 31/31, `test_macro_restart_safety` 12/12, mimari muhafız ve
+  sürüklenme denetimi OK.
+- **Açık:** gerçek ölüm nedeni kanıtlanmadı; launcher çocukla birlikte öldürüldüğünde bu yol
+  devreye girmez. Canlı çökme turu ve Windows oturum kapanışı ölçülmedi.
 ### 2026-12-01 — T96: mascot açılışındaki sahte JSON hatası
 
 - **Bulgu (DOĞRULANDI):** her mascot açılışında (23:23, 23:38, 00:28, 01:30, 02:06) log’a
