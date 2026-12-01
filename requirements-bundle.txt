@@ -2,3 +2,6 @@
 -r requirements-browser.txt
 faster-whisper
 markitdown[docx,xlsx,pptx]
+# Ekran okuma (OCR). winsdk tekerleği yalnız Python <= 3.12 için yayınlanıyor;
+# 3.13+ ortamda satır sessizce atlanır ve Jarvis "OCR yok" der (çökmez).
+winsdk>=1.0.0b10; python_version < "3.13" and sys_platform == "win32"
