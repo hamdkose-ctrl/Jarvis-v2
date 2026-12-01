@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
 from modules import brain_actions, brain_context, brain_core_map, brain_precedence, capability_manifest, typo
-from modules.brain_understanding import (
+from modules.brain_capabilities import (
     ACTION_REQUEST_CODE,
     APP_CLOSE_CAPABILITY,
     APP_OPEN_CAPABILITY,

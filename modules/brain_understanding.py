@@ -28,6 +28,66 @@ from modules.brain_contracts import (
     TemporalNeed,
     UnderstandingResult,
 )
+from modules.brain_capabilities import (
+    ACTION_REQUEST_CODE,
+    ADVISORY_ARGUMENT_KEY,
+    ADVISORY_CRITIQUE,
+    ADVISORY_DECISION,
+    ADVISORY_GUIDANCE,
+    ADVISORY_MODES,
+    APP_CLOSE_CAPABILITY,
+    APP_OPEN_CAPABILITY,
+    APP_TARGET_MISSING,
+    AUDIO_CAPABILITY,
+    CONTACTS_MANAGE_CAPABILITY,
+    EXECUTION_REQUEST_CODE,
+    EXPLANATION_REQUEST_CODE,
+    FILE_ANALYZE,
+    FILE_COMPARE,
+    FILE_CONVERSION_FORMAT_MISSING,
+    FILE_CONVERT,
+    FILE_LIST,
+    FILE_LOCATE,
+    FILE_MUTATE_CAPABILITY,
+    FILE_OPEN,
+    FILE_SUMMARIZE,
+    FILE_TARGET_UNRESOLVED,
+    FILE_TRANSLATE,
+    FILE_TRANSLATION_TARGET_MISSING,
+    FINANCE_READ_CAPABILITY,
+    FOLDER_ANALYSIS_CAPABILITY,
+    FOLDER_ANALYSIS_OPERATION,
+    LEVEL_CAPABILITY,
+    LEVEL_UNSPECIFIED,
+    MEDIA_CAPABILITY,
+    MESSAGE_SEND_CAPABILITY,
+    NOTES_WRITE_CAPABILITY,
+    NOTE_SEARCH_QUERY_MISSING,
+    NOTE_TARGET_AMBIGUOUS,
+    NOTE_TARGET_UNRESOLVED,
+    NOTE_UPDATE_TEXT_MISSING,
+    ORGANIZE_CAPABILITY,
+    ORGANIZE_OPERATION,
+    ORGANIZE_TARGET_AMBIGUOUS,
+    PHOTO_CAPABILITY,
+    PHOTO_FOLLOWUP_CODE,
+    PHOTO_TARGET_AMBIGUOUS,
+    PHOTO_TARGET_UNRESOLVED,
+    RESEARCH_MAX_QUERY,
+    SCREEN_CAPABILITY,
+    SCREEN_CAPTURE_CAPABILITY,
+    SHUTDOWN_CANCEL_CAPABILITY,
+    SHUTDOWN_REQUEST_CAPABILITY,
+    TRANSLATE_SOURCE_MISSING,
+    VISUAL_CAPABILITY,
+    WAKE_ENABLE_CAPABILITY,
+    WATCHER_ACTION_UNSUPPORTED,
+    WATCHER_CAPABILITY,
+    WEATHER_CITY_RESET_CAPABILITY,
+    WEATHER_CITY_SET_CAPABILITY,
+    WINDOW_LIST_CAPABILITY,
+    WINDOW_OP_CAPABILITY,
+)
 
 
 _CONTEXT_CONTROL = (
@@ -185,13 +245,6 @@ _STATIC_MARKERS = (
 _PENDING_PROTOCOL_TOKENS = frozenset({"evet", "hayır", "hayir", "yes", "no"})
 _GENERIC_CHAT = ("merhaba", "selam", "nasılsın", "nasilsin", "teşekkür", "tesekkur")
 
-# Advisory mode is a natural-language choice, so its lexicon belongs to understanding.
-# The advisor modules keep only schema validation and rendering.
-ADVISORY_DECISION = "decision"
-ADVISORY_CRITIQUE = "critique"
-ADVISORY_GUIDANCE = "guidance"
-ADVISORY_ARGUMENT_KEY = "advisory"
-ADVISORY_MODES = frozenset({ADVISORY_DECISION, ADVISORY_CRITIQUE, ADVISORY_GUIDANCE})
 _ADVISORY_DECISION = re.compile(
     r"\b(?:hangisi\w*|hangisini|seçenek\w*|secenek\w*|tercih\s+et\w*|tercihim\w*|"
     r"karar\s+ver(?!di|dik|din)\w*|karar\w*\s+veremiyorum|karşılaştır\w*|karsilastir\w*|"
@@ -466,7 +519,6 @@ def _is_weather_request(text: str) -> bool:
     return re.search(r"(?<!\w)hava(?!\w).*\b(?:nasıl|nasil|nasıldı|nasildi)\b", text) is not None
 
 
-RESEARCH_MAX_QUERY = 1000
 _RESEARCH_WEB_CUE = re.compile(r"(?<!\w)(?:internet\w*|web\w*|google\w*|haber\w*|araştır\w*|arastir\w*)")
 _RESEARCH_PRIVATE_TARGET = re.compile(
     r"(?<!\w)(?:bunu|şunu|sunu|onu|mail\w*|e-?posta\w*|dosya\w*|belge\w*|not\w*|takvim\w*|"
@@ -625,11 +677,6 @@ _NOTE_WINDOWS = (
     (re.compile(r"\b(?:bugun|bugün)"), "today"),
     (re.compile(r"\b(?:dun|dün)"), "yesterday"),
 )
-NOTES_WRITE_CAPABILITY = "notes.write"
-NOTE_TARGET_UNRESOLVED = "note target unresolved"
-NOTE_TARGET_AMBIGUOUS = "note target ambiguous"
-NOTE_UPDATE_TEXT_MISSING = "note update text missing"
-NOTE_SEARCH_QUERY_MISSING = "note search query missing"
 
 
 def _note_write_request(text: str) -> tuple[str, str] | None:
@@ -805,15 +852,6 @@ def _is_notes_read_request(text: str) -> bool:
 
 # Eski router'ın deterministik ekran/pencere kuralları: aynı cümleler artık burada tanınır,
 # Core kararı brain_core_map doğrular. Türkçeli ve ASCII yazımın ikisi de kapılır.
-SCREEN_CAPABILITY = "screen.analyze"
-WINDOW_LIST_CAPABILITY = "desktop.windows.list"
-WINDOW_OP_CAPABILITY = "desktop.window.op"
-# Bounded clarify follow-up: the target of the question ("Neyi açmamı istiyorsun?") completes
-# the existing app-open owner. Core re-validates the name and keeps the launch guards.
-APP_OPEN_CAPABILITY = "app.open"
-# Same bounded shape for close: the answer only resolves the target; the existing close
-# confirmation/permission/effect owner still runs after approval.
-APP_CLOSE_CAPABILITY = "app.close"
 _SCREEN_ANALYZE_CUE = re.compile(
     r"(?<!\w)(?:ekran(?:ı|i|imi|ımı)?|ekrandaki).{0,35}(?:analiz|incele|bak|ne var|ne görüyorsun|ne goruyorsun)"
     r"|"
@@ -861,7 +899,6 @@ def _desktop_window_arguments(normalized: str) -> dict[str, object]:
     return {"window": {"action": action, "target": target}}
 
 
-VISUAL_CAPABILITY = "visual.create"
 _VISUAL_ACTION_CUE = re.compile(
     r"\b(?:oluştur|olustur|hazırla|hazirla|çiz|ciz|üret|uret|görselleştir|gorsellestir|"
     r"yap|çıkar|cikar|çıkart|cikart|tasarla)"
@@ -952,7 +989,6 @@ def _capability_hint(text: str, temporal_need: TemporalNeed) -> str | None:
 
 
 TRANSLATE_CAPABILITY = "text.translate"
-TRANSLATE_SOURCE_MISSING = "translate source missing"
 
 
 def _translate_proposal(text: str, candidates: tuple[ContextReference, ...]):
@@ -986,18 +1022,6 @@ def _reminder_arguments(text: str) -> dict[str, object]:
     return {"reminder": {"title": parsed["title"], "when": parsed["when"], "repeat": parsed["repeat"]}}
 
 
-FILE_SUMMARIZE = "summarize"
-FILE_ANALYZE = "analyze"
-FILE_OPEN = "open"
-FILE_LOCATE = "locate"
-FILE_LIST = "list"
-FILE_COMPARE = "compare"
-FILE_TRANSLATE = "translate"
-FILE_CONVERT = "convert"
-FILE_TARGET_UNRESOLVED = "file target unresolved"
-FILE_TRANSLATION_TARGET_MISSING = "file translation target missing"
-FILE_CONVERSION_FORMAT_MISSING = "file conversion format missing"
-FILE_MUTATE_CAPABILITY = "files.mutate"
 FILE_MUTATION_TARGET_UNRESOLVED = "file mutation target unresolved"
 _FILE_MUTATION_UNDO = re.compile(r"^(?:son )?dosya i[sş]lemini geri al$")
 _FILE_MUTATION_MOVE = re.compile(
@@ -1182,9 +1206,6 @@ def _file_arguments(text: str, references: tuple[ContextReference, ...]) -> dict
 # --- kanonical klasör düzenleme (PR3C-3) ---------------------------------------------------------
 # Öneri tek bir kapalı sözleşme üretir: `operation` + `folder` ANAHTARI. Yol asla ham metinden
 # türemez; Core anahtarı doğrular, domain (`files.ORGANIZE_FOLDERS`) anahtarı gerçek klasöre çevirir.
-ORGANIZE_CAPABILITY = "files.organize"
-ORGANIZE_OPERATION = "organize"
-ORGANIZE_TARGET_AMBIGUOUS = "organize target ambiguous"
 _ORGANIZE_PREVIEW_LABELS = {"desktop": "Masaüstü", "downloads": "İndirilenler", "documents": "Belgeler"}
 
 # Emekli edilen ham dalın fiil kümesiyle birebir aynı, kapalı bir fiil listesi: `"düzenleyeceğim
@@ -1232,8 +1253,6 @@ def _organize_arguments(targets: tuple[str, ...]) -> dict[str, object]:
 # emekli edilen ham dalın (folder_analysis.resolve) katlanmış biçimiyle birebir aynıdır: metin
 # `typo.fold` ile ASCII'ye indirildiği için [öo]/[çc] gibi çift yazımlar tek biçimde toplanır ve
 # Türkçe karakterli/karaktersiz aynı cümle aynı kararı verir.
-FOLDER_ANALYSIS_CAPABILITY = "files.folder_analyze"
-FOLDER_ANALYSIS_OPERATION = "analyze"
 _FOLDER_ANALYSIS_LABELS = {"downloads": "İndirilenler", "desktop": "Masaüstü", "documents": "Belgeler",
                            "pictures": "Resimler", "jarvis": "Jarvis Dosyaları"}
 
@@ -1293,8 +1312,6 @@ def folder_analysis_request(text: str) -> dict[str, object] | None:
 
 
 # --- kanonical klasör izleme (BRAIN-MIG-054) -----------------------------------------------------
-WATCHER_CAPABILITY = "watcher.manage"
-WATCHER_ACTION_UNSUPPORTED = "watcher action unsupported"
 _WATCHER_FOLDERS = (
     ("jarvis", re.compile(r"(?:jarvis\s+dosyalar(?:i|lari)?|yuklediklerim)")),
     ("downloads", re.compile(r"(?:indirilen(?:ler)?|indirdi(?:kler)?|downloads?)(?:'?[ıiuü]|n[ıiuü])?")),
@@ -1502,18 +1519,9 @@ _LEVEL_EXPLICIT = re.compile(
     r"\s+(?:yüzde\s*)?(\d{1,3})(?:\s*yüzde)?(?:\s+" + _LEVEL_VERBS + r")?"
 )
 _LEVEL_BARE = re.compile(r"(?:yüzde\s*(\d{1,3})(?:\s+" + _LEVEL_VERBS + r")?|(\d{1,3})\s+" + _LEVEL_VERBS + r")")
-LEVEL_CAPABILITY = "pc.level.set"
-ACTION_REQUEST_CODE = "ENDS_WITH_ACTION"
-# Understanding "bu cümle bir icra isteğidir" hükmünü yalnız burada verir; kapı bu kaydı okur,
-# kendi başına ham metinden niyet türetmez.
-EXECUTION_REQUEST_CODE = "EXECUTION_REQUEST"
-# Understanding "bu cümle açıklama/sohbet ister" hükmünü de yalnız burada verir: bir yüzey bu
-# kaydı okuyabilir, ama aynı hükmü ham metinden ikinci kez sınıflandırarak üretemez.
-EXPLANATION_REQUEST_CODE = "EXPLANATION_REQUEST"
 # Model zarfı hedef işlemi taşıyor: GOAL_CONTROL kanalı, yürütme yetkisi değil öneridir.
 # Kayıt tanıdır; hedefin gerçek geçişini goal_resolver Core'dan yeniden doğrular.
 MODEL_GOAL_OPERATION = "MODEL_GOAL_OPERATION"
-LEVEL_UNSPECIFIED = "level target unspecified"
 
 
 def _level_request(normalized: str, active_context: ActiveContext) -> tuple[str | None, int] | None:
@@ -1542,18 +1550,9 @@ def _level_request(normalized: str, active_context: ActiveContext) -> tuple[str 
 # PR3A: `engine_commands.handle` içindeki düz-metin dalları (uygulama aç/kapat, ses, medya, ekran
 # görüntüsü, kapatma, uyandırma) burada tek tanıyıcıdır. Yalnız cümlenin TAMAMI bir kalıba uyduğunda
 # öneri üretilir; Core kararı brain_core_map doğrular, etki sahibi yürütücüde kalır.
-APP_TARGET_MISSING = "APP_TARGET_MISSING"
-AUDIO_CAPABILITY = "pc.audio.action"
-MEDIA_CAPABILITY = "pc.media.action"
-SCREEN_CAPTURE_CAPABILITY = "screen.capture"
-SHUTDOWN_REQUEST_CAPABILITY = "pc.shutdown.request"
-SHUTDOWN_CANCEL_CAPABILITY = "pc.shutdown.cancel"
-WAKE_ENABLE_CAPABILITY = "voice.wake.enable"
 # BRAIN-03 dilim 1: `engine_commands` içindeki ham şehir set/reset regex'lerinin tek tanıyıcısı.
 # Biçimler retire edilen kalıplardan alınmıştır; tek fark, önerilen değerin artık Core'da
 # doğrulanması ve yüzeyin bu turda hiçbir tercih yazmamasıdır.
-WEATHER_CITY_SET_CAPABILITY = "weather.city.set"
-WEATHER_CITY_RESET_CAPABILITY = "weather.city.reset"
 # PR3A convention'ı burada da geçerlidir: kalıp cümlenin TAMAMını ister. Emekli kapı set tarafında
 # `re.match` + `$` kullanıyordu; reset tarafı ankonjenli `search`ti. Kapı plan olarak cascade'in
 # önüne çıktığı için ankonjen tarama başka sahibin cümlesini çalıp tercihi sessizce siliyordu
@@ -1684,16 +1683,6 @@ def _weather_city_arguments(normalized: str) -> dict[str, object]:
     return {"location": " ".join(name)}
 
 
-# BRAIN-03 dilim 2 (§2/§3B): bu iki yetenek adı yalnız birer KİMLİKTİR — yetenek kararının
-# sahibi değildir. Ham cümleden `message.send`/`contacts.manage` seçen gramer (`_WA_*`,
-# `_MESSAGE_*`, `_CONTACTS_*`, `_message_*`, `_contacts_*`) yüzeyden silindi; kararı bounded
-# model zarfı verir (`brain_model_understanding`), alanların BİÇİMİ Core'da
-# (`brain_core_map._message_args`/`_contacts_args`), uydurma olmaması ise kullanıcının kendi
-# cümlesinden alıntılanan dayanakla (`argument_sources`) denetlenir. Oturum ve gönderim onayı
-# mevcut `pending_msg` protokolünde kalır.
-MESSAGE_SEND_CAPABILITY = "message.send"
-CONTACTS_MANAGE_CAPABILITY = "contacts.manage"
-FINANCE_READ_CAPABILITY = "finance.read"
 
 
 _APP_OPEN_TAIL = r"(?:aç|açar mısın|açsana|başlat|çalıştır)"
@@ -1957,10 +1946,6 @@ _PHOTO_FOLLOWUP = re.compile(
     r"ne var|ne yazıyor|\bbu\b|bunu|bunda|şunu|resim|fotoğraf|foto|görsel|neresi|hesapla|özetle|kontrol|bak"
 )
 
-PHOTO_FOLLOWUP_CODE = "SEMANTIC_PHOTO_FOLLOWUP"
-PHOTO_CAPABILITY = "photo.action"
-PHOTO_TARGET_AMBIGUOUS = "photo target ambiguous"
-PHOTO_TARGET_UNRESOLVED = "photo target unresolved"
 _PHOTO_ANALYZE = "analyze"
 _PHOTO_TRANSLATE = "translate"
 _PHOTO_NOTE = "note"

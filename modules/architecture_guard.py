@@ -111,7 +111,7 @@ _SEMANTIC_MODEL_CAPABILITIES = {
 }
 # Dosya → yetenek adının meşren görünebileceği modül-düzeyi sözleşme tabloları.
 _SEMANTIC_CAPABILITY_CONTRACT_TABLES = {
-    'modules/brain_understanding.py': ('MESSAGE_SEND_CAPABILITY', 'CONTACTS_MANAGE_CAPABILITY'),
+    'modules/brain_capabilities.py': ('MESSAGE_SEND_CAPABILITY', 'CONTACTS_MANAGE_CAPABILITY'),
     'modules/brain_core_map.py': ('CORE_INTENTS',),
     'modules/brain_model_understanding.py': ('_USER_OWNED_ARGUMENT_SLOTS', '_BASE_ARGUMENT_SHAPES', '_CAPABILITY_PURPOSES'),
     'modules/architecture_guard.py': ('_SEMANTIC_MODEL_CAPABILITIES',),
