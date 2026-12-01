@@ -13,7 +13,7 @@ def emit(runtime, kind: str, text: str = "", extra: str = "") -> None:
                 from modules import requests_state
                 requests_state.check()
             runtime._log_id += 1
-            row = runtime.history.append(owner.slug, kind, text, extra) or {}
+            row = runtime.history.append(owner.slug, kind, text, extra, **({'rid':runtime._cur_rid} if extra=='dosyalar' and runtime._cur_rid else {})) or {}
             runtime.event_log.append({"id": runtime._log_id, "kind": kind, "text": text, "source": extra,
                               "user": owner.name, "rid": runtime._cur_rid, "hid": row.get("id")})
             del runtime.event_log[:-200]

@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 modules=ModuleType('modules');modules.__path__=[];sys.modules['modules']=modules
-for name in ('diagnostics','hooks','llm','mascot_settings','nxapi','requests_state'):
+for name in ('diagnostics','hooks','llm','mascot_settings','nxapi','requests_state','history'):
     m=ModuleType('modules.'+name);setattr(modules,name,m);sys.modules[m.__name__]=m
 modules.diagnostics.record_failure=Mock();modules.hooks.register=Mock()
 modules.llm.owner_context=lambda owner:nullcontext();modules.mascot_settings._pinned=lambda runtime,profile:nullcontext()
@@ -45,6 +45,7 @@ class FilesTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])
     def test_result_is_owner_request_and_surface_bound(self):
         modules.requests_state.request_state=Mock(return_value='done')
+        modules.history.read=Mock(return_value=[])
         self.runtime.engine=SimpleNamespace(_event_lock=threading.Lock(),event_log=[
             dict(rid=self.rid,user='Alice',kind='assistant',source='dosyalar',text='Seçilen belge sonucu'),
             dict(rid='b'*32,user='Alice',kind='assistant',source='dosyalar',text='Başka istek'),
@@ -55,8 +56,16 @@ class FilesTests(unittest.TestCase):
         self.assertEqual(r['state'],'done')
         modules.requests_state.request_state.assert_called_once_with('alice',self.rid)
         with self.assertRaises(ValueError):self.call('result',owner='bob',rid=self.rid)
+        self.runtime.engine.event_log=[]
+        modules.history.read.return_value=[{'text':'Kalıcı yanıt'}]
+        self.assertEqual(self.call('result',owner='alice',rid=self.rid)['replies'],['Kalıcı yanıt'])
+        modules.history.read.assert_called_with('alice',limit=3,source='dosyalar',rid=self.rid,role='assistant')
         modules.requests_state.request_state.return_value=None
         self.assertEqual(self.call('result',owner='alice',rid=self.rid)['replies'],[])
+    def test_file_requests_can_be_restored_after_reopen(self):
+        modules.requests_state.panel_requests=Mock(return_value=[{'rid':self.rid,'state':'queued','name':'a.pdf','operation':'analiz'}])
+        self.assertEqual(self.call('results',owner='alice')['requests'][0]['rid'],self.rid)
+        modules.requests_state.panel_requests.assert_called_once_with('alice')
     def test_inventory_excel(self):
         d=self.call('inventory',owner='alice',path=str(self.root));self.assertEqual(d['total_files'],2);self.assertEqual(d['groups']['empty']['count'],0);self.call('excel',owner='alice',path=str(self.root));self.bridge.file_inventory_excel.assert_called_once_with(str(self.root))
     def test_stale_owner_invalid_path_and_operation(self):

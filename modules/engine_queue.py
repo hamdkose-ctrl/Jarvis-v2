@@ -98,7 +98,9 @@ def submit(runtime, text: str, source: str = "yazı", user: str | None = None, r
         user=user or runtime.pc_profile().name
         owner=runtime.slugify(user)
         rid=rid or runtime.secrets.token_hex(16)
-        if not runtime.requests_state.register(owner,rid,seconds=300,execution_seconds=90):
+        from pathlib import Path
+        panel={'operation':selected['operation'],'name':', '.join(Path(p).name for p in selected['paths'])[:600]}
+        if not runtime.requests_state.register(owner,rid,seconds=300,execution_seconds=90,panel=panel):
             return False
         runtime.events.put(('command',main_documents.file_selection_label(selected),source,user,rid,selected))
         _notify_waiting_while_busy(runtime,owner,user,source,rid)

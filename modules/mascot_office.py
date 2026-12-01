@@ -200,17 +200,23 @@ def _files(runtime, args, request_id):
                     if len(paths)<2:raise ValueError('En az iki farklı dosya seç.')
                     result = {'command':runtime.bridge.file_compare(paths,request_id),'rid':request_id}
                 else:result = {'files':[{'path':p,'name':Path(p).name} for p in paths]}
-            elif action == 'result' and set(args)=={'action','owner','rid'} and isinstance(args['rid'],str) and _ID.fullmatch(args['rid']):
+            elif action == 'results' and set(args)=={'action','owner'}:
                 from modules import requests_state
+                result={'requests':requests_state.panel_requests(owner)}
+            elif action == 'result' and set(args)=={'action','owner','rid'} and isinstance(args['rid'],str) and _ID.fullmatch(args['rid']):
+                from modules import requests_state, history
                 rid=args['rid']
                 state=requests_state.request_state(owner,rid)
                 replies=[]
                 if state is not None:
-                    with runtime.engine._event_lock:
-                        replies=[str(e.get('text',''))[:24000] for e in runtime.engine.event_log
-                                 if e.get('rid')==rid and e.get('user')==profile.name and
-                                 e.get('source')=='dosyalar' and e.get('kind')=='assistant'][-3:]
-                result={'rid':rid,'state':state,'replies':replies}
+                    durable=history.read(owner,limit=3,source='dosyalar',rid=rid,role='assistant')
+                    replies=[str(e.get('text','')) for e in durable]
+                    if not replies:
+                        with runtime.engine._event_lock:
+                            replies=[str(e.get('text','')) for e in runtime.engine.event_log
+                                     if e.get('rid')==rid and e.get('user')==profile.name and
+                                     e.get('source')=='dosyalar' and e.get('kind')=='assistant'][-3:]
+                result={'rid':rid,'state':state,'replies':[x[:24000]+('\n[Yanıt kısaltıldı; tam metin sohbet geçmişinde.]' if len(x)>24000 else '') for x in replies]}
             elif action in ('inventory','excel') and set(args) == {'action','owner','path'}:
                 path = checked(args['path'],True)
                 if action == 'excel':result = runtime.bridge.file_inventory_excel(path)

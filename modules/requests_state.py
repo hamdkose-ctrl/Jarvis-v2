@@ -14,7 +14,7 @@ _lock = threading.RLock()
 _TERMINAL_LIMIT = 512
 try:
     _saved = json.loads(_journal.read_text(encoding="utf-8"))
-    _records = {(r['user'], r['rid']): {'state': r['state'] if r['state'] in ('done','cancelled') else 'cancelled', 'deadline': 0} for r in _saved}
+    _records = {(r['user'], r['rid']): {'state': r['state'] if r['state'] in ('done','cancelled') else 'cancelled', 'deadline': 0, **({'panel':r['panel']} if isinstance(r.get('panel'),dict) else {})} for r in _saved}
 except (OSError, ValueError, KeyError, TypeError):
     _records = {}
 
@@ -47,7 +47,7 @@ def _save():
         except sqlite3.Error as exc:
             raise OSError('İstek kimlikleri güvenli arşivlenemedi.') from exc
     omitted = set(archived)
-    rows = [{'user':k[0], 'rid':k[1], 'state':v['state']} for k,v in _records.items() if k not in omitted]
+    rows = [{'user':k[0], 'rid':k[1], 'state':v['state'], **({'panel':v['panel']} if 'panel' in v else {})} for k,v in _records.items() if k not in omitted]
     tmp = _journal.with_suffix('.tmp')
     tmp.write_text(json.dumps(rows), encoding='utf-8')
     os.replace(tmp, _journal)
@@ -123,7 +123,7 @@ def request_identity(owner):
     if key[0]!=owner:raise PermissionError('Model isteği başka kullanıcının runtime bağlamında.')
     return key[1]
 
-def register(user, rid, seconds=90, *, execution_seconds=None):
+def register(user, rid, seconds=90, *, execution_seconds=None, panel=None):
     """Register one request; optional queued wait is separate from its turn budget.
 
     A spoken/text request may sit behind a long foreground task. The wait
@@ -143,6 +143,10 @@ def register(user, rid, seconds=90, *, execution_seconds=None):
         record = {'state': 'queued', 'deadline': time.monotonic()+seconds}
         if execution_seconds is not None:
             record['execution_seconds'] = execution_seconds
+        if panel is not None:
+            if not isinstance(panel,dict) or set(panel)!={'operation','name'} or not all(isinstance(panel[k],str) and 0<len(panel[k])<=600 for k in panel):
+                raise ValueError('Dosya işlem kaydı geçersiz.')
+            record['panel']=dict(panel)
         _records[key] = record
         try:
             _save()
@@ -151,6 +155,23 @@ def register(user, rid, seconds=90, *, execution_seconds=None):
             del _records[key]
             raise
     return True
+
+
+def panel_requests(user):
+    """Existing request journal owns admission/status; include ALL active file requests."""
+    with _lock:
+        rows=[]
+        now=time.monotonic()
+        for (owner,rid),record in reversed(list(_records.items())):
+            if owner!=user or 'panel' not in record:
+                continue
+            state=record['state']
+            if state in ('queued','running') and record['deadline']<=now:
+                state='cancelled'
+            rows.append({'rid':rid,'state':state,**record['panel']})
+        active=[r for r in rows if r['state'] in ('queued','running')]
+        past=[r for r in rows if r['state'] not in ('queued','running')]
+        return active+past[:20]
 
 
 def known(user, rid) -> bool:

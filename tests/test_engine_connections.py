@@ -61,6 +61,7 @@ class EngineConnectionTests(unittest.TestCase):
             self.assertEqual(event[0:3],('command',f'"{file}" dosyasını özetle','dosyalar'))
             self.assertEqual(event[4],rid)
             self.assertEqual(event[5],{'operation':'ozet','paths':[str(file)]})
+            self.assertEqual(context.requests_state.register.call_args.kwargs['panel'],{'operation':'ozet','name':'report.txt'})
 
     def test_file_action_rejection_is_not_reported_as_success(self):
         context=self.context()
