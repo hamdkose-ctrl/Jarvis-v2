@@ -200,12 +200,23 @@ def _prune_archives(path: Path) -> None:
             _record_failure('modules/usage_meter.py:_prune_archives')
 
 
+def _label(text) -> str:
+    """Çağrı etiketini maskeler: sayaç satırına kullanıcı metni yazılmaz."""
+    try:
+        from modules import privacy
+        return privacy.redact(str(text or ''), force=True)[:80]
+    except Exception:
+        _record_failure('modules/usage_meter.py:_label')
+        return ''
+
+
 def record(provider: str, model: str = '', chars_in: int = 0, chars_out: int = 0, result: str = 'ok',
            source: str | None = None, owner: str | None = None, tokens: tuple | None = None) -> None:
     try:
         now = datetime.now(_TR)
         row = {'t': now.isoformat(timespec='seconds'), 'p': provider, 'm': str(model or '')[:60],
-               's': source or caller(), 'i': int(chars_in or 0), 'o': int(chars_out or 0), 'r': str(result)[:20]}
+               's': _label(source or caller()), 'i': int(chars_in or 0), 'o': int(chars_out or 0),
+               'r': str(result)[:20]}
         note_recent(str(model or ''), int((tokens[0] if tokens else chars_in) or 0))
         capture=_ATTEMPT.get()
         if capture is not None and capture['owner']==(owner or _owner()):
