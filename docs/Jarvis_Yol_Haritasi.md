@@ -23,6 +23,19 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T105: ComputerWorker pilotu gerçek UIA sınırlarını taşıyor (canlı gözlem artık tamamlanıyor)
+
+- **Bulgu (DOĞRULANDI, canlı 14:05):** `desktop_uia.ps1` kontrol satırında `bounds` yoktu;
+  gerçek Not Defteri 0/3 ve Hesap Makinesi 0/88 sınır döndürdü, iş
+  `ComputerWorkerContractError: UIA sınırları geçersiz.` ile düştü — 4G pilotu canlıda hiç
+  tamamlanamıyordu, testler sahte `bounds` verdiği için görmüyordu.
+- **Düzeltme:** PS1 her öğe için `BoundingRectangle` → `bounds=[x,y,w,h]` yazar; rect
+  okunamazsa `0,0,0,0` (offscreen bayrağı ayrıca durur). Sözleşme aynı: sınırsız gözlem
+  fail-closed reddedilir.
+- **Kanıt:**`test_computer_worker_bounds` 3/3; canlı önce/sonra Not Defteri 0→3, Hesap
+  Makinesi 0→88 sınır, iki iş de `done`/`observed`; komşular 4/4 + 1/1 + 13/13 + 76/76;
+  muhafız ve sürüklenme OK.
+- **Açık:** pilot yalnız gözlem (tıklama/yazma yok); başka PC’de ölçülmedi.
 ### 2026-12-01 — T104: Güncelleme doğrulaması 600 sn yerine paketin kendi sınırını kullanıyor
 
 - **Bulgu (DOĞRULANDI, canlı 11:58):** `guncelleme-testleri.log` "timed out after 600 seconds";

@@ -53,8 +53,18 @@ try {
                 $name = [string]$current.Name
                 if ($name.Length -gt 500) { $name = $name.Substring(0,500) }
                 if ($current.IsOffscreen -or $expressionEvidence) { $patterns = @() }
+                # ComputerWorker salt-okunur makbuzu gerçek UIA sınırlarını taşır; rect yoksa
+                # 0,0,0,0 yazılır ve öğe offscreen bayrağıyla ayrıca işaretli kalır.
+                $bounds = @(0,0,0,0)
+                try {
+                    $rect = $current.BoundingRectangle
+                    if (-not $rect.IsEmpty) {
+                        $bounds = @([int]$rect.Left,[int]$rect.Top,[int]$rect.Width,[int]$rect.Height)
+                    }
+                } catch { $bounds = @(0,0,0,0) }
                 $row = @{id=$id;name=$name;type=$current.ControlType.ProgrammaticName;automation_id=$current.AutomationId;offscreen=$current.IsOffscreen;
-                    process_id=$current.ProcessId;enabled=$current.IsEnabled;password=$current.IsPassword;value=$value;selected=$selected;patterns=@($patterns)}
+                    process_id=$current.ProcessId;enabled=$current.IsEnabled;password=$current.IsPassword;value=$value;selected=$selected;patterns=@($patterns);
+                    bounds=@($bounds)}
                 if (-not $processes.ContainsKey([int]$current.ProcessId)) {
                     $processes[[int]$current.ProcessId] = [System.Diagnostics.Process]::GetProcessById($current.ProcessId).ProcessName.ToLowerInvariant()
                 }
