@@ -26,7 +26,7 @@ class DesktopSuite(unittest.TestCase):
     def test_python_desktop_cases(self):
         # Existing isolated contract tests intentionally mock modules. Never import them
         # into the engine's unittest interpreter; bare helper imports resolve to production.
-        bootstrap="import runpy,sys; from pathlib import Path; p=Path(sys.argv[1]); sys.path.insert(0,str(p.parent)); sys.path.append(str(Path.cwd()/'modules')); sys.argv=[str(p)]; runpy.run_path(str(p),run_name='__main__')"
+        bootstrap="import runpy,sys; from pathlib import Path; p=Path(sys.argv[1]); sys.path.insert(0,str(p.parent)); sys.path.insert(0,str(Path.cwd())); sys.path.append(str(Path.cwd()/'modules')); sys.argv=[str(p)]; runpy.run_path(str(p),run_name='__main__')"
         for name in PYTHON_CASES:
             with self.subTest(case=name):
                 path=BACKEND/f'test_{name}.py'
