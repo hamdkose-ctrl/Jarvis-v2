@@ -612,6 +612,7 @@ def main(runtime, ui=None):
 
             _, cmd, source, user, runtime._cur_rid = (tuple(event) + (None, None))[:5]
             runtime._cur_source = source
+            file_selection=event[5] if source=='dosyalar' and len(event)==6 else None
             owner = runtime.slugify(user or runtime.pc_profile().name)
             if runtime.requests_state.is_cancelled(owner, runtime._cur_rid):
                 # A request can expire while a different foreground turn
@@ -645,7 +646,7 @@ def main(runtime, ui=None):
                     # answer. The answer writes only the existing ExecutionRecord;
                     # it cannot invoke Brain, model, worker or direct fanout.
                     from modules import canonical_goal_flow
-                    explicit_read = canonical_goal_flow.read_result_command(owner, cmd)
+                    explicit_read = ('__file_panel__',file_selection) if source=='dosyalar' else canonical_goal_flow.read_result_command(owner, cmd)
                     if explicit_read is None:
                         # Exact user-confirmed foreground handoff for a task
                         # whose first canonical plan was unsupported. The
@@ -662,10 +663,6 @@ def main(runtime, ui=None):
                             if claimed is not None:
                                 explicit_read = ('__foreground_goal__', claimed[0], claimed[1])
                     entry = None
-                    if source == 'dosyalar':
-                        # The native file panel supplied an exact path and closed operation.
-                        # Revalidate inside the ordinary owner-bound, cancellable engine turn.
-                        explicit_read = ('__file_panel__', cmd)
                     if explicit_read is None:
                         # Model gerektirmeyen komutlar (saat, ses, medya, bilinen
                         # uygulama) burada biter: anlama modeli hiç çağrılmaz.
@@ -736,7 +733,9 @@ def main(runtime, ui=None):
                                 from modules import main_documents, session_state
                                 session_state.clear_property(runtime._session())
                                 session_state.clear_note(runtime._session())
-                                out = _turn_with_listening_foreground(voice_session, lambda: main_documents._file_command(runtime, explicit_read[1]))
+                                runtime._session().last_doc=None
+                                runtime._session().speech_override=None
+                                out = _turn_with_listening_foreground(voice_session, lambda: main_documents.execute_file_selection(runtime, explicit_read[1]))
                                 if out is None:
                                     out = 'Dosya işlemi doğrulanamadı; işlem başlatılmadı.'
                                 brain_feedback, brain_job_id = None, None

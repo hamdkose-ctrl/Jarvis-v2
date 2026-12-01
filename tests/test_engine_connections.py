@@ -51,11 +51,16 @@ class EngineConnectionTests(unittest.TestCase):
         context.requests_state=SimpleNamespace(register=Mock(return_value=True))
         bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:context.pc_profile())
         rid='a'*32
-        with patch('modules.nxapi.action_command',return_value='"C:/Docs/report.txt" özetle'):
-            bridge.file_do('report.txt','ozet',rid)
-        event=context.events.get_nowait()
-        self.assertEqual(event[0:3],('command','"C:/Docs/report.txt" özetle','dosyalar'))
-        self.assertEqual(event[4],rid)
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder:
+            file=Path(folder)/'report.txt';file.write_text('test',encoding='utf8')
+            with patch('modules.nxapi.allowed',return_value=file):
+                bridge.file_do(str(file),'ozet',rid)
+            event=context.events.get_nowait()
+            self.assertEqual(event[0:3],('command',f'"{file}" dosyasını özetle','dosyalar'))
+            self.assertEqual(event[4],rid)
+            self.assertEqual(event[5],{'operation':'ozet','paths':[str(file)]})
 
     def test_file_action_rejection_is_not_reported_as_success(self):
         context=self.context()

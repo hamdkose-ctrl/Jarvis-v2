@@ -302,6 +302,20 @@ class FileCommandTests(unittest.TestCase):
                 self.assertTrue(main_documents.explicit_ui_file_command(
                     f'"C:/Docs/report.pdf" {action}', runtime._FILE_CMD))
 
+    def test_typed_file_selection_keeps_paths_without_lexical_reparse(self):
+        from modules import main_documents, nxapi, requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.pdf';b=Path(folder)/'b.docx'
+            a.write_bytes(b'a');b.write_bytes(b'b')
+            runtime=self.runtime()
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)), patch.object(requests_state,'check'), patch.object(workbench,'handle',return_value='Hazır') as handle, patch.object(main_documents,'explicit_ui_file_command',side_effect=AssertionError('lexical routing used')):
+                selected=main_documents.file_selection('compare',[str(a),str(b)])
+                self.assertEqual(main_documents.execute_file_selection(runtime,selected),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a),str(b)],'dosyalarını karşılaştır')
+                b.unlink()
+                with self.assertRaises(ValueError):main_documents.execute_file_selection(runtime,selected)
+                self.assertEqual(handle.call_count,1)
+
     def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
         from modules import nxapi, main_documents
         with tempfile.TemporaryDirectory() as folder:

@@ -34,21 +34,58 @@ def explicit_ui_file_command(command: str, file_pattern) -> bool:
     action = match.group(2).strip()
     return bool(action and len(action) <= 100 and _EXPLICIT_UI_FILE_ACTION.fullmatch(action))
 
+def file_selection(operation, raw_paths):
+    """Validate a deliberately chosen UI operation and its exact file targets."""
+    from modules import nxapi
+    if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare'}:
+        raise ValueError('Bilinmeyen dosya işlemi.')
+    if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\\x00' not in p for p in raw_paths):
+        raise ValueError('Geçersiz dosya seçimi.')
+    if not (2<=len(raw_paths)<=10 if operation=='compare' else len(raw_paths)==1):
+        raise ValueError('İşleme uygun sayıda dosya seç.')
+    paths=[nxapi.allowed(p) for p in raw_paths]
+    if any(p is None or not p.is_file() for p in paths) or len(set(paths))!=len(paths):
+        raise ValueError('Seçili dosyalar erişilebilir değil veya yinelenmiş.')
+    return {'operation':operation,'paths':[str(p) for p in paths]}
+
+
+def file_selection_label(selection):
+    from modules import nxapi
+    operation=selection['operation']
+    action='dosyalarını karşılaştır' if operation=='compare' else nxapi.ACTIONS[operation]
+    return ' '.join('"'+p+'"' for p in selection['paths'])+' '+action
+
+
+def execute_file_selection(runtime, selection):
+    """Revalidate exact targets at execution; never parse a display label."""
+    from modules import nxapi, requests_state
+    if not isinstance(selection,dict) or set(selection)!={'operation','paths'}:
+        raise ValueError('Dosya işlemi doğrulanamadı.')
+    checked=file_selection(selection['operation'],selection['paths'])
+    action='dosyalarını karşılaştır' if checked['operation']=='compare' else nxapi.ACTIONS[checked['operation']]
+    requests_state.check()
+    return _execute_file_paths(runtime,checked['paths'],action)
+
+
 def _file_command(runtime, command: str) -> str | None:
     """Yeni arayüzün dosya düğmeleri: tırnak içindeki tam yol + işlem. Yol yoksa/izinsizse açık hata döner."""
-    from modules import nxapi, workbench
     if not explicit_ui_file_command(command, runtime._FILE_CMD):
         # Non-UI language and questions must pass through model → Core.
         return None
     m = runtime._FILE_CMD.fullmatch(command.strip())
     raw_paths = runtime.re.findall(r'"([^"]{4,400})"', m.group(1))
+    return _execute_file_paths(runtime,raw_paths,m.group(2).strip())
+
+
+def _execute_file_paths(runtime, raw_paths, action):
+    from modules import nxapi, workbench
     paths = [nxapi.allowed(r) for r in raw_paths]
     if len(paths) == 1 and paths[0] is not None and paths[0].is_dir() and not paths[0].is_file():   # '"…\\Proje" klasörünü incele'
         from modules import folder_analysis
         return folder_analysis.analyze(runtime.profile, paths[0])
     if any(p is None or not p.is_file() for p in paths):
         return 'Bu dosyaya erişemiyorum: yalnızca İndirilenler, Masaüstü, Belgeler, Resimler ve Jarvis Dosyaları klasörlerindeki dosyalarla çalışırım.'
-    act = runtime._tr_lower(m.group(2))
+    act = runtime._tr_lower(action)
     if runtime.re.fullmatch(r'(?:yerel\s+)?ocr(?:\s+ile)?\s+(?:oku|metni\s+çıkar)[.! ]*', act.strip()):
         if len(paths) != 1 or paths[0].suffix.lower() != '.pdf':
             return 'Yerel OCR için tek bir PDF dosyası seç.'
@@ -68,11 +105,11 @@ def _file_command(runtime, command: str) -> str | None:
         return 'Karşılaştırma için en az iki metin içeren belge seç. Görsel karşılaştırma bu işlemde desteklenmiyor.'
     if not images and 'dönüştür' not in act and 'donustur' not in act and workbench.wants(act, as_files):
         try:   # belge masası: önemli yerler tablosu, karşılaştırma, birleştirme, gruplama
-            return workbench.handle(runtime.profile.slug, as_files, m.group(2).strip())
+            return workbench.handle(runtime.profile.slug, as_files, action)
         except ValueError as e:
             return str(e)
     if len(paths) > 1:   # tablo işi değilse her dosya kendi başına işlenir
-        return '\n\n'.join(f'**{p.name}**\n' + (_file_command(runtime, f'"{p}" {m.group(2).strip()}') or '') for p in paths)
+        return '\n\n'.join(f'**{p.name}**\n' + (_execute_file_paths(runtime,[str(p)],action) or '') for p in paths)
     p = paths[0]
     path = str(p)
     is_img = path.lower().endswith(runtime._IMG_EXT)
@@ -125,7 +162,7 @@ def _file_command(runtime, command: str) -> str | None:
         runtime._session().last_doc = (result, path, 'analiz')
         runtime.kb.remember(runtime.profile, path)
         return result + '\n\nDosya olarak almak istersen çıktı al de.'
-    question = m.group(2).strip()
+    question = action
     if is_img:
         result = runtime.ask_image(path, question + '\nTürkçe yanıtla.', runtime.profile.system_prompt(channel='ekran'), max_tokens=3000).strip()
     else:
