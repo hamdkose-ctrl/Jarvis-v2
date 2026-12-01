@@ -23,6 +23,20 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T100: OCR yokken "yazı yok" demiyor, yeteneksizliği söylüyor
+
+- **Bulgu (DOĞRULANDI):** `screen_read_text` OCR bileşeni (`winsdk`) hiç kurulu olmasa da
+  "Ekrandaki yazıyı okuyamadım." diyordu; `pc_vision.available()` bu yolda kullanılmıyordu.
+  Ayrıca `available()`/`read_screen()` `ModuleNotFoundError`'ı arıza sayıp ERROR yazıyordu
+  (canlı logda 29 Kasım, 4 satır). `winsdk` hiçbir gereksinim dosyasında beyan edilmemişti.
+- **Düzeltme:** `ImportError` sessiz yetenek eksikliği sayılır (gerçek OCR hatası yine
+  kaydedilir); OCR yoksa yanıt bunu açıkça söyler; `winsdk` bundle'da yalnız
+  `python_version < 3.13` + win32 marker'ıyla beyan edilir.
+- **Test:** `test_ocr_yok` 5/5 (önce `FAILED (failures=3, errors=1)`, sonra `OK`);
+  `test_pc_hands` 52/52, `test_whatsapp_ui` 27/27, `test_brain_03_typed_domain_wiring` 52/52,
+  mimari muhafız ve sürüklenme denetimi OK.
+- **Açık:** 3.12 ortamda gerçek pip kurulumu ve canlı OCR turu yapılmadı; bundle satırı
+  3.13+ güncellemede ortam yenilemesini bir kez tetikleyebilir.
 ### 2026-12-01 — T99: onaylanan güncelleme çökerse kurtarma sürüyor
 
 - **Bulgu (DOĞRULANDI, kod okuması):** T97 sonrası `supervise()` aday yolunda onaydan
