@@ -1,8 +1,8 @@
 import json,unittest,tempfile
 from pathlib import Path
 from unittest.mock import patch
-from desktop.live3d.backend.acceptance import outcome,CHECKS,process_samples
-from desktop.live3d.backend.deploy_ui import deploy,payload,digest
+from acceptance import outcome,CHECKS,process_samples
+from deploy_ui import deploy,payload,digest
 
 class AcceptanceTests(unittest.TestCase):
     def test_gates(self):
@@ -36,11 +36,11 @@ class AcceptanceTests(unittest.TestCase):
             def cpu_times(self):self.t+=.01;return (self.t,0)
             def memory_info(self):return SimpleNamespace(rss=1048576)
         child=Proc(2,['electron.exe','/install','--jarvis-parent','--type=renderer']);root=Proc(1,['electron.exe','/install','--jarvis-parent'],children=[child]);other=Proc(3,['electron.exe','/other','--jarvis-parent']);preview=Proc(4,['electron.exe','/install']);ps=SimpleNamespace(process_iter=lambda _: [root,child,other,preview],Error=Exception,cpu_count=lambda:4)
-        with patch('desktop.live3d.backend.acceptance.time.sleep'):
+        with patch('acceptance.time.sleep'):
             result=process_samples('/install',ps,count=2)
         self.assertTrue(result['stable_single_root']);self.assertEqual(result['median_rss_mib_sum'],2);self.assertTrue(all(r['processes_observed']==2 for r in result['samples']))
         ps.process_iter=lambda _: [root,Proc(5,['electron.exe','/install','--jarvis-parent'])]
-        with patch('desktop.live3d.backend.acceptance.time.sleep'):
+        with patch('acceptance.time.sleep'):
             self.assertFalse(process_samples('/install',ps,count=2)['stable_single_root'])
     def test_escape_rejected(self):
         with tempfile.TemporaryDirectory() as d:
