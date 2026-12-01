@@ -4,6 +4,8 @@
 **Denetlenen baseline:** `origin/main = 69383779794c27a02dc1823e274de1aeeeb1caf1` (`docs: add Jarvis program ledger and handoff rules (#308)`).  
 **Karar sınırı:** Bu belge Stage 0–4'ü "kabul edildi/tamamlandı" ilan etmez. Yalnız `JARVIS_PROGRAM_LEDGER_V1.md` §5'teki beş kabul şartının mevcut kanıt durumunu kaydeder.
 
+> **1 Aralık 2026 güncellemesi:** Bu v1, 25 Ekim 2026 baseline'ındaki tarihsel denetimi kaydeder. Güncel `main` için nihai kapanış durumu ve kanıtları [JARVIS_STAGE_0_4_CLOSURE.md](JARVIS_STAGE_0_4_CLOSURE.md) içindeki "Kapanış kaydı" bölümündedir; bu belge tarihsel kanıt olarak korunur.
+
 İzin verilen durumlar yalnız şunlardır:
 
 - **KANITLANMIŞ** — kaynak veya gerçek komut/CI/PC çıktısıyla gösterildi.
