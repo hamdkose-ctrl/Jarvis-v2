@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 import time
 import uuid
@@ -326,7 +327,12 @@ def start_keeper(interval: float = 4.0) -> None:
 
 def prewarm() -> bool:
     """Konuşma hattı dışından çağrılır: sonraki cevabın bağlantısı hazır olsun."""
-    return _WARM.warm()
+    ok = _WARM.warm()
+    # Sıcak yol isteğe bağlıdır; sonucu ERROR değil tek INFO satırı olarak görünür kıl
+    # (T107 sonrası süre aşımı sessizleşti, "gerçekten kuruldu mu" ölçülemiyordu).
+    logging.getLogger('jarvis').info(
+        'ses: sicak Edge baglantisi %s', 'hazir' if ok else 'kurulamadi (geri donus yolu kullanilacak)')
+    return ok
 
 
 def synthesize(text: str, voice: str, rate: str, pitch: str) -> bytes | None:
