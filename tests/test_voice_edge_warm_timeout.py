@@ -27,7 +27,9 @@ class WarmTimeoutTest(unittest.TestCase):
         with patcher, mock.patch.object(warm, "_record_failure") as record:
             self.assertIsNone(instance._run(mock.sentinel.coro, 0.01))
         record.assert_not_called()
-        future.cancel.assert_called_once()
+        # İptal edilirse yarıda kesilen aiohttp oturumu açık kalıyor
+        # ("Unclosed client session", canlı 14:45); gelecek çalışmaya bırakılır.
+        future.cancel.assert_not_called()
 
     def test_diger_hata_ariza_olarak_kaydedilir(self):
         instance, _, patcher = self._warm(RuntimeError("soket kapandı"))

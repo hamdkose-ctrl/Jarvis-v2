@@ -110,16 +110,14 @@ class _Warm:
         loop = self._ensure_loop()
         if loop is None:
             return None
-        future = None
         try:
-            future = asyncio.run_coroutine_threadsafe(coro, loop)
-            return future.result(timeout)
+            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout)
         except TimeoutError:
             # Sıcak bağlantı isteğe bağlı: yavaş açılış/ağda süre aşımı arıza değil,
             # çağıran bugünkü edge_tts yoluna düşer (canlı 1 Aralık: her açılışta
             # "voice_edge_warm.py:run; TimeoutError" ERROR satırı yazıyordu).
-            if future is not None:
-                future.cancel()
+            # Gelecek iptal EDİLMEZ: yarıda kesilen bağlantı aiohttp oturumunu açık
+            # bırakıyor ve "Unclosed client session" ERROR'u üretiyordu (canlı 14:45).
             return None
         except Exception:
             # İş parçacığı/bağlantı hatası: çağıran bugünkü yola düşer.
