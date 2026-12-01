@@ -18,6 +18,13 @@ import time
 from pathlib import Path
 
 from config import DATA_DIR
+
+try:                      # pywin32: öne alma reddini tanımak için (yoksa sınıflandırma yok)
+    import pywintypes as _pywintypes
+    _PENCERE_REDDI: tuple[type[BaseException], ...] = (_pywintypes.error,)
+except ImportError:       # pywin32 yoksa her hata kaydedilir (yanlış sessizleştirme yok)
+    _PENCERE_REDDI = ()
+
 from modules.diagnostics import record_failure as _record_failure
 
 TITLE = "WhatsApp"
@@ -54,6 +61,18 @@ def _foreground() -> int:
     return int(win32gui.GetForegroundWindow() or 0)
 
 
+def _beklenen_ret(hata: BaseException) -> bool:
+    """Öne alma Windows tarafından **engellendiğinde** pywin32 hata atar.
+
+    Canlı (1 Aralık 2026): arka plandaki süreçte `SetForegroundWindow`
+    `(0, 'SetForegroundWindow', 'No error message is available')` atıyor. Bu,
+    işletim sisteminin bilinçli engellemesidir; ajan diğer iki yolu denemeye devam
+    eder. Beklenen bu ret tanı kaydı üretmez; gerçek arızalar üretmeye devam eder.
+    """
+    args = getattr(hata, "args", ())
+    return len(args) >= 2 and args[0] == 0 and args[1] == "SetForegroundWindow"
+
+
 def _raise_window(handle: int) -> bool:
     """Pencereyi öne almayı dener; **gerçekten** öne geldiyse True.
 
@@ -70,6 +89,9 @@ def _raise_window(handle: int) -> bool:
     for attempt in range(2):
         try:
             win32gui.SetForegroundWindow(handle)
+        except _PENCERE_REDDI as hata:
+            if not _beklenen_ret(hata):
+                _record_failure("modules/whatsapp_ui.py:_raise_window:setfg")
         except Exception:
             _record_failure("modules/whatsapp_ui.py:_raise_window:setfg")
         if _foreground() == handle:
@@ -87,6 +109,9 @@ def _raise_window(handle: int) -> bool:
                     win32gui.SetForegroundWindow(handle)
                 finally:
                     win32process.AttachThreadInput(current, front_thread, False)
+        except _PENCERE_REDDI as hata:
+            if not _beklenen_ret(hata):
+                _record_failure("modules/whatsapp_ui.py:_raise_window:attach")
         except Exception:
             _record_failure("modules/whatsapp_ui.py:_raise_window:attach")
         if _foreground() == handle:
