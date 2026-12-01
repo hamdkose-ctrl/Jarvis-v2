@@ -23,6 +23,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T111: Hata satırı tur kimliğini taşıyor (Faz 5 korelasyon)
+
+- **Sorun:** `İşlem başarısız: ...` satırında tur kimliği yoktu; ERROR’u tura bağlamak zaman
+  damgası tahminine kalıyordu
+- **Düzeltme:** `diagnostics.set_request_id`/`request_id` (ContextVar, 64 karakter, yalnız
+  `[A-Za-z0-9_-]`); `turn_metrics.start` yazar, `finish` temizler; `record_failure` `rid=` ekler
+- **Kanıt:** 3/3 OK; kırmızı-before `AttributeError: ... no attribute 'set_request_id'`;
+  komşular 9/9 + 8/8
+- **Açık:** bağlam iş parçacıkları arasında taşınmaz; parent/child izleme henüz yok
 ### 2026-12-01 — T110: Kota özeti önbellekten okunan token’ı gösteriyor (Faz 5)
 
 - **Sorun:** `cached_tokens` toplanıyor ve `usage` nesnesine yazılıyordu; `summary()` hiç
