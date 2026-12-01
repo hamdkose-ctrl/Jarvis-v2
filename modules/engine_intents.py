@@ -205,6 +205,9 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
         case "screen_read_text":
             # Ekrandaki yazıyı okumak da yalnız okumadır.
             from modules import pc_vision
+            if not pc_vision.available():
+                # "Yazı yok" demek yanlış olurdu: bu kurulumda OCR bileşeni yok.
+                return "Ekran okuma (OCR) bu kurulumda yok; ekrandaki yazıyı okuyamıyorum."
             words = pc_vision.read_screen()
             if not words:
                 return "Ekrandaki yazıyı okuyamadım."
