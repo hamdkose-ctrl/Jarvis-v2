@@ -56,6 +56,8 @@ def mail_read_typed(runtime, source: str) -> str:
         return outlook.unread_mail()
     if source == "work_important":
         return outlook.unread_mail(prefix=outlook.IMPORTANT_NOTE)
+    if source == "count":
+        return google_api.unread_count_text()
     if source == "inbox":
         return google_api.unread_mail()
     if source == "combined":

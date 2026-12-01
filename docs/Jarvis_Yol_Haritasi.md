@@ -23,6 +23,19 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T102: Mail cevabı soruya göre ve düzenli (sayı tek satır, liste ≤3 satır)
+
+- **Bulgu (DOĞRULANDI, canlı 11:02):** "okunmamış mailim var mı?" cevabı 57 sayısı + 5 ham
+  başlık döküyordu (500+ karakter); dördü aynı GitHub bildirimi, içinde URL ve commit kodu.
+  Kullanıcı yalnız sayıyı istemişti.
+- **Düzeltme:** `unread_count_text()` yalnız sayı; `unread_mail(limit=3)` sayı + en çok 3
+  satır, aynı gönderen gruplu, konu 60 karaktere kısaltılmış (URL/`[depo]`/commit kodu atılır,
+  `modules/mail_brief.py`). Outlook aynı kurala uyar. `mail.read` aracına `count` kaynağı
+  eklendi; sayı sorusu liste üretmez.
+- **Test:** `test_mail_ozet_sade` 8/8 (önce `FAILED (errors=1)`), komşular mail/takvim 18/18,
+  Outlook 26/26, brain anlama 40/40 + 18/18, e2e 60/60; muhafız ve sürüklenme OK.
+- **Açık:** gerçek Gmail hesabıyla canlı tur yapılmadı; bildirimler filtrelenmiyor, yalnız
+  gruplanıyor.
 ### 2026-12-01 — T101: Beklenen pencere öne alma reddi ERROR yazmıyor
 
 - **Bulgu (DOĞRULANDI, canlı 10:06:13):** Windows arka plandaki süreci engelleyince

@@ -4,6 +4,7 @@ Outlook kapalıysa arka planda açılır. Yalnızca okur; göndermez, silmez, ok
 Microsoft hesabı ya da uygulama kaydı gerekmez: Windows'un COM arayüzü kullanılır (comtypes zaten kurulu).
 """
 from modules.diagnostics import record_failure as _record_failure
+from modules import mail_brief
 import re
 import sys
 import threading
@@ -80,7 +81,7 @@ def _inbox(*, create: bool = True):
     return app.GetNamespace("MAPI").GetDefaultFolder(6)      # 6 = Gelen Kutusu
 
 
-def unread_mail(limit: int = 5, prefix: str = "") -> str:
+def unread_mail(limit: int = 3, prefix: str = "") -> str:
     if not sys.platform.startswith("win") or not installed():
         return "Bu bilgisayarda Outlook kurulu değil."
     was_running = running()
@@ -107,8 +108,8 @@ def unread_mail(limit: int = 5, prefix: str = "") -> str:
         if not total:
             return prefix + "Okunmamış iş mailin yok."
         items.Sort("[ReceivedTime]", True)
-        lines = []
-        for i in range(1, min(total, limit) + 1):
+        kayitlar = []
+        for i in range(1, min(total, max(limit, 3) * 2) + 1):
             it = items.Item(i)
             try:
                 sender = str(it.SenderName or "").strip() or "Bilinmeyen"
@@ -117,9 +118,9 @@ def unread_mail(limit: int = 5, prefix: str = "") -> str:
                 _record_failure('modules/outlook.py:unread_mail')
                 continue          # toplantı daveti gibi farklı türler
             subject = re.sub(r"^(?:(?:re|fw|fwd|ynt|ilt)\s*:\s*)+", "", subject, flags=re.I)
-            lines.append(f"{sender}: {subject}")
-        more = f" (en yeni {len(lines)} tanesi)" if total > len(lines) else ""
-        return prefix + f"{total} okunmamış iş mailin var{more}: " + "; ".join(lines) + "."
+            kayitlar.append((sender, subject))
+        return (prefix + f"{total} okunmamış iş mailin var:\n"
+                + "\n".join(mail_brief.satirlar(kayitlar, limit)))
     except Exception as exc:
         _record_failure('modules/outlook.py:unread_mail')
         return prefix + f"Outlook'a bakamadım: {type(exc).__name__}: {exc}"
