@@ -23,6 +23,16 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T113: Planlayıcı alt işi ana tura bağlı ölçülüyor (Faz 5 parent/child)
+
+- **Sorun:** arka plan planlayıcısı model çağırıyor ama tur ölçümüne satır yazmıyordu;
+  “hangi plan hangi turdan doğdu” ölçülemiyordu
+- **Düzeltme:** `turn_metrics.start(..., parent=)` + satırda `par` alanı;
+  `canonical_planning_queue.execute` planlayıcıyı ana `request_id`’ye bağlayıp `ok/hata` yazar;
+  `summary` yalnız veri varsa `Alt iş:` satırı ekler
+- **Kanıt:** 3/3 OK; kırmızı-before 3 `AssertionError`; komşular 14/14 + 26/26 + 11/11 + 6/6 + 9/9 + 5/5
+- **Açık:** yalnız ilk planlama; plan revizyonu ve görev yürütücüleri henüz satır yazmıyor;
+  iptal ile hata ayrımı yok
 ### 2026-12-01 — T112: Tur başına eylem sayısı ölçülüyor (Faz 5)
 
 - **Sorun:** tur kaydı süre/sonuç yazıyor, tur içinde kaç eylem çalıştığını yazmıyordu
