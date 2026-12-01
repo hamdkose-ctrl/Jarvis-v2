@@ -39,6 +39,14 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T116: Tur trajectory kaydı (Faz 5)
+
+- **Sorun:** tur başına eylem sayısı vardı, sırası yoktu; “hangi eylem önce” ölçülemiyordu
+- **Düzeltme:** `note_action` adları `_TRAJ` içinde sırayla tutar (20 adım, 32 karakter, maskeli);
+  `finish` satıra `traj` yazar; bitmemiş turlar 500 kimlikle sınırlı
+- **Kanıt:** yeni `test_turn_trajectory.py` 5/5 OK; kırmızı-before `KeyError: 'traj'` ×3;
+  komşular 9/9 + 5/5 + 2/2 + 3/3 + 2/2 + 8/8 + 10/10
+- **Açık:** yalnız niyet adı ve çağrı sırası; argüman/sonuç yok, 20 adımdan sonrası yok
 ### 2026-12-02 — T115: PII smoke testi + etiket maskeleme (Faz 5)
 
 - **Sorun:** ölçüm yazıcıları “metin yazmıyor” diyor ama kanıt yoktu; test yazılınca
