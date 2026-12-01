@@ -24,6 +24,9 @@ from modules.diagnostics import record_failure as _record_failure
 
 _LOCK = threading.Lock()
 _STARTS: dict[str, tuple[float, str, str]] = {}
+# Tur içinde çalışan eylem (niyet) sayısı: "kaç araç çalıştı" ölçümü. rid -> adet.
+_ACTS: dict[str, int] = {}
+_ACTS_MAX = 999
 _TR = timezone(timedelta(hours=3))
 _MAX_BYTES = 2_000_000
 _KEEP_DAYS = 14
@@ -60,12 +63,25 @@ def start(rid, owner: str = '', source: str = '') -> None:
         _record_failure('modules/turn_metrics.py:start')   # ölçüm hatası turu etkilemez
 
 
+def note_action(rid, name: str = '') -> None:
+    """Tur içinde bir eylemin (niyetin) çalıştığını sayar. Kimlik yoksa hiçbir şey yazılmaz."""
+    try:
+        key = _key(rid)
+        if not key:
+            return
+        with _LOCK:
+            _ACTS[key] = min(_ACTS.get(key, 0) + 1, _ACTS_MAX)
+    except Exception:
+        _record_failure('modules/turn_metrics.py:note_action')   # ölçüm hatası turu etkilemez
+
+
 def finish(rid, outcome: str = 'ok', note: str = '') -> None:
     """Turu kapatır: başlangıç yoksa (süreç yeniden başladı) kayıt yazılmaz."""
     try:
         key = _key(rid)
         with _LOCK:
             began = _STARTS.pop(key, None)
+            actions = _ACTS.pop(key, 0)
         if began is None:
             return
         from modules import diagnostics
@@ -78,6 +94,8 @@ def finish(rid, outcome: str = 'ok', note: str = '') -> None:
             'ms': max(int((time.monotonic() - started) * 1000), 0),
             'r': str(outcome or 'ok')[:12],
         }
+        if actions:
+            row['n'] = actions          # tur içinde çalışan eylem (niyet) sayısı
         if note:
             row['not'] = str(note)[:60]
         record(row, owner)
@@ -180,6 +198,13 @@ def summary(owner: str = '', day: str | None = None) -> str:
         outcomes[name] = outcomes.get(name, 0) + 1
     label = {'ok': 'cevap', 'iptal': 'iptal', 'hata': 'hata'}
     lines.append('Sonuç: ' + ', '.join(f'{count} {label.get(name, name)}' for name, count in sorted(outcomes.items(), key=lambda x: -x[1])))
+    counted = [(row['n'], row.get('src') or 'bilinmiyor') for row in data if type(row.get('n')) is int and row['n'] > 0]
+    if counted:
+        total_actions = sum(n for n, _ in counted)
+        busiest = max(counted)[1]
+        average = f'{total_actions / len(counted):.1f}'.replace('.', ',')
+        lines.append(f'Eylem: {len(counted)} turda toplam {total_actions} eylem, ortalama '
+                     f'{average} eylem/tur (en çok {max(n for n, _ in counted)}; en yoğun kaynak {busiest}).')
     failures = [row for row in data if row.get('r') == 'hata' and row.get('not')]
     if failures:
         lines.append('Hata nedenleri: ' + ', '.join(sorted({row['not'] for row in failures})))

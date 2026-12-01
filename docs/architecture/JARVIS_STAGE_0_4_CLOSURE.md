@@ -1,7 +1,7 @@
 # Jarvis Aşama 0–4 kapanışı ve sonraki sıra
 
-**Durum:** Kapanış kriteri ve planlama kaydı
-**Tarih:** 24 Ekim 2026
+**Durum:** Kapandı — 1 Aralık 2026 (`main@7f11bf42`)
+**Tarih:** 24 Ekim 2026 (kapanış kaydı: 1 Aralık 2026)
 
 Bu belge Aşama 0–4 mimarisinin "tamamlandı" kabulünü ölçülebilir kılar ve sonraki işleri kapsamlarına göre sıralar. Yeni runtime, permission otoritesi veya execution engine tanımlamaz.
 
@@ -39,3 +39,17 @@ Bu tablo eski kapalı PR'ları arşivlemek için değildir. Yalnız ileride yeni
 ## Operasyonel sınır
 
 Private Free repoda GitHub ruleset sunucu tarafında enforce edilmez. Mevcut koruma: PR prosedürü, `testler-windows`, PC watcher, Main bekçisi ve repo-yerel Git hook'larıdır. `--no-verify`, başka makine veya doğrudan API push bu yerel hook'ları aşabilir; ücretli plan/organizasyon değişikliği ayrı maliyet kararıdır.
+
+## Kapanış kaydı — 1 Aralık 2026
+
+**Baseline:** `main@7f11bf429d15b857d7920e9716f248a9ed8b92d4` (`T110: kota ozeti onbellekten okunan token'i gostersin (#987)`).
+**Kaynak ağacı:** `00fa80704f05ceb1e5d6c9b29cf25087abea9e52`.
+
+| # | Kriter | Kanıt | Sonuç |
+|---|---|---|---|
+| 1 | Guard BLOCKER=0 | `modules.architecture_guard` → `OK — mimari ihlal veya açık uyarı bulunmadı.`; 36/36 guard testi geçti. | PASS |
+| 2 | Tam validation | Windows CI [`46669954202`](https://github.com/hamdkose-ctrl/Jarvis-v2/actions/runs/46669954202), `Tam doğrulama (Python, JavaScript ve smoke)` adımı `success`; çıktı `Tüm test grupları başarılı.` | PASS |
+| 3 | Windows CI + gerçek PC | Exact `7f11bf42` Windows CI koşusu başarılı. Aynı kaynak ağacı `00fa8070` için PC watcher raporu `%LOCALAPPDATA%\Jarvis\pc-acceptance\reports\5be220d91a714d7fae8bac1209b8477a289e82b8.json` `status=passed`, `validation.exit_code=0` ve `Tüm test grupları başarılı.`; 116 odaklı test de geçti. Ayrı canlı desktop/news kapsamı çalıştırılmadı. | PASS |
+| 4 | Durable E2E | `intent → effect → worker → crash/restart → reconcile → WorkerResult fence → Reducer/CAS evidence` hattı 68 testte; manifest/gate/fence 12 testte geçti. Doğrulanmış receipt sonrası ikinci dış etki yok. | PASS |
+
+**Kapanış kararı:** Dört kriter 1 Aralık 2026 baseline'ında karşılandı; Aşama 0–4 mimari omurgası kapandı. Bu kayıt tüm ürün alanlarının, canlı hesap/cihaz senaryolarının veya gelecek subscription tasarımının tamamlandığı iddiası değildir.
