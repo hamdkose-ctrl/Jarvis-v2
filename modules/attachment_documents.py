@@ -58,12 +58,19 @@ def extract(raw,suffix):
                     if textpage is not None:textpage.close()
                     page.close()
     elif suffix in ('.docx','.xlsx','.pptx'):
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        try:
+            archive=zipfile.ZipFile(io.BytesIO(raw))
+        except zipfile.BadZipFile:
+            raise Rejected('corrupt') from None
+        with archive:
             rows=archive.infolist()
             if len(rows)>512 or sum(r.file_size for r in rows)>16*1024*1024 or len({r.filename for r in rows})!=len(rows):raise Rejected('limit')
             if any(r.flag_bits&1 or r.file_size>4*1024*1024 or r.file_size>max(1,r.compress_size)*1000 or 'vbaproject' in r.filename.lower() for r in rows):raise Rejected('rejected')
             def xml(name):
-                text=archive.read(name).decode('utf-8-sig')
+                try:
+                    text=archive.read(name).decode('utf-8-sig')
+                except zipfile.BadZipFile:
+                    raise Rejected('corrupt') from None
                 if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():raise Rejected('rejected')
                 return ET.fromstring(text)
             if suffix=='.docx':
@@ -79,7 +86,7 @@ def extract(raw,suffix):
                 if 'xl/sharedStrings.xml' in archive.namelist():
                     shared=[''.join(n.text or '' for n in item.iter() if n.tag.endswith('}t')) for item in xml('xl/sharedStrings.xml')]
                 names=[r.filename for r in rows if re.fullmatch(r'xl/worksheets/sheet[0-9]+\.xml',r.filename)]
-                for name in sorted(names):
+                for name in sorted(names,key=lambda n:int(re.search(r'([0-9]+)\.xml$',n)[1])):
                     for cell in xml(name).iter():
                         if not cell.tag.endswith('}c'):continue
                         value=next((n.text for n in cell if n.tag.endswith('}v')),'') or ''
