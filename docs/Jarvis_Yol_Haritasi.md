@@ -23,6 +23,14 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T110: Kota özeti önbellekten okunan token’ı gösteriyor (Faz 5)
+
+- **Sorun:** `cached_tokens` toplanıyor ve `usage` nesnesine yazılıyordu; `summary()` hiç
+  göstermiyordu. Veri vardı, ölçüm yoktu.
+- **Düzeltme:** yalnız `cached_tokens > 0` bildiren çağrılar varsa tek satır; payda giriş token’ı
+  bildiren tüm çağrılar (ilk deneme %50 yanlıştı, %40 doğru).
+- **Kanıt:** 3/3 OK; kırmızı-before `AssertionError: 'Önbellek' not found`; komşular 7/7 + 9/9.
+- **Açık:** satır, sağlayıcı bildirdiğinde görünür; canlı kurulumda gerçek çağrı bekleniyor.
 ### 2026-12-01 — T109: Sıcak bağlantı durumu yalnız değişince yazılıyor (bekçi de ölçülüyor)
 
 - **Gap:** T108 yalnız `prewarm` yolunu ölçüyordu; açılıştaki sıcak bağlantı denemesi bekçiden

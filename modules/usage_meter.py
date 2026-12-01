@@ -455,6 +455,21 @@ def summary(owner: str | None = None, day: str | None = None) -> str:
             tokens = ', ' + f'{used:,}'.replace(',', '.') + ' token' + ('' if len(counted) == len(mine) else
                                                                 f' ({len(counted)} çağrıda bildirildi)')
         lines.append(f'- {_LABEL.get(name, name)}: {count} çağrı{tokens}' + (f' ({extra})' if extra else ''))
+    # Önbellek: sağlayıcı cached_tokens bildirdiyse giriş token'ının ne kadarı
+    # önbellekten geldi. Bildirim yoksa satır yazılmaz (tahmin üretilmez).
+    cache_rows = [r['usage'] for r in data
+                  if isinstance(r.get('usage'), dict)
+                  and type(r['usage'].get('cached_tokens')) is int and r['usage']['cached_tokens'] > 0]
+    if cache_rows:
+        cached = sum(r['cached_tokens'] for r in cache_rows)
+        # Payda, önbellek bildiren çağrılar değil **giriş token'ı bildiren tüm çağrılar**:
+        # yalnız önbellekli çağrılara bölmek oranı şişirirdi.
+        inputs = sum(u['input_tokens'] for u in (r.get('usage') for r in data)
+                     if isinstance(u, dict) and type(u.get('input_tokens')) is int)
+        share = f' (bildirilen girişin %{round(cached * 100 / inputs)})' if inputs else ''
+        lines.append('')
+        lines.append(('Önbellek: ' + f'{len(cache_rows)} çağrıda {cached:,} giriş token sağlayıcı '
+                      f'önbelleğinden okundu{share}.').replace(',', '.'))
     lines.append('')
     lines.append('En çok çağıran yerler:')
     for source, count in Counter(r['s'] for r in data).most_common(8):
