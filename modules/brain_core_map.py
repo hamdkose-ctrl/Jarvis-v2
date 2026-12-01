@@ -15,7 +15,7 @@ from typing import Any, Callable, Mapping
 from modules.diagnostics import record_failure as _record_failure
 from modules import translation_targets
 from modules import text_fold
-from modules.brain_understanding import (
+from modules.brain_capabilities import (
     APP_CLOSE_CAPABILITY,
     APP_OPEN_CAPABILITY,
     APP_TARGET_MISSING,
