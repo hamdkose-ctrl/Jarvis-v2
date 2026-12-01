@@ -24,6 +24,11 @@ def frame(runtime, visible=None, reply=None):
         state = "idle"
     level = mascot_audio_meter.aperture() if state == "speaking" and runtime.engine.flags.get("speak", True) else 0.0
     data = {"v": 1, "kind": "state", "state": state, "mouthLevel": round(level, 3)}
+    pc_profile = getattr(runtime.engine, 'pc_profile', None)
+    if callable(pc_profile):
+        owner = getattr(pc_profile(), 'slug', None)
+        if isinstance(owner,str) and owner:
+            data['owner'] = owner
     # MASCOT_V53_CAPTION: use audible text from the single VoiceLane, never history.
     if state == "speaking" and runtime.engine.flags.get("speak", True):
         try:

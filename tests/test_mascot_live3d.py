@@ -5,6 +5,13 @@ from modules import mascot_live3d
 
 
 class Live3DStateTests(unittest.TestCase):
+    def test_workspace_state_reports_current_pc_owner(self):
+        from types import SimpleNamespace
+        rt=SimpleNamespace(hub=SimpleNamespace(state='idle'),engine=SimpleNamespace(flags={},pc_profile=lambda:SimpleNamespace(slug='alice')))
+        self.assertEqual(json.loads(mascot_live3d.frame(rt))['owner'],'alice')
+        rt.engine.pc_profile=lambda:SimpleNamespace(slug='bob')
+        self.assertEqual(json.loads(mascot_live3d.frame(rt))['owner'],'bob')
+
     def test_state_only_and_sleep(self):
         rt = SimpleNamespace(hub=SimpleNamespace(state="speaking", secret="hidden"),
             engine=SimpleNamespace(flags={"sleep": False, "mic": True}))
