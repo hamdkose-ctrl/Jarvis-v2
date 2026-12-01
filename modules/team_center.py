@@ -382,7 +382,10 @@ def jobs_snapshot(owner):
         for path in paths:
             ident = path.name[:-len(execution_record.SUFFIX)] if kind=='goal' and path.name.endswith(execution_record.SUFFIX) else path.stem
             if kind=='goal' and not re.fullmatch(r'[a-f0-9]{16}', ident):
-                continue  # GoalState and control sidecars are not execution journals.
+                # Known sidecars are not journals; malformed journal names remain visible.
+                if ident != 'latest' and '.' not in ident:
+                    warnings.append('Bir görev kaydı okunamadı; diğer işler gösteriliyor.')
+                continue
             if ident!='latest':entries.setdefault(ident,path)
         for ident,path in list(entries.items())[:25]:
             try:

@@ -11,7 +11,7 @@ import json
 import re
 
 from modules import brain_entry, critique_advisor, decision_advisor, guidance_advisor, proactive_advisor
-from modules.brain_understanding import ADVISORY_ARGUMENT_KEY, ADVISORY_MODES
+from modules.brain_capabilities import ADVISORY_ARGUMENT_KEY, ADVISORY_MODES
 from modules.diagnostics import record_failure as _record_failure
 
 

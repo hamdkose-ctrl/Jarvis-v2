@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import launcher
 
@@ -52,6 +52,25 @@ class LauncherRecoveryTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(calls), 1)
         sleep.assert_not_called()
+
+    def test_updated_candidate_crash_is_logged_and_restarted(self):
+        """Onaylanan yeni sürüm de çökerse çıkışı loglanır ve kurtarma sürer (T99)."""
+        item = {'status': 'awaiting_start', 'id': 'guncelleme-1'}
+        child = Mock()
+        child.poll.return_value = None
+        child.wait.return_value = 1
+        with patch.object(launcher.guard, 'pending', return_value=item), \
+                patch.object(launcher.guard, 'confirm') as onay, \
+                patch.object(launcher, '_markers_ready', return_value=True), \
+                patch.object(launcher.subprocess, 'Popen', return_value=child), \
+                patch.object(launcher.subprocess, 'call', return_value=0) as cagri, \
+                patch.object(launcher.time, 'sleep'):
+            kod = launcher.supervise(self.project, 'python', timeout=5, stable=0)
+        self.assertEqual(kod, 0)
+        self.assertTrue(onay.called)
+        self.assertEqual(cagri.call_count, 1)
+        log = (self.data / 'jarvis.log').read_text(encoding='utf-8')
+        self.assertIn('Güncellenmiş Jarvis çıktı (kod=1)', log)
 
     def test_restart_limit_is_bounded(self):
         code, calls, _ = self._run([1, 1, 1, 1])

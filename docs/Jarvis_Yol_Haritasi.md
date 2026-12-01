@@ -13,7 +13,7 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
-- **Ölçülen:** `tests.test_architecture_guard` 36/36; odaklı Brain testleri geçti. Tam doğrulama
+- **Ölçülen:** `tests.test_architecture_guard` 36/36; PR dalında 360 odaklı Brain testi OK. Tam doğrulama
   (`Jarvis-v2-watcher` venv, `-X utf8 -m modules.validation`) exit 0, "Tüm test grupları başarılı."
   `scripts/brain_acceptance.py compare` exit 0: 465/465 senaryo, `135 accepted + 44 better +
   286 same`, `dead_permits=[]`, fingerprint eşleşti; beklenti 299 → 343.
@@ -23,6 +23,42 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T100: OCR yokken "yazı yok" demiyor, yeteneksizliği söylüyor
+
+- **Bulgu (DOĞRULANDI):** `screen_read_text` OCR bileşeni (`winsdk`) hiç kurulu olmasa da
+  "Ekrandaki yazıyı okuyamadım." diyordu; `pc_vision.available()` bu yolda kullanılmıyordu.
+  Ayrıca `available()`/`read_screen()` `ModuleNotFoundError`'ı arıza sayıp ERROR yazıyordu
+  (canlı logda 29 Kasım, 4 satır). `winsdk` hiçbir gereksinim dosyasında beyan edilmemişti.
+- **Düzeltme:** `ImportError` sessiz yetenek eksikliği sayılır (gerçek OCR hatası yine
+  kaydedilir); OCR yoksa yanıt bunu açıkça söyler; `winsdk` bundle'da yalnız
+  `python_version < 3.13` + win32 marker'ıyla beyan edilir.
+- **Test:** `test_ocr_yok` 5/5 (önce `FAILED (failures=3, errors=1)`, sonra `OK`);
+  `test_pc_hands` 52/52, `test_whatsapp_ui` 27/27, `test_brain_03_typed_domain_wiring` 52/52,
+  mimari muhafız ve sürüklenme denetimi OK.
+- **Açık:** 3.12 ortamda gerçek pip kurulumu ve canlı OCR turu yapılmadı; bundle satırı
+  3.13+ güncellemede ortam yenilemesini bir kez tetikleyebilir.
+### 2026-12-01 — T99: onaylanan güncelleme çökerse kurtarma sürüyor
+
+- **Bulgu (DOĞRULANDI, kod okuması):** T97 sonrası `supervise()` aday yolunda onaydan
+  sonra `return child.wait()` vardı; çıkış kodu loglanmıyor ve yeniden başlatılmıyordu.
+- **Düzeltme:** onay sonrası çıkış `Güncellenmiş Jarvis çıktı (kod=…)` olarak loglanır;
+  kod 0 değilse aynı sınırlı kurtarma döngüsü (`_run_gui --guncellemesiz`) devreye girer.
+- **Test:** `test_launcher_recovery` 4/4 (önce `FAILED 1 != 0`, sonra `OK`);
+  `test_safe_updater` 20/20, `test_safe_release` 31/31, `test_macro_restart_safety` 12/12,
+  mimari muhafız ve sürüklenme denetimi OK.
+- **Açık:** gerçek güncelleme turu uçtan uca çalıştırılmadı; canlı doğrulama yapılmadı.
+### 2026-12-01 — T98: Outlook açık görünüp COM yokken sessiz kalıyor
+
+- **Bulgu (DOĞRULANDI):** `unread_summary` 07:58:55–08:37:42 arası 38 ERROR satırı yazdı
+  (`_zaman_asimli:worker` + `unread_summary`, `WinError -2147221021`); her uyanıklık
+  tikinde iki satır. Kod "Outlook kapalı" ile "açık ama COM örneği yok"u ayırmıyordu.
+- **Düzeltme:** `_inbox(create=False)` `Kapali` fırlatır; işçi ve `unread_summary` bunu
+  beklenen durum sayıp sessiz döner. Gerçek okuma arızası eskisi gibi kaydedilir.
+- **Test:** `test_outlook_capali` 2/2 (önce `FAILED`, sonra `OK`); `test_is_maili` 4/4,
+  `test_canli_kabul` 13/13, `test_f011_daily_briefing_completion` 5/5,
+  `test_daily_notify_off_scheduler` 8/8, `test_brain_orphan_dispatch_replacements` 25/25,
+  mimari muhafız OK.
+- **Açık:** yönetici Outlook ile canlı tur yapılmadı; mail okuma kabiliyeti değişmedi.
 ### 2026-12-01 — T97: Launcher beklenmedik çıkışta Jarvis'i yeniden başlatıyor
 
 - **Bulgu (DOĞRULANDI, 1 Aralık canlı):** Jarvis üç kez sessizce öldü (02:31, 04:23, 06:05);

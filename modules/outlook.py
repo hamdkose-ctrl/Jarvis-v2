@@ -13,6 +13,16 @@ _MAIL = r"(?:g?mail|e-?posta|eposta|ileti)['’]?\w*"
 IMPORTANT_NOTE = "Outlook'ta önem derecesine bakmıyorum; okunmamış iş maillerin: "
 
 
+class Kapali(OSError):
+    """Outlook süreçte görünüyor ama COM örneği yok (MK_E_UNAVAILABLE).
+
+    Neden ayrı tür: uyanıklık her 2 dakikada bir tik atıyor; Outlook yönetici
+    olarak ya da başka oturumda açıksa `GetActiveObject` bu makinede erişilemez
+    ve her tikte iki ERROR satırı yazılıyordu (1 Aralık 2026, 38 satır). Bu,
+    "Outlook kapalı" ile aynı kullanıcı sonucudur (mail okunmaz, Jarvis susar),
+    bu yüzden tanı kaydı değil sessiz dönüş gerekir."""
+
+
 def running() -> bool:
     """Outlook şu an açık mı (kapalıysa açılınca biraz beklenir)."""
     try:
@@ -63,9 +73,9 @@ def _inbox(*, create: bool = True):
         pass
     try:
         app = comtypes.client.GetActiveObject("Outlook.Application", dynamic=True)
-    except OSError:
+    except OSError as hata:
         if not create:
-            raise
+            raise Kapali("Outlook COM örneği yok") from hata
         app = comtypes.client.CreateObject("Outlook.Application", dynamic=True)
     return app.GetNamespace("MAPI").GetDefaultFolder(6)      # 6 = Gelen Kutusu
 
@@ -242,6 +252,10 @@ def _zaman_asimli(fn, seconds: float | None = None):
     def _calistir():
         try:
             kutu["sonuc"] = fn()
+        except Kapali as hata:
+            # Beklenen durum: Outlook açık görünse de COM örneği yok. Tik yolu
+            # sessiz kalır; tanı kaydı yalnız gerçek arızalarda yazılır.
+            kutu["hata"] = hata
         except Exception:
             _record_failure("modules/outlook.py:_zaman_asimli:worker")
             kutu["hata"] = sys.exc_info()[1]
@@ -286,6 +300,8 @@ def unread_summary() -> dict:
     Neden ayrı: `fetch_unread` Outlook kapalıysa arka planda açar. Uyanıklık 2
     dakikada bir tik attığı için o yol kullanılamaz (her tikte uygulama açma
     girişimi). Outlook zaten açık değilse boş sözlük döner; Jarvis sessiz kalır.
+    Açık görünüp COM örneği erişilemezse (`Kapali`) de aynı sessiz sonuç geçerlidir;
+    gerçek COM/okuma arızası tanı kaydı üretmeye devam eder.
     """
     if not sys.platform.startswith("win") or not installed() or not running():
         return {}
@@ -294,6 +310,8 @@ def unread_summary() -> dict:
         # kilitleniyordu (inceleme, 29 Kasım). Okuma sınırlı süre beklenir; tanı
         # satırını `_zaman_asimli` yazar (busy/timeout/worker), burada tekrarlanmaz.
         return _zaman_asimli(_ozet_oku)
+    except Kapali:
+        return {}
     except TimeoutError:
         return {}
     except Exception:

@@ -232,6 +232,16 @@ def execute_offer(profile, offer, *, stop_event=None):
     if stop_event is not None and stop_event.is_set():
         return False
 
+    from modules import llm
+    current = llm._key_context.get()
+    if current is not None and current != selected.owner:
+        raise PermissionError("Canonical worker owner context mismatch.")
+    with llm.owner_context(selected.owner):
+        return _execute_owned_offer(profile, offer, stop_event=stop_event)
+
+
+def _execute_owned_offer(profile, offer, *, stop_event=None):
+    selected = offer.selection
     root = goal_executor._owner_root(selected.owner)
     record_path = execution_record.path_for(root, selected.job_id)
     with goal_job_control.locked(root, selected.job_id):

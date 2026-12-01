@@ -5,7 +5,7 @@ import re
 import threading
 import hashlib
 from collections import deque
-from modules.diagnostics import record_failure
+from modules.diagnostics import record_failure as _record_failure
 
 _MAX = 1_500_000
 _activity = deque(maxlen=240)
@@ -361,7 +361,7 @@ def _daily(runtime, args, request_id):
                 try:
                     preview=bridge.file_preview(result['path'],owner)
                     if preview.get('owner')==owner:result['image']=preview.get('image')
-                except Exception:record_failure('mascot_office:capture_preview')
+                except Exception:_record_failure('mascot_office:capture_preview')
         elif action == 'pc_command':
             operation=text('operation',30)
             if operation=='guide':command='PC yardımı: '+text('text',600)
@@ -524,10 +524,11 @@ class OfficeRequests:
             except (ValueError,PermissionError) as exc:
                 error=str(exc)[:500]
             except Exception:
-                record_failure('mascot_office:request')
+                _record_failure('mascot_office:request')
                 error='Ofis işlemi tamamlanamadı.'
             finally:self.busy.release()
             self._reply(ident,ok,data=data,error=error)
         try:threading.Thread(target=run,name='jarvis-office-request',daemon=True).start()
         except Exception:
+            _record_failure('mascot_office:thread_start')
             self.busy.release();raise

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
-from modules.diagnostics import record_failure
+from modules.diagnostics import record_failure as _record_failure
 from modules import mascot_audio_meter
 from modules.mascot_office import OfficeRequests
 
@@ -30,7 +30,7 @@ def frame(runtime, visible=None, reply=None):
             if caption:
                 data["speech"] = caption
         except Exception:
-            record_failure("mascot_live3d:caption")
+            _record_failure("mascot_live3d:caption")
     if reply and not runtime.engine.flags.get("speak", True):
         data["reply"] = reply
     if visible is not None:
@@ -188,9 +188,9 @@ class Surface:
                         else:
                             self.dispatch(data.get("kind"))
                 except (ValueError, TypeError, RuntimeError):
-                    record_failure("mascot_live3d:input")
+                    _record_failure("mascot_live3d:input")
         except OSError:
-            record_failure("mascot_live3d:read")
+            _record_failure("mascot_live3d:read")
         finally:
             self.stopped.set()
             if self._talk is not None:
@@ -211,14 +211,14 @@ class Surface:
             try:
                 events = self.runtime.hub.subscribe(desktop=True)
             except Exception:
-                record_failure("mascot_live3d:reply_subscribe")
+                _record_failure("mascot_live3d:reply_subscribe")
             while not self.stopped.is_set() and self.process.poll() is None:
                 reply = None
                 if events is not None:
                     try:
                         reply = captions.poll(self.runtime, events, self.visible and self.active)
                     except Exception:
-                        record_failure("mascot_live3d:reply")
+                        _record_failure("mascot_live3d:reply")
                         captions.value = None
                 payload = frame(self.runtime, self.visible, reply)
                 speaking = b'"state": "speaking"' in payload
@@ -274,7 +274,7 @@ def start(runtime, *, default=False):
             verify_dependencies(root)
             deploy(root)
         except (OSError, ValueError, KeyError, TypeError):
-            record_failure("mascot_live3d:runtime_preflight")
+            _record_failure("mascot_live3d:runtime_preflight")
             return False
         exe = root / "node_modules" / "electron" / "dist" / "electron.exe"
         required = (exe, root / "main.cjs", root / "parent-state.cjs",
@@ -292,8 +292,8 @@ def start(runtime, *, default=False):
         try:
             surface = Surface(runtime, process)
         except Exception:
+            _record_failure("mascot_live3d:surface_init")
             process.terminate()
-            record_failure("mascot_live3d:surface_init")
             return False
         threading.Thread(target=surface.read, name="jarvis-live3d-input", daemon=True).start()
         threading.Thread(target=surface.pump, name="jarvis-live3d-state", daemon=True).start()

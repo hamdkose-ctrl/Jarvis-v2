@@ -342,7 +342,7 @@ def _argument_shape(capability_id: str) -> dict[str, Any]:
         return {"kind": list(TYPES), "constraint": "create only on a request, never on a quoted or explanatory mention"}
     if capability_id == "files.organize":
         from modules import files
-        from modules.brain_understanding import ORGANIZE_OPERATION
+        from modules.brain_capabilities import ORGANIZE_OPERATION
         return {"operation": ORGANIZE_OPERATION, "folder": sorted(files.ORGANIZE_FOLDERS),
                 "constraint": "Core creates a preview; a separate State approval owns the moves"}
     if capability_id == "files.folder_analyze":

@@ -288,7 +288,8 @@ def perform(runtime,args):
                 except (ValueError,PermissionError) as exc:raise ValueError('Telefon durumu okunamadı; JARVIS kayıtlarını kontrol et.') from exc
             elif section=='general':
                 result['values']=pick(bridge.nx_settings(),UI_KEYS)
-                if hasattr(p,'data'):result['values']['city']=p.data.get('prefs',{}).get('city','')
+                if hasattr(p,'data'):
+                    result['values'] = {**result['values'], 'city': p.data.get('prefs',{}).get('city','')}
             elif section=='voice':
                 raw=bridge.settings();result['values']=pick(raw,VOICE_KEYS);result['devices']=[d['name'] for d in bridge.input_devices() if isinstance(d.get('name'),str)];v=bridge.voice_options();result['voices']=[pick(x,('key','name')) for x in v.get('voices',[])];result['voice']=v.get('voice');result['engine']=v.get('engine');result['engines']=[pick(x,('key','name','info')) for x in v.get('engines',[])];result['values']['voice_turn_reopen']=bridge.nx_settings().get('voice_turn_reopen')
             elif section=='models':

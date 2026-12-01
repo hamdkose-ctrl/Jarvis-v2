@@ -267,7 +267,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(self._semantic_blockers(
             'MESSAGE_SEND_CAPABILITY = "message.send"\n'
             'CONTACTS_MANAGE_CAPABILITY = "contacts.manage"\n',
-            name='brain_understanding.py',
+            name='brain_capabilities.py',
         ), [])
 
     def test_the_core_intent_table_key_is_not_a_blocker(self):

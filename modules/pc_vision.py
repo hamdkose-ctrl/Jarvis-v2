@@ -28,8 +28,13 @@ def _fold(text: str) -> str:
 
 log = logging.getLogger("jarvis.pc_vision")
 def available() -> bool:
+    """OCR bu Python'da kullanılabilir mi? `winsdk` yoksa arıza değil, eksik yetenek."""
     try:
         from winsdk.windows.media.ocr import OcrEngine
+    except ImportError:
+        # winsdk tekerleği yalnız Python <= 3.12 için var; 3.13+ kurulumda OCR yoktur.
+        return False
+    try:
         return bool(OcrEngine.available_recognizer_languages)
     except Exception:
         _record_failure("modules/pc_vision.py:available")
@@ -83,6 +88,8 @@ def read_screen(bbox: tuple[int, int, int, int] | None = None) -> list[dict]:
         bitmap = SoftwareBitmap.create_copy_from_buffer(
             writer.detach_buffer(), BitmapPixelFormat.RGBA8, width, height, BitmapAlphaMode.PREMULTIPLIED)
         return asyncio.run(_recognize(bitmap))
+    except ImportError:
+        return []                       # OCR bileşeni yok: yetenek eksikliği, arıza değil
     except Exception:
         _record_failure("modules/pc_vision.py:read_screen")
         return []
