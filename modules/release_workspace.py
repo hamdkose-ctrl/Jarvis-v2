@@ -29,9 +29,15 @@ def _version_checks(root, python=None):
         env.pop('JARVIS_BOOT_MARKERS',None);env.pop('JARVIS_BOOT_ID',None)
         if python:env.pop('PYTHONPATH',None)
         env.update(JARVIS_DATA_DIR=str(temporary),PYTHONUTF8='1',PYTHONIOENCODING='utf-8')
+        # Süre tavanı paketin kendi sözleşmesinden gelir (modules.validation.python_timeout,
+        # varsayılan 3600 sn). Eski sabit 600 sn, tam paket daha uzun süren makinelerde her
+        # resmi güncellemeyi düşürüyordu (canlı 1 Aralık 2026 11:58: guncelleme-testleri.log
+        # "timed out after 600 seconds").
+        from modules.validation import python_timeout
         try:
             result=subprocess.run([str(python or sys.executable),'-X','utf8','-m','modules.validation'],
-                cwd=root,env=env,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=600)
+                cwd=root,env=env,capture_output=True,text=True,encoding='utf-8',errors='replace',
+                timeout=python_timeout())
             return result.returncode==0,result.stdout+result.stderr
         except (OSError,subprocess.TimeoutExpired) as exc:
             return False,'Sürüm kontrolleri tamamlanmadı: '+str(exc)

@@ -23,6 +23,18 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T104: Güncelleme doğrulaması 600 sn yerine paketin kendi sınırını kullanıyor
+
+- **Bulgu (DOĞRULANDI, canlı 11:58):** `guncelleme-testleri.log` "timed out after 600 seconds";
+  `release_workspace._version_checks` sabit 600 sn, oysa `validation.python_timeout()` 3600 sn
+  diyor. Tam paket 10 dk aşan makinelerde resmi güncelleme hiç uygulanmıyordu.
+- **Düzeltme:** `_version_checks` `timeout=modules.validation.python_timeout()` kullanır
+  (`JARVIS_VALIDATION_TIMEOUT` ortak); aşım yine fail-closed, güncelleme uygulanmaz.
+- **Test:** `test_version_check_timeout` 3/3 (önce `FAILED (failures=1)`), komşular 7/7 + 20/20 +
+  31/31 + 8/8; muhafız ve sürüklenme OK.
+- **Açık:** gerçek GitHub sürümüyle uçtan uca güncelleme denenmedi; ilk denemede süre ölçülmeli.
+- **Rapor düzeltmesi:** 12:19 raporundaki "hedefli router testi yok" iddiası yanlış —
+  `test_smart_router` 30/30 ve `test_router_v2` 11/11 geçiyor (26 router test dosyası var).
 ### 2026-12-01 — T103: Mail cevabı soruya göre ve düzenli (sayı tek satır, liste ≤3 satır)
 
 - **Bulgu (DOĞRULANDI, canlı 11:02):** "okunmamış mailim var mı?" cevabı 57 sayısı + 5 ham
