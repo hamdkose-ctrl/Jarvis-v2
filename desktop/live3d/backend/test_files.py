@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 modules=ModuleType('modules');modules.__path__=[];sys.modules['modules']=modules
-for name in ('diagnostics','hooks','llm','mascot_settings','nxapi'):
+for name in ('diagnostics','hooks','llm','mascot_settings','nxapi','requests_state'):
     m=ModuleType('modules.'+name);setattr(modules,name,m);sys.modules[m.__name__]=m
 modules.diagnostics.record_failure=Mock();modules.hooks.register=Mock()
 modules.llm.owner_context=lambda owner:nullcontext();modules.mascot_settings._pinned=lambda runtime,profile:nullcontext()
@@ -43,6 +43,20 @@ class FilesTests(unittest.TestCase):
     def test_compare_uses_existing_chat(self):
         self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.file_compare.assert_called_once_with([str(self.a),str(self.b)],self.rid);self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])
+    def test_result_is_owner_request_and_surface_bound(self):
+        modules.requests_state.request_state=Mock(return_value='done')
+        self.runtime.engine=SimpleNamespace(_event_lock=threading.Lock(),event_log=[
+            dict(rid=self.rid,user='Alice',kind='assistant',source='dosyalar',text='Seçilen belge sonucu'),
+            dict(rid='b'*32,user='Alice',kind='assistant',source='dosyalar',text='Başka istek'),
+            dict(rid=self.rid,user='Bob',kind='assistant',source='dosyalar',text='Başka kullanıcı'),
+            dict(rid=self.rid,user='Alice',kind='assistant',source='yazı',text='Başka yüzey')])
+        r=self.call('result',owner='alice',rid=self.rid)
+        self.assertEqual(r['replies'],['Seçilen belge sonucu'])
+        self.assertEqual(r['state'],'done')
+        modules.requests_state.request_state.assert_called_once_with('alice',self.rid)
+        with self.assertRaises(ValueError):self.call('result',owner='bob',rid=self.rid)
+        modules.requests_state.request_state.return_value=None
+        self.assertEqual(self.call('result',owner='alice',rid=self.rid)['replies'],[])
     def test_inventory_excel(self):
         d=self.call('inventory',owner='alice',path=str(self.root));self.assertEqual(d['total_files'],2);self.assertEqual(d['groups']['empty']['count'],0);self.call('excel',owner='alice',path=str(self.root));self.bridge.file_inventory_excel.assert_called_once_with(str(self.root))
     def test_stale_owner_invalid_path_and_operation(self):

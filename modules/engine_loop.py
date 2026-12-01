@@ -722,7 +722,7 @@ def main(runtime, ui=None):
                         runtime._record_failure("modules/engine_loop.py:prewarm")
                     try:
                         t_cmd = runtime.time.time()
-                        if explicit_read is None:
+                        if explicit_read is None or source == 'dosyalar':
                             runtime._llm.take_route()
                         try:
                             if isinstance(explicit_read, tuple) and explicit_read[0] == '__foreground_goal__':
@@ -799,7 +799,10 @@ def main(runtime, ui=None):
                         runtime._emit_route()
 
                         print("Jarvis:", out)
-                        runtime.emit("assistant", out)
+                        if source == 'dosyalar':
+                            runtime.emit("assistant", out, source)
+                        else:
+                            runtime.emit("assistant", out)
                         # Yazı ekranda; ses hemen başlamalı. Mikrofon kilidi
                         # 2 sn'lik pencerelerle tutulduğu için önce dinlemeyi
                         # kesiyoruz, sonra kilidi alıyoruz (ölçüm: 5-10 sn gecikme).

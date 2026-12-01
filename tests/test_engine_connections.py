@@ -46,6 +46,17 @@ class EngineConnectionTests(unittest.TestCase):
         context.requests_state.register.assert_called_once()
         self.assertEqual(context.requests_state.register.call_args.args[0],'ebru')
 
+    def test_native_file_action_retains_surface_and_request_identity(self):
+        context=self.context()
+        context.requests_state=SimpleNamespace(register=Mock(return_value=True))
+        bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:context.pc_profile())
+        rid='a'*32
+        with patch('modules.nxapi.action_command',return_value='"C:/Docs/report.txt" özetle'):
+            bridge.file_do('report.txt','ozet',rid)
+        event=context.events.get_nowait()
+        self.assertEqual(event[0:3],('command','"C:/Docs/report.txt" özetle','dosyalar'))
+        self.assertEqual(event[4],rid)
+
     def test_file_action_rejection_is_not_reported_as_success(self):
         context=self.context()
         context.requests_state=SimpleNamespace(register=Mock(return_value=False))
