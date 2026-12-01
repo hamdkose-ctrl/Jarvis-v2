@@ -215,6 +215,20 @@ def summary(owner: str = '', day: str | None = None) -> str:
         roots = {str(row['par']) for row in parents}
         names = sorted({row.get('src') or 'bilinmiyor' for row in parents})
         lines.append(f'Alt iş: {len(parents)} alt iş, {len(roots)} ana tura bağlı; kaynak {", ".join(names)}.')
+    try:
+        from modules import usage_meter
+        per_turn = usage_meter.tokens_by_request(owner, day)
+    except Exception:
+        per_turn = {}      # kota sayacı okunamazsa tur özeti yine yazılır
+    if per_turn:
+        known = {str(row.get('rid')) for row in data}
+        matched = {rid: value for rid, value in per_turn.items() if rid in known}
+        if matched:
+            calls = sum(value[0] for value in matched.values())
+            tin = sum(value[1] for value in matched.values())
+            tout = sum(value[2] for value in matched.values())
+            lines.append(f'Token: {len(matched)} turda {tin:,} giriş + {tout:,} çıkış'.replace(',', '.') +
+                         f' ({calls} sağlayıcı çağrısı, sağlayıcı bildirimi; para karşılığı hesaplanmıyor).')
     failures = [row for row in data if row.get('r') == 'hata' and row.get('not')]
     if failures:
         lines.append('Hata nedenleri: ' + ', '.join(sorted({row['not'] for row in failures})))

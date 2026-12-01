@@ -23,6 +23,14 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T114: Tur başına sağlayıcı token’ı (Faz 5 maliyet)
+
+- **Sorun:** kota satırları `request_id` taşıyor, tur satırları `rid` taşıyor; ikisi birleşmiyordu,
+  “bu tur ne kadar token harcadı” görünmüyordu
+- **Düzeltme:** `usage_meter.tokens_by_request` + `turn_metrics.summary` içinde yalnız eşleşen tur
+  varsa `Token:` satırı; para karşılığı hesaplanmıyor (fiyat tablosu yok)
+- **Kanıt:** 2/2 OK; kırmızı-before `AttributeError` + `'Token:' not found`; komşular 9/9 + 5/5 + 7/7 + 9/9 + 3/3 + 8/8
+- **Açık:** fiyat tablosu yok → TL/USD yok; yalnız `request_id` taşıyan çağrılar sayılıyor
 ### 2026-12-01 — T113: Planlayıcı alt işi ana tura bağlı ölçülüyor (Faz 5 parent/child)
 
 - **Sorun:** arka plan planlayıcısı model çağırıyor ama tur ölçümüne satır yazmıyordu;

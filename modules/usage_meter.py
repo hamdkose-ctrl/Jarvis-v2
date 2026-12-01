@@ -425,6 +425,34 @@ def rows(owner: str | None = None, day: str | None = None) -> list[dict]:
     return _read_rows(owner, day)[0]
 
 
+def tokens_by_request(owner: str | None = None, day: str | None = None) -> dict[str, tuple[int, int, int]]:
+    """Sağlayıcının bildirdiği token'ı **tur kimliğine** göre toplar: {rid: (çağrı, giriş, çıkış)}.
+
+    Yalnız sağlayıcının bildirdiği sayılar kullanılır; tahmin ve para karşılığı yoktur.
+    Tur kimliği taşımayan çağrılar hiçbir tura yazılmaz.
+    """
+    out: dict[str, tuple[int, int, int]] = {}
+    try:
+        for row in rows(owner, day):
+            rid = row.get('request_id')
+            if not isinstance(rid, str) or not rid:
+                continue
+            usage = row.get('usage') if isinstance(row.get('usage'), dict) else {}
+            tin, tout = usage.get('input_tokens'), usage.get('output_tokens')
+            if type(tin) is not int:
+                tin = row.get('ti')
+            if type(tout) is not int:
+                tout = row.get('to')
+            if type(tin) is not int and type(tout) is not int:
+                continue
+            calls, total_in, total_out = out.get(rid, (0, 0, 0))
+            out[rid] = (calls + 1, total_in + (tin or 0), total_out + (tout or 0))
+    except Exception:
+        _record_failure('modules/usage_meter.py:tokens_by_request')
+        return {}
+    return out
+
+
 _LABEL = {'gemini': 'Gemini', 'groq': 'Groq', 'ollama': 'Ollama (yerel)', 'cloudflare': 'Cloudflare',
           'openai': 'OpenAI', 'anthropic': 'Claude', 'gemini-embed': 'Gemini gömme',
           'gemini-ses': 'Gemini ses çevirme'}
