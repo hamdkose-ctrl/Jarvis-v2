@@ -138,7 +138,13 @@ def supervise(project=ROOT, fallback=None, *, timeout=BOOT_TIMEOUT, stable=STABL
                         healthy_since = healthy_since or time.monotonic()
                         if time.monotonic() - healthy_since >= stable:
                             guard.confirm(project, item)
-                            return child.wait()
+                            # Onaylanan sürümün çıkışı da izlenir; eskiden bu yol
+                            # kod 1'i sessizce döndürüyordu (T97 kapsam açığı, T99).
+                            code = child.wait()
+                            _log(project, f'Güncellenmiş Jarvis çıktı (kod={code})')
+                            if code == 0:
+                                return 0
+                            return _run_gui(project, executable, ('--guncellemesiz',))
                     else: healthy_since = None
                     time.sleep(0.1)
                 if child.poll() is None:

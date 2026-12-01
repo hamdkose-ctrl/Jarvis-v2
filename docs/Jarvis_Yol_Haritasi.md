@@ -23,6 +23,16 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T99: onaylanan güncelleme çökerse kurtarma sürüyor
+
+- **Bulgu (DOĞRULANDI, kod okuması):** T97 sonrası `supervise()` aday yolunda onaydan
+  sonra `return child.wait()` vardı; çıkış kodu loglanmıyor ve yeniden başlatılmıyordu.
+- **Düzeltme:** onay sonrası çıkış `Güncellenmiş Jarvis çıktı (kod=…)` olarak loglanır;
+  kod 0 değilse aynı sınırlı kurtarma döngüsü (`_run_gui --guncellemesiz`) devreye girer.
+- **Test:** `test_launcher_recovery` 4/4 (önce `FAILED 1 != 0`, sonra `OK`);
+  `test_safe_updater` 20/20, `test_safe_release` 31/31, `test_macro_restart_safety` 12/12,
+  mimari muhafız ve sürüklenme denetimi OK.
+- **Açık:** gerçek güncelleme turu uçtan uca çalıştırılmadı; canlı doğrulama yapılmadı.
 ### 2026-12-01 — T98: Outlook açık görünüp COM yokken sessiz kalıyor
 
 - **Bulgu (DOĞRULANDI):** `unread_summary` 07:58:55–08:37:42 arası 38 ERROR satırı yazdı
