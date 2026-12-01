@@ -4,6 +4,9 @@ import logging
 import os
 from pathlib import Path
 import subprocess
+import secrets
+import socket
+import time
 import sys
 import threading
 from modules.diagnostics import record_failure as _record_failure
@@ -95,10 +98,42 @@ class SilentCaption:
         return self.value
 
 
+def _accept_parent(listener, token, deadline):
+    """Accept only the launched Electron instance; do not rely on GUI stdio."""
+    expected = (token + "\n").encode("ascii")
+    while time.monotonic() < deadline:
+        listener.settimeout(max(0.001, deadline - time.monotonic()))
+        connection, _ = listener.accept()
+        try:
+            connection.settimeout(min(2, max(0.001, deadline - time.monotonic())))
+            received = bytearray()
+            while len(received) < len(expected):
+                part = connection.recv(len(expected) - len(received))
+                if not part:
+                    break
+                received.extend(part)
+            if secrets.compare_digest(received, expected):
+                connection.settimeout(None)
+                return connection
+        except OSError:
+            pass
+        connection.close()
+    raise TimeoutError("Maskot IPC baglantisi zaman asimina ugradi")
+
+
+def _close_channel(channel):
+    try:
+        channel.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    channel.close()
+
+
 class Surface:
-    def __init__(self, runtime, process):
-        self.runtime, self.process = runtime, process
+    def __init__(self, runtime, process, channel):
+        self.runtime, self.process, self.channel = runtime, process, channel
         self.ready = threading.Event()
+        self.startup_done = threading.Event()
         self.stopped = threading.Event()
         self.visible = runtime.config.load_settings().get("widget_on", True) is not False
         self.active = False
@@ -111,8 +146,7 @@ class Surface:
         with self._write_lock:
             if self.stopped.is_set():
                 return
-            self.process.stdin.write(payload)
-            self.process.stdin.flush()
+            self.channel.sendall(payload)
 
     def is_visible(self):
         return self.visible and not self.stopped.is_set()
@@ -144,6 +178,7 @@ class Surface:
             return
         if kind == "ready":
             self.ready.set()
+            self.startup_done.set()
             return
         if not self.active or self.stopped.is_set():
             return
@@ -166,9 +201,11 @@ class Surface:
                 self.runtime._show_main()
 
     def read(self):
+        reader = None
         try:
+            reader = self.channel.makefile("rb")
             while not self.stopped.is_set():
-                raw = self.process.stdout.readline(131073)
+                raw = reader.readline(131073)
                 if not raw:
                     break
                 # Ignore Electron startup blank lines, not JSON frames.
@@ -177,7 +214,7 @@ class Surface:
                 if not raw.endswith(b"\n") or len(raw) > 131072:
                     # Discard a whole oversized frame; never interpret its tail as a command.
                     while raw and not raw.endswith(b"\n"):
-                        raw = self.process.stdout.readline(131073)
+                        raw = reader.readline(131073)
                     continue
                 try:
                     data = json.loads(raw)
@@ -195,7 +232,10 @@ class Surface:
             self.stopped.set()
             if self._talk is not None:
                 self._talk[0].set()
-            self.ready.set()
+            self.startup_done.set()
+            if reader is not None:
+                reader.close()
+            _close_channel(self.channel)
             if self.active and getattr(self.runtime, "_mascot", None) is self:
                 mascot_audio_meter.enable(False)
                 self.runtime._mascot = None
@@ -233,7 +273,7 @@ class Surface:
             if events is not None:
                 self.runtime.hub.unsubscribe(events, desktop=True)
             try:
-                self.process.stdin.close()
+                self.channel.shutdown(socket.SHUT_WR)
             except (OSError, ValueError):
                 pass
 
@@ -246,6 +286,7 @@ class Surface:
             self._talk[0].set()
         if getattr(self.runtime, "_mascot", None) is self:
             self.runtime._mascot = None
+        _close_channel(self.channel)
         if self.process.poll() is None:
             try:
                 self.process.terminate()
@@ -285,19 +326,35 @@ def start(runtime, *, default=False):
             return False
         env = os.environ.copy()
         env.pop("ELECTRON_RUN_AS_NODE", None)
-        # Single overwritten diagnostic, not accumulating backup/log copies.
-        with (root / "mascot-startup.log").open("wb") as diagnostic:
-            process = subprocess.Popen([str(exe), str(root), "--jarvis-parent"], cwd=str(root),
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostic, env=env)
+        # One private loopback channel preserves the existing JSON protocol
+        # independently of Windows GUI console handles.
+        token = secrets.token_hex(32)
+        deadline = time.monotonic() + 30
+        process = channel = None
         try:
-            surface = Surface(runtime, process)
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen(4)
+                env["JARVIS_MASCOT_PORT"] = str(listener.getsockname()[1])
+                env["JARVIS_MASCOT_TOKEN"] = token
+                env["ELECTRON_ENABLE_LOGGING"] = "1"
+                with (root / "mascot-startup.log").open("wb") as diagnostic:
+                    process = subprocess.Popen([str(exe), str(root), "--jarvis-parent"],
+                        cwd=str(root), stdin=subprocess.DEVNULL, stdout=diagnostic,
+                        stderr=diagnostic, env=env)
+                channel = _accept_parent(listener, token, deadline)
+            surface = Surface(runtime, process, channel)
         except Exception:
-            _record_failure("mascot_live3d:surface_init")
-            process.terminate()
+            _record_failure("mascot_live3d:connect")
+            if channel is not None:
+                _close_channel(channel)
+            if process is not None and process.poll() is None:
+                process.terminate()
             return False
         threading.Thread(target=surface.read, name="jarvis-live3d-input", daemon=True).start()
         threading.Thread(target=surface.pump, name="jarvis-live3d-state", daemon=True).start()
-        if not surface.ready.wait(30) or surface.stopped.is_set() or process.poll() is not None:
+        if (not surface.startup_done.wait(max(0, deadline - time.monotonic()))
+                or not surface.ready.is_set() or surface.stopped.is_set() or process.poll() is not None):
             log.warning("Maskot: renderer hazir degil (exit=%s); tanı: %s",
                         process.poll(), root / "mascot-startup.log")
             surface.close()

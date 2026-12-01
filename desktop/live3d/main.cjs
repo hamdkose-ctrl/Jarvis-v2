@@ -1,15 +1,17 @@
 const {app,BrowserWindow,Menu,ipcMain,protocol,screen,dialog,shell}=require('electron');
 const path=require('node:path');const fs=require('node:fs/promises');
 protocol.registerSchemesAsPrivileged([{scheme:'jarvisdemo',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
-const {attachParent}=require('./parent-state.cjs');
+const {attachParent,connectParent}=require('./parent-state.cjs');
 const {createOfficeRPC}=require('./office-rpc.cjs');
 const managed=process.argv.includes('--jarvis-parent');
 let stopParent=null,visualReady=false,captureBusy=false,revealPending=false,quickBusy=false,hudGeneration=0,connectionGeneration=0;
 let speechBubble=null,bubbleLoading=false,lastBubbleText='',lastBubbleKind='',lastBubbleBounds='',bubbleFailed=false;
-const sendParent=kind=>{if(managed)process.stdout.write(JSON.stringify({v:1,kind})+'\n');};
+let parentWire=null;
+const writeParent=line=>{if(parentWire&&!parentWire.destroyed)parentWire.write(line);};
+const sendParent=kind=>{if(managed)writeParent(JSON.stringify({v:1,kind})+'\n');};
 let lastVisualState='',lastWorkspaceState='';
 let connection={mode:managed?'connecting':'demo',state:'idle'};
-const officeRPC=createOfficeRPC(line=>process.stdout.write(line),()=>managed&&connection.mode==='connected');
+const officeRPC=createOfficeRPC(writeParent,()=>managed&&connection.mode==='connected');
 function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
 const sizes=[['Biraz küçük',0.65],['İdeal',0.70],['Biraz büyük',0.75]];
 const {dimensions,clamp,resizeNormal,danceBounds,compactDimensions}=require('./layout.cjs');
@@ -66,6 +68,7 @@ function updateSpeechBubble(){try{
 const send=(id)=>{if(win&&!win.isDestroyed())win.webContents.send('demo:motion',id);};
 const trusted=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 app.whenReady().then(async()=>{
+  if(managed)parentWire=await connectParent();
   const {groups,motions}=await import('./motion-catalog.mjs');
   const motionFiles=new Set(motions.filter(m=>m.file).map(m=>`assets/${m.file}`));
   const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.glb':'application/octet-stream','.fbx':'application/octet-stream','.png':'image/png'};
@@ -330,7 +333,10 @@ app.whenReady().then(async()=>{
     {label:'Kapat',click:()=>{if(managed)sendParent('hide');else app.quit();}}
   ]).popup({window:win});});
   await win.loadURL('jarvisdemo://local/index.html');
-  if(managed)stopParent=attachParent(process.stdin,publishState,()=>app.quit(),officeRPC.reply,showNativeChat);
+  if(managed){
+    if(parentWire.destroyed)throw Error('JARVIS IPC baglantisi kapandi.');
+    stopParent=attachParent(parentWire,publishState,()=>app.quit(),officeRPC.reply,showNativeChat);
+  }
 }).catch(e=>{dialog.showErrorBox('JARVIS 3D',String(e));app.quit();});
-app.on('before-quit',()=>{officeRPC.clear('JARVIS Kapanıyor.');process.stdin.pause();});
+app.on('before-quit',()=>{officeRPC.clear('JARVIS Kapanıyor.');parentWire?.destroy();});
 app.on('window-all-closed',()=>app.quit());
