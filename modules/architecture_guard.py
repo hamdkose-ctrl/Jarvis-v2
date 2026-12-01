@@ -107,11 +107,12 @@ _UI_AUTHORITY_BASELINE = {}
 # tip sınırı) dokunmaz: onlar bir yetenek adı taşımadığı için hiç ele alınmaz.
 _SEMANTIC_MODEL_CAPABILITIES = {
     'message.send': 'MESSAGE_SEND_CAPABILITY',
+    'message.read': 'MESSAGE_READ_CAPABILITY',
     'contacts.manage': 'CONTACTS_MANAGE_CAPABILITY',
 }
 # Dosya → yetenek adının meşren görünebileceği modül-düzeyi sözleşme tabloları.
 _SEMANTIC_CAPABILITY_CONTRACT_TABLES = {
-    'modules/brain_capabilities.py': ('MESSAGE_SEND_CAPABILITY', 'CONTACTS_MANAGE_CAPABILITY'),
+    'modules/brain_capabilities.py': ('MESSAGE_SEND_CAPABILITY', 'MESSAGE_READ_CAPABILITY', 'CONTACTS_MANAGE_CAPABILITY'),
     'modules/brain_core_map.py': ('CORE_INTENTS',),
     'modules/brain_model_understanding.py': ('_USER_OWNED_ARGUMENT_SLOTS', '_BASE_ARGUMENT_SHAPES', '_CAPABILITY_PURPOSES'),
     'modules/architecture_guard.py': ('_SEMANTIC_MODEL_CAPABILITIES',),
