@@ -14,10 +14,16 @@ import re
 import sys
 import threading
 import time
+from contextvars import ContextVar
 from pathlib import Path
 
 _lock = threading.Lock()
 _recent = {}
+# Kullanıcı turunun kimliği: hata satırı hangi tura ait olduğunu söyler (Faz 5 korelasyon).
+# Bağlam değişkeni; iş parçacıkları arasında taşınmaz, çağıran taraf gerekirse yeniden kurar.
+_REQUEST = ContextVar('jarvis_request_id', default='')
+_REQUEST_MAX = 64
+_REQUEST_ALLOWED = re.compile(r'[^A-Za-z0-9_-]')
 
 _MAX_DETAIL = 300          # maskelenmiş nedenin en fazla uzunluğu
 _URL = re.compile(r"(?i)\b[a-z][a-z0-9+.\-]*://[^\s'\"<>]+")
@@ -85,6 +91,17 @@ def safe_reason(exc=None) -> str:
     return text[:_MAX_DETAIL] + ('…' if len(text) > _MAX_DETAIL else '')
 
 
+def set_request_id(rid) -> None:
+    """Aktif turun kimliğini bağlama yazar; geçersiz karakterler atılır, uzunluk sınırlanır."""
+    value = str(rid or '')[:200]
+    _REQUEST.set(_REQUEST_ALLOWED.sub('', value)[:_REQUEST_MAX])
+
+
+def request_id() -> str:
+    """Aktif tur kimliği; tur dışında boş metin."""
+    return _REQUEST.get()
+
+
 def record_failure(context: str) -> None:
     """Record each failure site/type, rate limited during repeated device retries.
 
@@ -104,7 +121,9 @@ def record_failure(context: str) -> None:
         _recent[key] = now
     reason = safe_reason(error)
     status = _safe_status(error)
-    tail = '; '.join(x for x in ((f'neden: {reason}' if reason else ''), status) if x)
+    rid = _REQUEST.get()
+    tail = '; '.join(x for x in ((f'neden: {reason}' if reason else ''), status,
+                                 (f'rid={rid}' if rid else '')) if x)
     # A replacement exception preserves the stack without exposing provider URLs,
     # API keys or user input carried by the original exception or its cause.
     safe = RuntimeError(kind.__name__)
