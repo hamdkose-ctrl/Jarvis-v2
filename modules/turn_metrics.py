@@ -53,6 +53,9 @@ def start(rid, owner: str = '', source: str = '') -> None:
             if key in _STARTS:
                 return
             _STARTS[key] = (time.monotonic(), str(owner or ''), str(source or '')[:12])
+        # Hata satırları tur kimliğini taşısın: günlükte ERROR ile tur eşleşir (Faz 5 korelasyon).
+        from modules import diagnostics
+        diagnostics.set_request_id(key)
     except Exception:
         _record_failure('modules/turn_metrics.py:start')   # ölçüm hatası turu etkilemez
 
@@ -65,6 +68,8 @@ def finish(rid, outcome: str = 'ok', note: str = '') -> None:
             began = _STARTS.pop(key, None)
         if began is None:
             return
+        from modules import diagnostics
+        diagnostics.set_request_id('')
         started, owner, source = began
         row = {
             't': datetime.now(_TR).isoformat(timespec='seconds'),
