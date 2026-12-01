@@ -13,7 +13,7 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
-- **Ölçülen:** `tests.test_architecture_guard` 36/36; odaklı Brain testleri geçti. Tam doğrulama
+- **Ölçülen:** `tests.test_architecture_guard` 36/36; PR dalında 360 odaklı Brain testi OK. Tam doğrulama
   (`Jarvis-v2-watcher` venv, `-X utf8 -m modules.validation`) exit 0, "Tüm test grupları başarılı."
   `scripts/brain_acceptance.py compare` exit 0: 465/465 senaryo, `135 accepted + 44 better +
   286 same`, `dead_permits=[]`, fingerprint eşleşti; beklenti 299 → 343.
