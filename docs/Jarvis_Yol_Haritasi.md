@@ -10,6 +10,8 @@
 
 - Çapraz denetim: işaret/aktif dosya/önizleme aynı hedefi izler; arama taslağı listeyi sessizce değiştirmez, sayfa sıralaması açıkça belirtilir. Konu anlatımı düğmesi aynı çalışma bağlamını kullanır; PDF alanı devam isteğinde korunur, kaynak ve matematikte alan/sayfa değişikliği eski aktif konuşmayı ayırır. Yeni matematik ekinde önceki çözüm aktif geçmişten çıkar; otomatik eski cevap yükleme kaldırıldı. Kullanılmayan yerel UI değişkenleri ve çift render temizlendi. Kullanılan eski yüzeyler kanıtsız silinmedi. Fiziksel kabul ve exact SHA CI/PC watcher açık.
 
+- İkinci bağımsız denetim: yazılı takipler görünür önceki yanıtı veri olarak taşır; yeni soru düğmesi matematikte eski ek ve geçmişi taşımaz. Aynı PDF alanı korunur. Native dosya işlemi işlem kodu ve doğrulanmış yollarla mevcut motor kuyruğundan tek yürütücüye gider; sohbet etiketi yürütme girdisi değildir. Mevcut istek günlüğü tüm aktif/son 20 terminal dosya isteğini, kullanıcı geçmişi RID'e bağlı yanıtı saklar. Aktif PC profil kimliği mevcut durum çerçevesiyle tüm workspace bağlamını geçersiz kılar. Sayfalama/ad araması 45 sn kök anlık görüntüsünü paylaşır; Yenile taze tarar. Eski içerik arama API'si aynı yerel tarayıcıya delegedir, ayrı otomatik KB indeksleme yolu kaldırıldı (KB sohbet hafızası korunuyor). Sınırlı/literal arama ve mevcut geçmiş saklama sınırı geçerlidir. Exact-SHA Windows CI/PC Watcher ve fiziksel kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
@@ -51,6 +53,14 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T116: Tur trajectory kaydı (Faz 5)
+
+- **Sorun:** tur başına eylem sayısı vardı, sırası yoktu; “hangi eylem önce” ölçülemiyordu
+- **Düzeltme:** `note_action` adları `_TRAJ` içinde sırayla tutar (20 adım, 32 karakter, maskeli);
+  `finish` satıra `traj` yazar; bitmemiş turlar 500 kimlikle sınırlı
+- **Kanıt:** yeni `test_turn_trajectory.py` 5/5 OK; kırmızı-before `KeyError: 'traj'` ×3;
+  komşular 9/9 + 5/5 + 2/2 + 3/3 + 2/2 + 8/8 + 10/10
+- **Açık:** yalnız niyet adı ve çağrı sırası; argüman/sonuç yok, 20 adımdan sonrası yok
 ### 2026-12-02 — T115: PII smoke testi + etiket maskeleme (Faz 5)
 
 - **Sorun:** ölçüm yazıcıları “metin yazmıyor” diyor ama kanıt yoktu; test yazılınca

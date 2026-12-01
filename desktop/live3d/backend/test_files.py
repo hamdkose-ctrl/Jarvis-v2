@@ -35,7 +35,8 @@ class FilesTests(unittest.TestCase):
         self.bridge.files_scope_search.assert_called_once_with(2,'rapor')
         with self.assertRaises(ValueError):self.call('list',force=True,scope=5,query='',offset=0)
     def test_search(self):
-        d=self.call('search',owner='alice',query='hello');self.assertEqual(d['files'][0]['path'],str(self.b));self.bridge.files_search.assert_called_once_with('hello')
+        self.bridge.files_scope_search=Mock(return_value={'files':[{'path':str(self.b),'name':self.b.name}],'limited':False,'scanned':1,'skipped':0})
+        d=self.call('search',owner='alice',query='hello');self.assertEqual(d['files'][0]['path'],str(self.b));self.bridge.files_scope_search.assert_called_once_with(6,'hello');self.bridge.files_search.assert_not_called()
     def test_preview_and_open(self):
         self.call('preview',owner='alice',path=str(self.a));self.bridge.file_preview.assert_called_once_with(str(self.a),'alice');self.call('open',owner='alice',path=str(self.a),reveal=True);self.bridge.file_open.assert_called_once_with(str(self.a),True)
     def test_action_and_attach(self):

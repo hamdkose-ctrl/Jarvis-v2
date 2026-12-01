@@ -183,7 +183,8 @@ def _files(runtime, args, request_id):
                 data=runtime.bridge.files_scope_search(args['scope'],args['query'])
                 result={**data,'files':rows(data['files'])}
             elif action == 'search' and set(args) == {'action','owner','query'} and isinstance(args['query'],str) and 0 < len(args['query'].strip()) <= 200:
-                result = {'files':rows(runtime.bridge.files_search(args['query'].strip()))}
+                data=runtime.bridge.files_scope_search(6,args['query'].strip())
+                result={**data,'files':rows(data['files'])}
             elif action == 'preview' and set(args) == {'action','owner','path'}:
                 result = runtime.bridge.file_preview(checked(args['path']),owner)
             elif action == 'open' and set(args) == {'action','owner','path','reveal'} and type(args['reveal']) is bool:
