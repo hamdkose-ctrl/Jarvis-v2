@@ -2,6 +2,8 @@
 from __future__ import annotations
 import contextlib
 
+from modules.diagnostics import record_failure as _record_failure
+
 def _tr_lower(runtime, text: str) -> str:
     """Türkçe harflere uygun küçük harf; tek tanım modules/text_fold.py."""
     from modules import text_fold
@@ -178,6 +180,24 @@ def load_approve(runtime) -> bool:
     from config import load_settings
     return bool(load_settings().get("approve_sensitive", True))
 
+def _resolve_whatsapp_contact(mention: str, contacts: dict) -> dict:
+    """Resolve a spoken mention against contact book + visible WhatsApp names.
+
+    The resolver is data-driven and fails closed. It never clicks a chat and never
+    sends; the caller must still ask the user to open the selected conversation.
+    """
+    from modules import contact_resolution, whatsapp_ui, whatsapp_vision
+    candidates = list(contacts)
+    try:
+        opened = whatsapp_ui.show()
+        if opened.get("status") == "done":
+            candidates.extend(whatsapp_vision.visible_contact_names())
+    except Exception:
+        _record_failure("modules/engine_tools.py:_resolve_whatsapp_contact:observe")
+        # The contact book still resolves; an unreadable screen must not crash the turn.
+    return contact_resolution.resolve(mention, candidates)
+
+
 def _message_step(runtime, command: str | None, cmd_lower: str) -> str | None:
     """WhatsApp akışının bir adımı. command=None ise yeni başlamıştır. None dönerse akış iptal olmuş, normal işlem sürer."""
     from modules.confirmation import decision
@@ -216,11 +236,27 @@ def _message_step(runtime, command: str | None, cmd_lower: str) -> str | None:
         # bir adayın numarası bozuk diye diğer aday otomatik seçilmez.
         names = runtime.messaging.name_matches(contacts, p["to"])
         if not names:
-            runtime._session().pending_msg = None
-            # Rehberde yok ama WhatsApp'ta kayıtlı olabilir (canlı bulgu 26 Kasım 15:36:
-            # "Bitanem" rehberde yok, WhatsApp'ta var; ajan hiç aramıyordu).
-            # Kişiyi SEÇMEYİZ: arayüzde arar, sohbeti kullanıcı açar, mesaj onayla gider.
+            # Rehberde yok ama WhatsApp'ta kayıtlı olabilir. Kişiyi çözümlerken
+            # gerçek gözlenen adları kullan; kalıp/isim listesi eklemeyiz.
             from modules import whatsapp_ui
+            resolution = _resolve_whatsapp_contact(p["to"], contacts)
+            if resolution.get("status") == "unique":
+                match = str(resolution.get("match") or "")
+                arama = whatsapp_ui.open_search(match)
+                if arama.get("status") == "done":
+                    p["to"] = match
+                    whatsapp_ui.remember_pending(match, text)
+                    return (f"WhatsApp’ta “{match}” kişisini buldum; sohbeti sen aç, sonra “gönder” de: "
+                            f"“{text}” mesajını yazıp gönderelim mi?")
+                return (f"WhatsApp’ta “{match}” kişisini gördüm ama arama kutusunda bulamadım "
+                        f"({arama.get('text', 'pencere yok')}). Sohbeti elle açıp “gönder” de.")
+            if resolution.get("status") == "ambiguous":
+                listed = ", ".join(str(name) for name in resolution.get("candidates", [])[:5])
+                p["stage"], p["to"] = "to", ""
+                return (f"WhatsApp’ta birkaç aday eşleşiyor: {listed}. "
+                        "Hangisine göndereyim? Kişinin tam adını yaz.")
+            # Son çare: mevcut arama yolunu koru; bulunamazsa dürüst hata ver.
+            runtime._session().pending_msg = None
             arama = whatsapp_ui.open_search(p["to"])
             if arama.get("status") == "done":
                 whatsapp_ui.remember_pending(p["to"], text)

@@ -21,6 +21,7 @@ from modules.brain_capabilities import (
     APP_TARGET_MISSING,
     AUDIO_CAPABILITY,
     CONTACTS_MANAGE_CAPABILITY,
+    MESSAGE_READ_CAPABILITY,
     MESSAGE_SEND_CAPABILITY,
     FINANCE_READ_CAPABILITY,
     FILE_ANALYZE,
@@ -188,6 +189,16 @@ MESSAGE_BODY_MAX = 4000
 def _name_title(name: str) -> str:
     """Türkçe büyük harf hükmü tek yerden (`str.title()` "İzmir"i "Izmir" yapardı)."""
     return " ".join(_city_title(token) for token in name.split())
+
+
+def _message_read_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Read the latest WhatsApp chat message; no recipient, path or body slots."""
+    if set(arguments) - {"original_text", "channel", "scope"}:
+        return None
+    channel, scope = arguments.get("channel"), arguments.get("scope")
+    if channel != "whatsapp" or scope != "last":
+        return None
+    return {"channel": "whatsapp", "scope": "last"}
 
 
 def _message_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1559,6 +1570,7 @@ CORE_INTENTS: dict[str, tuple[str, Callable[[Mapping[str, Any]], dict[str, Any] 
     # BRAIN-03 dilim 2: mesaj gönderimi ve rehber yazma/listeleme de Brain önerisi, Core biçim
     # hükmü; gönderim onayı ve kişi çözümlemesi mevcut `pending_msg`/`find_contact` sahiplerinde.
     MESSAGE_SEND_CAPABILITY: ("message_send", _message_args),
+    MESSAGE_READ_CAPABILITY: ("message_read", _message_read_args),
     CONTACTS_MANAGE_CAPABILITY: ("contacts_manage", _contacts_args),
     # BRAIN-03 dilim 3: fiyat/kur okuması da Brain önerisi, Core biçim hükmü; veri çekme ve
     # metin biçimlendirme finans domain'inde (`finance.answer_request`) kalır.

@@ -69,6 +69,7 @@ WATCHER_ACTION_UNSUPPORTED = "watcher action unsupported"
 
 # Communication, finance and photos.
 MESSAGE_SEND_CAPABILITY = "message.send"
+MESSAGE_READ_CAPABILITY = "message.read"
 CONTACTS_MANAGE_CAPABILITY = "contacts.manage"
 FINANCE_READ_CAPABILITY = "finance.read"
 PHOTO_FOLLOWUP_CODE = "SEMANTIC_PHOTO_FOLLOWUP"

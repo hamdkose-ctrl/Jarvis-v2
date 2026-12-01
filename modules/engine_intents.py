@@ -790,6 +790,11 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             runtime._session().pending_msg = {"to": str(a.get("recipient") or ""),
                                              "text": str(a.get("body") or ""), "stage": "to"}
             return runtime._message_step(None, "") or "Mesaj isteğini anlayamadım; alıcıyı ve metni söyler misin?"
+        case "message_read":
+            # Read-only: the model selected the capability, Core validates the
+            # closed channel/scope, and the UI reader never sends or invents text.
+            from modules import whatsapp_vision
+            return whatsapp_vision.read_last_text()
         case "contacts_manage":
             # Kişi defteri yalnız ETKİN kullanıcının profilidir; numara Core'da normalleşti.
             contacts = runtime.profile.data.setdefault("contacts", {})
