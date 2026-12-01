@@ -219,7 +219,8 @@ def summary(owner: str = '', day: str | None = None) -> str:
         from modules import usage_meter
         per_turn = usage_meter.tokens_by_request(owner, day)
     except Exception:
-        per_turn = {}      # kota sayacı okunamazsa tur özeti yine yazılır
+        _record_failure('modules/turn_metrics.py:summary')   # kota okunamazsa tur özeti yine yazılır
+        per_turn = {}
     if per_turn:
         known = {str(row.get('rid')) for row in data}
         matched = {rid: value for rid, value in per_turn.items() if rid in known}
