@@ -48,6 +48,21 @@ def _key(rid) -> str:
     return str(rid or '')[:64]
 
 
+def _clean(value, limit: int) -> str:
+    """Kaynak/neden etiketini maskeler: ölçüm dosyasına kullanıcı metni yazılmaz.
+
+    Etiketler normalde kod sabitidir ('yazi', 'SPECIALIST_...'); yine de bir çağıran
+    kullanıcı metnini geçirirse kimlik/IBAN/telefon/e-posta şekilleri maskelenir.
+    Maskeleme yapılamazsa etiket hiç yazılmaz: ham metni saklamaktansa sus.
+    """
+    try:
+        from modules import privacy
+        return privacy.redact(str(value or ''), force=True)[:limit]
+    except Exception:
+        _record_failure('modules/turn_metrics.py:_clean')
+        return ''
+
+
 def start(rid, owner: str = '', source: str = '', *, parent='') -> None:
     """Turun başladığını işaretler. Aynı rid ikinci kez gelirse ilk an korunur.
 
@@ -58,7 +73,7 @@ def start(rid, owner: str = '', source: str = '', *, parent='') -> None:
         with _LOCK:
             if key in _STARTS:
                 return
-            _STARTS[key] = (time.monotonic(), str(owner or ''), str(source or '')[:12], _key(parent))
+            _STARTS[key] = (time.monotonic(), str(owner or ''), _clean(source, 12), _key(parent))
         # Hata satırları tur kimliğini taşısın: günlükte ERROR ile tur eşleşir (Faz 5 korelasyon).
         from modules import diagnostics
         diagnostics.set_request_id(key)
@@ -102,7 +117,7 @@ def finish(rid, outcome: str = 'ok', note: str = '') -> None:
         if actions:
             row['n'] = actions          # tur içinde çalışan eylem (niyet) sayısı
         if note:
-            row['not'] = str(note)[:60]
+            row['not'] = _clean(note, 60)
         record(row, owner)
     except Exception:
         _record_failure('modules/turn_metrics.py:finish')
