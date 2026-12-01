@@ -2,7 +2,7 @@
 import unittest,threading,json,sys
 from types import SimpleNamespace, ModuleType
 from unittest.mock import Mock,patch
-from install import patch_voice_caption,patch_caption_surface,prepared,blob,upgrade
+from patch_fixture import patch_voice_caption,patch_caption_surface,prepared,blob,upgrade
 from pathlib import Path
 from tempfile import TemporaryDirectory
 VOICE='''class VoiceLane:

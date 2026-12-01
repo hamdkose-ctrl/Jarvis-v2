@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace, ModuleType
 from unittest.mock import Mock, patch
 from contextlib import nullcontext
-import install, agent_workspace
+import patch_fixture as install, agent_workspace
 
 # Exact report publication block of task_workers.py (393ed45), no provider.
 WORKER = '''def publish(owner,task,text,filename):

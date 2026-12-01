@@ -1,3 +1,7 @@
+GÜNCEL MASAÜSTÜ KURULUMU (1 Aralık 2026, aday)
+
+Kaynak GitHub Jarvis-v2 deposudur. JARVIS kapalıyken normal kurulum.bat; mevcut Python ortamını koruyup yalnız maskot bağımlılıklarını hazırlamak için kurulum.bat --desktop-only. Node.js LTS (node ve npm) PATH üzerinde olmalı. Normal baslat.bat ile açılır; BAGLA ve ZIP yamalama yok. desktop\live3d\KONTROL.bat dosya doğrulaması, KABUL.bat fiziksel kabul içindir. Açılış hatasında LOCALAPPDATA\Jarvis\live3d\mascot-startup.log ve motor logu incelenir. Aşağıdaki eski paket notları tarihsel kayıttır, güncel kurulum talimatı değildir.
+
 Jarvis güncel taban + son eklemeler — 13 Ekim 2026
 
 TABAN: Hamdi'nin son gönderdiği Jarvis - Kopya.zip. Eski GitHub main taban alınmadı.

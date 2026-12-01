@@ -232,6 +232,7 @@ def execute_offer(profile, offer, *, stop_event=None):
     if stop_event is not None and stop_event.is_set():
         return False
 
+    from modules import llm
     root = goal_executor._owner_root(selected.owner)
     record_path = execution_record.path_for(root, selected.job_id)
     with goal_job_control.locked(root, selected.job_id):
@@ -321,6 +322,24 @@ def execute_offer(profile, offer, *, stop_event=None):
             # consumed by the explicit foreground command; the Scheduler,
             # not that command, is the only executor of this effect.
             goal_approval.verify_canonical(job, step)
+        # OFFICE_V41_SPECIALIST: assign the real step at its existing claim.
+        # This is attribution; tool and Core authority are unchanged.
+        # OFFICE_V42_PIN: take exact attribution from Core-accepted node.
+        if "specialist" in node:
+            if job.get("preferred_specialist") not in (None, node["specialist"]["id"]):
+                raise canonical_scheduler_lane.DispatchFenceError("Selected specialist does not match accepted plan.")
+            step["specialist"] = copy.deepcopy(node["specialist"])
+        elif job.get("preferred_specialist") is not None:
+            raise canonical_scheduler_lane.DispatchFenceError("Selected specialist missing from accepted plan.")
+        elif not isinstance(step.get("specialist"), dict):
+            from modules import team_center
+            try:
+                # Scheduler ownership is already bound to the accepted offer and profile.
+                with llm.owner_context(selected.owner):
+                    step["specialist"] = team_center.assign(selected.owner, step["tool"], job["request"])
+            except (OSError, ValueError, TypeError, KeyError):
+                _record_failure("canonical_scheduler_dispatch:specialist_attribution")
+                step["specialist"] = {"id": "jarvis", "name": "Jarvis · uzman kaydı okunamadı"}
         step["state"] = "running"
         step["started"] = True
         step["attempts"] = 1
@@ -373,7 +392,7 @@ def execute_offer(profile, offer, *, stop_event=None):
             effect_scope = (scheduler_resource_gate.effect_worker(
                 goal_executor._RESOURCE_LEASES, identity, selected,
             ) if effect_kind else nullcontext())
-            with effect_scope:
+            with effect_scope, llm.owner_context(selected.owner):
                 result = specialist_orchestrator.execute_step(
                     runtime, job, worker_step, identity,
                 )

@@ -23,7 +23,7 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
-### 2026-12-01 — T102: Mail cevabı soruya göre ve düzenli (sayı tek satır, liste ≤3 satır)
+### 2026-12-01 — T103: Mail cevabı soruya göre ve düzenli (sayı tek satır, liste ≤3 satır)
 
 - **Bulgu (DOĞRULANDI, canlı 11:02):** "okunmamış mailim var mı?" cevabı 57 sayısı + 5 ham
   başlık döküyordu (500+ karakter); dördü aynı GitHub bildirimi, içinde URL ve commit kodu.

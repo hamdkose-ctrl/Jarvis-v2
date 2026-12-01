@@ -99,7 +99,10 @@ def execute_step(runtime,job,step,identity,*,approval=None):
     hooks.observe('sub_agent',{**payload,'phase':'start'},owner=job.get('owner'))
     state='failed'
     try:
-        output=_execute_step(runtime,job,step,identity,approval=approval)
+        # OFFICE_V44_MODEL: per-step, owner-bound context; no global model mutation.
+        from modules import agent_model
+        with agent_model.worker_scope(job.get('owner'),specialist):
+            output=_execute_step(runtime,job,step,identity,approval=approval)
         state=output.get('state','failed') if isinstance(output,dict) else 'failed'
         return output
     finally:

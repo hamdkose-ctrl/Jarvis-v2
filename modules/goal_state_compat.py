@@ -205,6 +205,9 @@ def commit_plan_revision(path, *, owner, job_id, plan, proof):
             step = dict(id=ident, goal=0, tool=node['capability_id'].removeprefix('task.'),
                         input=copy.deepcopy(node['input']), depends=list(node['depends_on']),
                         state='queued', started=False, attempts=0)
+            # OFFICE_V42_PIN: preserve the accepted attribution on projection.
+            if 'specialist' in node:
+                step['specialist'] = copy.deepcopy(node['specialist'])
             if ident in accepted:
                 old = accepted[ident]
                 evidence = copy.deepcopy(old)

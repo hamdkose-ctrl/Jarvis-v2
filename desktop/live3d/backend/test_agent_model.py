@@ -8,7 +8,7 @@ from contextvars import copy_context
 from contextlib import nullcontext
 import tempfile
 import agent_model as model
-import install
+import patch_fixture as install
 from test_install import TEAM
 
 @dataclass(frozen=True)

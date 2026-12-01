@@ -106,7 +106,7 @@ class Live3DReaderTests(unittest.TestCase):
         # Traceback kaydediliyordu. Boş satır mesaj değildir.
         surface = self._surface([b"\r\n", b"\r", b"\n",
                                  b'{"v": 1, "kind": "ready"}\n', b""])
-        with patch.object(mascot_live3d, "record_failure") as failure:
+        with patch.object(mascot_live3d, "_record_failure") as failure:
             surface.read()
         failure.assert_not_called()
         self.assertTrue(surface.ready.is_set())
@@ -114,7 +114,7 @@ class Live3DReaderTests(unittest.TestCase):
     def test_real_garbage_is_still_reported(self):
         from unittest.mock import patch
         surface = self._surface([b'{"v": 1, "kind": "ready"}\n', b'{"v":1,\n', b""])
-        with patch.object(mascot_live3d, "record_failure") as failure:
+        with patch.object(mascot_live3d, "_record_failure") as failure:
             surface.read()
         failure.assert_called_once_with("mascot_live3d:input")
         self.assertTrue(surface.ready.is_set())

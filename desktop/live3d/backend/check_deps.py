@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -51,6 +52,44 @@ def repair(target, broken):
             raise ValueError(f'Guvenli olmayan paket klasoru silinmedi: {path}')
         print(f'Yalniz eksik bagimlilik yeniden kurulacak: {name}', flush=True)
         shutil.rmtree(path)
+
+
+def install_dependencies(target):
+    """Reuse healthy packages. Explicitly run Electron's binary installer if required."""
+    target=Path(target)
+    versions=json.loads((target/'package.json').read_text(encoding='utf-8'))['dependencies']
+    broken=issues(target,versions)
+    if not broken:
+        return
+    npm=shutil.which('npm.cmd') or shutil.which('npm')
+    node=shutil.which('node')
+    if not npm or not node:
+        raise ValueError('Node.js LTS (node ve npm) gerekli.')
+    env=os.environ.copy()
+    env.pop('ELECTRON_SKIP_BINARY_DOWNLOAD',None)
+    env.pop('ELECTRON_RUN_AS_NODE',None)
+    def run(args):
+        subprocess.run(args,cwd=target,env=env,check=True,timeout=600)
+    # Check the installed package version before deciding whether to rerun npm.
+    def correct(name):
+        try:
+            return json.loads((target/'node_modules'/name/'package.json').read_text(encoding='utf-8'))['version']==versions[name]
+        except (OSError,ValueError,KeyError,TypeError):
+            return False
+    reinstall={name:reason for name,reason in broken.items()
+               if name!='electron' or not correct(name)}
+    if reinstall:
+        repair(target,reinstall)
+        run([npm,'install','--no-audit','--no-fund','--ignore-scripts=false'])
+    broken=issues(target,versions)
+    if 'electron' in broken and correct('electron'):
+        installer=target/'node_modules/electron/install.js'
+        if not installer.is_file():
+            raise ValueError('Electron ikili dosya kurulum betigi bulunamadi: '+str(installer))
+        run([node,str(installer)])
+    broken=issues(target,versions)
+    if broken:
+        raise ValueError('Bagimlilik kurulumu tamamlanamadi: '+str(broken))
 
 
 def main():

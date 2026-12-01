@@ -17,7 +17,7 @@ def _parse(text):
 
 def plan(owner, request):
     members=team_center.members(owner)
-    public=[{'id':m['id'],'name':m['name'],'tags':m['tags'],'tools':m['tools']} for m in members if m.get('enabled',True)]
+    public=[{'id':m['id'],'name':m['name'],'tags':m['tags'],'tools':m['tools'], **({'description':m['description']} if m.get('description') else {})} for m in members if m.get('enabled',True)]
     system='''Jarvis ana yürütme beynisin. Kullanıcının hedefini kayıtlı uzmanlara dağıt.
 Yalnız JSON ver: {"tasks":[{"id":"kisa-id","specialist":"uzman-id","tool":"kayıtlı-araç","input":{},"depends":[]}]}.
 1-16 adım. depends yalnız daha önceki adım kimlikleri olabilir. Uzmanın tools listesinde olmayan aracı verme.
@@ -37,7 +37,8 @@ def run(runtime, request):
 
 def catalog(owner):
     """Expose choices to the existing durable planner, without an extra model call."""
-    return [{'id':m['id'],'name':m['name'],'tools':m['tools'],'tags':m['tags']}
+    # OFFICE_V40_DESCRIPTION: expose the same stored role to the existing planner.
+    return [{'id':m['id'],'name':m['name'],'tools':m['tools'],'tags':m['tags'], **({'description':m['description']} if m.get('description') else {})}
             for m in team_center.members(owner) if m.get('enabled',True)]
 
 

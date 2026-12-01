@@ -2,7 +2,7 @@
 import unittest,tempfile,hashlib,json,threading
 from pathlib import Path
 from types import SimpleNamespace
-from install import patch_team,patch_brain,prepared,blob
+from patch_fixture import patch_team,patch_brain,prepared,blob
 
 TEAM='''def _validate(members):
     result=[]
@@ -61,11 +61,11 @@ class PatchTests(unittest.TestCase):
             stored=save('alice',[{**base,'description':'','enabled':False}],rev(stored));self.assertEqual(stored[0]['description'],'');self.assertEqual(planner['catalog']('alice'),[])
     def test_map_copy_preserves_source_and_validates_identity(self):
         from unittest.mock import patch
-        from install import prepare_world_map,atomic
+        from patch_fixture import prepare_world_map,atomic
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'webui').mkdir();src=root/'webui'/'home-console-map.js';target=root/'world-map.js'
             data=b'window.JarvisHomeMap={mount(){}};\n';src.write_bytes(data)
-            with patch('install.WORLD_MAP_BASE',blob(data)):
+            with patch('patch_fixture.WORLD_MAP_BASE',blob(data)):
                 old,new=prepare_world_map(root,target);self.assertIsNone(old);self.assertEqual(new,data);atomic(target,new)
                 self.assertEqual(prepare_world_map(root,target),(data,data));self.assertEqual(src.read_bytes(),data)
                 src.write_bytes(data+b'// unexpected')

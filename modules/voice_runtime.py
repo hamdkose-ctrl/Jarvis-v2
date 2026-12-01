@@ -511,6 +511,7 @@ class VoiceLane:
         # çalma mikrofon kilidini bekliyor ve cevap hiç seslenmiyordu (21 Kasım:
         # audio_ready var, playback_started yok, kullanıcı "ses yok" dedi).
         self._audible = threading.Event()
+        self._mascot_caption = None  # MASCOT_V53_CAPTION
         self._closed = False
         # Cevap başına bir kez: canlı ölçümde her cümle bu kapıyı 2 sn'ye kadar
         # bekliyordu ve cümle sonunda duyulan boşluk tam olarak buydu (2.049 sn).
@@ -646,6 +647,7 @@ class VoiceLane:
         if stage == "playback_started":
             with self._lock:
                 self._audible.set()
+                self._mascot_caption = (request.request_id, request.owner, request.text)
             # Remember whose speech the speaker last carried: "sus" may only mute
             # the turn the user actually heard, never a job that never spoke.
             if request.turn_id:
@@ -868,6 +870,8 @@ class VoiceLane:
         # over over live audio again.
         with self._lock:
             self._audible.clear()
+            if self._mascot_caption is not None and self._mascot_caption[0] == receipt.request_id:
+                self._mascot_caption = None
             if receipt.reason_code == "VOICE_STOP_UNCONFIRMED":
                 self._stop_unconfirmed = True
             elif receipt.played and receipt.status in {"played", "cancelled"}:
@@ -892,6 +896,14 @@ class VoiceLane:
             # been told; otherwise the state it reads is a race, not a fact.
             if entry is not None:
                 entry[1].set()
+
+    def mascot_caption(self, owner):
+        with self._lock:
+            value = self._mascot_caption
+            if self._closed or not self._audible.is_set() or value is None or value[1] != owner:
+                return None
+            text = value[2].strip()
+            return {"id": value[0], "text": text[:360] + ("…" if len(text) > 360 else "")} if text else None
 
     def audible(self) -> bool:
         """True yalnız oynatıcı sesi gerçekten hoparlöre verdikten sonra."""
