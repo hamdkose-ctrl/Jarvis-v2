@@ -81,3 +81,22 @@ class StudyModeSessionTests(unittest.TestCase):
             answer.assert_called_once_with(self.p, '2x + 4 = 10', 'math')
             source.assert_not_called()
             self.assertEqual(result['text'], 'x = 3')
+
+    def test_native_independent_teacher_ignores_old_lesson_and_books(self):
+        self.p.data['study'].update(mode='teacher', lesson_context={'topic':'Hücre'})
+        with patch.object(study, '_search_items') as search, patch('modules.studyexam.focus') as focus, patch.object(study.llm, 'ask', return_value='Motor açıklaması\nKONU: Motor') as model:
+            study.ask(self.p, 'Elektrik motoru nasıl çalışır?', 'teacher', context={'kind':'new'})
+            search.assert_not_called()
+            focus.assert_not_called()
+            self.assertNotIn('AKTİF KONU: Hücre', model.call_args.kwargs['system'])
+            self.assertIn('Elektrik motoru', model.call_args.args[0])
+            self.assertEqual(study.last_topic(self.p), 'Motor')
+
+    def test_native_followup_contains_explicit_previous_answer(self):
+        self.p.data['study'].update(lesson_context={'topic':'Hücre'})
+        context={'kind':'followup','topic':'Motor','question':'Stator nedir?','answer':'Stator sabit parçadır.'}
+        with patch.object(study.llm, 'ask', return_value='Daha sade açıklama') as model:
+            study.ask(self.p, 'Daha basit anlat.', 'teacher', context=context)
+            self.assertIn('Stator sabit parçadır.', model.call_args.args[0])
+            self.assertNotIn('AKTİF KONU: Hücre', model.call_args.kwargs['system'])
+            self.assertEqual(study.last_topic(self.p), 'Motor')

@@ -26,6 +26,13 @@ class StudyTests(unittest.TestCase):
     def test_source_and_page_selection(self):
         self.call('preview',doc=1,page=2);self.bridge.study_source_preview.assert_called_once_with(1,2)
         selection={'image_id':'source:1:2','page':2,'box':[.1,.2,.6,.8]};self.call('ask',question='Anlat',mode='source',doc=1,selection=selection);self.bridge.study_answer_with_context.assert_called_once_with('Anlat','source',1,selection)
+    def test_native_context_is_explicit_and_bounded(self):
+        context={'kind':'followup','topic':'Motor','question':'Stator?','answer':'Sabit parça'}
+        self.call('ask',question='Devam et',mode='teacher',doc=0,selection=None,context=context)
+        self.bridge.study_answer_with_context.assert_called_once_with('Devam et','teacher',0,None,context=context)
+        for bad in ({'kind':'followup'}, {'kind':'new','answer':'eski'}, {'kind':'followup','topic':'x','question':'q','answer':'x'*12001}):
+            with self.assertRaises(ValueError):
+                self.call('ask',question='Devam',mode='teacher',doc=0,selection=None,context=bad)
     def test_math_and_clear(self):
         self.call('math',question='Çöz',path=str(self.path),selection=None);self.bridge.study_math.assert_called_once_with('Çöz',str(self.path),None);self.call('math_clear');self.bridge.study_math_clear.assert_called_once_with()
     def test_lesson_uses_existing_study_engine(self):

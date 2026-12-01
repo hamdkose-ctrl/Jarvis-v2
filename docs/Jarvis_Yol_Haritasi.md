@@ -1,3 +1,9 @@
+### 2026-12-02 — Native Çalışma ve Dosyalar: açık bağlam, ilk düzeltme
+
+- Çalışma ekranı son belgeyi kendiliğinden seçmez; belge/sayfa değişince eski yanıt temizlenir. Genel öğretmen/uygulamalı çalışma eski konu kilidi ve ilgisiz kitap/sınav kayıtlarını taşımaz. Devam/sadeleştirme düğmeleri önceki görünür yanıtı açık bağlam olarak geçirir. PDF sayfa/alan sorusunda yalnız seçilen görsel ve aynı sayfa konuşması kullanılır. Kaynaktan çalışma seçim ister.
+- Dosyalar ekranı ilk satırı kendiliğinden seçmez; yenilemede mevcut dosya yolu korunur. Çoklu seçimin tek dosya işlemine sessiz düşmesi engellenir; tek işaretli dosya gerçek hedeftir.
+- Regresyonlar: mevcut Python çalışma oturumu/IPC ve native JS workspace testleri. Manifest güncellendi. Windows CI, aynı SHA PC watcher ve fiziksel iki ekran kabulü henüz açık. Dosya arama kapsamı, sayfalama, typed yürütme ve sonuç teslimi sonraki çalışma kapsamıdır.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

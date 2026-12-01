@@ -255,7 +255,20 @@ def _study(runtime, args, request_id):
         elif action == 'media':result=bridge.study_media(text('topic',80),text('course',100,True))
         elif action == 'preview':result=bridge.study_source_preview(integer('doc'),integer('page',1))
         elif action == 'math_preview':result=bridge.study_math_preview(integer('page',1))
-        elif action == 'ask':result=bridge.study_answer_with_context(text('question',12000,True),text('mode',40),integer('doc'),selection())
+        elif action == 'ask':
+            question, mode, doc, selected = text('question',12000,True), text('mode',40), integer('doc'), selection()
+            context = args.get('context')
+            if context is None:
+                result=bridge.study_answer_with_context(question,mode,doc,selected)
+            else:
+                if doc or selected or mode not in ('teacher','exam','applied','source'):
+                    raise ValueError('Geçersiz genel çalışma bağlamı.')
+                if not isinstance(context,dict) or context.get('kind') not in ('new','followup'):
+                    raise ValueError('Geçersiz çalışma bağlamı.')
+                fields={'kind'} if context['kind']=='new' else {'kind','topic','question','answer'}
+                if set(context)!=fields or any(not isinstance(context[k],str) or len(context[k])>limit for k,limit in (('topic',200),('question',4000),('answer',12000)) if k in fields):
+                    raise ValueError('Geçersiz önceki çalışma yanıtı.')
+                result=bridge.study_answer_with_context(question,mode,doc,selected,context=context)
         elif action == 'math':result=bridge.study_math(text('question',12000,True),path() if args.get('path') else '',selection())
         elif action == 'math_clear':result=bridge.study_math_clear()
         elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True)

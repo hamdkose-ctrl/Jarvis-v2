@@ -58,7 +58,7 @@ class WebStudySources:
         services = self._study_dependencies
         return services.study.source_info(services.current_profile(), int(doc_id), str(topic))[0]
 
-    def study_answer_with_context(self, question: str, mode: str='', doc_id: int=0, selection=None) -> dict:
+    def study_answer_with_context(self, question: str, mode: str='', doc_id: int=0, selection=None, *, context=None) -> dict:
         """Cevap + anlatılan konunun adı (yan paneldeki görsel/video araması için)."""
         services = self._study_dependencies
         p = services.current_profile()
@@ -70,6 +70,11 @@ class WebStudySources:
             text = services.study.ask(p, str(question), 'math')
             return {'text': text, 'topic': services.study.last_topic(p),
                     'turns': p.data.get('study', {}).get('math_turns', [])}
+        if context is not None:
+            if selected_mode == 'source':
+                raise ValueError('Önce çalışacağın kaynağı seç.')
+            text = services.study.ask(p, str(question), selected_mode, context=context)
+            return {'text': text, 'topic': services.study.last_topic(p)}
         if doc_id or not str(question).strip():
             return services.study.ask_source(p, str(question), int(doc_id), str(mode) or None, selection) if selection else services.study.ask_source(p, str(question), int(doc_id), str(mode) or None)
         text = services.study.ask(p, str(question), str(mode) or None)
