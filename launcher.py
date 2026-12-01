@@ -1,4 +1,9 @@
-"""Independent startup supervisor. Run this instead of gui.py for automatic recovery."""
+"""Independent startup supervisor. Run this instead of gui.py for automatic recovery.
+
+Beklenmedik çıkışta (kod != 0) süreç yeniden başlatılır: sınırlı deneme, 5 sn ara.
+Her çıkış `DATA_DIR/jarvis.log` dosyasına kod ve süreyle yazılır; böylece sessiz
+ölümler (1 Aralık 2026, 26-31 dk sonra üç kez) sonraki turda izlenebilir kalır.
+Kullanıcının bilinçli kapatması kod 0 ürettiği için yeniden başlatılmaz."""
 from pathlib import Path
 import os
 import subprocess
@@ -12,6 +17,8 @@ ROOT = Path(__file__).resolve().parent
 BOOT_TIMEOUT = 120
 STABLE_SECONDS = 5
 DEPENDENCY_TIMEOUT = 30
+RESTART_DELAY = 5.0
+RESTART_LIMIT = 3
 # Read-only import check; run_tests.bat reuses it without recovery or cleanup.
 DEPENDENCY_IMPORTS = 'import psutil; from google import genai; import speech_recognition, sounddevice, requests'
 
@@ -63,13 +70,54 @@ def _stop_child(child):
         child.wait(timeout=10)
 
 
+def _log_path(project):
+    data = os.environ.get('JARVIS_DATA_DIR')
+    return (Path(data) if data else Path.home() / '.jarvis') / 'jarvis.log'
+
+
+def _log(project, message):
+    """Çıkış kaydı: uygulamanın kendi günlüğüyle aynı dosya ve biçim."""
+    try:
+        path = _log_path(project)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime('%Y-%m-%d %H:%M:%S') + ',%03d' % (int(time.time() * 1000) % 1000)
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write(f'{stamp} INFO {message}\n')
+    except OSError:
+        pass
+
+
+def _run_gui(project, executable, extra=()):
+    """gui.py'yi çalıştır; kod 0 değilse sınırlı sayıda yeniden dene.
+
+    Sessiz ölümü görünür kılar: her çıkış kodu süresiyle loglanır ve sınır
+    aşıldığında kurtarmanın durduğu yazılır. Bilinçli kapatma (kod 0) tekrar
+    başlatılmaz; aksi hâlde "Jarvis'i kapat" komutuyla yarışılırdı.
+    """
+    command = [executable, str(project / 'gui.py'), *extra]
+    runs = RESTART_LIMIT + 1
+    for attempt in range(1, runs + 1):
+        started = time.monotonic()
+        code = subprocess.call(command, cwd=project)
+        seconds = time.monotonic() - started
+        _log(project, f'Jarvis çıktı (kod={code}, süre={seconds:.0f} sn, deneme={attempt}/{runs})')
+        if code == 0:
+            return 0
+        if attempt == runs:
+            _log(project, f'Jarvis {RESTART_LIMIT} yeniden başlatmadan sonra hâlâ çıkıyor '
+                          f'(kod={code}); otomatik kurtarma durduruldu.')
+            return code
+        time.sleep(RESTART_DELAY)
+    return 0
+
+
 def supervise(project=ROOT, fallback=None, *, timeout=BOOT_TIMEOUT, stable=STABLE_SECONDS):
     project = Path(project).resolve()
     guard.recover(project)
     item = guard.pending(project)
     executable = guard.current_python(project, fallback or sys.executable)
     if not item:
-        return subprocess.call([executable, str(project / 'gui.py')], cwd=project)
+        return _run_gui(project, executable)
     if item['status'] != 'awaiting_start':
         raise RuntimeError('Geliştirme işlemi tamamlanmamış; yedek korunuyor.')
     with tempfile.TemporaryDirectory(prefix='jarvis-boot-') as markers:
@@ -101,7 +149,7 @@ def supervise(project=ROOT, fallback=None, *, timeout=BOOT_TIMEOUT, stable=STABL
     guard.restore(project, item)
     print('Yeni sürüm sağlıklı açılmadı; önceki kaynaklar ve Python ortamı geri yüklendi.')
     executable = guard.current_python(project, fallback or sys.executable)
-    return subprocess.call([executable, str(project / 'gui.py'), '--guncellemesiz'], cwd=project)
+    return _run_gui(project, executable, ('--guncellemesiz',))
 
 
 if __name__ == '__main__':
