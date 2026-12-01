@@ -8,6 +8,8 @@
 
 - Üçüncü düzeltme: native düğmelerin kapalı UI protokolü etiketleri eşleşir; dosyalar kaynaklı kuyruk isteği mevcut aktif tur ve dosya yürütücüsünde genel anlama modeli olmadan işlenir. İstek kimliğine bağlı motor cevapları dosya panelinde gösterilir (son 10 yerel görünüm, motor olay günlüğü sınırı; 'istek kapandı' başarı kanıtı değildir). İçerik üretimi model gerektirebilir; serbest sohbet yolu değişmedi. Tam typed end-to-end taşıma yapılmadı. Windows CI/PC ve fiziksel kabul açık.
 
+- Çapraz denetim: işaret/aktif dosya/önizleme aynı hedefi izler; arama taslağı listeyi sessizce değiştirmez, sayfa sıralaması açıkça belirtilir. Konu anlatımı düğmesi aynı çalışma bağlamını kullanır; PDF alanı devam isteğinde korunur, kaynak ve matematikte alan/sayfa değişikliği eski aktif konuşmayı ayırır. Yeni matematik ekinde önceki çözüm aktif geçmişten çıkar; otomatik eski cevap yükleme kaldırıldı. Kullanılmayan yerel UI değişkenleri ve çift render temizlendi. Kullanılan eski yüzeyler kanıtsız silinmedi. Fiziksel kabul ve exact SHA CI/PC watcher açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

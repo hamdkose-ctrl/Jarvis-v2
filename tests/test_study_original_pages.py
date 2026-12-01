@@ -55,6 +55,20 @@ class OriginalPageTests(unittest.TestCase):
         self.assertEqual(mt.preview(self.profile, 2)['image_id'], view['image_id'])
         mt.clear(self.profile); self.assertFalse(saved.exists())
 
+    def test_math_history_keeps_only_the_active_pdf_area(self):
+        with patch.object(mt.llm, 'ask_image', return_value=self.reply):
+            mt.solve(self.profile, 'İlk sayfanın özel sorusu', str(self.path))
+        view=mt.preview(self.profile,2)
+        area={'image_id':view['image_id'],'page':2,'box':[0,0,.5,1]}
+        with patch.object(mt.llm,'ask_image',return_value=self.reply) as model:
+            mt.solve(self.profile,'İkinci sayfanın sol kısmı',selection=area)
+            self.assertNotIn('İlk sayfanın özel sorusu',model.call_args.args[1])
+            mt.solve(self.profile,'Daha basit anlat',selection=area)
+            self.assertIn('İkinci sayfanın sol kısmı',model.call_args.args[1])
+            mt.solve(self.profile,'Sağ kısmı anlat',selection={**area,'box':[.5,0,1,1]})
+            self.assertNotIn('İkinci sayfanın sol kısmı',model.call_args.args[1])
+        self.assertEqual(len(self.profile.data['study']['math_turns']),2)
+
     def test_source_keeps_original_bytes_and_removal_cleans_copy(self):
         with patch.object(study, '_read_isolated', return_value='Denklem ve üs hesaplarını açıklayan ders içeriği.\fİkinci sayfanın ders içeriği.'):
             item = study.add(self.profile, str(self.path))
@@ -67,6 +81,9 @@ class OriginalPageTests(unittest.TestCase):
             study.ask_source(self.profile, 'Yalnız bu kısmı anlat', 1, selection={'image_id': view['image_id'], 'page': 2, 'box': [0, 0, .5, 1]})
             self.assertIn('Sayfa: 2', model.call_args.args[1])
             self.assertIn('Yalnız seçili kırpılmış alanı', model.call_args.args[1])
+        with patch.object(study.llm,'ask_image',return_value='Yeni alan') as model:
+            study.ask_source(self.profile,'Sağ tarafı anlat',1,selection={'image_id':view['image_id'],'page':2,'box':[.5,0,1,1]})
+            self.assertNotIn('Yalnız bu kısmı anlat',model.call_args.args[1])
         study.remove(self.profile, 1); self.assertFalse(saved.exists())
 
     def test_study_source_id_collision_never_overwrites_existing_artifacts(self):

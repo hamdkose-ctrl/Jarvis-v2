@@ -258,7 +258,7 @@ def _attachment(path):
 def clear(profile):
     with _LOCK:
         state = study._state(profile)
-        state['math_turns'] = []; state.pop('math_attachment', None)
+        state['math_turns'] = []; state.pop('math_attachment', None); state.pop('math_scope', None)
         state['math_revision'] = state.get('math_revision',0)+1
         profile.save()
         folder = study._dir(profile)/'math'
@@ -313,6 +313,7 @@ def solve(profile, question='', attachment_path='', selection=None):
         state = study._state(profile)
         turns = list(state.get('math_turns', []))[-8:]
         revision = state.get('math_revision',0)
+        previous_scope = state.get('math_scope')
         reference = dict(state.get('math_attachment') or {})
     data = b''
     if selection and not isinstance(selection, dict):
@@ -326,9 +327,12 @@ def solve(profile, question='', attachment_path='', selection=None):
     if not question.strip() and not reference:
         raise ValueError('Bir soru yaz veya dosya/görsel ekle.')
     question = question.strip() or 'Ekteki ilk sorunun ne istediğini ve yöntemini anlat; tam çözümü veya sonucu verme. Uygunsa kavramı görselle açıkla.'
-    history = [{'role':t['role'], 'text':re.sub(r'!\[[^\]]*\]\([^\s]+\)', '', t['text'])[:5000]} for t in turns]
-    if attachment_path:
-        history = []  # A new source starts a new problem; old turns remain only in the UI history.
+    visual_scope = {'page':selection.get('page',1) if selection else 1, 'box':selection.get('box') if selection and selection.get('full_page') is not True else None}
+    if not (reference.get('pdf') or pdf_bytes):
+        visual_scope['page'] = None
+    same_scope = previous_scope == visual_scope or (previous_scope is None and not selection and not reference.get('pdf'))
+    active_turns = turns if same_scope and not attachment_path else []
+    history = [{'role':t['role'], 'text':re.sub(r'!\[[^\]]*\]\([^\s]+\)', '', t['text'])[:5000]} for t in active_turns]
     goal = 'solve' if wants_solution(question) else 'explain_only'
     scope = 'selection' if selection and not (reference.get('pdf') and selection.get('full_page') is True) else 'question'
     prompt = json.dumps({'response_goal':goal, 'scope':scope, 'request':question,'previous':history,'attachment':{k:v for k,v in reference.items() if k!='image'}}, ensure_ascii=False)
@@ -425,8 +429,9 @@ def solve(profile, question='', attachment_path='', selection=None):
                 published.append(folder / pdf_name)
                 reference['pdf'] = pdf_name
             state['math_attachment'] = reference
+            state['math_scope'] = visual_scope
             state['math_turns'] = (
-                turns + [
+                active_turns + [
                     {'role': 'Öğrenci', 'text': (
                         (reference.get('name', '') + ' — ' if attachment_path else '')
                         + question

@@ -852,7 +852,7 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
     selected_mode = mode or snapshot.get("mode", "source")
     original_session = dict(snapshot.get('source_session') or {})
     previous = original_session
-    page_scope = selection.get('page',1) if selection else None
+    page_scope = {'page':selection.get('page',1), 'box':None if selection.get('full_page') is True else selection.get('box')} if selection else None
     if previous.get('doc_id') != info['id'] or previous.get('generation') != generation or previous.get('mode') != selected_mode or previous.get('page_scope') != page_scope:
         previous = {}
     turns = list(previous.get('turns') or [])[-8:]
@@ -913,6 +913,8 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
 
 
 def ask(profile, question, mode=None, *, context=None):
+    if context is not None and (mode or _state(profile).get('mode','teacher')) == 'source':
+        raise ValueError('Önce çalışacağın kaynağı seç.')
     if context is None and re.fullmatch(r"(?:çalışmaya|ders çalışmaya) başla[.! ]*", str(question).strip(), re.I):
         return ask_source(profile, "", _state(profile).get("active_doc", 0), mode)["text"]
 
