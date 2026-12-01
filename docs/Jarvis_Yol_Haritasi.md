@@ -183,6 +183,13 @@
   sürüklenme denetimi OK.
 - **Açık:** gerçek ölüm nedeni kanıtlanmadı; launcher çocukla birlikte öldürüldüğünde bu yol
   devreye girmez. Canlı çökme turu ve Windows oturum kapanışı ölçülmedi.
+### 2026-12-01 — PR #982: Yönetilen Electron maskot açılışı
+
+- **Canlı bulgu:** Bağımsız maskot önizlemesi açılıyor; JARVIS ile açılışta `renderer hazir degil (exit=None)` kaydı ve eski kontrol merkezine geri dönüş görülüyor. Bağımlılıklar ile görünürlük ayarları doğrulandı.
+- **Kod düzeltmesi:** `modules/mascot_live3d.py` ile `desktop/live3d/parent-state.cjs` mevcut JSON protokolünü rastgele açılış anahtarı doğrulamalı, yalnız 127.0.0.1 üzerinde tek bağlantı üzerinden taşıyor. GUI stdout/stdin bağımlılığı kaldırıldı. EOF gerçek hazır sinyali değildir. Renderer ilk gerçek çizimden sonra hazır bildirir; gizli pencerenin animasyon zamanlamasına bağımlılık azaltıldı. Eski kontrol merkezi yalnız kurtarma yolu olarak korunuyor.
+- **Kanıt:** Python ve Node bağlantı/EOF regresyonları, native route ve lifecycle testleri, arayüz manifesti güncellendi. Önceki `2451a905badc` için PC watcher PASS kaydı var; bu kanıt yeni SHA'ya taşınmaz.
+- **Açık:** Güncel exact-head Windows CI ve aynı SHA PC watcher sonucu ile fiziksel Windows açılışı, ses ve maskot etkileşimi doğrulanmadan iş tamamlanmış sayılmaz.
+
 ### 2026-12-01 — T96: mascot açılışındaki sahte JSON hatası
 
 - **Bulgu (DOĞRULANDI):** her mascot açılışında (23:23, 23:38, 00:28, 01:30, 02:06) log’a

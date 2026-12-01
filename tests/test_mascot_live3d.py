@@ -26,7 +26,7 @@ class Live3DStateTests(unittest.TestCase):
             engine=SimpleNamespace(flags={"mic": True, "speak": True}),
             config=SimpleNamespace(load_settings=lambda: {}),
             bridge=Mock(), _show_main=Mock())
-        surface = mascot_live3d.Surface(rt, Mock())
+        surface = mascot_live3d.Surface(rt, Mock(), Mock())
         self.assertEqual(json.loads(mascot_live3d.frame(rt, False))["visible"], False)
         surface.dispatch("talk")
         rt.bridge.listen_once.assert_not_called()
@@ -95,9 +95,10 @@ class Live3DReaderTests(unittest.TestCase):
     def _surface(self, lines):
         from unittest.mock import Mock
         process = Mock()
-        process.stdout.readline.side_effect = lines
+        channel = Mock()
+        channel.makefile.return_value.readline.side_effect = lines
         rt = SimpleNamespace(config=SimpleNamespace(load_settings=lambda: {"widget_on": True}))
-        return mascot_live3d.Surface(rt, process)
+        return mascot_live3d.Surface(rt, process, channel)
 
     def test_blank_windows_line_is_not_an_error(self):
         from unittest.mock import patch
@@ -118,3 +119,32 @@ class Live3DReaderTests(unittest.TestCase):
             surface.read()
         failure.assert_called_once_with("mascot_live3d:input")
         self.assertTrue(surface.ready.is_set())
+
+    def test_eof_is_not_renderer_ready(self):
+        surface = self._surface([b""])
+        surface.read()
+        self.assertTrue(surface.startup_done.is_set())
+        self.assertTrue(surface.stopped.is_set())
+        self.assertFalse(surface.ready.is_set())
+
+    def test_authenticated_loopback_channel_rejects_wrong_token(self):
+        import socket
+        import threading
+        import time
+        token = "a" * 64
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(4)
+            address = listener.getsockname()
+            def client():
+                with socket.create_connection(address) as wrong:
+                    wrong.sendall(b"b" * 64 + b"\n")
+                with socket.create_connection(address) as right:
+                    right.sendall(token.encode() + b"\n" + b'{"v":1,"kind":"ready"}\n')
+            thread = threading.Thread(target=client)
+            thread.start()
+            with mascot_live3d._accept_parent(listener, token, time.monotonic() + 5) as channel:
+                with channel.makefile("rb") as reader:
+                    self.assertEqual(json.loads(reader.readline())["kind"], "ready")
+            thread.join(5)
+            self.assertFalse(thread.is_alive())

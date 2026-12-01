@@ -77,6 +77,11 @@ applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('fin
 const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);mixer.update(dt);const next=liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
 await switchMotion(wanted);
+ // Draw the first real frame explicitly instead of waiting for a hidden window's RAF.
+ if(!window.__jarvisVisualReady&&liveEyes&&action){
+   mixer.update(0);liveEyes.update(0);renderer.render(scene,camera);
+   window.__jarvisVisualReady=true;api.ready();
+ }
 }
 const cache=new Map();
 async function clipFor(id){
