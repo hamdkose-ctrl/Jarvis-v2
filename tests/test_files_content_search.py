@@ -52,6 +52,23 @@ class FilesContentSearchTests(unittest.TestCase):
         self.assertEqual(len(kb.file_hits(self.profile, 'vida')), 1)
         self.assertEqual(kb.file_hits(self.profile, 'zzzyyyxxx'), [])
 
+    def test_scoped_search_reads_selected_folder_not_other_documents(self):
+        from types import SimpleNamespace
+        from web_files import WebFiles
+        desktop=self.dir/'Desktop';desktop.mkdir()
+        documents=self.dir/'Documents';documents.mkdir()
+        upload=documents/'Jarvis Dosyaları';upload.mkdir()
+        (desktop/'target.txt').write_text('ortak aranan metin',encoding='utf8')
+        (documents/'wrong.txt').write_text('ortak aranan metin',encoding='utf8')
+        (upload/'upload.txt').write_text('ortak aranan metin',encoding='utf8')
+        bridge=WebFiles();bridge._runtime=SimpleNamespace()
+        with patch.object(nxapi,'FILES_DIR',upload), patch.object(nxapi,'_roots',return_value=[upload,desktop,documents]), patch.object(nxapi,'home_folder',side_effect=lambda n:desktop if n=='Desktop' else documents if n=='Documents' else None):
+            listed=bridge.files_scope(2)
+            self.assertEqual([x['name'] for x in listed['files']],['wrong.txt'])
+            hits=bridge.files_scope_search(1,'aranan metin')
+            self.assertEqual([x['name'] for x in hits['files']],['target.txt'])
+            self.assertFalse(hits['limited'])
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

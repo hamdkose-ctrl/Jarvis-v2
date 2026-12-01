@@ -47,6 +47,48 @@ class WebFiles:
                 _INDEXING.clear()
         threading.Thread(target=work, daemon=True, name="belge-dizin").start()
 
+    def files_scope(self, scope: int, query: str='', offset: int=0) -> dict:
+        from modules import nxapi
+        data = nxapi.scoped_files(scope, query)
+        rows = data['files']
+        return {**data, 'files':rows[offset:offset+100], 'total':len(rows), 'offset':offset}
+
+    def files_scope_search(self, scope: int, query: str) -> dict:
+        """Explicit local literal content search; do not add PC documents to KB."""
+        import time
+        from pathlib import Path
+        from modules import docs, kb, nxapi
+        from modules.turkish_text import lower
+        source = nxapi.scoped_files(scope)
+        needle = lower(query.strip())
+        if not needle:
+            raise ValueError('Aranacak içeriği yaz.')
+        candidates = [r for r in source['files'] if Path(r['path']).suffix.lower() in kb.INDEXABLE]
+        deadline = time.monotonic() + 35
+        hits = []
+        scanned = skipped = 0
+        for row in candidates[:100]:
+            if time.monotonic() >= deadline or len(hits) >= 30:
+                break
+            scanned += 1
+            path = nxapi.allowed(row['path'])
+            if path is None or row['size'] > 20*1024*1024:
+                skipped += 1
+                continue
+            try:
+                body = docs.read_document(str(path), deadline=deadline)
+            except (OSError, ValueError, RuntimeError):
+                skipped += 1
+                continue
+            if not body.strip():
+                skipped += 1
+                continue
+            at = lower(body).find(needle)
+            if at >= 0:
+                hits.append({**row,'snippet':' '.join(body[max(0,at-70):at+len(needle)+100].split())})
+        return {'files':hits,'scanned':scanned,'skipped':skipped,
+                'limited':source['scan_limited'] or scanned < len(candidates) or bool(skipped)}
+
     def file_inventory_run(self, folder: str) -> dict:
         """Salt-okunur klasör envanteri özeti (Dosyalar › Envanter raporu).
 
@@ -110,12 +152,20 @@ class WebFiles:
         suffix = file.suffix.lower()
         formats = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG',
                    '.webp': 'WEBP', '.gif': 'GIF', '.bmp': 'BMP'}
-        if suffix != '.pdf' and suffix not in formats:
+        text_formats = {'.docx','.xlsx','.xlsm','.csv','.txt','.md','.pptx','.rtf','.odt','.json'}
+        if suffix != '.pdf' and suffix not in formats and suffix not in text_formats:
             raise ValueError('Bu türün önizlemesi yok. Dosyayı Aç düğmesiyle inceleyebilirsin.')
 
         limit = 20 * 1024 * 1024
         if file.stat().st_size > limit:
             raise ValueError('Önizleme 20 MB’ye kadar desteklenir.')
+        if suffix in text_formats:
+            import time
+            from modules import docs
+            text = docs.read_document(str(file), deadline=time.monotonic()+25)
+            if not text.strip():
+                raise ValueError('Belgede okunabilir metin bulunamadı.')
+            return {'owner':owner,'text':text[:24000],'truncated':len(text)>24000}
         with file.open('rb') as source:
             content = source.read(limit + 1)
         if len(content) > limit:

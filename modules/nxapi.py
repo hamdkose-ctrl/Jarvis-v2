@@ -132,14 +132,15 @@ _file_generation = 0
 _file_refreshing = threading.Event()                    # arka plan taraması sürüyor mu
 
 
-def _scan_files() -> list[dict]:
+def _scan_files(roots=None, *, exclude=()) -> list[dict]:
     """Ağır kısım: tüm kökleri dolaşır, dosya satırlarını üretir. Sıralama/limit yok — önbelleğe ham gider."""
     seen, items = set(), []
-    for root in _roots():
+    for root in (_roots() if roots is None else roots):
         for dirpath, dirnames, filenames in os.walk(root):
             depth = len(Path(dirpath).relative_to(root).parts)
             dirnames[:] = [d for d in dirnames if not d.startswith((".", "$", "node_modules", "__pycache__"))
                            and d not in ("AppData", "venv", ".venv")] if depth < 2 else []
+            dirnames[:] = [d for d in dirnames if Path(dirpath,d) not in exclude]
             for fn in filenames:
                 ext = Path(fn).suffix.lower()
                 if ext not in _ALL or fn.startswith(("~$", ".")):
@@ -147,7 +148,10 @@ def _scan_files() -> list[dict]:
                 p = Path(dirpath) / fn
                 try:
                     st = p.stat()
-                    key = str(p.resolve()).lower()
+                    resolved = p.resolve()
+                    if not (root.resolve() in resolved.parents) or any(x == resolved or x in resolved.parents for x in exclude):
+                        continue
+                    key = str(resolved).lower()
                 except OSError:
                     continue
                 if key in seen:
@@ -160,6 +164,32 @@ def _scan_files() -> list[dict]:
                 if len(items) >= 4000:
                     return items
     return items
+
+
+def scoped_files(scope: int, query: str = '') -> dict:
+    """Scan the requested explorer location before the shared listing limit."""
+    if type(scope) is not int or scope not in (0,1,2,3,4,6):
+        raise ValueError('Geçersiz dosya konumu.')
+    roots = _roots()
+    if scope == 0:
+        candidates = [FILES_DIR]
+    elif scope == 6:
+        candidates = roots
+    else:
+        name = ('Desktop','Documents','Downloads','Pictures')[scope-1]
+        translated = {'Desktop':'Masaüstü','Documents':'Belgeler','Downloads':'İndirilenler','Pictures':'Resimler'}[name]
+        known = home_folder(name)
+        candidates = [r for r in roots if r != FILES_DIR and
+                      (r == known or r.name.casefold() in (name.casefold(), translated.casefold()))]
+    # JARVIS uploads are a separate UI location even inside Documents.
+    excluded = (FILES_DIR.resolve(),) if scope in (1,2,3,4) else ()
+    rows = _scan_files(candidates, exclude=excluded)
+    capped = len(rows) >= 4000
+    from modules.turkish_text import lower
+    needle = lower(query.strip())
+    rows = [r for r in rows if not needle or needle in lower(r['name'])]
+    rows.sort(key=lambda r: (-r['mtime'], r['path']))
+    return {'files':rows,'dir':str(FILES_DIR),'scan_limited':capped}
 
 
 def describe_file(path) -> dict | None:
@@ -201,7 +231,6 @@ def list_files(limit: int = 400, force: bool = False) -> dict:
                     _file_refreshing.clear()
             else:
                 # Bayat önbellek: eski listeyi hemen ver, arkada tazele.
-                import threading
                 threading.Thread(target=_background_refresh, args=(generation,), daemon=True, name="dosya-onbellek").start()
     if rows is None:   # arka plan taraması ilk kez çalışıyorsa ve boş döndüyse
         rows = []

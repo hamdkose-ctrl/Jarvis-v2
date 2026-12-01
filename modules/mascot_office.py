@@ -162,7 +162,16 @@ def _files(runtime, args, request_id):
             row['folder'] = folder
             out.append(row)
         return out
-    if action == 'list' and set(args) == {'action','force'} and type(args['force']) is bool:
+    if action == 'list' and set(args)=={'action','force','scope','query','offset'}:
+        scope, query, offset = args['scope'], args['query'], args['offset']
+        if type(args['force']) is not bool or type(scope) is not int or scope not in (0,1,2,3,4,6) or not isinstance(query,str) or len(query)>200 or type(offset) is not int or not 0<=offset<=4000 or offset%100:
+            raise ValueError('Geçersiz dosya listesi kapsamı.')
+        with llm.owner_context(owner), _pinned(runtime,profile):
+            data=runtime.bridge.files_scope(scope,query,offset)
+            result={**data,'files':rows(data['files'])}
+            if scope!=6:
+                for item in result['files']:item['folder']=scope
+    elif action == 'list' and set(args) == {'action','force'} and type(args['force']) is bool:
         with llm.owner_context(owner), _pinned(runtime,profile):
             data = runtime.bridge.files_list(args['force'])
             result = {'files':rows(data['files']),'dir':data['dir'],'limit':400}
@@ -170,7 +179,10 @@ def _files(runtime, args, request_id):
         if args.get('owner') != owner:
             raise ValueError('Etkin kullanıcı değişti. Dosyaları yenile.')
         with llm.owner_context(owner), _pinned(runtime,profile):
-            if action == 'search' and set(args) == {'action','owner','query'} and isinstance(args['query'],str) and 0 < len(args['query'].strip()) <= 200:
+            if action == 'search' and set(args)=={'action','owner','scope','query'} and type(args['scope']) is int and args['scope'] in (0,1,2,3,4,6) and isinstance(args['query'],str) and 0<len(args['query'].strip())<=200:
+                data=runtime.bridge.files_scope_search(args['scope'],args['query'])
+                result={**data,'files':rows(data['files'])}
+            elif action == 'search' and set(args) == {'action','owner','query'} and isinstance(args['query'],str) and 0 < len(args['query'].strip()) <= 200:
                 result = {'files':rows(runtime.bridge.files_search(args['query'].strip()))}
             elif action == 'preview' and set(args) == {'action','owner','path'}:
                 result = runtime.bridge.file_preview(checked(args['path']),owner)

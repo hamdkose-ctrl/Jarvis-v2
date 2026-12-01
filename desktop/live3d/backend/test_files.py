@@ -26,6 +26,14 @@ class FilesTests(unittest.TestCase):
     def call(self,action,**args):return perform(self.runtime,'files',{'action':action,**args},self.rid)
     def test_list_real_roots(self):
         d=self.call('list',force=True);self.assertEqual([x['folder'] for x in d['files']],[0,2]);self.assertNotIn('secret',d['files'][0]);self.bridge.files_list.assert_called_once_with(True)
+    def test_scoped_list_and_search(self):
+        self.bridge.files_scope=Mock(return_value={'files':[],'total':0,'offset':100,'scan_limited':False})
+        self.call('list',force=True,scope=2,query='rapor',offset=100)
+        self.bridge.files_scope.assert_called_once_with(2,'rapor',100)
+        self.bridge.files_scope_search=Mock(return_value={'files':[],'scanned':3,'skipped':0,'limited':False})
+        self.call('search',owner='alice',scope=2,query='rapor')
+        self.bridge.files_scope_search.assert_called_once_with(2,'rapor')
+        with self.assertRaises(ValueError):self.call('list',force=True,scope=5,query='',offset=0)
     def test_search(self):
         d=self.call('search',owner='alice',query='hello');self.assertEqual(d['files'][0]['path'],str(self.b));self.bridge.files_search.assert_called_once_with('hello')
     def test_preview_and_open(self):

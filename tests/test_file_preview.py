@@ -73,3 +73,10 @@ class FilePreviewTests(unittest.TestCase):
             handle.truncate(20 * 1024 * 1024 + 1)
         with self.assertRaisesRegex(ValueError, '20 MB'):
             self.render(file)
+
+    def test_text_document_preview_is_real_content(self):
+        file=self.root/'not.txt'
+        file.write_text('Bu belgenin gerçek içeriği',encoding='utf8')
+        result=self.bridge.file_preview(str(file),'alice')
+        self.assertEqual(result['text'],'Bu belgenin gerçek içeriği')
+        self.assertNotIn('image',result)

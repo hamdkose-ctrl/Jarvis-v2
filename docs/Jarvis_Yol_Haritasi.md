@@ -4,6 +4,8 @@
 - Dosyalar ekranı ilk satırı kendiliğinden seçmez; yenilemede mevcut dosya yolu korunur. Çoklu seçimin tek dosya işlemine sessiz düşmesi engellenir; tek işaretli dosya gerçek hedeftir.
 - Regresyonlar: mevcut Python çalışma oturumu/IPC ve native JS workspace testleri. Manifest güncellendi. Windows CI, aynı SHA PC watcher ve fiziksel iki ekran kabulü henüz açık. Dosya arama kapsamı, sayfalama, typed yürütme ve sonuç teslimi sonraki çalışma kapsamıdır.
 
+- İkinci düzeltme: seçili klasörde sayfalı liste/ad arama, açıkça sınırlı yerel içerik araması (KB'ye kayıt yok), Word/Excel/metin önizlemesi ve önbellek yenileme hatası. Sonuç teslimi ve typed dosya yürütme açık. Windows CI/PC kabulü henüz doğrulanmadı.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
@@ -45,6 +47,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T115: PII smoke testi + etiket maskeleme (Faz 5)
+
+- **Sorun:** ölçüm yazıcıları “metin yazmıyor” diyor ama kanıt yoktu; test yazılınca
+  `usage_meter` `s` alanı ham metni, `turn_metrics` `src`/`not` ilk 12/60 karakteri maskesiz yazıyordu
+- **Düzeltme:** `turn_metrics._clean`, `usage_meter._label` → `privacy.redact(force=True)`;
+  maskeleme başarısızsa etiket yazılmaz
+- **Kanıt:** yeni `test_pii_smoke.py` 2/2 OK; kırmızı-before gerçek PII satırıyla `AssertionError`;
+  komşular 9/9 + 5/5 + 2/2 + 3/3 + 7/7 + 9/9 + 3/3 + 8/8 + 10/10
+- **Açık:** şekilsiz PII (ad/adres) maskelenmez; test yalnız yazıcı API'sini kapsar
 ### 2026-12-01 — T114: Tur başına sağlayıcı token’ı (Faz 5 maliyet)
 
 - **Sorun:** kota satırları `request_id` taşıyor, tur satırları `rid` taşıyor; ikisi birleşmiyordu,
