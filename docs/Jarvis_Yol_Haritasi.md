@@ -23,6 +23,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T109: Sıcak bağlantı durumu yalnız değişince yazılıyor (bekçi de ölçülüyor)
+
+- **Gap:** T108 yalnız `prewarm` yolunu ölçüyordu; açılıştaki sıcak bağlantı denemesi bekçiden
+  gelir ve her 4 saniyede tekrarlanır — her denemeyi yazmak INFO satırı yağmuru olurdu.
+- **Düzeltme:** `_log_warm_state(ok)` + `_LAST_WARM`; `prewarm` ve bekçi döngüsü aynı yardımcıyı
+  kullanır, satır yalnız durum değişince (hazır ↔ kurulamadı) yazılır.
+- **Kanıt:** 4/4 OK (aynı durum 3 çağrı → 1 satır; `False→True` → 2 satır); komşular
+  2/2 + 4/4 + 4/4 + 25/25; muhafız ve sürüklenme OK.
+- **Açık:** canlı açılışta ilk INFO satırı okunacak.
 ### 2026-12-01 — T108: Sıcak Edge bağlantısının sonucu tek INFO satırıyla ölçülüyor
 
 - **Gap:** T106/T107 sonrası süre aşımı sessizleşti; canlıda “gerçekten kuruldu mu”

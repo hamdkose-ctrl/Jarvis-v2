@@ -30,6 +30,11 @@ import uuid
 
 from modules.diagnostics import record_failure as _record_failure
 
+_log = logging.getLogger('jarvis')
+# Sıcak bağlantının son bilinen durumu: yalnız değişince tek INFO satırı yazılır,
+# bekçi her 4 saniyede bir denediği için satır yağmuru olmaz (T109).
+_LAST_WARM: bool | None = None
+
 # Bağlantı bu süreden uzun boşta kalırsa tazelenir; 24 sn sonra ölçülen 1437 ms
 # tam olarak bunun cezasıydı.
 WARM_TTL = 15.0   # ölçüm: 24 sn boşta kalan soket 1437 ms'e düşüyor
@@ -318,6 +323,7 @@ def start_keeper(interval: float = 4.0) -> None:
                     ok = _WARM.warm()
             except Exception:
                 _record_failure("modules/voice_edge_warm.py:keeper")
+            _log_warm_state(ok)
             delay = _next_delay(delay, ok, interval)
             time.sleep(delay)
 
@@ -325,13 +331,22 @@ def start_keeper(interval: float = 4.0) -> None:
     _KEEPER.start()
 
 
+def _log_warm_state(ok: bool) -> None:
+    """Sıcak bağlantı durumu değiştiyse tek INFO satırı yaz (ERROR değil)."""
+    global _LAST_WARM
+    ok = bool(ok)
+    if _LAST_WARM == ok:
+        return
+    _LAST_WARM = ok
+    _log.info('ses: sicak Edge baglantisi %s', 'hazir' if ok else 'kurulamadi (geri donus yolu kullanilacak)')
+
+
 def prewarm() -> bool:
     """Konuşma hattı dışından çağrılır: sonraki cevabın bağlantısı hazır olsun."""
     ok = _WARM.warm()
     # Sıcak yol isteğe bağlıdır; sonucu ERROR değil tek INFO satırı olarak görünür kıl
     # (T107 sonrası süre aşımı sessizleşti, "gerçekten kuruldu mu" ölçülemiyordu).
-    logging.getLogger('jarvis').info(
-        'ses: sicak Edge baglantisi %s', 'hazir' if ok else 'kurulamadi (geri donus yolu kullanilacak)')
+    _log_warm_state(ok)
     return ok
 
 

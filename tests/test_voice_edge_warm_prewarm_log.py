@@ -1,7 +1,8 @@
-"""T108: sıcak Edge bağlantısının sonucu tek INFO satırıyla görünür.
+"""T108/T109: sıcak Edge bağlantısının durumu tek INFO satırıyla, yalnız değişince.
 
-T107 süre aşımını sessizleştirdi; canlıda "gerçekten kuruldu mu" ölçülemiyordu. Artık
-`prewarm()` sonucu ERROR değil INFO olarak yazılır (arıza sayacı şişmez, ölçüm kalır).
+T107 süre aşımını sessizleştirdi; canlıda "gerçekten kuruldu mu" ölçülemiyordu. Bekçi her
+4 saniyede denediği için her denemeyi yazmak satır yağmuru olurdu; bu yüzden yalnız durum
+değişince yazılır ve arıza sayacı (`_record_failure`) şişmez.
 """
 import unittest
 from unittest import mock
@@ -10,6 +11,9 @@ from modules import voice_edge_warm as warm
 
 
 class PrewarmVisibilityTest(unittest.TestCase):
+
+    def setUp(self):
+        warm._LAST_WARM = None
 
     def test_basari_info_olarak_yazilir(self):
         with mock.patch.object(warm._WARM, "warm", return_value=True):
@@ -24,6 +28,21 @@ class PrewarmVisibilityTest(unittest.TestCase):
                     self.assertFalse(warm.prewarm())
         self.assertIn("kurulamadi", logs.output[0])
         record.assert_not_called()
+
+    def test_ayni_durum_tekrar_yazilmaz(self):
+        with mock.patch.object(warm._WARM, "warm", return_value=False):
+            with mock.patch.object(warm._log, "info") as info:
+                warm.prewarm()
+                warm.prewarm()
+                warm._log_warm_state(False)
+        info.assert_called_once()
+
+    def test_durum_degisince_yeniden_yazilir(self):
+        with mock.patch.object(warm._WARM, "warm", side_effect=[False, True]):
+            with mock.patch.object(warm._log, "info") as info:
+                warm.prewarm()
+                warm.prewarm()
+        self.assertEqual(info.call_count, 2)
 
 
 if __name__ == "__main__":
