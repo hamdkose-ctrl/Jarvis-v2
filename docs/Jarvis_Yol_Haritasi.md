@@ -2,6 +2,22 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-01 — WhatsApp: gözlenen adlardan kişi çözümü ve son mesaj okuma
+
+- **Sorun:** “bitaneme” rehberde yok diye kişi hiç aranmıyordu; “son mesajı oku” için de bir yol
+  yoktu. İsim başına kalıp eklemek sürdürülemezdi.
+- **Yapılan:** Brain alıcı referansını çıkarır; Core bu referansı gerçek rehber adları ve açık
+  WhatsApp sohbet listesindeki görünen adlarla genel normalizasyon/ön ek eşleşmesiyle karşılaştırır.
+  Tekil eşleşme yalnız sohbeti arar ve kullanıcıdan açıp onaylamasını ister; çoklu aday sorar;
+  eşleşme yoksa uydurmaz. Yeni `message.read` capability’si yalnız `channel=whatsapp` ve
+  `scope=last` kabul eder; açık sohbetin son görünen mesajını OCR ile okur, tıklama/yazma/gönderme
+  veya mail’e düşme yoktur; pencere WhatsApp değilse ya da okunamıyorsa dürüst hata döner.
+- **Kanıt:** 164 odaklı WhatsApp/Brain testi OK; `modules.architecture_guard` OK. Canlı PC’de
+  “bitaneme” → “Bi Tanem” olarak çözüldü, arama açıldı ve onay istendi (gönderilmedi); Bi Tanem
+  sohbetinde son mesaj “Ok” okundu, OCR’ın eklediği saat etiketi ayıklandı. Tam Python suite ve
+  exact-SHA Windows CI sonucu PR #992’de ayrıca kaydedilir.
+- **Dürüst sınır:** Gerçek mikrofonlu sesli tur M-2 kabulü için hâlâ ölçülmedi; bu değişiklik yalnız
+  iki WhatsApp açığını kapatır.
 ### 2026-12-01 — Brain yetenek sözlüğü ayrı modüle taşındı
 
 - **Ne:** `modules/brain_understanding.py` içindeki paylaşılan 58 yetenek/işlem/hata-kodu sabiti
