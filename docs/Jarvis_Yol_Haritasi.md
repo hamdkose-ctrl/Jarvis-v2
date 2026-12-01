@@ -23,6 +23,28 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T99: onaylanan güncelleme çökerse kurtarma sürüyor
+
+- **Bulgu (DOĞRULANDI, kod okuması):** T97 sonrası `supervise()` aday yolunda onaydan
+  sonra `return child.wait()` vardı; çıkış kodu loglanmıyor ve yeniden başlatılmıyordu.
+- **Düzeltme:** onay sonrası çıkış `Güncellenmiş Jarvis çıktı (kod=…)` olarak loglanır;
+  kod 0 değilse aynı sınırlı kurtarma döngüsü (`_run_gui --guncellemesiz`) devreye girer.
+- **Test:** `test_launcher_recovery` 4/4 (önce `FAILED 1 != 0`, sonra `OK`);
+  `test_safe_updater` 20/20, `test_safe_release` 31/31, `test_macro_restart_safety` 12/12,
+  mimari muhafız ve sürüklenme denetimi OK.
+- **Açık:** gerçek güncelleme turu uçtan uca çalıştırılmadı; canlı doğrulama yapılmadı.
+### 2026-12-01 — T98: Outlook açık görünüp COM yokken sessiz kalıyor
+
+- **Bulgu (DOĞRULANDI):** `unread_summary` 07:58:55–08:37:42 arası 38 ERROR satırı yazdı
+  (`_zaman_asimli:worker` + `unread_summary`, `WinError -2147221021`); her uyanıklık
+  tikinde iki satır. Kod "Outlook kapalı" ile "açık ama COM örneği yok"u ayırmıyordu.
+- **Düzeltme:** `_inbox(create=False)` `Kapali` fırlatır; işçi ve `unread_summary` bunu
+  beklenen durum sayıp sessiz döner. Gerçek okuma arızası eskisi gibi kaydedilir.
+- **Test:** `test_outlook_capali` 2/2 (önce `FAILED`, sonra `OK`); `test_is_maili` 4/4,
+  `test_canli_kabul` 13/13, `test_f011_daily_briefing_completion` 5/5,
+  `test_daily_notify_off_scheduler` 8/8, `test_brain_orphan_dispatch_replacements` 25/25,
+  mimari muhafız OK.
+- **Açık:** yönetici Outlook ile canlı tur yapılmadı; mail okuma kabiliyeti değişmedi.
 ### 2026-12-01 — T97: Launcher beklenmedik çıkışta Jarvis'i yeniden başlatıyor
 
 - **Bulgu (DOĞRULANDI, 1 Aralık canlı):** Jarvis üç kez sessizce öldü (02:31, 04:23, 06:05);
