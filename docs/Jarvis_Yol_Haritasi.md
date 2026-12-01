@@ -23,6 +23,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T108: Sıcak Edge bağlantısının sonucu tek INFO satırıyla ölçülüyor
+
+- **Gap:** T106/T107 sonrası süre aşımı sessizleşti; canlıda “gerçekten kuruldu mu”
+  ölçülemiyordu.
+- **Ölçüm:** DNS `150.171.30.10`, TCP 443 **125 ms**, `_connect()` **1321 ms**, `prewarm()`
+  **True** → ağ/Edge şu an sağlam; 13:48/14:20 aşımları kalıcı engel değil.
+- **Düzeltme:** `prewarm()` sonucu ERROR değil tek INFO satırı (`hazir` / `kurulamadi`);
+  arıza sayacı şişmez, ölçüm kalır. Test 2/2; komşular 2/2 + 4/4 + 25/25.
+- **Açık:** uygulama içi ilk INFO satırı canlı açılışta okunacak.
 ### 2026-12-01 — T107: Sıcak bağlantı zaman aşımında gelecek iptal edilmiyor (Unclosed client session kalktı)
 
 - **Bulgu (DOĞRULANDI, canlı 14:45:29):** T106’nın `future.cancel()` çağrısı yarıda kesilen
