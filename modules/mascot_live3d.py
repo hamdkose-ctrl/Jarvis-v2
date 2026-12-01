@@ -1,24 +1,38 @@
 """Primary live 3D presentation; engine remains the sole authority."""
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
 import sys
 import threading
-from modules.diagnostics import record_failure
+from modules.diagnostics import record_failure as _record_failure
 from modules import mascot_audio_meter
+from modules.mascot_office import OfficeRequests
 
 _STATES = frozenset(("idle", "listening", "thinking", "working", "speaking", "greeting"))
 _surface = None
 _lock = threading.RLock()
 
 
-def frame(runtime, visible=None):
+def frame(runtime, visible=None, reply=None):
     state = getattr(runtime.hub, "state", "idle")
     if state not in _STATES or runtime.engine.flags.get("sleep"):
         state = "idle"
     level = mascot_audio_meter.aperture() if state == "speaking" and runtime.engine.flags.get("speak", True) else 0.0
     data = {"v": 1, "kind": "state", "state": state, "mouthLevel": round(level, 3)}
+    # MASCOT_V53_CAPTION: use audible text from the single VoiceLane, never history.
+    if state == "speaking" and runtime.engine.flags.get("speak", True):
+        try:
+            from modules import voice_runtime
+            lane = voice_runtime.active()
+            caption = lane.mascot_caption(runtime.engine.pc_profile().slug) if lane is not None else None
+            if caption:
+                data["speech"] = caption
+        except Exception:
+            _record_failure("mascot_live3d:caption")
+    if reply and not runtime.engine.flags.get("speak", True):
+        data["reply"] = reply
     if visible is not None:
         data["visible"] = bool(visible)
     return (json.dumps(data) + "\n").encode("ascii")
@@ -29,6 +43,58 @@ def installation():
     return Path(local) / "Jarvis" / "live3d" if local else None
 
 
+class SilentCaption:
+    """MASCOT_V61_REPLY: consume fresh PC assistant events, not stored history."""
+    def __init__(self):
+        self.context = None
+        self.value = None
+        self.until = 0.0
+        self.seq = 0
+
+    def poll(self, runtime, events, visible, now=None, wall=None):
+        import queue
+        import time
+        now = time.monotonic() if now is None else now
+        wall = time.time() if wall is None else wall
+        owner = runtime.engine.pc_profile().slug
+        enabled = bool(visible and not runtime.engine.flags.get("speak", True)
+                       and not runtime.engine.flags.get("sleep"))
+        context = (owner, enabled)
+        if context != self.context:
+            self.value = None
+            self.context = context
+        # Hub desktop subscription has a bounded queue. Drain only current events.
+        for _ in range(512):
+            try:
+                msg = events.get_nowait()
+            except queue.Empty:
+                break
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("k") == "reconcile":
+                self.value = None
+                continue
+            if not enabled or msg.get("user") != owner:
+                continue
+            if msg.get("k") == "user":
+                self.value = None
+                continue
+            stamp = msg.get("ts")
+            text = msg.get("t")
+            if (msg.get("k") != "assistant" or not isinstance(text, str)
+                    or not text.strip() or type(stamp) not in (int, float)
+                    or not -1 <= wall - stamp <= 3):
+                continue
+            text = text.strip()
+            self.seq += 1
+            self.value = {"id": "reply-" + str(self.seq),
+                          "text": text[:360] + ("…" if len(text) > 360 else "")}
+            self.until = now + min(20, max(6, len(text) / 18))
+        if not enabled or now >= self.until:
+            self.value = None
+        return self.value
+
+
 class Surface:
     def __init__(self, runtime, process):
         self.runtime, self.process = runtime, process
@@ -37,6 +103,16 @@ class Surface:
         self.visible = runtime.config.load_settings().get("widget_on", True) is not False
         self.active = False
         self._talk = None
+        self._write_lock = threading.Lock()
+        self.office = OfficeRequests(runtime, self._write, self.stopped)
+        self.native_console = False  # MASCOT_V55_NATIVE
+
+    def _write(self, payload):
+        with self._write_lock:
+            if self.stopped.is_set():
+                return
+            self.process.stdin.write(payload)
+            self.process.stdin.flush()
 
     def is_visible(self):
         return self.visible and not self.stopped.is_set()
@@ -47,11 +123,25 @@ class Surface:
     def toggle(self):
         self.set_visible(not self.visible)
 
+    def reveal_native(self):
+        # Old Electron builds do not understand this command. Keep recovery available.
+        if not self.native_console or not self.active or self.stopped.is_set() or self.process.poll() is not None:
+            return False
+        try:
+            self.set_visible(True)
+            self._write(b'{"v":1,"kind":"reveal_chat"}\n')
+            return not self.stopped.is_set()
+        except (OSError, ValueError):
+            return False
+
     def reveal_card(self):
         self.set_visible(True)
         self.runtime._show_main()
 
     def dispatch(self, kind):
+        if kind == "ready_v55":
+            self.native_console = True
+            return
         if kind == "ready":
             self.ready.set()
             return
@@ -78,24 +168,29 @@ class Surface:
     def read(self):
         try:
             while not self.stopped.is_set():
-                raw = self.process.stdout.readline(4096)
+                raw = self.process.stdout.readline(131073)
                 if not raw:
                     break
-                # Electron açılışta stdout'a boş bir CRLF satırı yazıyor (\r\n); bu bir
-                # mesaj değil. JSON hatası sayılırsa her açılışta log'a sahte bir
-                # "mascot_live3d:input" ERROR'ı ve Traceback düşüyor (1 Aralık canlı bulgusu).
+                # Ignore Electron startup blank lines, not JSON frames.
                 if not raw.strip():
                     continue
-                if not raw.endswith(b"\n"):
+                if not raw.endswith(b"\n") or len(raw) > 131072:
+                    # Discard a whole oversized frame; never interpret its tail as a command.
+                    while raw and not raw.endswith(b"\n"):
+                        raw = self.process.stdout.readline(131073)
                     continue
                 try:
                     data = json.loads(raw)
                     if isinstance(data, dict) and data.get("v") == 1:
-                        self.dispatch(data.get("kind"))
+                        if data.get("kind") == "office_request":
+                            if self.active and not self.stopped.is_set():
+                                self.office.request(data)
+                        else:
+                            self.dispatch(data.get("kind"))
                 except (ValueError, TypeError, RuntimeError):
-                    record_failure("mascot_live3d:input")
+                    _record_failure("mascot_live3d:input")
         except OSError:
-            record_failure("mascot_live3d:read")
+            _record_failure("mascot_live3d:read")
         finally:
             self.stopped.set()
             if self._talk is not None:
@@ -110,19 +205,33 @@ class Surface:
     def pump(self):
         last = None
         ticks = 30
+        events = None
+        captions = SilentCaption()
         try:
+            try:
+                events = self.runtime.hub.subscribe(desktop=True)
+            except Exception:
+                _record_failure("mascot_live3d:reply_subscribe")
             while not self.stopped.is_set() and self.process.poll() is None:
-                payload = frame(self.runtime, self.visible)
+                reply = None
+                if events is not None:
+                    try:
+                        reply = captions.poll(self.runtime, events, self.visible and self.active)
+                    except Exception:
+                        _record_failure("mascot_live3d:reply")
+                        captions.value = None
+                payload = frame(self.runtime, self.visible, reply)
                 speaking = b'"state": "speaking"' in payload
                 if speaking or payload != last or ticks >= 30:
-                    self.process.stdin.write(payload)
-                    self.process.stdin.flush()
+                    self._write(payload)
                     last, ticks = payload, 0
                 ticks += 1
                 self.stopped.wait(1 / 30)
         except (OSError, ValueError):
             pass
         finally:
+            if events is not None:
+                self.runtime.hub.unsubscribe(events, desktop=True)
             try:
                 self.process.stdin.close()
             except (OSError, ValueError):
@@ -154,22 +263,43 @@ def start(runtime, *, default=False):
     with _lock:
         if _surface and _surface.active and _surface.process.poll() is None:
             return True
+        log = logging.getLogger("jarvis")
         root = installation()
         if root is None:
+            log.warning("Maskot: LOCALAPPDATA bulunamadi.")
+            return False
+        # Synchronize only tracked UI payload from the current checkout. Never install npm on startup.
+        try:
+            from desktop.live3d.backend.deploy_ui import deploy, verify_dependencies
+            verify_dependencies(root)
+            deploy(root)
+        except (OSError, ValueError, KeyError, TypeError):
+            _record_failure("mascot_live3d:runtime_preflight")
             return False
         exe = root / "node_modules" / "electron" / "dist" / "electron.exe"
         required = (exe, root / "main.cjs", root / "parent-state.cjs",
                     root / "assets" / "model_glb.glb", root / "node_modules" / "three" / "build" / "three.module.js")
-        if not all(p.is_file() for p in required):
+        missing = [p.name for p in required if not p.is_file()]
+        if missing:
+            log.warning("Maskot: gerekli dosyalar eksik: %s", ", ".join(missing))
             return False
         env = os.environ.copy()
         env.pop("ELECTRON_RUN_AS_NODE", None)
-        process = subprocess.Popen([str(exe), str(root), "--jarvis-parent"], cwd=str(root),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
-        surface = Surface(runtime, process)
+        # Single overwritten diagnostic, not accumulating backup/log copies.
+        with (root / "mascot-startup.log").open("wb") as diagnostic:
+            process = subprocess.Popen([str(exe), str(root), "--jarvis-parent"], cwd=str(root),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostic, env=env)
+        try:
+            surface = Surface(runtime, process)
+        except Exception:
+            _record_failure("mascot_live3d:surface_init")
+            process.terminate()
+            return False
         threading.Thread(target=surface.read, name="jarvis-live3d-input", daemon=True).start()
         threading.Thread(target=surface.pump, name="jarvis-live3d-state", daemon=True).start()
-        if not surface.ready.wait(15) or surface.stopped.is_set() or process.poll() is not None:
+        if not surface.ready.wait(30) or surface.stopped.is_set() or process.poll() is not None:
+            log.warning("Maskot: renderer hazir degil (exit=%s); tanı: %s",
+                        process.poll(), root / "mascot-startup.log")
             surface.close()
             return False
         runtime._mascot = surface

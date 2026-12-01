@@ -801,15 +801,9 @@ def run(owner, task, dependencies):
         from modules import file_resource_guard
         if not isinstance(owner, str) or not re.fullmatch(r'[\w-]{1,100}', owner):
             raise ValueError('Rapor sahibi geçersiz.')
-        base=Path(nxapi.FILES_DIR)/'Jarvis Görevler'
-        root=base/owner
-        # A redirected owner directory must not publish report bytes outside
-        # the developer-selected output root.
-        if base.is_symlink() or root.is_symlink():
-            raise PermissionError('Rapor dizini yönlendirmesi reddedildi.')
-        root.mkdir(parents=True,exist_ok=True)
-        if base.is_symlink() or root.is_symlink():
-            raise PermissionError('Rapor dizini değiştirildi.')
+        # OFFICE_V43_WORKSPACE: existing approved Writer publishes in the stored specialist's workspace.
+        from modules import agent_workspace
+        root=agent_workspace.writer_root(owner,task)
         path=root/(uuid.uuid4().hex[:8]+'-'+filename)
         # A complete fsynced staging file is atomically linked to the
         # public name under the SAME OS-account physical claim as file_ops.

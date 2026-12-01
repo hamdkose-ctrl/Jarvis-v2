@@ -67,7 +67,7 @@ def _validate(members):
     seen = set()
     result = []
     for item in members:
-        if not isinstance(item,dict) or not {'id','name','tags','tools'}.issubset(item) or set(item)-{'id','name','tags','tools','enabled'}:
+        if not isinstance(item,dict) or not {'id','name','tags','tools'}.issubset(item) or set(item)-{'id','name','tags','tools','enabled','description','model_preference'}:
             raise ValueError('Uzman alanları id, name, tags ve tools olmalı.')
         ident = item['id']
         if not isinstance(ident,str) or not re.fullmatch('[a-z][a-z0-9_-]{0,39}',ident) or ident in seen:
@@ -81,6 +81,16 @@ def _validate(members):
             raise ValueError('Uzman yalnız kayıtlı araçları kullanabilir.')
         seen.add(ident)
         entry={'id':ident,'name':item['name'].strip(),'tags':[t.strip() for t in tags],'tools':list(tools)}
+        # OFFICE_V40_DESCRIPTION: a user preference, not a permission.
+        if 'description' in item:
+            desc=item['description']
+            if not isinstance(desc,str) or len(desc)>1000:
+                raise ValueError('İş tanımı en fazla 1000 karakter olmalı.')
+            entry['description']=desc.strip()
+        # OFFICE_V44_MODEL: stored worker preference only.
+        if 'model_preference' in item:
+            from modules import agent_model
+            entry['model_preference']=agent_model.validate(item['model_preference'])
         if 'enabled' in item:
             if type(item['enabled']) is not bool:raise ValueError('Uzman etkinliği boolean olmalı.')
             entry['enabled']=item['enabled']
@@ -106,10 +116,43 @@ def save_members(owner, entries, expected_revision=None):
         path = _path(owner)
         if expected_revision is not None and revision(members(owner))!=expected_revision:
             raise ValueError('Uzman dizini başka işlemde değişmiş; yenileyip tekrar kaydet.')
+        # Preserve descriptions when an older UI edits only its known fields.
+        previous={m['id']:m for m in members(owner)}
         entries = _validate(entries)
+        for entry in entries:
+            old=previous.get(entry['id'],{})
+            if 'description' not in entry and 'description' in old:
+                entry['description']=old['description']
+            if 'model_preference' not in entry and 'model_preference' in old:
+                entry['model_preference']=old['model_preference']
+        if len(json.dumps(entries,ensure_ascii=False).encode('utf-8'))>100_000:
+            raise ValueError('Ekip kaydı fazla büyük.')
         path.parent.mkdir(parents=True,exist_ok=True)
         release_guard.atomic(path,json.dumps(entries,ensure_ascii=False).encode('utf-8'))
     return entries
+
+
+# OFFICE_V42_PIN
+def preferred_member(owner, identity):
+    if not isinstance(identity, str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,39}', identity):
+        raise ValueError('Geçerli uzman seçilmeli.')
+    match = next((m for m in members(owner) if m['id']==identity and m.get('enabled',True)), None)
+    if match is None:
+        raise ValueError('Seçilen uzman etkin değil.')
+    return match
+
+
+def pin_specialist_plan(owner, plan, identity):
+    """Pin a complete accepted DAG to one explicit user-selected specialist."""
+    from modules import goal_state
+    member = preferred_member(owner, identity)
+    pinned = copy.deepcopy(plan)
+    for node in pinned['nodes']:
+        tool = node['capability_id'].removeprefix('task.')
+        if tool not in member['tools']:
+            raise ValueError('Seçilen uzman bu aracı kullanamaz: '+tool)
+        node['specialist'] = {'id':member['id'],'name':member['name']}
+    return goal_state.validate_goal_plan(pinned)
 
 
 def assign(owner, tool, instruction='', preferred=None):
@@ -234,6 +277,7 @@ def _job(owner, job, kind):
         pending=next((outputs.get(s['id'],{}) for s in steps if s.get('state')=='approval'),{})
     return {'id':job['id'],'kind':kind,'state':job.get('state','unknown'),
             'record_state':original.get('state','unknown'),
+            'preferred_specialist':original.get('preferred_specialist',''),
             'verification_status':'unverified' if checked['unverified'] else 'checked',
             'control':goal_executor.control_key(original),
             'approval':_public(pending.get('text',pending.get('message','')),4000) if job.get('state')=='approval' else '',
@@ -243,6 +287,79 @@ def _job(owner, job, kind):
             'question':_public(('Sonuç kanıtı doğrulanamadı; kayıtlı iş tekrar çalıştırılmadı. ' if checked['unverified'] else '')+
                 (('Model planı bekleniyor · '+str(max(0,int(time.time()-job.get('phase_started',time.time()))))+' saniye · çağrı sınırı '+str(goal_executor.PLANNER_SECONDS)+' saniye') if job.get('phase')=='planning' and job.get('state')=='running' else job.get('question',job.get('blocker','')))),
             'goals':[{'text':_public(g.get('text')),'state':g.get('state')} for g in job.get('goals',[])]}
+
+
+# OFFICE_V41_CANONICAL_VIEW
+def _office_canonical_view(owner, job, goal_root):
+    """Read-only projection. Return False for legacy authority."""
+    from modules import goal_job_control, task_queue
+    ident = job['id']
+    path = goal_root / (ident + '.goalstate.json')
+    if not path.exists() and not path.is_symlink():
+        return False
+    try:
+        if path.is_symlink():
+            raise ValueError('Invalid Core state path')
+        state = goal_job_control.canonical(goal_root, owner, ident)
+        if state is None:
+            raise ValueError('Missing Core state')
+    except (OSError, ValueError, KeyError, TypeError):
+        # Never report an unverified running state as live.
+        if job['state'] == 'running':
+            job['state'] = 'unavailable'
+            job['question'] = 'Core durum kaydı doğrulanamadı.'
+        for step in job['steps']:
+            if step['state'] == 'running':
+                step['state'] = 'unavailable'
+        return True
+    if state.get('authority', 'legacy') != 'canonical':
+        return False
+    # The registry belongs to task_queue. Snapshot it; never acquire or release
+    # worker claims here. A completed thread is not a live worker.
+    workers = task_queue._CANONICAL_WORKERS.copy()
+    active = {key[2] for key, thread in workers.items()
+              if len(key) >= 3 and key[:2] == (owner, ident) and thread.is_alive()
+              and not (getattr(thread, '_canonical_lifecycle', None) or {}).get('quarantined')}
+    if job['state']=='planning_queued':
+        job['state']='queued' if task_queue.scheduler_active() else 'pending'
+        job['question']='Planlama sırası bekleniyor.'
+    elif job['state']=='planning_running':
+        job['state']='planning' if '__planning__' in active else 'interrupted'
+        job['question']='Planlama modeli çalışıyor.' if job['state']=='planning' else 'Planlama kesildi; otomatik tekrar yok.'
+    # Keep verified terminal/approval/pause state from the existing projection.
+    # Never promote a receipt or completed state using an animation or thread.
+    for step in job['steps']:
+        if step['state'] != 'running':
+            continue
+        if state['state'] == 'cancelled' or job['state'] == 'cancelled':
+            step['state'] = 'cancelled'
+        elif step['id'] not in active:
+            step['state'] = 'interrupted'
+    if job['state'] == 'running':
+        if state['state'] == 'cancelled':
+            job['state'] = 'cancelled'
+        elif state['state'] == 'failed':
+            job['state'] = 'failed'
+        elif state['state'] == 'paused':
+            job['state'] = 'paused'
+        elif state['state'] == 'waiting':
+            job['state'] = 'pending'
+        elif state['state'] == 'done':
+            # Core completion still requires the normal verified presentation.
+            job['state'] = 'review'
+            job['question'] = 'Core tamamlandı; sonuç kaydı henüz eşleşmedi.'
+        elif any(step['state'] == 'running' for step in job['steps']) or active:
+            pass
+        elif any(step['state'] == 'interrupted' for step in job['steps']):
+            job['state'] = 'interrupted'
+            job['question'] = 'Çalışan canonical adımı bulunamadı; kayıt incelenmeli.'
+        elif task_queue.scheduler_active():
+            job['state'] = 'queued'
+            job['question'] = 'Canonical Scheduler sırası / sonuç değerlendirmesi bekleniyor.'
+        else:
+            job['state'] = 'pending'
+            job['question'] = 'Scheduler etkin değil; görev kaydı korunuyor.'
+    return True
 
 
 def jobs_snapshot(owner):
@@ -264,6 +381,11 @@ def jobs_snapshot(owner):
         entries = {}
         for path in paths:
             ident = path.name[:-len(execution_record.SUFFIX)] if kind=='goal' and path.name.endswith(execution_record.SUFFIX) else path.stem
+            if kind=='goal' and not re.fullmatch(r'[a-f0-9]{16}', ident):
+                # Known sidecars are not journals; malformed journal names remain visible.
+                if ident != 'latest' and '.' not in ident:
+                    warnings.append('Bir görev kaydı okunamadı; diğer işler gösteriliyor.')
+                continue
             if ident!='latest':entries.setdefault(ident,path)
         for ident,path in list(entries.items())[:25]:
             try:
@@ -277,6 +399,8 @@ def jobs_snapshot(owner):
                 warnings.append('Bir görev kaydı okunamadı; diğer işler gösteriliyor.')
     jobs.sort(key=lambda item:item['created'],reverse=True)
     for job in jobs:
+        if job['kind']=='goal' and _office_canonical_view(owner, job, goal_root):
+            continue
         engine = goal_executor if job['kind']=='goal' else task_agents
         with engine._LOCK:
             active = owner in engine._ACTIVE and engine._ACTIVE_JOBS.get(owner)==job['id']

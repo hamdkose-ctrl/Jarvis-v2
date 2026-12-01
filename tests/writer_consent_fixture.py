@@ -38,6 +38,9 @@ def native_writer_after_consent():
     the end-to-end and forged-consent regression tests. This scope is not
     imported by production code and must never be used in authorization tests.
     """
-    with patch('modules.runtime_prepare_approval.require_writer_execution',
-               return_value=True):
+    # These rendering-only tests have no durable job or specialist. Exercise
+    # the real owner workspace checks without pretending to have a journal.
+    from modules import agent_workspace
+    with patch('modules.runtime_prepare_approval.require_writer_execution', return_value=True), \
+         patch('modules.agent_workspace.writer_root', side_effect=lambda owner, task: agent_workspace.root_for(owner)):
         yield

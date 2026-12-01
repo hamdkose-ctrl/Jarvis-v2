@@ -86,7 +86,8 @@ def validate_goal_plan(plan):
         raise ValueError('GoalState plan node sayısı geçersiz.')
     seen = set()
     for node in nodes:
-        if not isinstance(node, dict) or set(node) != {
+        # OFFICE_V42_PIN: additive, JSON-only, included in node digest.
+        if not isinstance(node, dict) or set(node)-{'specialist'} != {
             'id', 'depends_on', 'capability_id', 'input', 'expected_output', 'acceptance',
         }:
             raise ValueError('GoalState plan node şeması geçersiz.')
@@ -105,6 +106,12 @@ def validate_goal_plan(plan):
                 raise ValueError('GoalState plan alanı geçersiz.')
         if not isinstance(node['input'], dict):
             raise ValueError('GoalState plan input geçersiz.')
+        if 'specialist' in node:
+            specialist=node['specialist']
+            if (not isinstance(specialist,dict) or set(specialist)!={'id','name'}
+                    or not isinstance(specialist['id'],str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,39}',specialist['id'])
+                    or not isinstance(specialist['name'],str) or not specialist['name'].strip() or len(specialist['name'])>80):
+                raise ValueError('GoalState plan uzman kimliği geçersiz.')
         _json_only(node['input'])
         seen.add(node_id)
     _json_only(plan)

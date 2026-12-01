@@ -80,6 +80,10 @@ def certify(owner, job_id, proposed):
         _root, current, record = canonical_goal_control._pair(owner, job_id)
         if current['state'] != 'paused' or record['state'] != 'revision_running':
             raise ValueError('Hedef revizyon kabulü için güvenli beklemede değil.')
+        # OFFICE_V42_PIN: revision cannot silently change the chosen specialist.
+        preferred=record.get('preferred_specialist')
+        if preferred is not None and any(n.get('specialist',{}).get('id')!=preferred for n in proposed['nodes']):
+            raise ValueError('Revizyon seçilen uzmanı değiştiremez.')
         _unknown_replay(current, record, proposed)
         candidates = set(goal_plan_gate.revision_reuse_candidates(current, proposed))
         source = source_before_edit(current)
@@ -127,6 +131,7 @@ def execute(profile, job_id, *, stop_event=None):
         if stop_event is not None and stop_event.is_set():
             return False
         expected = current['version']
+        preferred = record.get('preferred_specialist')
         record['state'] = 'revision_running'
         canonical_goal_control._write(root, record)
         prompt = json.dumps({'request': current['goal'], 'user_goal_intent': current.get('goal_intent'),
@@ -151,6 +156,9 @@ def execute(profile, job_id, *, stop_event=None):
                 requests_state.check()
                 tasks = task_plan_contracts.validate(task_plan_contracts._json(raw)['tasks'])
                 proposed = canonical_goal_flow._canonical_plan(tasks, allow_effects=True)
+                if preferred is not None:
+                    from modules import team_center
+                    proposed = team_center.pin_specialist_plan(owner, proposed, preferred)
                 proposed['plan_version'] = current['goal_plan']['plan_version'] + 1
                 proof = certify(owner, job_id, proposed)
                 requests_state.check()

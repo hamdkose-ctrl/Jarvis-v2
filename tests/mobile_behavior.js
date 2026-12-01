@@ -8,6 +8,9 @@ const pythonSource = fs.readFileSync(path.join(root, 'modules/phone_pages.py'), 
 const html = require('node:child_process').execFileSync(process.env.JARVIS_TEST_PYTHON||'python',['-c','from modules.phone_pages import PAGE; print(PAGE)'],{cwd:root,encoding:'utf8'});
 const js = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const nodes = new Map(), listeners = {}, timerCalls = [], sends = [];
+// EventTarget allows multiple listeners; the camera must not replace the mic handler.
+function addListener(name, fn) { (listeners[name] ||= []).push(fn); }
+function dispatch(name) { for (const fn of listeners[name] || []) fn(); }
 function node(id) {
   if (nodes.has(id)) return nodes.get(id);
   const classes = new Set();
@@ -28,7 +31,7 @@ class Recognition {
 }
 const document = {hidden: false, body: node('body'), getElementById: node,
   createElement: () => node('generated-' + uid++), createTextNode: text => ({textContent: text}),
-  addEventListener: (name, fn) => {listeners[name] = fn;}};
+  addEventListener: addListener};
 const localStorage = { removeItem(k) { delete this[k]; }, ju: 'Hamdi' };
 const context = {document, localStorage, URLSearchParams, URL, Error, console, Date, Math, Promise,
   location: {hash: '#p=once', pathname: '/', origin: 'http://localhost'},
@@ -37,7 +40,7 @@ const context = {document, localStorage, URLSearchParams, URL, Error, console, D
   isSecureContext: true, matchMedia: () => ({matches: false}),
   requestAnimationFrame() {}, setInterval() {}, clearTimeout() {},
   setTimeout(fn, ms) {timerCalls.push(ms); return timerCalls.length;},
-  addEventListener(name, fn) {listeners[name] = fn;},
+  addEventListener: addListener,
   SpeechRecognition: Recognition,
   speechSynthesis: {cancel() {}, getVoices: () => [], speak() {}},
   SpeechSynthesisUtterance: class {},
@@ -87,8 +90,11 @@ vm.createContext(context);
   node('mic').onclick();
   assert.equal(node('mic').classList.contains('rec'), true);
   node('t').value = 'gizli sekmede gönderilmez';
-  document.hidden = true; listeners.visibilitychange();
+  assert.equal(listeners.visibilitychange.length, 2);
+  document.hidden = true; dispatch('visibilitychange');
   assert.equal(recognition.aborts, 1);
+  assert.equal(node('live-camera-status').textContent, 'Kamera paylaşımı kapalı.');
+  assert.equal(node('live-camera-video').srcObject, null);
   assert.equal(node('mic').classList.contains('rec'), false);
   assert.equal(sends.length, 1);
   vm.runInContext(fs.readFileSync(path.join(root, 'webui/mobile/install.js'), 'utf8'), context);

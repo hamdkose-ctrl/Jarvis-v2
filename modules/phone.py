@@ -758,6 +758,22 @@ class PhoneServer:
                         else:
                             self._json({"token": token})
                         return
+                    # PHONE_V49_CAMERA: authenticated local HTTPS phone transport.
+                    if self.path == "/api/live-camera":
+                        if not self._ok(): return
+                        from modules import phone_camera
+                        if not phone_camera.secure_origin(self.client_address[0], self.headers.get('Origin'), self.headers.get('Host'), outer.https):
+                            return self._json({'error':'Güvenli telefon bağlantısı gerekli.'},403)
+                        try:
+                            size=int(self.headers.get('Content-Length',0))
+                            if not 0<size<=phone_camera.MAX_BODY:raise ValueError('boyut')
+                            payload=json.loads(self._read_body(size))
+                            result=phone_camera.handle(self.who,self.headers.get('X-Token',''),payload)
+                        except PermissionError:
+                            return self._json({'error':'Kamera paylaşımı kapalı veya başka oturuma ait.'},403)
+                        except (ValueError, TypeError, OSError):
+                            return self._json({'error':'Kamera isteği geçersiz.'},400)
+                        return self._json(result)
                     if self.path == "/api/photo":
                         if not self._ok():
                             return
@@ -976,3 +992,5 @@ class PhoneServer:
             self._httpd.server_close()
             self._httpd = None
         self.clear_pairings()
+        from modules import phone_camera
+        phone_camera.clear()

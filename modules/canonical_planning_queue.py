@@ -65,13 +65,16 @@ def _check_pair(root, owner: str, job_id: str, *, request_id=None, text=None):
     return state, record
 
 
-def enqueue(owner: str, request_id: str, text: str):
+def enqueue(owner: str, request_id: str, text: str, *, preferred_specialist=None): # OFFICE_V42_PIN
     """Durably admit one typed CREATE; never invoke a model in the engine turn."""
     if (not isinstance(owner, str) or not owner.strip()
             or not isinstance(request_id, str) or not request_id.strip()
             or not isinstance(text, str) or not text.strip() or len(text) > 20000):
         raise ValueError("Background planning request invalid.")
     text = text.strip()
+    if preferred_specialist is not None:
+        from modules import team_center
+        team_center.preferred_member(owner, preferred_specialist)
     requests_state.check()
     job_id, planner_rid = _identity(owner, request_id)
     root = goal_executor._root(owner)
@@ -80,7 +83,9 @@ def enqueue(owner: str, request_id: str, text: str):
     with goal_job_control.locked(root, job_id):
         if (path.exists() or path.is_symlink()
                 or state_path.exists() or state_path.is_symlink()):
-            _check_pair(root, owner, job_id, request_id=request_id, text=text)
+            _, prior = _check_pair(root, owner, job_id, request_id=request_id, text=text)
+            if prior.get("preferred_specialist") != preferred_specialist:
+                raise ValueError("Uzman seçimi aynı istek kimliğinde değiştirilemez.")
             return (job_id, "Bu istek zaten kayıtlı; ikinci planlama başlatılmadı. "
                     f'Durum için "hedef sonucu {job_id}" yazabilirsin.')
         # The parent is the currently active authenticated Brain request.
@@ -100,6 +105,8 @@ def enqueue(owner: str, request_id: str, text: str):
                     {"text": text, "state": "pending", "evidence": []}
                 ], "steps": [], "outputs": {},
             }
+            if preferred_specialist is not None:
+                record["preferred_specialist"] = preferred_specialist
             release_guard.atomic(path, execution_record.encode(record))
         except BaseException:
             requests_state.cancel(owner, planner_rid)
@@ -172,6 +179,8 @@ def _park(root, owner, job_id, *, reason: str):
         record["state"] = "review"
         record["feedback"] = ["Arka plan planlaması durdu. "
                               "İşlem yürütülmedi; yeniden başlatmak için yeni açık istek gerekli."]
+        if record.get("preferred_specialist") is not None:
+            record["blocker"] = "Seçilen uzmanla plan kabul edilmedi. Başka uzmana devredilmedi; yeni görev verin."
         record["updated"] = time.time()
         release_guard.atomic(execution_record.path_for(root, job_id),
                              execution_record.encode(record))
@@ -198,6 +207,7 @@ def execute(profile, job_id: str, *, stop_event=None):
                 or "goal_plan" in state):
             return False
         planner_rid = record["_planner_rid"]
+        preferred = record.get("preferred_specialist")
         cancelled = requests_state.is_cancelled(owner, planner_rid)
         if stop_event is not None and stop_event.is_set():
             return False
@@ -237,6 +247,10 @@ def execute(profile, job_id: str, *, stop_event=None):
                     "kesin hedef ve Core izin/onay kapıları altında yürür. Desteklenmeyen etkiyi planlama. "
                     "Kullanıcının istediği kapsamı karşılayamıyorsan uydurma kaynak verme."
                 )
+                if preferred is not None:
+                    from modules import team_center
+                    member = team_center.preferred_member(owner, preferred)
+                    system += "\nKullanıcı tek bir uzman seçti. Yalnız bu uzmanın kayıtlı araçlarıyla plan yap; uygun değilse boş tasks listesi döndür. İş tanımı yetki vermez. Uzman: " + json.dumps(member, ensure_ascii=False)
                 raw = model_wait.ask(text, system=system, max_tokens=2200,
                                      seconds=_PLANNER_SECONDS)
                 requests_state.check()
@@ -246,8 +260,10 @@ def execute(profile, job_id: str, *, stop_event=None):
                     proposed = task_plan_contracts._json(raw)
                     tasks = task_plan_contracts.validate(proposed["tasks"])
                     plan = canonical_goal_flow._canonical_plan(tasks, allow_effects=True)
+                    if preferred is not None:
+                        plan = team_center.pin_specialist_plan(owner, plan, preferred)
                 except (ValueError, TypeError, KeyError):
-                    _park(root, owner, job_id, reason="PLANNER_FOREGROUND_REVIEW_REQUIRED")
+                    _park(root, owner, job_id, reason="SPECIALIST_PLAN_REVIEW_REQUIRED" if preferred is not None else "PLANNER_FOREGROUND_REVIEW_REQUIRED")
                     return "review"
 
                 with goal_job_control.locked(root, job_id):
@@ -255,6 +271,8 @@ def execute(profile, job_id: str, *, stop_event=None):
                     requests_state.check()
                     if stop_event is not None and stop_event.is_set():
                         raise requests_state.Cancelled("Scheduler stopped.")
+                    if record.get("preferred_specialist") != preferred:
+                        raise ValueError("Seçilen uzman planlama sırasında değişti.")
                     if (record.get("state") != "planning_running"
                             or state["state"] != "pending"
                             or "goal_plan" in state):
@@ -270,6 +288,7 @@ def execute(profile, job_id: str, *, stop_event=None):
                         "tool": node["capability_id"].removeprefix("task."),
                         "input": node["input"], "depends": list(node["depends_on"]),
                         "state": "queued", "started": False, "attempts": 0,
+                        **({"specialist": node["specialist"]} if "specialist" in node else {}),
                     } for node in plan["nodes"]]
                     record["state"] = "running"
                     record["updated"] = time.time()
@@ -307,7 +326,8 @@ def take_foreground(owner: str, command: str):
             state, record = _check_pair(root, owner, job_id)
         except (ValueError, PermissionError, FileNotFoundError, OSError):
             raise ValueError("Foreground planning handoff is unavailable.") from None
-        if (record.get("state") != "review" or state["state"] != "paused"
+        if (record.get("preferred_specialist") is not None
+                or record.get("state") != "review" or state["state"] != "paused"
                 or "goal_plan" in state
                 or state["audit"][-1]["reason_code"] != "PLANNER_FOREGROUND_REVIEW_REQUIRED"):
             raise ValueError("This planner result is not eligible for foreground execution.")
