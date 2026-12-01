@@ -196,7 +196,9 @@ def send_whatsapp(name: str, text: str, phone: str | None = None) -> str:
 
 def _send_whatsapp(name: str, text: str, phone: str | None = None) -> str:
     """Mesajı gönderir; kullanıcıya söylenecek sonucu döndürür. (Gönderimin alındığı doğrulanamaz.)
-    Sabit uzun beklemeler yerine WhatsApp penceresi görünene kadar beklenir; açıksa neredeyse hemen gönderir."""
+    Sabit uzun beklemeler yerine WhatsApp penceresi görünene kadar beklenir; açıksa neredeyse hemen gönderir.
+    Numara yolunda Enter yalnız pencere öne geldikten ve hazır metin yazma alanında
+    görüldükten sonra basılır; göremeyince göndermez (1 Aralık canlı bulgusu)."""
     if not phone:
         # Numara yoksa hiçbir uygulama açılmaz, arama kutusu kullanılmaz: ad benzerliğiyle
         # hedef seçmek yanlış kişiye mesaj riskidir (kaldırılan GUI yolu).
@@ -230,6 +232,26 @@ def _send_whatsapp(name: str, text: str, phone: str | None = None) -> str:
                 return "WhatsApp penceresini bulamadım; mesajı göndermedim."
             _pause(2.2)             # sohbet ve hazır metin yüklensin
         requests_state.check()
+        # Enter ancak WhatsApp **ön plandaysa** basılır: numara yolu sohbeti URI ile
+        # hazırlar ama pencere öne gelmezse Enter başka uygulamaya gider (canlı bulgu
+        # 1 Aralık 00:29: SetForegroundWindow başarısız). Ayrıca hazır metin yazma
+        # alanında görülmüyorsa Enter'a basılmaz (T94 ile aynı kural).
+        from modules import whatsapp_ui
+        opened = whatsapp_ui.show()
+        if opened.get("status") != "done":
+            return (f"{name} için WhatsApp penceresini öne getiremedim; Enter’a basmadım, "
+                    f"mesajı göndermedim.")
+        # Sohbet URI ile açılırken metin 1-2 sn gecikebilir: yalnız ilk bakışta
+        # yok diye göndermeyi reddetme; sınırlı süre boyunca yeniden doğrula.
+        visible = None
+        for _attempt in range(6):
+            visible = whatsapp_ui.compose_visible(text)
+            if visible is not False:
+                break
+            _pause(0.5)
+        if visible is False:
+            return (f"{name} için hazır mesajı WhatsApp’ın yazma alanında göremedim; "
+                    f"Enter’a basmadım. Sohbeti açıp mesajı kendin gönderebilirsin.")
         pyautogui.press("enter")
         return f"{name} için WhatsApp’ta gönderme komutunu uyguladım. Mesajın teslimini doğrulayamıyorum."
     except requests_state.Cancelled:

@@ -171,6 +171,9 @@ class Surface:
                 raw = self.process.stdout.readline(131073)
                 if not raw:
                     break
+                # Ignore Electron startup blank lines, not JSON frames.
+                if not raw.strip():
+                    continue
                 if not raw.endswith(b"\n") or len(raw) > 131072:
                     # Discard a whole oversized frame; never interpret its tail as a command.
                     while raw and not raw.endswith(b"\n"):

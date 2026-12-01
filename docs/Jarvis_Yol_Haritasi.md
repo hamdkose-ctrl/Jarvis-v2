@@ -2,6 +2,73 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-01 — Brain yetenek sözlüğü ayrı modüle taşındı
+
+- **Ne:** `modules/brain_understanding.py` içindeki paylaşılan 58 yetenek/işlem/hata-kodu sabiti
+  `modules/brain_capabilities.py`'ye taşındı. `brain_understanding.py` bu adları geri ihraç ediyor;
+  `understand()` ve mevcut testlerin import yolu değişmedi.
+- **Yapılan:** Üretim importları `brain_core_map`, `brain_entry`, `advisory_router` ve
+  `brain_model_understanding` içinde yeni modüle çevrildi. `MESSAGE_SEND_CAPABILITY` /
+  `CONTACTS_MANAGE_CAPABILITY` için Architecture Guard sahibi `brain_capabilities.py` yapıldı;
+  muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
+  `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
+  davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+- **Ölçülen:** `tests.test_architecture_guard` 36/36; odaklı Brain testleri geçti. Tam doğrulama
+  (`Jarvis-v2-watcher` venv, `-X utf8 -m modules.validation`) exit 0, "Tüm test grupları başarılı."
+  `scripts/brain_acceptance.py compare` exit 0: 465/465 senaryo, `135 accepted + 44 better +
+  286 same`, `dead_permits=[]`, fingerprint eşleşti; beklenti 299 → 343.
+- **Dürüst sınır:** `understand()` silinmedi/taşınmadı. Soru içermeyen foto turu
+  `model_understanding=bool(question)` ile, `scripts/brain_acceptance.py` ise `False` ile bu kapıyı
+  kullanıyor; `prepare_json` `True` dışını reddediyor. Bu iki kilit çözülmeden `understand()`'ı
+  kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
+  bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
+  turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T97: Launcher beklenmedik çıkışta Jarvis'i yeniden başlatıyor
+
+- **Bulgu (DOĞRULANDI, 1 Aralık canlı):** Jarvis üç kez sessizce öldü (02:31, 04:23, 06:05);
+  `jarvis.log` son satırı performans kaydıydı, kapanış logu ve Event Log/WER izi yoktu.
+  `launcher.supervise()` kod 0 dışında bir kodla döndüğünde yeniden başlatma denemiyor ve
+  çıkışı loglamıyordu; "automatic recovery" sözü kodda karşılıksızdı.
+- **Düzeltme:** `_run_gui` çocuk süreci izler; kod 0 ise durur, değilse 5 sn arayla en fazla
+  3 kez yeniden dener (4 koşu). Her çıkış kodu/süresi `jarvis.log`'a INFO yazılır; sınır
+  aşılınca kurtarmanın durduğu kaydedilir.
+- **Test:** `test_launcher_recovery` 3/3 (önce `FAILED`, sonra `OK`); `test_safe_updater` 20/20,
+  `test_safe_release` 31/31, `test_macro_restart_safety` 12/12, mimari muhafız ve
+  sürüklenme denetimi OK.
+- **Açık:** gerçek ölüm nedeni kanıtlanmadı; launcher çocukla birlikte öldürüldüğünde bu yol
+  devreye girmez. Canlı çökme turu ve Windows oturum kapanışı ölçülmedi.
+### 2026-12-01 — T96: mascot açılışındaki sahte JSON hatası
+
+- **Bulgu (DOĞRULANDI):** her mascot açılışında (23:23, 23:38, 00:28, 01:30, 02:06) log’a
+  `mascot_live3d:input` ERROR + `RuntimeError: JSONDecodeError` düşüyordu. Kaynak: Electron
+  `--jarvis-parent` ile açılırken stdout’a boş `\r\n` satırı yazıyor; okuyucu bunu JSON sanıyordu.
+- **Düzeltme:** boş/boşluk satırları sessizce atlanır; gerçek bozuk JSON yine kaydedilir.
+- **Test:** 2 yeni test (mascot 6/6, toplam 9/9), mimari muhafız OK.
+- **Açık:** canlı kurulum yama farkı nedeniyle düzeltme yeni kurulumla gider; log gürültüsüydü,
+  mesaj kaybı yoktu.
+### 2026-12-01 — T95: Numara yolunda Enter doğrulanmadan basılmıyor
+
+- **Bulgu (DOĞRULANDI, kayıt 00:29:43 + 00:30:02):** numara bilinen kişiye mesajda sohbet
+  `whatsapp://send` ile hazırlanıp körlemesine Enter basılıyor, sonuç ne olursa olsun
+  "gönderme komutunu uyguladım" deniyordu. Pencere öne gelmezse Enter başka uygulamaya gider;
+  1 Aralık’ta `SetForegroundWindow` gerçekten başarısız olmuştu.
+- **Düzeltme:** Enter’dan önce `whatsapp_ui.show()` ile pencerenin öne geldiği doğrulanır;
+  hazır metin yazma alanında görülmezse (6 × 0.5 sn yeniden bakış) Enter basılmaz ve
+  "göndermedim" denir. OCR yoksa yalnız pencere önde olması şartı korunur.
+- **Test:** `test_whatsapp_phone_send_verification` 5 test; B3 80/80, arka plan mesajlaşma 11/11,
+  `test_whatsapp_ui` 27/27, mimari muhafız OK.
+- **Açık:** teslim kanıtlanamaz; canlı numara denemesi yapılmadı (gerçek numaraya göndermek yan
+  etki olurdu); açılan sohbetin doğru kişi olduğu doğrulanmıyor.
+### 2026-12-01 — T94: WhatsApp gönderimi doğrulanmadan "gönderdim" demiyor
+
+- **Bulgu (DOĞRULANDI, ekran görüntüsü 00:30):** "gönder" sonrası Jarvis "gönderme komutunu
+  uyguladım" dedi; sohbette yeni mesaj yok, yazma alanı boş. `send_text` yapıştırıp Enter’a basıyor
+  ve hiç doğrulamadan `done` dönüyordu.
+- **Düzeltme:** OCR ile metin ekranda görülmeden Enter basılmaz; görülmezse `failed` ("göndermedim"),
+  ekran okunamazsa `needs_user` ("doğrulayamadım, istersen kendin gönder"); bekleyen mesaj korunur.
+- **Test:** `SendVerification` 9 yeni test (27/27), B3 80/80, muhafız 36/36.
+- **Açık:** teslim kanıtlanamaz (cümle bunu söyler); canlı uçtan uca "gönder" denemesi yapılmadı
+  (açık sohbete yazmak yan etki olurdu).
 ### 2026-12-01 — T93: WhatsApp yeteneği model tanımında kanalıyla yazılı
 
 - **Bulgu (DOĞRULANDI):** canlıda "whatsapp tan bitaneme merhaba yaz" iki tur üst üste "WhatsApp
