@@ -23,6 +23,17 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T101: Beklenen pencere öne alma reddi ERROR yazmıyor
+
+- **Bulgu (DOĞRULANDI, canlı 10:06:13):** Windows arka plandaki süreci engelleyince
+  pywin32 `(0, 'SetForegroundWindow', ...)` atıyor; `_raise_window` bunu arıza sayıp
+  ERROR yazıyordu. Oysa bu beklenen ret; fonksiyon iki yedek yol deniyor.
+- **Düzeltme:** yalnız bu engel biçimi sessiz; `AttachThreadInput` bloğu da aynı kurala
+  uyar; diğer hatalar kaydedilmeye devam eder. Davranış değişmedi.
+- **Test:** `test_whatsapp_foreground` 3/3 (önce `FAILED (failures=1)`), komşular 27/27 +
+  8/8 + 5/5, muhafız ve sürüklenme OK.
+- **Açık:** gerçek WhatsApp penceresinde tekrar tur yapılmadı; canlı gönderimde ERROR
+  satırının çıkmaması bekleniyor.
 ### 2026-12-01 — T100: OCR yokken "yazı yok" demiyor, yeteneksizliği söylüyor
 
 - **Bulgu (DOĞRULANDI):** `screen_read_text` OCR bileşeni (`winsdk`) hiç kurulu olmasa da
