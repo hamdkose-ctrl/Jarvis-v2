@@ -23,7 +23,7 @@ from pathlib import Path
 from modules.diagnostics import record_failure as _record_failure
 
 _LOCK = threading.Lock()
-_STARTS: dict[str, tuple[float, str, str]] = {}
+_STARTS: dict[str, tuple[float, str, str, str]] = {}
 # Tur içinde çalışan eylem (niyet) sayısı: "kaç araç çalıştı" ölçümü. rid -> adet.
 _ACTS: dict[str, int] = {}
 _ACTS_MAX = 999
@@ -48,14 +48,17 @@ def _key(rid) -> str:
     return str(rid or '')[:64]
 
 
-def start(rid, owner: str = '', source: str = '') -> None:
-    """Turun başladığını işaretler. Aynı rid ikinci kez gelirse ilk an korunur."""
+def start(rid, owner: str = '', source: str = '', *, parent='') -> None:
+    """Turun başladığını işaretler. Aynı rid ikinci kez gelirse ilk an korunur.
+
+    `parent` verilirse bu tur bir alt iştir: kayıt ana turun kimliğini `par` alanında taşır.
+    """
     try:
         key = _key(rid)
         with _LOCK:
             if key in _STARTS:
                 return
-            _STARTS[key] = (time.monotonic(), str(owner or ''), str(source or '')[:12])
+            _STARTS[key] = (time.monotonic(), str(owner or ''), str(source or '')[:12], _key(parent))
         # Hata satırları tur kimliğini taşısın: günlükte ERROR ile tur eşleşir (Faz 5 korelasyon).
         from modules import diagnostics
         diagnostics.set_request_id(key)
@@ -86,7 +89,7 @@ def finish(rid, outcome: str = 'ok', note: str = '') -> None:
             return
         from modules import diagnostics
         diagnostics.set_request_id('')
-        started, owner, source = began
+        started, owner, source, parent = began
         row = {
             't': datetime.now(_TR).isoformat(timespec='seconds'),
             'rid': key,
@@ -94,6 +97,8 @@ def finish(rid, outcome: str = 'ok', note: str = '') -> None:
             'ms': max(int((time.monotonic() - started) * 1000), 0),
             'r': str(outcome or 'ok')[:12],
         }
+        if parent:
+            row['par'] = parent         # alt işin bağlı olduğu ana tur kimliği
         if actions:
             row['n'] = actions          # tur içinde çalışan eylem (niyet) sayısı
         if note:
@@ -205,6 +210,11 @@ def summary(owner: str = '', day: str | None = None) -> str:
         average = f'{total_actions / len(counted):.1f}'.replace('.', ',')
         lines.append(f'Eylem: {len(counted)} turda toplam {total_actions} eylem, ortalama '
                      f'{average} eylem/tur (en çok {max(n for n, _ in counted)}; en yoğun kaynak {busiest}).')
+    parents = [row for row in data if row.get('par')]
+    if parents:
+        roots = {str(row['par']) for row in parents}
+        names = sorted({row.get('src') or 'bilinmiyor' for row in parents})
+        lines.append(f'Alt iş: {len(parents)} alt iş, {len(roots)} ana tura bağlı; kaynak {", ".join(names)}.')
     failures = [row for row in data if row.get('r') == 'hata' and row.get('not')]
     if failures:
         lines.append('Hata nedenleri: ' + ', '.join(sorted({row['not'] for row in failures})))

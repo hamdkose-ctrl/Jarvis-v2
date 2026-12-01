@@ -19,7 +19,7 @@ import release_guard
 from modules import (
     canonical_goal_flow, execution_record, goal_executor,
     goal_job_control, goal_plan_gate, goal_state, goal_state_compat,
-    goal_state_store, llm, model_wait, requests_state, task_plan_contracts,
+    goal_state_store, llm, model_wait, requests_state, task_plan_contracts, turn_metrics,
 )
 
 _SCAN_LOCK = threading.Lock()
@@ -228,9 +228,13 @@ def execute(profile, job_id: str, *, stop_event=None):
         return "review"
 
     token = llm._key_context.set(owner)
+    planned_ok = False
     try:
         with requests_state.activate(owner, planner_rid):
             requests_state.allow_long_operation(180)
+            # Alt iş ölçümü: arka plan planlayıcısı ana kullanıcı turuna bağlanır (Faz 5).
+            turn_metrics.start(planner_rid, owner, 'planlayici',
+                               parent=record.get('request_id'))
             def stop_probe():
                 if stop_event is not None and stop_event.is_set():
                     raise requests_state.Cancelled("Scheduler stopped the planner.")
@@ -294,12 +298,14 @@ def execute(profile, job_id: str, *, stop_event=None):
                     record["updated"] = time.time()
                     release_guard.atomic(execution_record.path_for(root, job_id),
                                          execution_record.encode(record))
+                planned_ok = True
                 return "planned"
     except BaseException:
         # A timed-out worker is never relaunched without fresh user authority.
         _park(root, owner, job_id, reason="PLANNER_ATTEMPT_UNCERTAIN")
         return "review"
     finally:
+        turn_metrics.finish(planner_rid, 'ok' if planned_ok else 'hata')
         _LIVE_ATTEMPTS.discard((owner, job_id))
         llm._key_context.reset(token)
 
