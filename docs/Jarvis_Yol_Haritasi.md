@@ -2,6 +2,36 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-01 — Brain yetenek sözlüğü ayrı modüle taşındı
+
+- **Ne:** `modules/brain_understanding.py` içindeki paylaşılan 58 yetenek/işlem/hata-kodu sabiti
+  `modules/brain_capabilities.py`'ye taşındı. `brain_understanding.py` bu adları geri ihraç ediyor;
+  `understand()` ve mevcut testlerin import yolu değişmedi.
+- **Yapılan:** Üretim importları `brain_core_map`, `brain_entry`, `advisory_router` ve
+  `brain_model_understanding` içinde yeni modüle çevrildi. `MESSAGE_SEND_CAPABILITY` /
+  `CONTACTS_MANAGE_CAPABILITY` için Architecture Guard sahibi `brain_capabilities.py` yapıldı;
+  muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
+  `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
+  davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+- **Ölçülen:** `tests.test_architecture_guard` 36/36; odaklı Brain testleri geçti. Tam doğrulama
+  (`Jarvis-v2-watcher` venv, `-X utf8 -m modules.validation`) exit 0, "Tüm test grupları başarılı."
+  `scripts/brain_acceptance.py compare` exit 0: 465/465 senaryo, `135 accepted + 44 better +
+  286 same`, `dead_permits=[]`, fingerprint eşleşti; beklenti 299 → 343.
+- **Dürüst sınır:** `understand()` silinmedi/taşınmadı. Soru içermeyen foto turu
+  `model_understanding=bool(question)` ile, `scripts/brain_acceptance.py` ise `False` ile bu kapıyı
+  kullanıyor; `prepare_json` `True` dışını reddediyor. Bu iki kilit çözülmeden `understand()`'ı
+  kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
+  bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
+  turu bu refactor'un kapsamı dışındadır.
+### 2026-12-01 — T96: mascot açılışındaki sahte JSON hatası
+
+- **Bulgu (DOĞRULANDI):** her mascot açılışında (23:23, 23:38, 00:28, 01:30, 02:06) log’a
+  `mascot_live3d:input` ERROR + `RuntimeError: JSONDecodeError` düşüyordu. Kaynak: Electron
+  `--jarvis-parent` ile açılırken stdout’a boş `\r\n` satırı yazıyor; okuyucu bunu JSON sanıyordu.
+- **Düzeltme:** boş/boşluk satırları sessizce atlanır; gerçek bozuk JSON yine kaydedilir.
+- **Test:** 2 yeni test (mascot 6/6, toplam 9/9), mimari muhafız OK.
+- **Açık:** canlı kurulum yama farkı nedeniyle düzeltme yeni kurulumla gider; log gürültüsüydü,
+  mesaj kaybı yoktu.
 ### 2026-12-01 — T95: Numara yolunda Enter doğrulanmadan basılmıyor
 
 - **Bulgu (DOĞRULANDI, kayıt 00:29:43 + 00:30:02):** numara bilinen kişiye mesajda sohbet
