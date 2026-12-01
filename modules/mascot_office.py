@@ -167,7 +167,7 @@ def _files(runtime, args, request_id):
         if type(args['force']) is not bool or type(scope) is not int or scope not in (0,1,2,3,4,6) or not isinstance(query,str) or len(query)>200 or type(offset) is not int or not 0<=offset<=4000 or offset%100:
             raise ValueError('Geçersiz dosya listesi kapsamı.')
         with llm.owner_context(owner), _pinned(runtime,profile):
-            data=runtime.bridge.files_scope(scope,query,offset)
+            data=runtime.bridge.files_scope(scope,query,offset,force=args['force'])
             result={**data,'files':rows(data['files'])}
             if scope!=6:
                 for item in result['files']:item['folder']=scope

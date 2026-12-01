@@ -47,9 +47,9 @@ class WebFiles:
                 _INDEXING.clear()
         threading.Thread(target=work, daemon=True, name="belge-dizin").start()
 
-    def files_scope(self, scope: int, query: str='', offset: int=0) -> dict:
+    def files_scope(self, scope: int, query: str='', offset: int=0, *, force=False) -> dict:
         from modules import nxapi
-        data = nxapi.scoped_files(scope, query)
+        data = nxapi.scoped_files(scope, query, force=force)
         rows = data['files']
         return {**data, 'files':rows[offset:offset+100], 'total':len(rows), 'offset':offset}
 
@@ -59,7 +59,7 @@ class WebFiles:
         from pathlib import Path
         from modules import docs, kb, nxapi
         from modules.turkish_text import lower
-        source = nxapi.scoped_files(scope)
+        source = nxapi.scoped_files(scope, force=True)
         needle = lower(query.strip())
         if not needle:
             raise ValueError('Aranacak içeriği yaz.')

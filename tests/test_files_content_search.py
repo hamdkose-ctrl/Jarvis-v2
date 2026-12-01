@@ -69,6 +69,22 @@ class FilesContentSearchTests(unittest.TestCase):
             self.assertEqual([x['name'] for x in hits['files']],['target.txt'])
             self.assertFalse(hits['limited'])
 
+    def test_paging_and_name_search_reuse_root_snapshot_until_refresh(self):
+        from web_files import WebFiles
+        root=self.dir/'Desktop';root.mkdir()
+        for i in range(101):
+            (root/f'doc{i:03}.txt').write_text('hello',encoding='utf8')
+        with patch.object(nxapi,'_roots',return_value=[root]),patch.object(nxapi,'home_folder',return_value=root),patch.object(nxapi,'_SCOPE_CACHE',{}),patch.object(nxapi,'_scan_files',wraps=nxapi._scan_files) as scan:
+            bridge=WebFiles()
+            first=bridge.files_scope(1)
+            second=bridge.files_scope(1,offset=100)
+            self.assertEqual((len(first['files']),len(second['files'])),(100,1))
+            self.assertEqual(len({r['path'] for r in first['files']+second['files']}),101)
+            self.assertEqual(bridge.files_scope(1,'doc100')['total'],1)
+            self.assertEqual(scan.call_count,1)
+            bridge.files_scope(1,force=True)
+            self.assertEqual(scan.call_count,2)
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

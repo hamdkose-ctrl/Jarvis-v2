@@ -29,7 +29,7 @@ class FilesTests(unittest.TestCase):
     def test_scoped_list_and_search(self):
         self.bridge.files_scope=Mock(return_value={'files':[],'total':0,'offset':100,'scan_limited':False})
         self.call('list',force=True,scope=2,query='rapor',offset=100)
-        self.bridge.files_scope.assert_called_once_with(2,'rapor',100)
+        self.bridge.files_scope.assert_called_once_with(2,'rapor',100,force=True)
         self.bridge.files_scope_search=Mock(return_value={'files':[],'scanned':3,'skipped':0,'limited':False})
         self.call('search',owner='alice',scope=2,query='rapor')
         self.bridge.files_scope_search.assert_called_once_with(2,'rapor')

@@ -130,6 +130,7 @@ _FILE_CACHE_LOCK = threading.Lock()
 _FILE_TTL = 45.0                                        # saniye; kısa ömürlü, arayüz tepkisi korunur
 _file_generation = 0
 _file_refreshing = threading.Event()                    # arka plan taraması sürüyor mu
+_SCOPE_CACHE = {}  # bounded root snapshots, shared by paging and name queries
 
 
 def _scan_files(roots=None, *, exclude=()) -> list[dict]:
@@ -166,7 +167,7 @@ def _scan_files(roots=None, *, exclude=()) -> list[dict]:
     return items
 
 
-def scoped_files(scope: int, query: str = '') -> dict:
+def scoped_files(scope: int, query: str = '', *, force=False) -> dict:
     """Scan the requested explorer location before the shared listing limit."""
     if type(scope) is not int or scope not in (0,1,2,3,4,6):
         raise ValueError('Geçersiz dosya konumu.')
@@ -183,12 +184,20 @@ def scoped_files(scope: int, query: str = '') -> dict:
                       (r == known or r.name.casefold() in (name.casefold(), translated.casefold()))]
     # JARVIS uploads are a separate UI location even inside Documents.
     excluded = (FILES_DIR.resolve(),) if scope in (1,2,3,4) else ()
-    rows = _scan_files(candidates, exclude=excluded)
+    key = (scope, tuple(str(r.resolve()) for r in candidates), excluded)
+    now=time.monotonic()
+    with _FILE_CACHE_LOCK:
+        cached=_SCOPE_CACHE.get(scope)
+    if not force and cached and cached[0]==key and now-cached[1]<_FILE_TTL:
+        rows=cached[2]
+    else:
+        rows=sorted(_scan_files(candidates,exclude=excluded),key=lambda r:(-r['mtime'],r['path']))
+        with _FILE_CACHE_LOCK:
+            _SCOPE_CACHE[scope]=(key,time.monotonic(),rows)
     capped = len(rows) >= 4000
     from modules.turkish_text import lower
     needle = lower(query.strip())
     rows = [r for r in rows if not needle or needle in lower(r['name'])]
-    rows.sort(key=lambda r: (-r['mtime'], r['path']))
     return {'files':rows,'dir':str(FILES_DIR),'scan_limited':capped}
 
 
