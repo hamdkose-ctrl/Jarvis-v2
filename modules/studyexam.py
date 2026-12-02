@@ -7,11 +7,10 @@ parçası yapay zekâya özetletiliyordu; sonuç yanlış dersleri karıştırı
 from __future__ import annotations
 
 import re
-import threading
 import uuid
 from modules.diagnostics import record_failure as _record_failure
 
-_ANSWER_LOCK=threading.RLock()
+from modules.personalization import _LOCK as _ANSWER_LOCK
 
 _HDR = re.compile(r"^\s*\((\d{3})\)\s*(.*)$")
 _NAME_END = re.compile(r"–\s*(\d+)(?:\s+\d+)?\s*$")          # "… – 1" (içindekilerde sonda sayfa no da olur)
@@ -154,19 +153,20 @@ def _exam_state(profile):
 @contextmanager
 def course_scope(profile, course_id):
     from modules import hoca_workspace
-    course=hoca_workspace.get_course(profile,course_id)
-    if not course:raise ValueError('Ders bulunamadı.')
-    snapshot=hoca_workspace.exam_bank(course)
-    state=course.setdefault('exam_state',{})
-    state['courses']=list(snapshot)
-    state['courses_explicit']=True
-    token=_course_exam.set((profile,state))
-    bank_token=_bank_snapshot.set((profile,snapshot))
-    try:
-        yield
-    finally:
-        _bank_snapshot.reset(bank_token)
-        _course_exam.reset(token)
+    # Course bank construction is in-memory only. Hold the profile lock until
+    # the scoped quiz operation commits, so a source selection cannot race it.
+    with _ANSWER_LOCK:
+        course=hoca_workspace.get_course(profile,course_id)
+        if not course:raise ValueError('Ders bulunamadı.')
+        snapshot=hoca_workspace.exam_bank(course)
+        state=course.setdefault('exam_state',{})
+        token=_course_exam.set((profile,state))
+        bank_token=_bank_snapshot.set((profile,snapshot))
+        try:
+            yield
+        finally:
+            _bank_snapshot.reset(bank_token)
+            _course_exam.reset(token)
 
 
 def _bank_operation(fn):
@@ -282,6 +282,9 @@ def selected(profile) -> list[str]:
     st = _study()
     s = _exam_state(profile)
     b = bank(profile)
+    scoped=_course_exam.get()
+    if scoped is not None and scoped[0] is profile:
+        return list(b)
     sel = [k for k in (s.get("courses") or []) if k in b]
     if not sel and not s.get("courses_explicit"):
         sel = suggest_courses(profile)
@@ -681,7 +684,18 @@ def wrong_next(profile) -> dict | None:
     rows = [q for q in w["due"] if q["id"] not in reserved]
     if not rows:return None
     q=dict(rows[0]);attempt=uuid.uuid4().hex
-    _study()._state(profile)['quiz_attempt']={'id':attempt,'qid':q['id']};profile.save()
+    with _ANSWER_LOCK:
+        state=_exam_state(profile)
+        had='quiz_attempt' in state
+        before=state.get('quiz_attempt')
+        state['quiz_attempt']={'id':attempt,'qid':q['id']}
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/studyexam.py:wrong_next_save')
+            if had:state['quiz_attempt']=before
+            else:state.pop('quiz_attempt',None)
+            raise
     q['attempt_id']=attempt;return q
 
 
