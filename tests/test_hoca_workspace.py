@@ -258,6 +258,34 @@ class DecomposeAssignmentTests(unittest.TestCase):
                 hw.decompose_assignment(p, c["id"], "Dönem projesi")
 
 
+class NativeAssignmentTests(unittest.TestCase):
+    def test_decompose_existing_assignment_is_idempotent_and_atomic(self):
+        from modules import llm
+        p=_profile()
+        c=hw.add_course(p,"Tarih")
+        a=hw.add_assignment(p,c["id"],"Proje",due="2026-11-10")
+        with patch.object(llm,"ask",return_value=SUBTASK_PLAN) as model:
+            with patch.object(p,"save",side_effect=OSError("disk")):
+                with self.assertRaises(OSError):hw.decompose_assignment(p,c["id"],"",assignment_id=a["id"])
+            self.assertEqual(hw.list_assignments(p,c["id"]),[a])
+            first=hw.decompose_assignment(p,c["id"],"",assignment_id=a["id"])
+            second=hw.decompose_assignment(p,c["id"],"",assignment_id=a["id"])
+            self.assertEqual(first,second)
+            self.assertEqual(model.call_count,2)
+        hw.set_assignment_done(p,c["id"],a["id"],True)
+        self.assertTrue(a["done"])
+        self.assertNotIn(a["id"],[x["id"] for x in hw.term_overview(p)])
+
+    def test_nonfinite_grade_and_credit_rejected(self):
+        p=_profile()
+        c=hw.add_course(p,"Tarih")
+        a=hw.add_assignment(p,c["id"],"Vize")
+        for value in (float("nan"),float("inf")):
+            with self.assertRaises(hw.HocaWorkspaceError):hw.set_course_credit(p,c["id"],value)
+            with self.assertRaises(hw.HocaWorkspaceError):hw.set_assignment_grade(p,c["id"],a["id"],value)
+        self.assertIsNone(hw.gpa_projection(p)["value"])
+
+
 class TermOverviewTests(unittest.TestCase):
     """4b: tüm derslerin ödev/deadline'larını tarihe göre sıralı, salt-okunur gösterim."""
 

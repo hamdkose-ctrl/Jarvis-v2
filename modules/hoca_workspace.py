@@ -28,6 +28,7 @@ import json
 import re
 import time
 import hashlib
+import math
 from datetime import date
 
 from modules.diagnostics import record_failure as _record_failure
@@ -101,7 +102,7 @@ def set_course_credit(profile, course_id: int, credit: float) -> dict:
         credit = float(credit)
     except (TypeError, ValueError):
         raise HocaWorkspaceError("Kredi sayı olmalı.")
-    if credit < 0:
+    if not math.isfinite(credit) or credit < 0:
         raise HocaWorkspaceError("Kredi negatif olamaz.")
     course["credit"] = credit
     profile.save()
@@ -168,14 +169,20 @@ _DECOMPOSE_MIN = 2
 _DECOMPOSE_MAX = 6
 
 
-def decompose_assignment(profile, course_id: int, title: str, due: str = "", context: str = "") -> dict:
+def decompose_assignment(profile, course_id: int, title: str, due: str = "", context: str = "", *, assignment_id=None) -> dict:
     """Büyük bir ödevi/projeyi 2-6 küçük alt göreve böler (tek model çağrısı).
     Asıl ödev normal (`manual`) olarak eklenir; alt görevler `decomposed` kökenli,
     `parent_id`'si asıl ödeve işaret eden ayrı kayıtlardır — hiçbiri silinmez/birleştirilmez.
     Henüz takvime yazmaz (bkz. docs/agents/hoca.md, 5. adım: onaylı takvim değişikliği)."""
     from modules import llm
     course = _require_course(profile, course_id)
-    parent = add_assignment(profile, course_id, title, due=due, origin="manual")
+    parent = add_assignment(profile, course_id, title, due=due, origin="manual") if assignment_id is None else _find_assignment(course,assignment_id)
+    if parent.get("parent_id") is not None or parent.get("done"):
+        raise HocaWorkspaceError("Yalnız açık ana ödev parçalanabilir.")
+    existing=[a for a in course["assignments"] if a.get("parent_id")==parent["id"]]
+    if existing:
+        return {"parent":parent,"subtasks":existing}
+    due=parent.get("due","")
     prompt = f"Ödev/proje: {parent['title']}\nDers: {course['name']}\nTeslim: {due or 'belirtilmedi'}"
     if context:
         prompt += f"\nEk bilgi: {_clip(context, 1000)}"
@@ -195,22 +202,44 @@ def decompose_assignment(profile, course_id: int, title: str, due: str = "", con
         data = None
     items = data.get("subtasks") if isinstance(data, dict) else None
     planned = []
-    for it in items or []:
+    for it in items if isinstance(items,list) else []:
         if not isinstance(it, dict):
             continue
         sub_title = _clip(it.get("title"), _LABEL_MAX)
         if not sub_title:
             continue
-        planned.append((sub_title, _clip(it.get("due"), 40)))
+        sub_due=_clip(it.get("due"),40)
+        if sub_due:
+            try:
+                parsed=date.fromisoformat(sub_due)
+                if not due or parsed>date.fromisoformat(due):
+                    sub_due=""
+            except ValueError:
+                sub_due=""
+        if sub_title.casefold() not in {v[0].casefold() for v in planned}:
+            planned.append((sub_title, sub_due))
         if len(planned) >= _DECOMPOSE_MAX:
             break
     if len(planned) < _DECOMPOSE_MIN:
         # Asıl ödev zaten eklendi (kullanıcı elle alt görev ekleyebilir); yarım-kayıt
         # bırakmamak için hiçbir alt görev yazılmadan açık hata verilir.
         raise HocaWorkspaceError("Ödev planı eksik geldi (en az 2 alt görev gerekir). Biraz sonra tekrar dene.")
-    subtasks = [add_assignment(profile, course_id, sub_title, due=sub_due,
-                                origin="decomposed", parent_id=parent["id"])
-                for sub_title, sub_due in planned]
+    if parent not in course["assignments"] or parent.get("done"):
+        raise HocaWorkspaceError("Ödev değişti; eski plan kaydedilmedi.")
+    existing=[a for a in course["assignments"] if a.get("parent_id")==parent["id"]]
+    if existing:
+        return {"parent":parent,"subtasks":existing}
+    first=_next_id(course["assignments"])
+    subtasks=[{"id":first+i,"title":title,"due":sub_due,"origin":"decomposed","done":False,
+               "created":int(time.time()),"parent_id":parent["id"]} for i,(title,sub_due) in enumerate(planned)]
+    course["assignments"].extend(subtasks)
+    try:
+        profile.save()
+    except Exception:
+        _record_failure("modules/hoca_workspace.py:decompose_save")
+        for row in subtasks:
+            course["assignments"].remove(row)
+        raise
     return {"parent": parent, "subtasks": subtasks}
 
 
@@ -234,6 +263,8 @@ def set_assignment_grade(profile, course_id: int, assignment_id: int, score: flo
         weight = float(weight)
     except (TypeError, ValueError):
         raise HocaWorkspaceError("Not, üzerinden ve ağırlık sayı olmalı.")
+    if not all(math.isfinite(x) for x in (score,max_score,weight)):
+        raise HocaWorkspaceError('Not ve ağırlık sonlu sayı olmalı.')
     if max_score <= 0:
         raise HocaWorkspaceError("Notun üzerinden kaç olduğu 0'dan büyük olmalı.")
     if score < 0 or weight < 0:
@@ -291,6 +322,21 @@ def gpa_projection(profile) -> dict:
         total_weight += credit
     value = round(weighted_sum / total_weight, 2) if total_weight > 0 else None
     return {"value": value, "included": included, "excluded": excluded}
+
+
+def set_assignment_done(profile,course_id,assignment_id,done):
+    if type(done) is not bool:
+        raise HocaWorkspaceError("Geçersiz ödev durumu.")
+    assignment=_find_assignment(_require_course(profile,course_id),assignment_id)
+    before=assignment.get("done",False)
+    assignment["done"]=done
+    try:
+        profile.save()
+    except Exception:
+        _record_failure("modules/hoca_workspace.py:assignment_done")
+        assignment["done"]=before
+        raise
+    return assignment
 
 
 def get_assignment(profile, course_id: int, assignment_id: int) -> dict:

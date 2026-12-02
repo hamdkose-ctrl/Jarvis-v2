@@ -342,6 +342,23 @@ def _study(runtime, args, request_id):
         elif action == 'math_clear':result=bridge.study_math_clear()
         elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True,**({'course_id':integer('course_id',1)} if 'course_id' in args else {}))
         elif action == 'hoca_course_add':result=bridge.study_hoca_course_add(text('name',80),text('level',40))
+        elif action == 'hoca_assignment':
+            import math
+            operation=text('operation',20)
+            cid=integer('course_id',1)
+            def number(key):
+                value=args.get(key)
+                if type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=1000000:
+                    raise ValueError('Geçersiz not veya kredi.')
+                return value
+            fields={}
+            if operation=='add':fields={'title':text('title',160),'due':text('due',10,True)}
+            elif operation=='decompose':fields={'assignment_id':integer('assignment_id',1),'context':text('context',1000,True)}
+            elif operation=='done' and type(args.get('done')) is bool:fields={'assignment_id':integer('assignment_id',1),'done':args['done']}
+            elif operation=='grade':fields={'assignment_id':integer('assignment_id',1),'score':number('score'),'max_score':number('max_score'),'weight':number('weight')}
+            elif operation=='credit':fields={'credit':number('credit')}
+            else:raise ValueError('Geçersiz ödev işlemi.')
+            result=bridge.study_hoca_assignment(cid,operation,**fields)
         elif action == 'hoca_source_add':result=bridge.study_hoca_source_add(integer('course_id',1),text('source_type',40),path())
         elif action == 'hoca_start':result=bridge.study_hoca_start(text('topic',120),integer('course_id',1) if args.get('course_id') is not None else None)
         elif action == 'hoca_control':

@@ -35,11 +35,34 @@ class WebStudyExams:
         out=hoca.snapshot(profile, enabled=bool(load_settings().get('hoca_enabled', True)))
         out["courses"]=[{"id":c["id"],"name":c["name"],"level":c["level"],
                          "exam_enabled":bool(c.get("exam_enabled")),
+                         "credit":c.get("credit",0),"grade":hoca_workspace.course_grade(profile,c["id"]),
+                         "assignments":hoca_workspace.list_assignments(profile,c["id"]),
                          "sources":[{"type":s["type"],"label":s["label"],"index":i,"exam":{k:s["exam"][k] for k in ("label","year","period","session")} if s.get("exam") else None} for i,s in enumerate(c.get("sources",[]))],
                          "sessions":[{"topic":topic,**{k:v for k,v in session.items() if k in ("unclear","solved","next_step","updated")}}
                                      for topic,session in sorted(c.get("sessions",{}).items(),key=lambda kv:-kv[1].get("updated",0))[:20]]}
                         for c in hoca_workspace.list_courses(profile)]
+        out["term"]=hoca_workspace.term_overview(profile)
+        out["gpa"]=hoca_workspace.gpa_projection(profile)
         return out
+
+    def study_hoca_assignment(self,course_id,operation,**fields):
+        from modules import hoca_workspace as hw
+        from datetime import date
+        p=self._study_dependencies.current_profile()
+        if operation=="add":
+            due=fields["due"]
+            if due and date.fromisoformat(due).isoformat()!=due:
+                raise ValueError("Teslim tarihi YYYY-MM-DD olmalı.")
+            return hw.add_assignment(p,course_id,fields["title"],due=due)
+        if operation=="decompose":
+            return hw.decompose_assignment(p,course_id,"",assignment_id=fields["assignment_id"],context=fields["context"])
+        if operation=="done":
+            return hw.set_assignment_done(p,course_id,fields["assignment_id"],fields["done"])
+        if operation=="grade":
+            return hw.set_assignment_grade(p,course_id,fields["assignment_id"],fields["score"],fields["max_score"],fields["weight"])
+        if operation=="credit":
+            return hw.set_course_credit(p,course_id,fields["credit"])
+        raise ValueError("Geçersiz ödev işlemi.")
 
     def study_hoca_course_add(self,name,level):
         from modules import hoca_workspace

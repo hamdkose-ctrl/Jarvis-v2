@@ -83,6 +83,14 @@ class StudyTests(unittest.TestCase):
         self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('hoca_source_add',course_id=2,source_type='pdf',path='outside')
 
+    def test_hoca_assignment_typed_requests(self):
+        self.call('hoca_assignment',course_id=2,operation='add',title='Proje',due='2027-01-01')
+        self.bridge.study_hoca_assignment.assert_called_once_with(2,'add',title='Proje',due='2027-01-01')
+        self.call('hoca_assignment',course_id=2,operation='grade',assignment_id=1,score=80,max_score=100,weight=2)
+        self.bridge.study_hoca_assignment.assert_called_with(2,'grade',assignment_id=1,score=80,max_score=100,weight=2)
+        with self.assertRaises(ValueError):self.call('hoca_assignment',course_id=2,operation='credit',credit=float('nan'))
+        with self.assertRaises(ValueError):self.call('hoca_assignment',course_id=2,operation='done',assignment_id=1,done='true')
+
     def test_hoca_exam_typed_requests(self):
         self.call('hoca_exam_sections',course_id=2,index=0)
         self.bridge.study_hoca_exam_sections.assert_called_once_with(2,0)

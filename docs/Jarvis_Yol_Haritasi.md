@@ -62,6 +62,8 @@
 
 - Faz 5 derse özel sınav: mevcut studyexam kitapçık ayrıştırıcısı ve quiz_next/quiz_answer motoru kullanılır. Kullanıcı gerçek kitapçık bölümünü ve yılı açık seçer; dosya metin özeti değil tam ayrıştırılan bölümün cevap anahtarlı soru snapshot'ı mevcut Hoca kaynak kaydında saklanır. Son üç kaynak yılı, aynı motorun mevcut puan/attempt yapısı ders bazında kullanılır; genel study.docs/results değişmez. Destek AÖL/MEB ayrıştırıcısının tanıdığı PDF/TXT ile sınırlı, 30 MB/2M karakter/300 bölüm sorusu/2000 ders sorusu sınırları açık. Native kitapçık bölümü/yıl/dönem/oturum seçimi ve ders soru-cevap ekranı bağlandı; yeni ders seçilince geçici soru ve seçim temizlenir. Adım değişiminde eski bekleyen soru temizlenir. Exact-SHA kabul açık.
 
+- Faz 5 ödev/dönem/not: mevcut Hoca ödev, kredi, not ve dönem haritası sözleşmeleri typed native köprüye açıldı. İnisiyatif: mevcut ödevi parçalama ana kaydı çoğaltmaz; alt görevler tek profil kaydında yazılır ve yazma hatasında geri alınır. Geçersiz model tarihleri boş bırakılır, sonlu olmayan not/kredi reddedilir. 100'lük kredi ağırlıklı projeksiyon resmi 4'lük GPA olarak sunulmaz. Native ekran ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
