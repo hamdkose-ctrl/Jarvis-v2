@@ -319,6 +319,46 @@ class SourceReadingTests(unittest.TestCase):
         self._patch.stop()
         self._tmp.cleanup()
 
+    def test_rebind_existing_book_preserves_course_and_other_source(self):
+        p=_profile()
+        course=hw.add_course(p,"Biyoloji")
+        old=hw.add_source(p,course["id"],"kitap",str(self.root/"missing.txt"))
+        other=hw.add_source(p,course["id"],"video","https://example.com/video")
+        book=self.root/"new.txt"
+        book.write_text("Hücre zarı.",encoding="utf-8")
+        token=hw.source_token(old)
+        self.assertFalse(hw.source_accessible(old))
+        with patch.object(p,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.rebind_source(p,course["id"],0,token,str(book))
+        self.assertIs(course["sources"][0],old)
+        new=hw.rebind_source(p,course["id"],0,token,str(book))
+        self.assertEqual(len(course["sources"]),2)
+        self.assertIs(course["sources"][1],other)
+        self.assertTrue(hw.source_accessible(new))
+        self.assertEqual(new["label"],"new.txt")
+        self.assertEqual(new["added"],old["added"])
+        self.assertEqual(book.read_text(encoding="utf-8"),"Hücre zarı.")
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],0,token,str(book))
+
+    def test_rebind_rejects_duplicate_other_course_record_and_unreadable_file(self):
+        p=_profile()
+        course=hw.add_course(p,"Biyoloji")
+        old=hw.add_source(p,course["id"],"kitap",str(self.root/"missing.txt"))
+        book=self.root/"book.txt"
+        book.write_text("Kitap metni.",encoding="utf-8")
+        hw.add_source(p,course["id"],"kitap",str(book))
+        exam=hw.add_source(p,course["id"],"çıkmış_soru",str(book))
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],0,hw.source_token(old),str(book))
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],0,hw.source_token(old),str(self.root/"unknown.txt"))
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],2,hw.source_token(exam),str(book))
+        self.assertIs(course["sources"][0],old)
+        self.assertIs(course["sources"][2],exam)
+
     def test_read_source_text_from_txt_file(self):
         f = self.root / "ders-notu.txt"
         f.write_text("Mitokondri ATP üretir.", encoding="utf-8")
