@@ -93,8 +93,44 @@ def _cat(ext: str) -> str:
     return next((k for k, v in CATS.items() if ext in v), "other")
 
 
+def upload_dir(owner: str | None = None) -> Path:
+    """New UI uploads are profile-owned; historical shared files are not moved."""
+    if owner is None:
+        return FILES_DIR
+    import re
+    if not isinstance(owner,str) or not re.fullmatch(r'[a-z0-9]{1,128}',owner):
+        raise ValueError('Dosya sahibi geçersiz.')
+    base=FILES_DIR/'.profile-uploads'
+    target=base/owner
+    if FILES_DIR.is_symlink() or base.is_symlink() or target.is_symlink() or target.resolve()!=FILES_DIR.resolve()/'.profile-uploads'/owner:
+        raise ValueError('Profil yükleme klasörü yönlendirilmiş.')
+    return target
+
+
+def profile_upload_allowed(path, owner=None) -> bool:
+    """Fence the app's profile-upload namespace, not ordinary Windows files."""
+    try:
+        raw=Path(path).absolute()
+        resolved=raw.resolve()
+        lexical=FILES_DIR.absolute()/'.profile-uploads'
+        private=FILES_DIR.resolve()/'.profile-uploads'
+        if not (raw==lexical or lexical in raw.parents or resolved==private or private in resolved.parents):
+            return True
+        if owner is None:
+            from modules import llm
+            owner=llm.current_user()
+        if not owner:
+            return False
+        target=upload_dir(owner)
+        return resolved==target.resolve() or target.resolve() in resolved.parents
+    except (OSError,ValueError,RuntimeError):
+        return False
+
+
 def allowed(path: str | Path) -> Path | None:
     """Yol kullanıcının klasörlerinden birinde mi? Değilse None (arayüzden rastgele sistem dosyası açılmasın)."""
+    if not profile_upload_allowed(path):
+        return None
     try:
         p = Path(path).resolve()
     except (OSError, ValueError):
@@ -115,7 +151,9 @@ def _where(folder: Path) -> str:
     """Kısa, okunur konum: 'Jarvis Dosyaları › Proje', 'Masaüstü › jarvis V5'."""
     try:
         rel = folder.relative_to(FILES_DIR)
-        return " › ".join(("Jarvis Dosyaları",) + rel.parts)
+        if len(rel.parts)>=2 and rel.parts[0]=='.profile-uploads':
+            return ' › '.join(('Jarvis Dosyaları','Profil yüklemeleri')+rel.parts[2:])
+        return " › ".join(("Jarvis Dosyaları", "Ortak/eski dosyalar") + rel.parts)
     except ValueError:
         pass
     try:
@@ -150,6 +188,9 @@ def _scan_files(roots=None, *, exclude=()) -> list[dict]:
                 try:
                     st = p.stat()
                     resolved = p.resolve()
+                    private=FILES_DIR.resolve()/'.profile-uploads'
+                    if private in resolved.parents and private not in root.resolve().parents:
+                        continue
                     if not (root.resolve() in resolved.parents) or any(x == resolved or x in resolved.parents for x in exclude):
                         continue
                     key = str(resolved).lower()
@@ -161,21 +202,22 @@ def _scan_files(roots=None, *, exclude=()) -> list[dict]:
                 items.append({"path": str(p), "name": fn, "ext": ext.lstrip("."), "cat": _cat(ext),
                               "size": st.st_size, "mtime": st.st_mtime,
                               "folder": str(p.parent).replace(str(HOME), "~"),
-                              "mine": root == FILES_DIR, "where": _where(p.parent)})
+                              "mine": root == FILES_DIR or FILES_DIR in root.parents, "where": _where(p.parent)})
                 if len(items) >= 4000:
                     return items
     return items
 
 
-def scoped_files(scope: int, query: str = '', *, force=False) -> dict:
+def scoped_files(scope: int, query: str = '', *, force=False, owner=None) -> dict:
     """Scan the requested explorer location before the shared listing limit."""
     if type(scope) is not int or scope not in (0,1,2,3,4,6):
         raise ValueError('Geçersiz dosya konumu.')
     roots = _roots()
+    own=upload_dir(owner) if owner else None
     if scope == 0:
-        candidates = [FILES_DIR]
+        candidates = ([own] if own else [])+[FILES_DIR]
     elif scope == 6:
-        candidates = roots
+        candidates = ([own] if own else [])+roots
     else:
         name = ('Desktop','Documents','Downloads','Pictures')[scope-1]
         translated = {'Desktop':'Masaüstü','Documents':'Belgeler','Downloads':'İndirilenler','Pictures':'Resimler'}[name]
@@ -198,7 +240,7 @@ def scoped_files(scope: int, query: str = '', *, force=False) -> dict:
     from modules.turkish_text import lower
     needle = lower(query.strip())
     rows = [r for r in rows if not needle or needle in lower(r['name'])]
-    return {'files':rows,'dir':str(FILES_DIR),'scan_limited':capped}
+    return {'files':rows,'dir':str(own or FILES_DIR),'scan_limited':capped}
 
 
 def describe_file(path) -> dict | None:
@@ -214,13 +256,16 @@ def describe_file(path) -> dict | None:
             "mine": FILES_DIR in p.parents, "where": _where(p.parent)}
 
 
-def list_files(limit: int = 400, force: bool = False) -> dict:
+def list_files(limit: int = 400, force: bool = False, *, owner=None) -> dict:
     """Kullanıcının klasörlerindeki belgeler/görseller, en yeniden eskiye (alt klasörlere 2 seviye iner).
 
     Sonuç TTL önbelleğinden gelir; süresi dolmuşsa İLK yanıtı önbellekteki (eski ama hızlı) liste
     verir ve aynı anda arka planda yeni tarama başlatır — arayüz asla disk beklemesin.
     force=True doğrudan senkron tarama yapar (arayüzde "yenile" düğmesi gibi).
     """
+    if owner:
+        data=scoped_files(6,force=force,owner=owner)
+        return {**_shape_files(data['files'],limit),'dir':data['dir']}
     global _file_generation
     FILES_DIR.mkdir(parents=True, exist_ok=True)
     now = time.monotonic()
@@ -434,17 +479,20 @@ def folder_files(path: str, limit: int = 300) -> list[Path]:
     return out
 
 
-def import_folder(path: str) -> dict:
+def import_folder(path: str, *, owner=None) -> dict:
     """Seçilen klasörü (alt klasörleriyle) Jarvis Dosyaları altına kopyalar; aslına dokunmaz."""
     import shutil
     root = Path(path)
-    files = folder_files(path)
+    if not profile_upload_allowed(root,owner):
+        raise ValueError('Başka profilin yükleme klasörü seçilemez.')
+    files = [p for p in folder_files(path) if profile_upload_allowed(p,owner)]
     if not files:
         raise ValueError("Klasörde yüklenecek dosya bulunamadı.")
-    base = FILES_DIR / root.name
+    destination=upload_dir(owner)
+    base = destination / root.name
     n = 1
     while base.exists():
-        base = FILES_DIR / f"{root.name}_{n}"
+        base = destination / f"{root.name}_{n}"
         n += 1
     ok = 0
     for p in files:
@@ -463,7 +511,7 @@ def save_upload(name: str, data: bytes) -> Path:
     return save_upload_stream(name, BytesIO(data))
 
 
-def save_upload_stream(name: str, source) -> Path:
+def save_upload_stream(name: str, source, *, owner=None) -> Path:
     """Complete a streamed user upload before exposing its final filename.
 
     The old open('xb') path reserved a public name before transfer completed,
@@ -474,22 +522,23 @@ def save_upload_stream(name: str, source) -> Path:
     import tempfile
     from modules import file_resource_guard, resource_leases
 
-    if FILES_DIR.is_symlink():
+    destination=upload_dir(owner)
+    if destination.is_symlink():
         raise ValueError('Yükleme klasörü sembolik bağ olamaz.')
-    FILES_DIR.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True, exist_ok=True)
     name = Path(name).name or "dosya"
     staged = None
     try:
         with tempfile.NamedTemporaryFile(
                 mode='wb', prefix='.jarvis-upload-',
-                suffix='.tmp', dir=FILES_DIR, delete=False) as stream:
+                suffix='.tmp', dir=destination, delete=False) as stream:
             staged = Path(stream.name)
             shutil.copyfileobj(source, stream, length=1 << 20)
             stream.flush()
             os.fsync(stream.fileno())
         n = 0
         while n < 10000:
-            dest = FILES_DIR / (name if n == 0 else
+            dest = destination / (name if n == 0 else
                                 f"{Path(name).stem}_{n}{Path(name).suffix}")
             try:
                 with file_resource_guard.claim_paths(dest):

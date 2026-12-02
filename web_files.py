@@ -3,6 +3,11 @@ from __future__ import annotations
 
 class WebFiles:
 
+    def _files_owner(self):
+        runtime=getattr(self,'_runtime',None)
+        current=getattr(runtime,'_p',None)
+        return getattr(current(),'slug',None) if callable(current) else None
+
     def screen_capture(self) -> dict:
         from modules import screen_capture
         return screen_capture.capture(self._runtime)
@@ -10,7 +15,7 @@ class WebFiles:
     def files_list(self, force: bool=False) -> dict:
         runtime = self._runtime
         from modules import nxapi
-        return nxapi.list_files(force=bool(force))
+        return nxapi.list_files(force=bool(force),owner=self._files_owner())
 
     def files_search(self, query: str) -> list:
         """Recovery UI compatibility: same local content scanner, all locations."""
@@ -18,7 +23,7 @@ class WebFiles:
 
     def files_scope(self, scope: int, query: str='', offset: int=0, *, force=False) -> dict:
         from modules import nxapi
-        data = nxapi.scoped_files(scope, query, force=force)
+        data = nxapi.scoped_files(scope, query, force=force, owner=self._files_owner())
         rows = data['files']
         return {**data, 'files':rows[offset:offset+100], 'total':len(rows), 'offset':offset}
 
@@ -28,7 +33,7 @@ class WebFiles:
         from pathlib import Path
         from modules import docs, kb, nxapi
         from modules.turkish_text import lower
-        source = nxapi.scoped_files(scope, force=True)
+        source = nxapi.scoped_files(scope, force=True, owner=self._files_owner())
         needle = lower(query.strip())
         if not needle:
             raise ValueError('Aranacak içeriği yaz.')
@@ -185,10 +190,11 @@ class WebFiles:
     def folder_import(self, path: str) -> dict:
         runtime = self._runtime
         from modules import nxapi
-        return nxapi.import_folder(str(path))
+        return nxapi.import_folder(str(path),owner=self._files_owner())
 
     def files_dir_open(self) -> bool:
         runtime = self._runtime
         from modules import nxapi
-        nxapi.FILES_DIR.mkdir(parents=True, exist_ok=True)
-        return nxapi.open_path(str(nxapi.FILES_DIR))
+        root=nxapi.upload_dir(self._files_owner())
+        root.mkdir(parents=True, exist_ok=True)
+        return nxapi.open_path(str(root))

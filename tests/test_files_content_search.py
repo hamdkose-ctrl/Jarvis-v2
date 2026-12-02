@@ -93,6 +93,26 @@ class FilesContentSearchTests(unittest.TestCase):
         with patch.object(nxapi,'_roots',return_value=[root]),patch.object(nxapi,'home_folder',return_value=root),patch.object(nxapi,'_SCOPE_CACHE',{}):
             self.assertEqual({r['ext'] for r in WebFiles().files_scope(1)['files']},{'xlsm','html','htm'})
 
+    def test_profile_uploads_are_separate_and_not_discovered_through_parent(self):
+        from io import BytesIO
+        from modules import llm
+        base=self.dir/'Jarvis Dosyaları'
+        with patch.object(nxapi,'FILES_DIR',base),patch.object(nxapi,'_roots',return_value=[base]),patch.object(nxapi,'_SCOPE_CACHE',{}):
+            a=nxapi.save_upload_stream('same.txt',BytesIO(b'alice only'),owner='alice')
+            b=nxapi.save_upload_stream('same.txt',BytesIO(b'bob only'),owner='bob')
+            self.assertNotEqual(a,b)
+            self.assertEqual(a.name,b.name)
+            with llm.owner_context('alice'):
+                self.assertEqual(nxapi.allowed(a),a.resolve())
+                self.assertIsNone(nxapi.allowed(b))
+                self.assertEqual([r['path'] for r in nxapi.scoped_files(0,owner='alice')['files']],[str(a)])
+                self.assertEqual([r['path'] for r in nxapi.scoped_files(6,owner='alice')['files']],[str(a)])
+            with llm.owner_context('bob'):
+                self.assertIsNone(nxapi.allowed(a))
+                self.assertEqual(nxapi.allowed(b),b.resolve())
+                self.assertEqual([r['path'] for r in nxapi.scoped_files(0,owner='bob')['files']],[str(b)])
+            self.assertEqual(nxapi._scan_files([base]),[])
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

@@ -44,7 +44,8 @@ class ChatTests(unittest.TestCase):
     def test_native_upload_uses_existing_storage(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'test.txt';path.write_bytes(b'hello')
-            def upload(name,stream):self.assertEqual(stream.read(),b'hello');return Path(d)/('saved_'+name)
+            def upload(name,stream,*,owner):self.assertEqual(owner,'alice');self.assertEqual(stream.read(),b'hello');return Path(d)/('saved_'+name)
+            modules.nxapi.profile_upload_allowed=lambda path,owner:True
             modules.nxapi.save_upload_stream=Mock(side_effect=upload)
             r=self.call(action='upload',owner='alice',paths=[str(path)])
             self.assertEqual(r['files'][0]['name'],'saved_test.txt');modules.nxapi.save_upload_stream.assert_called_once()

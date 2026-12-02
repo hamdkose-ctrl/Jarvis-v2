@@ -153,7 +153,7 @@ class UploadTests(unittest.TestCase):
     def handler(self, root, stream, target='files'):
         ns={'BaseHTTPRequestHandler':BaseHTTPRequestHandler,'parse_qs':parse_qs,'urlparse':urlparse,'Path':Path,
             'UPLOAD_DIR':root/'uploads','DATA_DIR':root,'tempfile':tempfile,'os':os,'shutil':shutil,
-            '_record_failure':Mock(),'kb':Mock(),'_p':lambda:'profile','threading':Mock(),'_index_upload':Mock()}
+            '_record_failure':Mock(),'kb':Mock(),'_p':lambda:SimpleNamespace(slug='profile'),'threading':Mock(),'_index_upload':Mock()}
         Handler=web_class('Handler',ns)
         obj=Handler.__new__(Handler);obj.path='/upload?to='+target+'&name=test.png';obj.rfile=stream;obj._json=Mock();obj.close_connection=False
         return obj,ns

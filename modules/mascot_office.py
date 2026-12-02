@@ -117,11 +117,13 @@ def _chat(runtime, args, request_id):
                     path = Path(raw)
                     if not path.is_absolute() or not path.is_file() or not 0 < path.stat().st_size <= 200_000_000:
                         raise ValueError('Dosya boş, erişilemez veya 200 MB sınırını aşıyor.')
+                    if not nxapi.profile_upload_allowed(path,owner):
+                        raise ValueError('Başka profilin yükleme dosyası seçilemez.')
                     files.append(path)
                 uploaded = []
                 for path in files:
                     with path.open('rb') as stream:
-                        saved = nxapi.save_upload_stream(path.name, stream)
+                        saved = nxapi.save_upload_stream(path.name, stream, owner=owner)
                     uploaded.append({'name': saved.name, 'path': str(saved)})
                 result = {'owner': owner, 'files': uploaded}
             else:
