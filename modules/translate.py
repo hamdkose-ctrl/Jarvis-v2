@@ -211,7 +211,11 @@ def translate_excel_document(path: str, target: str) -> str:
                     os.fsync(finished.fileno())
                 # A save dialog is NOT a lock. Another process could create
                 # this output during the model translation. Never clobber it.
+                requests_state.check()
                 os.link(temporary, destination)
+                from modules import nxapi
+                nxapi.invalidate_file_inventory()
+                requests_state.record_panel_output(destination)
             finally:
                 Path(temporary).unlink(missing_ok=True)
     finally:

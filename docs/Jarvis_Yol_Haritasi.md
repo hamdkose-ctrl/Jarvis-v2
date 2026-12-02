@@ -34,6 +34,8 @@
 
 - Faz 2 izleme: mevcut `watcher.apply` için tek teklif doğrulayıcı native dosya kuyruğuyla paylaşılır. Listeleme, ekleme, klasör bazlı/tüm durdurma ve bekleyen dosyaları işleme mevcut owner/RID üzerinden yürütülür; yeni izleme döngüsü/kayıt deposu yok. Native Envanter Raporu altında izleme kontrolleri ve mevcut sonuç paneli bağlandı. Ortak Jarvis kökü ve alt klasör izlenmeme sınırı görünür. Exact-SHA CI/PC/fiziksel kabul açık.
 
+- Faz 2 çapraz denetim: dönüşüm/metin çıktısı kanıtı gerçek atomik yayına taşındı; Excel çevirisi de aynı owner/RID kanıtını üretir. Workbench son yayın öncesi mevcut iptal kontrolünü uygular. Tek klasör izlemesi kapatılırken diğer klasörlerin bekleyenleri korunur; eski kural ve değişen kaynak tekrar işlenmez. Regresyonlar eklendi. Önceki SHA üzerinde taklit DOM/IPC ile 8 renderer senaryosu geçti; Python/Windows CI ve güncel SHA PC kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

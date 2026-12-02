@@ -231,12 +231,22 @@ def stop(owner: str, which: str | None = None) -> str:
         if not rules:
             return "İzlenen klasör yok."
         folder = resolve_folder(which) if which else None
+        if which and folder is None:
+            return "Bu klasör için izleme kuralı yok."
         keep = [r for r in rules if folder is not None and Path(r["folder"]) != folder]
         gone = len(rules) - len(keep)
         if not gone:
             return "Bu klasör için izleme kuralı yok."
         _save(owner, keep)
-        _PENDING.pop(owner, None)
+        active_ids = {r['id'] for r in keep}
+        pending = [(r,p) for r,p in _PENDING.get(owner,[]) if r['id'] in active_ids]
+        if pending:
+            _PENDING[owner] = pending
+        else:
+            _PENDING.pop(owner,None)
+        for r in rules:
+            if r['id'] not in active_ids:
+                _STATE.pop(r['id'],None)
     return f"{gone} izleme kuralı kapatıldı."
 
 
@@ -333,12 +343,22 @@ def tick(owner: str, emit, now: float | None = None) -> None:
     for rule, path in work:
         _run(owner, rule, path, emit)
     if held:
-        emit(f"{len(_PENDING[owner])} yeni dosya bekliyor (saatlik {HOURLY_LIMIT} dosya sınırı). "
+        with _LOCK:
+            count=len(_PENDING.get(owner,[]))
+        if not count:return
+        emit(f"{count} yeni dosya bekliyor (saatlik {HOURLY_LIMIT} dosya sınırı). "
              "İşlemem için “bekleyen dosyaları işle” de.")
 
 
 def _run(owner, rule, path, emit):
     try:
+        from modules import nxapi
+        with _LOCK:
+            if not any(r['id']==rule['id'] and not r.get('paused') for r in load(owner)):
+                return
+        if not nxapi.profile_upload_allowed(path,owner) or path.is_symlink() or not path.is_file() or nxapi.allowed(path) is None or path.resolve().parent!=Path(rule['folder']).resolve():
+            emit(f'{path.name}: dosya artık izlenen konumda değil; işlenmedi.')
+            return
         emit(process(owner, rule, path))
     except ValueError as e:
         emit(f"{path.name}: {e}")
@@ -359,7 +379,9 @@ def run_pending(owner: str) -> str:
     rest = items[20:]
     if rest:
         with _LOCK:
-            _PENDING.setdefault(owner, [])[:0] = rest
+            active_ids={r['id'] for r in load(owner) if not r.get('paused')}
+            rest=[(r,p) for r,p in rest if r['id'] in active_ids]
+            if rest:_PENDING.setdefault(owner, [])[:0] = rest
     return "\n\n".join(out) + (f"\n\n{len(rest)} dosya daha bekliyor." if rest else "")
 
 

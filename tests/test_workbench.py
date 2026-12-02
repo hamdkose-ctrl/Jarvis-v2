@@ -125,6 +125,15 @@ class TableOperationTests(unittest.TestCase):
         self.assertEqual(len(_read_xlsx(self.tmp/'b_tekrarsiz.xlsx')[0]['Sonuç']),2)
         self.assertEqual((a.read_bytes(),b.read_bytes()),before)
 
+    def test_workbench_cancel_before_publish_leaves_no_output(self):
+        from modules import requests_state
+        output=self.tmp/'cancelled.xlsx'
+        with patch.object(requests_state,'check',side_effect=requests_state.Cancelled('cancelled')):
+            with self.assertRaises(requests_state.Cancelled):
+                workbench.write_output(output,'Cancelled',[('Sheet1',[['header'],['value']])])
+        self.assertFalse(output.exists())
+        self.assertEqual(list(self.tmp.glob('.jarvis-table-*')),[])
+
     def test_explicit_group_and_join_use_exact_columns_without_model(self):
         a=self.tmp/'a.xlsx'
         with patch.object(workbench.llm,'ask',side_effect=AssertionError('explicit columns must not call model')):

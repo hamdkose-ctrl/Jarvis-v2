@@ -27,7 +27,11 @@ def _publish_new(temp: str, destination: Path) -> None:
     with open(temp, 'rb+') as staged:
         staged.flush()
         os.fsync(staged.fileno())
+    requests_state.check()
     os.link(temp, destination)
+    from modules import nxapi
+    nxapi.invalidate_file_inventory()
+    requests_state.record_panel_output(destination)
 
 
 def convert(source,destination):

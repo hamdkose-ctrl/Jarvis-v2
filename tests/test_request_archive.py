@@ -19,6 +19,20 @@ class RequestArchiveTests(unittest.TestCase):
         self.assertTrue(state.register('alice',rid))
         with state.activate('alice',rid):state.check()
 
+    def test_panel_output_record_is_owner_request_bound_and_persisted(self):
+        output=state._journal.parent/'result.xlsx'
+        output.write_bytes(b'actual output')
+        state.register('alice','output',panel={'operation':'merge','name':'table'})
+        state.register('bob','output',panel={'operation':'merge','name':'table'})
+        with state.activate('alice','output'):
+            state.record_panel_output(output)
+            self.assertEqual(state.panel_outputs('alice','output'),[])
+        proof=state.panel_outputs('alice','output')
+        self.assertEqual(proof,[{'path':str(output.resolve()),'size':output.stat().st_size,'mtime_ns':output.stat().st_mtime_ns}])
+        self.assertEqual(state.panel_outputs('bob','output'),[])
+        rows=json.loads(state._journal.read_text())
+        self.assertEqual(next(r for r in rows if r['user']=='alice')['outputs'],proof)
+
     def test_old_ids_rejected_after_compaction_and_reload(self):
         for n in range(10):self.completed(str(n))
         self.assertEqual(len(state._records),3)
