@@ -714,20 +714,20 @@ class HocaAssignmentExportTests(unittest.TestCase):
         from modules import main_planner, when
         from modules.session_state import SessionState
         from web_study_exams import WebStudyExams
-        self.p=Profile()
-        self.p.name="Alice"
-        self.p.data["events"]=[]
-        self.p._new_id=lambda: len(self.p.data.get("tasks",[]))+1
+        from modules import personalization
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        users=patch.object(personalization,"USERS_DIR",Path(temp.name))
+        users.start()
+        self.addCleanup(users.stop)
+        self.p=personalization.Profile("Alice")
         self.course=hoca_workspace.add_course(self.p,"Biyoloji")
         self.assignment=hoca_workspace.add_assignment(self.p,self.course["id"],"Proje",due="2099-01-02")
         self.session=SessionState()
         self.engine=SimpleNamespace(profile=self.p,pc_profile=lambda:self.p,
                                     _execution_lock=RLock(),as_user=lambda name:nullcontext(),
                                     _session=lambda:self.session,whenmod=when)
-        def save_event(title,when):
-            self.p.data["events"].append({"id":1,"title":title,"when":when})
-            return "Takvime ekledim."
-        self.engine._add_event=save_event
+        self.engine._add_event=lambda title,when,**kwargs: main_planner._add_event(self.engine,title,when,**kwargs)
         self.bridge=WebStudyExams()
         self.bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.p)
         self.bridge._runtime=SimpleNamespace(engine=self.engine)
@@ -744,6 +744,7 @@ class HocaAssignmentExportTests(unittest.TestCase):
         self.assertEqual(len(self.p.data["tasks"]),1)
         self.assertEqual(self.p.data["tasks"][0]["text"],"Biyoloji · Proje")
         self.assertEqual(self.p.data["tasks"][0]["when"],"2099-01-02")
+        self.assertEqual(self.p.data["tasks"][0]["hoca_assignment"],{"course_id":self.course["id"],"assignment_id":self.assignment["id"]})
         self.assertFalse(self.assignment["done"])
 
     def test_reminder_conflict_uses_existing_pending_confirmation(self):
@@ -787,6 +788,7 @@ class HocaAssignmentExportTests(unittest.TestCase):
             self.planner.continue_pending_event_title(self.engine,"evet","evet")
         self.assertEqual(len(self.p.data["events"]),1)
         self.assertEqual(self.p.data["events"][0]["title"],"Biyoloji · Proje")
+        self.assertEqual(self.p.data["events"][0]["hoca_assignment"],{"course_id":self.course["id"],"assignment_id":self.assignment["id"]})
 
     def test_different_courses_with_same_assignment_title_do_not_collide(self):
         course=hoca_workspace.add_course(self.p,"Kimya")
@@ -795,6 +797,35 @@ class HocaAssignmentExportTests(unittest.TestCase):
             self.export("reminder",time="14:00")
             self.bridge.study_hoca_assignment(course["id"],"reminder",assignment_id=assignment["id"],time="14:00")
         self.assertEqual([e["title"] for e in self.p.data["events"]],["Biyoloji · Proje","Kimya · Proje"])
+
+    def test_same_course_same_title_and_date_are_distinct_assignments(self):
+        import json
+        from modules import tasks
+        other=hoca_workspace.add_assignment(self.p,self.course["id"],"Proje",due="2099-01-02")
+        # Existing unrelated manual records must not be claimed by Hoca.
+        tasks.add(self.p,"Biyoloji · Proje","2099-01-02")
+        self.p.add_event("Biyoloji · Proje","2099-01-02T14:00")
+        first=self.export("task")
+        second=self.bridge.study_hoca_assignment(self.course["id"],"task",assignment_id=other["id"])
+        self.assertNotEqual(first["id"],second["id"])
+        with patch.object(self.planner,"_conflicts",return_value=[]):
+            self.export("reminder",time="14:00")
+            self.bridge.study_hoca_assignment(self.course["id"],"reminder",assignment_id=other["id"],time="14:00")
+            self.assertTrue(self.export("reminder",time="14:00")["existing"])
+        saved=json.loads(self.p.path.read_text(encoding="utf-8"))
+        for key in ("tasks","events"):
+            self.assertEqual(len(saved[key]),3)
+            self.assertNotIn("hoca_assignment",saved[key][0])
+            self.assertEqual([row["hoca_assignment"]["assignment_id"] for row in saved[key][1:]], [self.assignment["id"],other["id"]])
+            self.assertEqual(len({row["id"] for row in saved[key]}),3)
+
+    def test_reminder_allows_distinct_times_for_same_assignment(self):
+        with patch.object(self.planner,"_conflicts",return_value=[]):
+            self.export("reminder",time="14:00")
+            self.export("reminder",time="15:00")
+            self.assertTrue(self.export("reminder",time="15:00")["existing"])
+        self.assertEqual(len(self.p.data["events"]),2)
+        self.assertEqual(self.p.data["events"][0]["hoca_assignment"],self.p.data["events"][1]["hoca_assignment"])
 
     def test_completed_or_undated_assignment_not_exported(self):
         self.assignment["done"]=True
