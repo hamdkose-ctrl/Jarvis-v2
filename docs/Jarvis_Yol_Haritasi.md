@@ -42,7 +42,7 @@
 
 - Faz 3 matematik/ses/medya: bağımsız hesap denetimi, yalnız tamamı kullanıcı tarafından yazılmış sayısal çözüm isteğinde başlangıç ifadesini modelin okumasından bağımsız doğrular. Görsel/simgesel soru doğruluğu kanıtlanmış sayılmaz. Sesli anlatım mevcut `say_slow` kuyruğuna profil kimliğiyle girer. Boş veya YouTube hatalı medya yanıtları altı saat tutulmaz. Native medya araması açıkça internet kaynağı olarak ayrılır; yazılan yeni konu eski ders konusuna üstün gelir, boş konu ve bağlantı hatası görünür. Hesap denetiminin kaynağı ve kapsamı gösterilir. Exact-SHA CI/PC/fiziksel kabul açık.
 
-- Faz 3 çapraz denetim: yalnız mevcut ses kesme isteği uzun ofis işlem kilidinin dışından geçebilir; sahip doğrulaması ve diğer işlemin kilidi korunur. Kaynak yanıtı hazırlanırken mod değiştiyse eski oturum kaydedilmez. Native düğme ve exact-SHA kabul açık.
+- Faz 3 çapraz denetim: yalnız mevcut ses kesme isteği uzun ofis işlem kilidinin dışından geçebilir; sahip doğrulaması ve diğer işlemin kilidi korunur. Kaynak yanıtı hazırlanırken mod değiştiyse eski oturum kaydedilmez. Native Sesi durdur düğmesi çalışma sürerken etkin kalır; ses kesme isteği kabulü fiziksel sessizlik kanıtı olarak gösterilmez. Bağlantı/sahip hatasında bekleyen kaynak ekleme ve metin seçimi temizlenir. Exact-SHA kabul açık.
 
 ### Masaüstü maskottan günlük kullanım
 
