@@ -467,9 +467,10 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
 
     def test_plain_hoca_lesson_starts_from_typed_core_worker(self):
         from modules import hoca
+        lesson={"topic":"Hücre","steps":[{"title":"Giriş"}],"active":0,"done":False}
         with patch("config.load_settings", return_value={"hoca_enabled": True}), \
-             patch.object(hoca, "start", return_value={
-                 "topic": "Hücre", "steps": [{"title": "Giriş"}]}) as start, \
+             patch.object(hoca, "start", return_value=lesson) as start, \
+             patch.object(hoca, "active", return_value=lesson), \
              patch.object(hoca, "_lesson_text", return_value="DERS İÇERİĞİ") as teach:
             entry, output, feedback = self.typed(
                 "Hücre konusunu öğret", "hoca.lesson.start",
@@ -479,7 +480,30 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         self.assertIn("DERS İÇERİĞİ", output)
         self.assertEqual(feedback.result_status, "handled")
         start.assert_called_once_with(self.ctx.profile, "Hücre", level="", source=None)
-        teach.assert_called_once_with(self.ctx.profile)
+        teach.assert_called_once_with(self.ctx.profile,(lesson,lesson["steps"][0]))
+
+    def test_voice_answer_uses_real_typed_hoca_engine_and_full_speech(self):
+        from modules import hoca, hoca_workspace, richtext
+        course=hoca_workspace.add_course(self.ctx.profile,"Biyoloji")
+        plan='{"steps":[{"title":"Enerji","goal":"ATP"},{"title":"Hücre","goal":"Yapı"}]}'
+        first='{"text":"ATP enerji taşır.","question":"Enerji molekülü?","answer":"ATP"}'
+        second='{"text":"Hücre temel birimdir.","question":"Temel birim?","answer":"Hücre"}'
+        with patch.object(hoca.llm,"ask",side_effect=[plan,first]):
+            lesson=hoca.start(self.ctx.profile,"Hücre",course_id=course["id"])
+            hoca.teach(self.ctx.profile)
+        with patch("config.load_settings",return_value={"hoca_enabled":True,"hoca_voice_full":True}), \
+             patch.object(hoca,"_evaluate",return_value={"correct":True,"feedback":"Doğru"}) as evaluate, \
+             patch.object(hoca.llm,"ask",return_value=second), \
+             patch.object(self.ctx,"handle",wraps=self.ctx.handle) as raw_handler:
+            entry,output,_,feedback=self.turn_real("Cevabım ATP",source="ses",model_understanding=False)
+        self.assertEqual(entry.state_gate.protocol,"hoca.lesson.control")
+        self.assertEqual(entry.state_gate.selection,"answer:ATP")
+        evaluate.assert_called_once_with("Enerji molekülü?","ATP","ATP")
+        self.assertEqual(lesson["active"],1)
+        self.assertIn("Temel birim?",output)
+        self.assertEqual(feedback.result_status,"handled")
+        self.assertEqual(self.ctx._session().speech_override,richtext.speakable(output))
+        raw_handler.assert_not_called()
 
     def test_hoca_disabled_config_prevents_worker_call(self):
         from modules import hoca
@@ -567,7 +591,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         self.assertIn("Doğrusu", output)
         self.assertEqual(feedback.result_status, "handled")
         raw_handler.assert_not_called()
-        grade.assert_called_once_with(self.ctx.profile, "test")
+        grade.assert_called_once_with(self.ctx.profile, "test", expected=(lesson,lesson["pending"],lesson["steps"][0]))
         with patch.object(hoca, "active", return_value={
                  **lesson, "pending": {"step": 1, "question": "Başka soru"}}), \
              patch.object(hoca, "grade",
