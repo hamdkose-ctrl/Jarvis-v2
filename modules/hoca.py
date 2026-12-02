@@ -102,6 +102,8 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
     if not topic:
         raise HocaError("Hangi konuyu çalışmak istediğini söyler misin?")
     prior_lesson=active(profile)
+    course_signature = None
+    explicit_source = source is not None
     if course_id is not None:
         from modules import hoca_workspace
         course = hoca_workspace.get_course(profile, course_id)
@@ -109,9 +111,10 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
             raise HocaError("Böyle bir ders bulunamadı.")
         if not level:
             level = course.get("level", "") if course.get("level") != "genel" else ""
+        course_signature = _course_source_signature(course)
         saved=hoca_workspace.get_session(profile,course_id,topic) or {}
         checkpoint=saved.get("checkpoint")
-        if source is None and isinstance(checkpoint,dict) and checkpoint.get("level")==level and checkpoint.get("source_signature")==_course_source_signature(course):
+        if source is None and isinstance(checkpoint,dict) and checkpoint.get("level")==level and checkpoint.get("source_signature")==course_signature:
             steps=checkpoint.get("steps")
             index=checkpoint.get("active")
             if isinstance(steps,list) and MIN_STEPS<=len(steps)<=MAX_STEPS and type(index) is int and 0<=index<len(steps) and all(isinstance(s,dict) and s.get("title") and s.get("goal") for s in steps):
@@ -150,11 +153,14 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
                             "url": _clip(source.get("url"), 2048), "chunks": parts}
     if active(profile) is not prior_lesson:
         raise HocaError("Ders değişti; eski plan kaydedilmedi.")
+    if course_id is not None and not explicit_source and (hoca_workspace.get_course(profile, course_id) is not course or _course_source_signature(course) != course_signature):
+        raise HocaError("Ders kaynağı değişti; eski plan kaydedilmedi.")
     if prior_lesson is not None:
         _checkpoint(profile,prior_lesson)
     if course_id is not None:
         lesson["course_id"] = course_id
-        lesson["source_signature"]=_course_source_signature(course)
+        if not explicit_source:
+            lesson["source_signature"]=course_signature
         prior = hoca_workspace.get_session(profile, course_id, topic)
         if prior:
             lesson["resume"] = {k:copy.deepcopy(prior.get(k)) for k in ("unclear","solved","next_step")}
