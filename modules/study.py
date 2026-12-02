@@ -837,7 +837,7 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
                          + [f"{x.get('exam_label') or x.get('year')} çıkmış soru" for x in qs]
                          + ([course_ctx["label"]] if course_ctx else [])}
     if course_id is not None:
-        result.update(course_id=course_id,level=level,source_warnings=(course_ctx or {}).get("warnings",[]))
+        result.update(course_id=course_id,level=level,source_version=hoca.source_version(source_signature),source_warnings=(course_ctx or {}).get("warnings",[]))
     if resume:
         result["resume"] = resume
     return result
