@@ -109,6 +109,31 @@ class StudyModeSessionTests(unittest.TestCase):
             self.assertIn('Elektrik motoru', model.call_args.args[0])
             self.assertEqual(study.last_topic(self.p), 'Motor')
 
+    def test_explicit_native_lesson_uses_existing_topic_lock_and_new_question_releases_it(self):
+        self.p.data['study'].update(mode='teacher',lesson_context={'topic':'Eski ders'})
+        with patch.object(study,'_search_items') as search,patch('modules.studyexam.focus') as focus,patch.object(study.llm,'ask',side_effect=['Motor anlatımı\nKONU: Motor','Aynı konu\nKONU: Başka konu','Bağımsız cevap\nKONU: Hücre']) as model:
+            study.ask(self.p,'Motor','teacher',context={'kind':'lesson','topic':'Motor'})
+            self.assertEqual(study.status(self.p)['native_lesson']['topic'],'Motor')
+            study.ask(self.p,'Devam et','teacher',context={'kind':'followup','topic':'Motor','question':'sahte','answer':'sahte'})
+            self.assertIn('KİLİTLİ DERS KONUSU',model.call_args.kwargs['system'])
+            self.assertIn('Motor anlatımı',model.call_args.args[0])
+            self.assertNotIn('sahte',model.call_args.args[0])
+            self.assertEqual(study.last_topic(self.p),'Motor')
+            study.ask(self.p,'Hücre','teacher',context={'kind':'new'})
+            self.assertNotIn('KİLİTLİ DERS KONUSU',model.call_args.kwargs['system'])
+            self.assertNotIn('lesson_context',self.p.data['study'])
+            search.assert_not_called();focus.assert_not_called()
+
+    def test_native_lesson_cannot_reappear_after_mode_switch(self):
+        self.p.data['study']['mode']='teacher'
+        def change_mode(*args,**kwargs):
+            study.set_mode(self.p,'exam')
+            return 'Geç yanıt'
+        with patch.object(study.llm,'ask',side_effect=change_mode):
+            with self.assertRaisesRegex(ValueError,'konusu değişti'):
+                study.ask(self.p,'Motor','teacher',context={'kind':'lesson','topic':'Motor'})
+        self.assertEqual(study.status(self.p)['native_lesson'],{})
+
     def test_native_followup_contains_explicit_previous_answer(self):
         self.p.data['study'].update(lesson_context={'topic':'Hücre'})
         context={'kind':'followup','topic':'Motor','question':'Stator nedir?','answer':'Stator sabit parçadır.'}

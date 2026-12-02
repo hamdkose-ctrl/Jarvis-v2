@@ -38,6 +38,8 @@
 
 - Faz 3 ilk dilim: kaynak metnindeki seçili bölüm profil/kaynak/sürüm kimliği ve gerçek metin eşleşmesiyle doğrulanır; yalnız seçili metin ve aynı seçimin takip konuşması gönderilir. Özgün PDF dosyası mevcut fakat eski metadata bayrağı eksik olduğunda gerçek sayfa kullanılır; sayfa numarası yanıta eklenir. Native seçili metni anlat, özgün PDF bağlama ve yenileme, açık matematik Çöz düğmesi bağlandı. Metin seçimi normal soru ve takip isteğinde aynı kimlikle korunur; eski seçim reddedilir. Matematik oturumu eski kitap seçiminin temizlenmesinden etkilenmez; moda dönüşte mevcut matematik cevabı geri yüklenir. Çöz düğmesi yeni yazılan soruya da erişilebilir. Exact-SHA CI/PC/fiziksel kabul açık.
 
+- Faz 3 ikinci dilim: açık bağımsız ders konusu mevcut `lesson_context` kaydında mod ve son cevapla tutulur; takip sorusu aynı konuyu kullanır, yeni soru veya mod değişikliği eski kilidi bırakır. Sınav modu bağımsız öğretmen dersi zarfını kabul etmez. Matematik PDF takip isteğinde seçim verilmezse son gerçek sayfa/alan korunur; sonuç/yalnız ipucu vermeme ifadeleri tam çözüm isteğine üstün gelir. Native bağlantı ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

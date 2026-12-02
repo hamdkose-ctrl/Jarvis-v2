@@ -169,7 +169,7 @@ class MathTutorTests(unittest.TestCase):
             self.assertNotIn('Alice özel',ask.call_args.args[0])
 
     def test_solution_requires_explicit_request(self):
-        for question in ['Bu kısmı anlat','Çözümü anlamadım','Çözme, sadece ipucu ver','2x + 4 = 10']:
+        for question in ['Bu kısmı anlat','Çözümü anlamadım','Çözme, sadece ipucu ver','2x + 4 = 10','Çöz ama sonucu verme','Çöz, yalnızca ipucu ver']:
             self.assertFalse(mt.wants_solution(question))
         for question in ['Çöz','Bunu çözer misin?','Adım adım çöz','Çözümünü göster']:
             self.assertTrue(mt.wants_solution(question))

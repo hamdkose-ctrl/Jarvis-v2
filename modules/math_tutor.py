@@ -96,7 +96,7 @@ def _number(value):
 def wants_solution(question):
     from modules.turkish_text import fold
     text = fold(question)
-    if re.search(r'\b(?:cozme|cozmeden|cozmeni istemiyorum|coz istemiyorum|cozumu verme)\b', text):
+    if re.search(r'\b(?:cozme|cozmeden|cozmeni istemiyorum|coz istemiyorum|(?:cozumu|sonucu|cevabi) verme|(?:sadece|yalniz|yalnizca) ipucu)\b', text):
         return False
     return bool(re.search(r'\b(?:coz|cozsene|cozer misin|cozebilir misin|cozumunu goster|cozumu goster)\b', text))
 
@@ -326,6 +326,15 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
         raise ValueError('Yeni ek yüklerken eski alan seçimi kullanılamaz.')
     if attachment_path:
         reference, data = _attachment(attachment_path)
+    elif reference.get('pdf') and selection is None and not fresh:
+        # A follow-up without UI coordinates must not silently fall back to page one.
+        scope=previous_scope or {}
+        page=scope.get('page') or 1
+        selection={'image_id':f"{reference['pdf']}:{page}",'page':page}
+        if scope.get('box') is not None:
+            selection['box']=scope['box']
+        else:
+            selection['full_page']=True
     pdf_bytes = reference.pop('_pdf_bytes', b'')
     folder = study._dir(profile) / 'math'; folder.mkdir(exist_ok=True)
     if not question.strip() and not reference:
@@ -344,7 +353,7 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
         image = None
         if data:
             image = Path(temp)/'input.png'; image.write_bytes(data)
-        elif reference.get('image'):
+        elif reference.get('image') and not (selection and reference.get('pdf')):
             image = folder / Path(reference['image']).name
             if not image.is_file():
                 raise ValueError('Önceki görsel bulunamadı; yeniden yükle.')

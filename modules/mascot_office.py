@@ -326,10 +326,12 @@ def _study(runtime, args, request_id):
             else:
                 if doc or selected or mode not in ('teacher','exam','applied','source'):
                     raise ValueError('Geçersiz genel çalışma bağlamı.')
-                if not isinstance(context,dict) or context.get('kind') not in ('new','followup'):
+                if not isinstance(context,dict) or context.get('kind') not in ('new','followup','lesson'):
                     raise ValueError('Geçersiz çalışma bağlamı.')
-                fields={'kind'} if context['kind']=='new' else {'kind','topic','question','answer'}
-                if set(context)!=fields or any(not isinstance(context[k],str) or len(context[k])>limit for k,limit in (('topic',200),('question',4000),('answer',12000)) if k in fields):
+                fields={'kind'} if context['kind']=='new' else {'kind','topic'} if context['kind']=='lesson' else {'kind','topic','question','answer'}
+                if context['kind']=='lesson' and mode not in ('teacher','applied'):
+                    raise ValueError('Bu modda bağımsız ders anlatımı başlatılamaz.')
+                if set(context)!=fields or any(not isinstance(context[k],str) or len(context[k])>limit or '\x00' in context[k] for k,limit in (('topic',200),('question',4000),('answer',12000)) if k in fields) or (context['kind']=='lesson' and not context['topic'].strip()):
                     raise ValueError('Geçersiz önceki çalışma yanıtı.')
                 result=bridge.study_answer_with_context(question,mode,doc,selected,context=context)
         elif action == 'math':

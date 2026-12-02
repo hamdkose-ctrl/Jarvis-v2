@@ -41,6 +41,13 @@ class StudyTests(unittest.TestCase):
         for bad in ({'kind':'followup'}, {'kind':'new','answer':'eski'}, {'kind':'followup','topic':'x','question':'q','answer':'x'*12001}):
             with self.assertRaises(ValueError):
                 self.call('ask',question='Devam',mode='teacher',doc=0,selection=None,context=bad)
+    def test_explicit_lesson_context_only_in_independent_teaching_modes(self):
+        context={'kind':'lesson','topic':'Motor'}
+        self.call('ask',question='Motor',mode='teacher',doc=0,selection=None,context=context)
+        self.bridge.study_answer_with_context.assert_called_once_with('Motor','teacher',0,None,context=context)
+        for mode,doc in [('exam',0),('math',0),('source',0),('teacher',1)]:
+            with self.assertRaises(ValueError):self.call('ask',question='Motor',mode=mode,doc=doc,selection=None,context=context)
+
     def test_math_and_clear(self):
         self.call('math',question='Çöz',path=str(self.path),selection=None);self.bridge.study_math.assert_called_once_with('Çöz',str(self.path),None);self.call('math_clear');self.bridge.study_math_clear.assert_called_once_with()
     def test_fresh_math_is_explicit_and_cannot_reuse_old_attachment(self):
