@@ -602,8 +602,8 @@ def read_source_text(ref: str, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> str
 
 def course_context(course: dict, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> dict | None:
     """Dersin kitap/pdf kaynaklarından ders anlatımı için bağlam metni üretir.
-    Okunamayan tek tek kaynaklar sessizce atlanır (`warnings`'te görünür, işlemi
-    durdurmaz); hiçbiri okunamazsa `None` döner — çağıran "kaynak yok" yoluna düşer."""
+    Kısmen okunamayan kaynaklar `warnings` ile bildirilir; kayıtlı kitapların
+    hiçbiri okunamazsa açık hata, kitap kaydı yoksa `None` döner."""
     parts, warnings, labels = [], [], []
     remaining=max_chars
     for src in course.get("sources", []):
@@ -623,6 +623,8 @@ def course_context(course: dict, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> d
         labels.append(label)
         remaining-=len(part)+2
     if not parts:
+        if warnings:
+            raise HocaWorkspaceError("Dersin kayıtlı kaynakları okunamadı: " + "; ".join(warnings))
         return None
     return {"text": "\n\n".join(parts)[:max_chars], "label": "; ".join(labels), "full": True, "warnings": warnings}
 
