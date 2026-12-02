@@ -86,7 +86,12 @@ def add_course(profile, name: str, level: str = "genel") -> dict:
         "created": int(time.time()),
     }
     courses.append(course)
-    profile.save()
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:add_course')
+        courses.remove(course)
+        raise
     return course
 
 
@@ -105,8 +110,18 @@ def set_course_credit(profile, course_id: int, credit: float) -> dict:
         raise HocaWorkspaceError("Kredi sayı olmalı.")
     if not math.isfinite(credit) or credit < 0:
         raise HocaWorkspaceError("Kredi negatif olamaz.")
+    had_credit = 'credit' in course
+    before = course.get('credit')
     course["credit"] = credit
-    profile.save()
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:set_course_credit')
+        if had_credit:
+            course['credit'] = before
+        else:
+            course.pop('credit', None)
+        raise
     return course
 
 
@@ -135,10 +150,17 @@ def add_source(profile, course_id: int, source_type: str, ref: str, label: str =
     if existing:
         return existing
     source = {"type": source_type, "ref": ref, "label": _clip(label, _LABEL_MAX) or ref, "added": int(time.time())}
+    before = course.get('exam_enabled', False)
     course["sources"].append(source)
     if source_type in _EXAM_SOURCE_TYPES:
         course["exam_enabled"] = True  # otomatik: sorulmaz, kaynak türünden kendiliğinden açılır
-    profile.save()
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:add_source')
+        course['sources'].remove(source)
+        course['exam_enabled'] = before
+        raise
     return source
 
 
@@ -162,7 +184,12 @@ def add_assignment(profile, course_id: int, title: str, due: str = "", origin: s
     if parent_id is not None:
         assignment["parent_id"] = parent_id  # yalnız "decomposed" alt görevlerinde dolu
     course["assignments"].append(assignment)
-    profile.save()
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:add_assignment')
+        course['assignments'].remove(assignment)
+        raise
     return assignment
 
 
@@ -270,8 +297,18 @@ def set_assignment_grade(profile, course_id: int, assignment_id: int, score: flo
         raise HocaWorkspaceError("Notun üzerinden kaç olduğu 0'dan büyük olmalı.")
     if score < 0 or weight < 0:
         raise HocaWorkspaceError("Not ve ağırlık negatif olamaz.")
+    had_grade = 'grade' in assignment
+    before = assignment.get('grade')
     assignment["grade"] = {"score": score, "max": max_score, "weight": weight}
-    profile.save()
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:set_assignment_grade')
+        if had_grade:
+            assignment['grade'] = before
+        else:
+            assignment.pop('grade', None)
+        raise
     return assignment
 
 
