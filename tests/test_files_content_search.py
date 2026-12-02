@@ -113,6 +113,25 @@ class FilesContentSearchTests(unittest.TestCase):
                 self.assertEqual([r['path'] for r in nxapi.scoped_files(0,owner='bob')['files']],[str(b)])
             self.assertEqual(nxapi._scan_files([base]),[])
 
+    def test_profile_upload_is_found_by_existing_file_commands_only_for_its_owner(self):
+        from io import BytesIO
+        from modules import llm, file_ops, files, file_worker
+        base=self.dir/'Jarvis Dosyaları'
+        with patch.object(nxapi,'FILES_DIR',base),patch.object(files,'folder_path',return_value=None):
+            a=nxapi.save_upload_stream('same.txt',BytesIO(b'alice only'),owner='alice')
+            b=nxapi.save_upload_stream('same.txt',BytesIO(b'bob only'),owner='bob')
+            with llm.owner_context('alice'):
+                self.assertEqual(file_ops._find('same.txt'),[a])
+                self.assertTrue(file_worker._is_within_allowed(a))
+                self.assertFalse(file_worker._is_within_allowed(b))
+            with llm.owner_context('bob'):
+                self.assertEqual(file_ops._find('same.txt'),[b])
+                self.assertFalse(file_worker._is_within_allowed(a))
+                self.assertTrue(file_worker._is_within_allowed(b))
+                self.assertIn('izinli konumda değil',file_ops.execute_typed('rename',owner='bob',path=str(a),name='other.txt'))
+            self.assertTrue(a.exists())
+            self.assertTrue(b.exists())
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

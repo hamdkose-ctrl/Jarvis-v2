@@ -88,7 +88,9 @@ def video_source(url: str, key: str | None = None) -> dict:
 
 
 def _allowed(path: Path) -> bool:
-    from modules import file_ops
+    from modules import file_ops, nxapi
+    if not nxapi.profile_upload_allowed(path):
+        return False
     try:
         real = path.resolve()
         return any(real == r.resolve() or r.resolve() in real.parents for r in file_ops._roots())

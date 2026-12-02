@@ -111,10 +111,16 @@ def _roots() -> list[Path]:
         folder = files.folder_path(candidates)
         if folder:
             out.append(folder)
-    shared = Path.home() / "Documents" / "Jarvis Dosyaları"
+    from modules import llm, nxapi
+    shared = nxapi.FILES_DIR
     if shared.is_dir():
         out.append(shared)
-    return out
+    owner = llm.current_user()
+    if owner:
+        own = nxapi.upload_dir(owner)
+        if own.is_dir():
+            out.append(own)
+    return list(dict.fromkeys(out))
 
 
 def _clean(text: str) -> str:
@@ -123,6 +129,7 @@ def _clean(text: str) -> str:
 
 def _find(name: str, only: Path | None = None) -> list[Path]:
     """Ada (uzantılı ya da uzantısız, Türkçe ekli ya da eksiz) göre dosya arar."""
+    from modules import nxapi
     wanted = _fold(_clean(name))
     variants = [wanted]
     trimmed = re.sub(r"['’]?(?:y?[ıiuü]|n[ıiuü])$", "", wanted).strip(" '’")
@@ -133,7 +140,7 @@ def _find(name: str, only: Path | None = None) -> list[Path]:
         for folder in _roots():
             if only and folder.resolve() != only.resolve():
                 continue
-            hits += [f for f in files._real_files(folder) if not f.is_symlink() and (_fold(f.name) == variant or _fold(f.stem) == variant)]
+            hits += [f for f in files._real_files(folder) if not f.is_symlink() and nxapi.profile_upload_allowed(f) and (_fold(f.name) == variant or _fold(f.stem) == variant)]
         if hits:
             return list({h.resolve(): h for h in hits}.values())
     return []
@@ -185,6 +192,9 @@ def _require_safe_receipt(owner: str) -> None:
 
 def _move_verified(source: Path, target: Path, owner: str) -> None:
     """Write intent BEFORE a no-clobber same-volume physical move."""
+    from modules import nxapi
+    if not nxapi.profile_upload_allowed(source,owner or None) or not nxapi.profile_upload_allowed(target,owner or None):
+        raise OSError('Dosya başka bir profile ait.')
     if (source.is_symlink() or not source.is_file() or target.is_symlink()
             or target.exists() or source == target):
         raise OSError('Kaynak veya hedef değişti; dosya taşınmadı.')
@@ -201,6 +211,9 @@ def _create_verified(target: Path, text: str, owner: str) -> None:
     """Build a complete temp file, then publish with no-replace under claim."""
     import hashlib
     import tempfile
+    from modules import nxapi
+    if not nxapi.profile_upload_allowed(target,owner or None):
+        raise OSError('Dosya başka bir profile ait.')
     payload = text.encode('utf-8', errors='strict')
     digest = hashlib.sha256(payload).hexdigest()
     if target.exists() or target.is_symlink():
@@ -377,6 +390,10 @@ def _undo_claimed(owner: str) -> str:
             pending.append(entry)
             continue
         new, old = entry[0], entry[1]
+        from modules import nxapi
+        if not nxapi.profile_upload_allowed(new,owner or None) or (old and not nxapi.profile_upload_allowed(old,owner or None)):
+            pending.append(entry)
+            continue
         try:
             # Undo must participate in the SAME path ownership as the
             # original operation. No stale receipt can authorize a blind move.
@@ -426,10 +443,12 @@ def execute_typed(operation: str, *, owner: str = "", path: str = "",
     if operation in {"move", "rename"}:
         if not isinstance(path, str) or not path or "\x00" in path or len(path) > 4096:
             return "Dosya yolu doğrulanamadı; işlem başlatılmadı."
+        from modules import llm, nxapi
         source = Path(path)
         try:
-            roots = [root.resolve() for root in _roots()]
-            if source.is_symlink() or not source.is_file() or source.parent.resolve() not in roots:
+            with llm.owner_context(owner or llm.current_user()):
+                roots = [root.resolve() for root in _roots()]
+            if not nxapi.profile_upload_allowed(source,owner or None) or source.is_symlink() or not source.is_file() or source.parent.resolve() not in roots:
                 return "Dosya artık izinli konumda değil; işlem başlatılmadı."
         except OSError:
             return "Dosya konumu doğrulanamadı; işlem başlatılmadı."
@@ -501,10 +520,11 @@ def handle(command: str, owner: str = "") -> str | None:
     ve içine merhaba yaz”, “son dosya işlemini geri al”. İlgisizse None."""
     from modules import llm
     owner = owner or llm._key_context.get() or ''
-    if re.search(r"\bson dosya işlemi\w*\s+geri\s+al", _fold(command)):
-        return undo(owner)
-    for fn in (_move, _rename, _create):
-        reply = fn(command, owner)
-        if reply is not None:
-            return reply
-    return None
+    with llm.owner_context(owner or llm.current_user()):
+        if re.search(r"\bson dosya işlemi\w*\s+geri\s+al", _fold(command)):
+            return undo(owner)
+        for fn in (_move, _rename, _create):
+            reply = fn(command, owner)
+            if reply is not None:
+                return reply
+        return None
