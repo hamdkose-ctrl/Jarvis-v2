@@ -367,6 +367,45 @@ class StudyQualityTests(unittest.TestCase):
         with patch.object(study.docs,'read_document',side_effect=read):
             study.add_async(self.p,source);self.assertTrue(started.wait(2));study.clear(self.p);release.set();self.wait_jobs()
         self.assertEqual(study.status(self.p)['docs'],[])
+        self.assertEqual(study.pending(self.p),[])
+        self.assertFalse(list((study._dir(self.p)/'.pending').iterdir()))
+
+    def test_clear_during_upload_copy_cancels_before_worker_registration(self):
+        source=self.root/'book.txt';source.write_text('Eski kitap metni')
+        copy_file=study.shutil.copyfile
+        def late(src,dst,*args,**kwargs):
+            result=copy_file(src,dst,*args,**kwargs)
+            study.clear(self.p)
+            return result
+        with patch.object(study.shutil,'copyfile',side_effect=late):
+            with self.assertRaisesRegex(ValueError,'iptal edildi'):
+                study.add_async(self.p,source)
+        self.assertEqual(study.pending(self.p),[])
+        self.assertEqual(self.p.data['study']['docs'],[])
+        self.assertFalse(list((study._dir(self.p)/'.pending').iterdir()))
+
+    def test_sync_source_read_cannot_restore_cleared_catalog(self):
+        source=self.root/'book.txt';source.write_text('Eski kitap metni')
+        def late(path):
+            text=Path(path).read_text()
+            study.clear(self.p)
+            return text
+        with patch.object(study.docs,'read_document',side_effect=late):
+            with self.assertRaisesRegex(ValueError,'iptal edildi'):
+                study.add(self.p,source)
+        self.assertEqual(self.p.data['study']['docs'],[])
+
+    def test_failed_worker_start_cleans_spool_and_allows_retry(self):
+        source=self.root/'book.txt';source.write_text('Kitap metni')
+        with patch.object(study.threading.Thread,'start',side_effect=RuntimeError('cannot start')):
+            with self.assertRaisesRegex(RuntimeError,'cannot start'):
+                study.add_async(self.p,source)
+        self.assertEqual(study.pending(self.p),[])
+        self.assertFalse(list((study._dir(self.p)/'.pending').iterdir()))
+        self.assertTrue(study.add_async(self.p,source)['pending'])
+        self.wait_jobs()
+        self.assertEqual(len(self.p.data['study']['docs']),2)
+        self.assertFalse(list((study._dir(self.p)/'.pending').iterdir()))
 
     def test_upload_uses_snapshot_when_original_file_changes(self):
         source=self.root/'book.txt';source.write_text('İlk kitap metni')

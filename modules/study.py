@@ -168,6 +168,9 @@ def _read_pdf_inline(path) -> str:
 
 
 def _add(profile, path, kind="book", year=None, period="", session="", *, title=None, source_hash=None, generation=None):
+    if generation is None:
+        with _jobs_lock:
+            generation = _state(profile).get('source_generation',0)
     pages = None
     if str(path).lower().endswith(".pdf"):
         try:
@@ -279,19 +282,28 @@ def add_async(profile, path, kind="book", year=None, period="", session="") -> d
             return True
         return (int(d.get("year") or 0) == int(year or 0) and
                 _clean_exam_meta(d.get("period")) == period and _clean_exam_meta(d.get("session")) == session)
+    # The upload belongs to the generation at submission, not after copying.
+    with _jobs_lock:
+        generation = _state(profile).get('source_generation',0)
     spool=_dir(profile)/'.pending';spool.mkdir(exist_ok=True)
     snapshot=spool/(uuid.uuid4().hex+Path(path).suffix)
     try:
-        shutil.copyfile(path,snapshot)
+        from modules import file_resource_guard
+        with file_resource_guard.claim_paths(Path(path)):
+            shutil.copyfile(path,snapshot)
         digest=hashlib.sha256()
         with snapshot.open('rb') as fh:
             for chunk in iter(lambda:fh.read(1024*1024),b''): digest.update(chunk)
         source_hash=digest.hexdigest()
-    except (OSError,ValueError):
-        snapshot.unlink(missing_ok=True);raise
+    except Exception:
+        snapshot.unlink(missing_ok=True)
+        raise
     slug=profile.slug
     with _jobs_lock:
-        state=_state(profile);generation=state.get('source_generation',0)
+        state=_state(profile)
+        if generation != state.get('source_generation',0):
+            snapshot.unlink(missing_ok=True)
+            raise ValueError('Kaynak yüklemesi iptal edildi; kaynaklar temizlendikten sonra yeniden eklenmedi.')
         existing=next((d for d in state.get('docs',[]) if _same(d) and d.get('source_hash')==source_hash),None)
         if existing:
             snapshot.unlink(missing_ok=True);return {'exists':True,'title':title,'doc_id':existing['id'],'source_hash':source_hash}
@@ -305,17 +317,32 @@ def add_async(profile, path, kind="book", year=None, period="", session="") -> d
 
     def run():
         t0 = time.time()
+        outcome, error = "done", ""
         try:
             _add(profile, snapshot, kind, year, period, session, title=title, source_hash=source_hash, generation=generation)
-            job["state"] = "done"
             _log.info("Çalışma kaynağı eklendi: %s (%.0f sn)", title, time.time() - t0)
         except Exception as exc:   # noqa: BLE001
             _record_failure('modules/study.py:run')
-            job["state"], job["error"] = "error", str(exc)[:200]
-        snapshot.unlink(missing_ok=True)
-        job["t"] = time.time()
+            outcome, error = "error", str(exc)[:200]
+        finally:
+            try:
+                snapshot.unlink(missing_ok=True)
+            except OSError:
+                _record_failure('modules/study.py:run:spool_cleanup')
+            with _jobs_lock:
+                job.update(state=outcome,error=error,t=time.time())
 
-    threading.Thread(target=run, daemon=True, name="calisma-ekle").start()
+    try:
+        threading.Thread(target=run, daemon=True, name="calisma-ekle").start()
+    except Exception:
+        _record_failure('modules/study.py:worker_start')
+        with _jobs_lock:
+            jobs.remove(job)
+        try:
+            snapshot.unlink(missing_ok=True)
+        except OSError:
+            _record_failure('modules/study.py:worker_start:spool_cleanup')
+        raise
     return {"pending": True, "title": title, "source_hash": source_hash}
 
 
@@ -323,9 +350,11 @@ def pending(profile) -> list[dict]:
     """Eklenmekte olan ya da son birkaç dakikada eklenemeyen kaynaklar (arayüzde gösterilir)."""
     with _jobs_lock:
         jobs = _jobs.get(profile.slug, [])
+        generation = _state(profile).get('source_generation',0)
         return [{"title": j["title"], "kind": j["kind"], "year": j["year"], "period": j.get("period", ""),
                  "session": j.get("session", ""), "source_hash":j.get("source_hash",""), "state": j["state"], "error": j["error"]}
-                for j in jobs if j["state"] == "running" or (j["state"] == "error" and time.time() - j["t"] < 300)]
+                for j in jobs if j.get("generation",0)==generation and
+                (j["state"] == "running" or (j["state"] == "error" and time.time() - j["t"] < 300))]
 
 
 def add_exam(profile, path, year, period="", session=""):
