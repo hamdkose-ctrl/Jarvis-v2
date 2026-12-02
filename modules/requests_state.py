@@ -157,23 +157,48 @@ def register(user, rid, seconds=90, *, execution_seconds=None, panel=None):
     return True
 
 
+def panel_output_proof(path):
+    """Content identity of a stable, real file, without holding the request lock."""
+    import hashlib
+    import stat
+    from pathlib import Path
+    p=Path(path).resolve(strict=True)
+    def identity(st):
+        return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+    before=p.stat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError('Çıktı normal bir dosya değil.')
+    digest=hashlib.sha256()
+    with p.open('rb') as stream:
+        if identity(os.fstat(stream.fileno()))!=identity(before):
+            raise ValueError('Çıktı değişti.')
+        for chunk in iter(lambda:stream.read(1024*1024),b''):
+            digest.update(chunk)
+        if identity(os.fstat(stream.fileno()))!=identity(before):
+            raise ValueError('Çıktı değişti.')
+    if identity(p.stat())!=identity(before):
+        raise ValueError('Çıktı değişti.')
+    return {'path':str(p),'size':before.st_size,'mtime_ns':before.st_mtime_ns,
+            'sha256':digest.hexdigest()}
+
+
 def record_panel_output(path):
     """Record only a real published artifact in the active file panel request."""
     key = _current.get()
     if key is None:
         return
-    from pathlib import Path
     with _lock:
         record = _records.get(key)
         if not record or 'panel' not in record or record['state'] not in ('running','cancelled'):
             return
-        try:
-            p=Path(path).resolve(strict=True)
-            if not p.is_file():
-                return
-            st=p.stat()
-            proof={'path':str(p),'size':st.st_size,'mtime_ns':st.st_mtime_ns}
-        except (OSError,ValueError,RuntimeError):
+        if len(record.get('outputs',[]))>=20:
+            return
+    try:
+        proof=panel_output_proof(path)
+    except (OSError,ValueError,RuntimeError):
+        return
+    with _lock:
+        if _records.get(key) is not record or record['state'] not in ('running','cancelled'):
             return
         outputs=record.setdefault('outputs',[])
         if proof not in outputs and len(outputs)<20:
