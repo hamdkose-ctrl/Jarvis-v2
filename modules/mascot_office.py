@@ -307,6 +307,12 @@ def _study(runtime, args, request_id):
     if action != 'read' and args.get('owner') != owner:
         raise ValueError('Etkin kullanıcı değişti. Çalışmayı yenile.')
     with llm.owner_context(owner), _pinned(runtime,profile):
+        if 'expected_mode' in args:
+            expected=args['expected_mode']
+            if action not in ('add','math') or expected not in ('teacher','applied','source','exam','math') or (action=='math')!=(expected=='math'):
+                raise ValueError('Geçersiz çalışma aktarım modu.')
+            if bridge.study_status().get('mode')!=expected:
+                raise ValueError('Çalışma modu değişti; dosyayı yeniden seç.')
         if action == 'read':
             result={'status':bridge.study_status(),'overview':bridge.study_overview()}
         elif action == 'mode':result=bridge.study_mode(text('mode',40))
