@@ -70,6 +70,16 @@ class StudyModeSessionTests(unittest.TestCase):
             self.assertIn('son bölüm', last['turns'][-1]['text'])
             self.assertEqual(model.call_count, 2)
 
+    def test_source_response_cannot_restore_old_context_after_mode_change(self):
+        def model(*args, **kwargs):
+            study.set_mode(self.p,'teacher')
+            return 'Geç yanıt'
+        with patch.object(study.llm,'ask',side_effect=model):
+            with self.assertRaisesRegex(ValueError,'modu değişti'):
+                study.ask_source(self.p,'Anlat',1,'source')
+        self.assertNotIn('source_session',self.p.data['study'])
+        self.assertEqual(study.status(self.p)['mode'],'teacher')
+
     def test_deleted_source_cannot_be_restored_by_late_response(self):
         def model(*args, **kwargs):
             study.remove(self.p, 1)

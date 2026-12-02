@@ -75,6 +75,27 @@ class StudyTests(unittest.TestCase):
         def switch():self.profile=SimpleNamespace(slug='bob',name='Bob');return {}
         self.bridge.study_overview.side_effect=switch
         with self.assertRaises(ValueError):self.call('read')
+    def test_speech_stop_bypasses_busy_without_releasing_other_request(self):
+        done=threading.Event();messages=[]
+        self.bridge.stop_speaking.return_value=True
+        def write(data):messages.append(json.loads(data));done.set()
+        rpc=OfficeRequests(self.runtime,write,threading.Event())
+        self.assertTrue(rpc.busy.acquire(blocking=False))
+        try:
+            rpc.request({'op':'study','id':self.rid,'args':{'action':'stop','owner':'alice'}})
+            self.assertTrue(done.wait(2));self.assertTrue(messages[-1]['ok'])
+            self.bridge.stop_speaking.assert_called_once_with()
+            self.assertTrue(rpc.busy.locked())
+            done.clear()
+            rpc.request({'op':'study','id':'b'*32,'args':{'action':'stop','owner':'bob'}})
+            self.assertTrue(done.wait(2));self.assertFalse(messages[-1]['ok'])
+            self.bridge.stop_speaking.assert_called_once_with()
+            rpc.request({'op':'study','id':'c'*32,'args':{'action':'math_clear','owner':'alice'}})
+            self.assertFalse(messages[-1]['ok'])
+            self.bridge.study_math_clear.assert_not_called()
+        finally:
+            rpc.busy.release()
+
     def test_rpc_dispatch(self):
         done=threading.Event();messages=[]
         def write(data):messages.append(json.loads(data));done.set()

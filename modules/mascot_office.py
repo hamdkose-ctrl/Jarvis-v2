@@ -595,7 +595,10 @@ class OfficeRequests:
         if not isinstance(op,str) or op not in {'snapshot','save','submit','control','verify','artifact','workspace','settings','chat','files','study','daily'} or not isinstance(args,dict):
             self._reply(ident,False,error='Geçersiz ofis isteği.');return
         if self.stopped.is_set():return
-        if not self.busy.acquire(blocking=False):
+        # Only the explicit speech-stop reflex may bypass a long office request.
+        # It still passes the normal owner check; no Core task is cancelled.
+        speech_stop=op=='study' and set(args)=={'action','owner'} and args['action']=='stop'
+        if not speech_stop and not self.busy.acquire(blocking=False):
             self._reply(ident,False,error='Önceki ofis isteği sürüyor.');return
         def run():
             ok=False;data=None;error=''
@@ -608,9 +611,11 @@ class OfficeRequests:
             except Exception:
                 _record_failure('mascot_office:request')
                 error='Ofis işlemi tamamlanamadı.'
-            finally:self.busy.release()
+            finally:
+                if not speech_stop:self.busy.release()
             self._reply(ident,ok,data=data,error=error)
         try:threading.Thread(target=run,name='jarvis-office-request',daemon=True).start()
         except Exception:
             _record_failure('mascot_office:thread_start')
-            self.busy.release();raise
+            if not speech_stop:self.busy.release()
+            raise

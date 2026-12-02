@@ -860,6 +860,7 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
     snapshot = _state(profile)
     generation = snapshot.get('source_generation', 0)
     selected_mode = mode or snapshot.get("mode", "source")
+    original_mode = snapshot.get('mode')
     original_session = dict(snapshot.get('source_session') or {})
     previous = original_session
     selected_text = None
@@ -923,6 +924,8 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
     state = _state(profile)
     if state.get('source_generation',0)!=generation or not any(d['id']==info['id'] for d in state['docs']):
         raise ValueError('Kaynak yanıt hazırlanırken kaldırıldı; eski kaynak tekrar etkinleştirilmedi.')
+    if state.get('mode') != original_mode:
+        raise ValueError('Çalışma modu değişti; eski kaynak yanıtı kaydedilmedi.')
     if (state.get('source_session') or {}) != original_session:
         raise ValueError('Kaynak çalışması başka bir yanıtla değişti; bu eski yanıt kaydedilmedi.')
     turns += [{'role': 'Öğrenci', 'text': str(question or '').strip() or 'Bu bölümden çalışmaya başla'}, {'role': 'Jarvis', 'text': answer.strip()}]
