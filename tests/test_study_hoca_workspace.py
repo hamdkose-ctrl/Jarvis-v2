@@ -154,6 +154,14 @@ class HocaExamScopeTests(unittest.TestCase):
             self.assertIsNone(studyexam.quiz_next(p))
             with self.assertRaises(ValueError):studyexam.quiz_answer(p,question['id'],'A',question['attempt_id'])
         with studyexam.course_scope(p,course['id']):
+            with self.assertRaises(ValueError):
+                studyexam.quiz_answer(p,question['id'],'A')
+            self.assertEqual(studyexam._results(p),[])
+            before=course['exam_state']['quiz_attempt'].copy()
+            with patch.object(p,'save',side_effect=OSError('disk')):
+                with self.assertRaises(OSError):
+                    studyexam.quiz_next(p)
+            self.assertEqual(course['exam_state']['quiz_attempt'],before)
             self.assertTrue(studyexam.quiz_answer(p,question['id'],'A',question['attempt_id'])['ok'])
             self.assertEqual(len(studyexam._results(p)),1)
         self.assertEqual(studyexam._results(p),[])
