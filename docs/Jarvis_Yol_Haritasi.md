@@ -70,6 +70,8 @@
 
 - Faz 5 native görev/hatırlatma: açık ve geçerli tarihli ödev, kullanıcı düğmesine basınca mevcut tasks.add deposuna ders adıyla kaydedilir; aynı başlık/tarih yeniden eklenmez. Hatırlatma mevcut main_planner._hoca_assignment_reminder → _reminder_or_confirm hattını kullanır; owner/engine execution lock ve bekleyen sohbet durumu doğrulanır, çakışmada kayıt açılmaz ve kullanıcı mevcut sohbet onayına yönlendirilir. İnisiyatif: geçmiş hatırlatma, tarihsiz/tamamlanmış ödev reddedilir; aynı başlık/saatli yerel hatırlatma tekrar oluşturulmaz. Google Takvim'e yazma ve otomatik çift yönlü ödev-görev senkronizasyonu yok. Typed bridge, renderer ve domain regresyonları eklendi. Gerçek sohbet onayı, Windows CI ve exact-SHA PC kabulü açık.
 
+- Faz 5 görev/hatırlatma çapraz denetimi: mevcut pending_event_title onayına kullanıcı, ders, ödev ve saat bağlanır; çakışma okuması sonrasında ve onay tüketilirken hedef/tarih/açık ödev yeniden kontrol edilir. Hatırlatma başlığı ders adıyla nitelenir; farklı derslerin aynı adlı ödevleri karışmaz. Ödev tamamlama ve hatırlatma yazımı mevcut profil kilidini paylaşır; kayıt başarısızsa takvimde hayalet etkinlik bırakılmaz. Regresyonlar eklendi; gerçek Core konuşma onayı ve exact-SHA Windows/PC kabulü henüz doğrulanmadı. Aynı ders içindeki aynı başlık/tarih eşleşmesi hâlâ başlık temelli tekilleştirmedir; tam ödev kimliğiyle görev/takvim ilişkilendirmesi ve genel Hoca eşzamanlı yazım denetimi açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
