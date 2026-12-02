@@ -116,6 +116,7 @@ def status(profile):
     books = [x for x in docs_ if x.get("kind") != "exam"]
     return {"mode": s.get("mode", "teacher"), "modes": MODES, "docs": docs_,
             "math_attachment": (s.get("math_attachment") or {}).get("name", ""),
+            "math_revision": s.get("math_revision",0), "math_scope": s.get("math_scope"),
             "math_turns": list(s.get("math_turns") or [])[-8:] if s.get("mode")=="math" else [],
             "books": books, "exams": exams, "recent_exam_years": _recent_exam_years(s),
             "exam_priority": EXAM_PRIORITY, "exam_analysis": s.get("exam_analysis") or {},
@@ -270,12 +271,13 @@ def add_async(profile, path, kind="book", year=None, period="", session="") -> d
     slug=profile.slug
     with _jobs_lock:
         state=_state(profile);generation=state.get('source_generation',0)
-        if any(_same(d) and d.get('source_hash')==source_hash for d in state.get('docs',[])):
-            snapshot.unlink(missing_ok=True);return {'exists':True,'title':title}
+        existing=next((d for d in state.get('docs',[]) if _same(d) and d.get('source_hash')==source_hash),None)
+        if existing:
+            snapshot.unlink(missing_ok=True);return {'exists':True,'title':title,'doc_id':existing['id'],'source_hash':source_hash}
         jobs=_jobs.setdefault(slug,[])
         jobs[:]=[j for j in jobs if j['state']=='running' or time.time()-j['t']<300]
         if any(_same(j) and j.get('source_hash')==source_hash and j['state']=='running' and j.get('generation')==generation for j in jobs):
-            snapshot.unlink(missing_ok=True);return {'pending':True,'title':title,'already':True}
+            snapshot.unlink(missing_ok=True);return {'pending':True,'title':title,'already':True,'source_hash':source_hash}
         job={'title':title,'kind':kind,'year':year,'period':period,'session':session,'source_hash':source_hash,
              'generation':generation,'state':'running','t':time.time(),'error':''}
         jobs.append(job)
@@ -294,7 +296,7 @@ def add_async(profile, path, kind="book", year=None, period="", session="") -> d
         job["t"] = time.time()
 
     threading.Thread(target=run, daemon=True, name="calisma-ekle").start()
-    return {"pending": True, "title": title}
+    return {"pending": True, "title": title, "source_hash": source_hash}
 
 
 def pending(profile) -> list[dict]:
@@ -302,7 +304,7 @@ def pending(profile) -> list[dict]:
     with _jobs_lock:
         jobs = _jobs.get(profile.slug, [])
         return [{"title": j["title"], "kind": j["kind"], "year": j["year"], "period": j.get("period", ""),
-                 "session": j.get("session", ""), "state": j["state"], "error": j["error"]}
+                 "session": j.get("session", ""), "source_hash":j.get("source_hash",""), "state": j["state"], "error": j["error"]}
                 for j in jobs if j["state"] == "running" or (j["state"] == "error" and time.time() - j["t"] < 300)]
 
 

@@ -12,6 +12,8 @@
 
 - İkinci bağımsız denetim: yazılı takipler görünür önceki yanıtı veri olarak taşır; yeni soru düğmesi matematikte eski ek ve geçmişi taşımaz. Aynı PDF alanı korunur. Native dosya işlemi işlem kodu ve doğrulanmış yollarla mevcut motor kuyruğundan tek yürütücüye gider; sohbet etiketi yürütme girdisi değildir. Mevcut istek günlüğü tüm aktif/son 20 terminal dosya isteğini, kullanıcı geçmişi RID'e bağlı yanıtı saklar. Aktif PC profil kimliği mevcut durum çerçevesiyle tüm workspace bağlamını geçersiz kılar. Sayfalama/ad araması 45 sn kök anlık görüntüsünü paylaşır; Yenile taze tarar. Eski içerik arama API'si aynı yerel tarayıcıya delegedir, ayrı otomatik KB indeksleme yolu kaldırıldı (KB sohbet hafızası korunuyor). Sınırlı/literal arama ve mevcut geçmiş saklama sınırı geçerlidir. Exact-SHA Windows CI/PC Watcher ve fiziksel kabul açık.
 
+- Ters denetim: native dosya sürükleme hedef konumu sıfırlar; kaynak yükleme gerçek kayıt kimliği/içerik özetiyle seçilir, matematikte motorun çözüm revizyonu ve sayfası izlenir. PDF sayfa/alan önizlemesi doğrulanmadığında sessiz metin/ilk sayfa geri düşüşü engellenir. XLSM/HTML/HTM listelemeye alındı. Ortak yükleme klasörünün profil ayrımı ayrıca ele alınır; CI ve fiziksel kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

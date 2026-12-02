@@ -85,6 +85,14 @@ class FilesContentSearchTests(unittest.TestCase):
             bridge.files_scope(1,force=True)
             self.assertEqual(scan.call_count,2)
 
+    def test_supported_extensions_are_visible_in_scoped_listing(self):
+        from web_files import WebFiles
+        root=self.dir/'Desktop';root.mkdir()
+        for ext in ('xlsm','html','htm'):
+            (root/f'file.{ext}').write_text('content',encoding='utf8')
+        with patch.object(nxapi,'_roots',return_value=[root]),patch.object(nxapi,'home_folder',return_value=root),patch.object(nxapi,'_SCOPE_CACHE',{}):
+            self.assertEqual({r['ext'] for r in WebFiles().files_scope(1)['files']},{'xlsm','html','htm'})
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

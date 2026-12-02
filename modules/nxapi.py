@@ -22,9 +22,9 @@ FILES_DIR = HOME / "Documents" / "Jarvis Dosyaları"          # arayüzden yükl
 CATS = {
     "pdf": {".pdf"},
     "word": {".docx", ".doc", ".odt", ".rtf"},
-    "excel": {".xlsx", ".xls", ".csv", ".ods"},
+    "excel": {".xlsx", ".xlsm", ".xls", ".csv", ".ods"},
     "image": {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".heic"},
-    "other": {".txt", ".md", ".pptx", ".ppt", ".dwg", ".dxf", ".json", ".xml", ".log", ".zip"},
+    "other": {".txt", ".md", ".pptx", ".ppt", ".dwg", ".dxf", ".json", ".xml", ".html", ".htm", ".log", ".zip"},
 }
 _ALL = set().union(*CATS.values())
 

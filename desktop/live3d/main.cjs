@@ -303,7 +303,7 @@ app.whenReady().then(async()=>{
         if(consent.response!==0)return;
         const uploaded=await officeRPC.call('chat',{action:'upload',owner:read.data.owner,paths:entries.map(x=>x.file)});
         if(!uploaded.ok)throw Error(uploaded.error);
-        await openWorkspace('files');return;
+        await openWorkspace('files',[],null,{imported:{owner:read.data.owner}});return;
       }
       if(answer.response===1&&managed&&connection.mode==='connected'){
         const read=await officeRPC.call('study',{action:'read'});if(!read.ok)throw Error(read.error);
@@ -312,8 +312,8 @@ app.whenReady().then(async()=>{
         const consent=await dialog.showMessageBox(win,{type:'question',message:math?'Dosya matematik çözümü için JARVIS’e gönderilsin mi?':'Seçilen dosyalar çalışma kaynağı olarak eklensin mi?',buttons:['Ekle','Vazgeç'],defaultId:0,cancelId:1});
         if(consent.response!==0)return;
         const uploaded=await officeRPC.call('chat',{action:'upload',owner,paths:entries.map(x=>x.file)});if(!uploaded.ok)throw Error(uploaded.error);
-        for(const file of uploaded.data.files){const r=await officeRPC.call('study',math?{action:'math',owner,path:file.path,question:'Bu soruyu adım adım çöz.',selection:null}:{action:'add',owner,path:file.path});if(!r.ok)throw Error(r.error);}
-        await openWorkspace('study');return;
+        const sources=[];for(const file of uploaded.data.files){const r=await officeRPC.call('study',math?{action:'math',owner,path:file.path,question:'Bu soruyu adım adım çöz.',selection:null}:{action:'add',owner,path:file.path});if(!r.ok)throw Error(r.error);sources.push(r.data.result);}
+        await openWorkspace('study',[],null,{imported:{owner,math,sources:math?[]:sources}});return;
       }
       const data=await droppedFiles.previews(entries);
       await openWorkspace(answer.response===0?'files':'study',data);
