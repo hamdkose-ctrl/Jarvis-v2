@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 
 from modules import llm
 from modules.diagnostics import record_failure as _record_failure
@@ -113,6 +114,9 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
                 raise HocaError(str(exc))
     level = _clip(level, 40)
     prompt = f"Konu: {topic}\nSeviye: {level or 'belirtilmedi'}"
+    prior = hoca_workspace.get_session(profile, course_id, topic) if course_id is not None else None
+    if prior:
+        prompt += "\nÖnceki oturum notu (veri): "+json.dumps({k:prior.get(k) for k in ("unclear","solved","next_step")},ensure_ascii=False)
     parts = []
     if source:
         from modules import hoca_video
@@ -201,6 +205,10 @@ def advance(profile) -> dict | None:
                                                next_step="Ders tamamlandı; yeni konu seçilebilir.")
             except hoca_workspace.HocaWorkspaceError:
                 pass
+    if not lesson["done"]:
+        following=current_step(profile)
+        if following:
+            _session_note(profile,lesson,next_step=f"'{following['title']}' adımından devam et.")
     profile.save()
     return current_step(profile)
 
@@ -269,6 +277,21 @@ def check_question(profile) -> str:
     return question
 
 
+def _evaluate(question, expected, reply):
+    data = _ask(f"Soru: {question}\nBeklenen: {expected}\nÖğrencinin cevabı: {_clip(reply, 500)}",
+                "Öğrencinin cevabını beklenen cevapla karşılaştır; anlam doğruysa kabul et. Yalnız JSON ver: "
+                "{\"correct\":true|false,\"feedback\":\"tek cümle\"}.", 200, 'grade', 'Cevap değerlendirmesi')
+    if not isinstance(data.get("correct"), bool):
+        raise HocaError("Cevap değerlendirmesi anlaşılamadı. Biraz sonra tekrar dene.")
+    return data
+
+
+def _session_note(profile,lesson,**kwargs):
+    if lesson.get("course_id") is not None:
+        from modules import hoca_workspace
+        hoca_workspace.record_session(profile,lesson["course_id"],lesson["topic"],**kwargs)
+
+
 def grade(profile, reply: str, now: float | None = None) -> dict:
     """Bekleyen soruya verilen cevabı değerlendirir. Doğruysa sonraki adıma geçer, yanlışsa adımı zayıf konuya yazar."""
     now = time.time() if now is None else now
@@ -281,17 +304,16 @@ def grade(profile, reply: str, now: float | None = None) -> dict:
     expected = _clip(pending.get("answer"), 300)
     if not question or not expected:
         raise HocaError("Bekleyen bir kontrol sorusu yok.")
-    data = _ask(f"Soru: {question}\nBeklenen: {expected}\nÖğrencinin cevabı: {_clip(reply, 500)}",
-                "Öğrencinin cevabını beklenen cevapla karşılaştır; anlam doğruysa kabul et. Yalnız JSON ver: "
-                "{\"correct\":true|false,\"feedback\":\"tek cümle\"}.", 200, 'grade', 'Cevap değerlendirmesi')
-    if not isinstance(data.get("correct"), bool):
-        raise HocaError("Cevap değerlendirmesi anlaşılamadı. Biraz sonra tekrar dene.")
+    data = _evaluate(question, expected, reply)
+    if active(profile) is not lesson or lesson.get("pending") is not pending or current_step(profile) is not step:
+        raise HocaError("Ders sorusu değişti; geç cevap kaydedilmedi.")
     ok = data["correct"]
     lesson["pending"] = None
     if ok:
+        _session_note(profile,lesson,solved=question)
         advance(profile)
     else:
-        _mark_weak(profile, lesson.get("topic"), step, now)
+        _mark_weak(profile, lesson.get("topic"), step, now, lesson.get("course_id"), pending)
         course_id = lesson.get("course_id")
         if course_id is not None:
             from modules import hoca_workspace
@@ -314,7 +336,7 @@ def _weak(profile) -> list:
     return s["weak"]
 
 
-def _mark_weak(profile, topic, step, now) -> None:
+def _mark_weak(profile, topic, step, now, course_id=None, pending=None) -> None:
     if not isinstance(step, dict):
         raise HocaError("Aktif ders adımı bozuk; bu cevap kaydedilemedi.")
     title = _clip(step.get("title"), _TITLE_MAX)
@@ -323,12 +345,17 @@ def _mark_weak(profile, topic, step, now) -> None:
         raise HocaError("Aktif ders adımı bozuk; bu cevap kaydedilemedi.")
     topic = _clip(topic, _TOPIC_MAX)
     wid = f"{_clip(topic, 60)}::{title}"
+    if course_id is not None:
+        wid=f"{course_id}::{wid}"
+    data={"id":wid,"topic":topic,"title":title,"goal":goal,"course_id":course_id,
+          "stage":0,"good":0,"due":now+_DAY,"review_token":""}
+    if pending and pending.get("question") and pending.get("answer"):
+        data.update(question=pending["question"],answer=pending["answer"])
     for w in _weak(profile):
         if isinstance(w, dict) and w.get("id") == wid:
-            w.update(stage=0, good=0, due=now + _DAY)
+            w.update(data)
             return
-    _weak(profile).append({"id": wid, "topic": topic, "title": title, "goal": goal,
-                           "stage": 0, "good": 0, "due": now + _DAY})
+    _weak(profile).append(data)
 
 
 def weak_topics(profile) -> list[dict]:
@@ -355,6 +382,9 @@ def review_result(profile, wid: str, correct: bool, now: float | None = None) ->
     for w in weak:
         if not isinstance(w, dict) or w.get("id") != wid:
             continue
+        if w.get("due",0)>now:
+            raise HocaError("Bu tekrarın zamanı henüz gelmedi.")
+        w["review_token"]=""
         if not correct:
             w.update(stage=0, good=0, due=now + _DAY)
         else:
@@ -372,6 +402,46 @@ def review_result(profile, wid: str, correct: bool, now: float | None = None) ->
                 w["due"] = now + _INTERVALS[w["stage"]] * _DAY
         profile.save()
         return
+
+
+def _review_row(profile,wid,course_id,now):
+    row=next((w for w in due_reviews(profile,now) if w.get("id")==wid and w.get("course_id")==course_id),None)
+    if row is None:
+        raise HocaError("Bu derste zamanı gelen tekrar bulunamadı.")
+    return row
+
+
+def review_start(profile,wid,course_id=None,now=None):
+    now=time.time() if now is None else now
+    row=_review_row(profile,wid,course_id,now)
+    if not row.get("question") or not row.get("answer"):
+        data=_ask(f"Konu: {row['topic']}\nAdım: {row['title']} ({row['goal']})",
+                  "Tek kısa kontrol sorusu üret; yalnız JSON: {\"question\":\"soru\",\"answer\":\"beklenen cevap\"}.",
+                  300,'review','Tekrar sorusu')
+        if _review_row(profile,wid,course_id,now) is not row:
+            raise HocaError("Tekrar değişti.")
+        question,answer=_clip(data.get("question"),300),_clip(data.get("answer"),300)
+        if not question or not answer:
+            raise HocaError("Tekrar sorusu eksik geldi.")
+        row.update(question=question,answer=answer)
+    if not row.get("review_token"):
+        row["review_token"]=uuid.uuid4().hex
+        profile.save()
+    return {"id":wid,"course_id":course_id,"token":row["review_token"],"question":row["question"]}
+
+
+def review_answer(profile,wid,course_id,token,reply,now=None):
+    now=time.time() if now is None else now
+    row=_review_row(profile,wid,course_id,now)
+    if not token or row.get("review_token")!=token:
+        raise HocaError("Tekrar sorusu değişti.")
+    data=_evaluate(row["question"],row["answer"],reply)
+    if _review_row(profile,wid,course_id,now) is not row or row.get("review_token")!=token:
+        raise HocaError("Tekrar sorusu değişti; geç cevap kaydedilmedi.")
+    expected=row["answer"]
+    review_result(profile,wid,data["correct"],now)
+    _session_note(profile,row,**({"solved":row["question"]} if data["correct"] else {"unclear":row["title"]}))
+    return {"correct":data["correct"],"feedback":_clip(data.get("feedback"),300),"expected":expected}
 
 
 # --- Adım anlatımı (açıklama + kontrol sorusu tek model çağrısında) ---
@@ -394,8 +464,10 @@ def teach(profile) -> dict:
                 "{\"text\":\"anlatım\",\"question\":\"soru\",\"answer\":\"beklenen kısa cevap\"}. Adımdan sapma.",
                 700, 'teach', 'Adım anlatımı')
     text, question, answer = _clip(data.get("text"), 1500), _clip(data.get("question"), 300), _clip(data.get("answer"), 300)
-    if not text or not question:
+    if not text or not question or not answer:
         raise HocaError("Adım anlatımı eksik geldi. Biraz sonra tekrar dene.")
+    if active(profile) is not lesson or current_step(profile) is not step:
+        raise HocaError("Ders adımı değişti; eski anlatım kaydedilmedi.")
     lesson["pending"] = {"step": lesson["active"], "text": text, "question": question, "answer": answer}
     profile.save()
     return {"text": text, "question": question}
@@ -420,7 +492,8 @@ def give_up(profile, now: float | None = None) -> str:
     answer = _clip(pending.get("answer"), 300)
     if not answer:
         raise HocaError("Bekleyen bir kontrol sorusu yok.")
-    _mark_weak(profile, lesson.get("topic"), step, now)
+    _mark_weak(profile, lesson.get("topic"), step, now, lesson.get("course_id"), pending)
+    _session_note(profile,lesson,unclear=step["title"],next_step=f"'{step['title']}' adımını tekrar et.")
     lesson["pending"] = None
     profile.save()
     return answer
@@ -429,6 +502,9 @@ def give_up(profile, now: float | None = None) -> str:
 def stop(profile) -> None:
     lesson = active(profile)
     if lesson:
+        step=current_step(profile)
+        if step:
+            _session_note(profile,lesson,next_step=f"'{step['title']}' adımından devam et.")
         lesson["done"] = True
         lesson["pending"] = None
         lesson.pop("source", None)
@@ -616,7 +692,7 @@ def snapshot(profile, enabled: bool = True, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     lesson = active(profile)
     out = {"enabled": bool(enabled), "lesson": None,
-           "weak": [{"id": w["id"], "title": w["title"], "topic": w["topic"], "due": w["due"], "due_now": w["due"] <= now}
+           "weak": [{"id": w["id"], "title": w["title"], "topic": w["topic"], "due": w["due"], "due_now": w["due"] <= now,"course_id":w.get("course_id"),"good":w.get("good",0)}
                     for w in weak_topics(profile)]}
     if lesson:
         step = current_step(profile) or {}

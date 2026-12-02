@@ -83,6 +83,12 @@ class StudyTests(unittest.TestCase):
         self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('hoca_source_add',course_id=2,source_type='pdf',path='outside')
 
+    def test_hoca_review_exact_identity(self):
+        self.call('hoca_review_start',wid='2::Konu::Adım',course_id=2)
+        self.bridge.study_hoca_review_start.assert_called_once_with('2::Konu::Adım',2)
+        self.call('hoca_review_answer',wid='2::Konu::Adım',course_id=2,token='a'*32,answer='Cevap')
+        self.bridge.study_hoca_review_answer.assert_called_once_with('2::Konu::Adım',2,'a'*32,'Cevap')
+
     def test_hoca_and_voice_existing_methods(self):
         self.call('hoca',text='hoca modu: hücre');self.bridge.send.assert_called_once_with('hoca modu: hücre',self.rid);self.call('speak',text='Ders');self.bridge.study_speak.assert_called_once_with('Ders');self.call('stop');self.bridge.stop_speaking.assert_called_once_with()
     def test_reject_stale_owner_path_and_selection(self):

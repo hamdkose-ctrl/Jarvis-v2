@@ -56,6 +56,8 @@
 
 - Faz 5 ilk dilim: Windows CI 46859078687 / 42d93d290634 başarılı. Mevcut hoca_courses deposu, iki mevcut öğretim motoru ve typed Hoca kontrolü native köprüye açıldı; ders kimliği/seviye, kaynak seçimi, oturum özeti korunur. İnisiyatif: per-ders öğretim eski genel kitap ve sınav havuzunu otomatik karıştırmaz (sahiplik eşleşmesi yok); ders seviyesi lise olarak sabitlenmez. Kaynak etiketleri sadece gerçekten bağlama alınan metinlerden gelir; kaynak yolu kısaltılmaz ve tekrar ekleme aynı kaydı döndürür. Native Hoca ekranında ders ekle/seviye/seçim, dosya kaynağı, önceki oturumlar, adım adım ve uzun ders, typed kontrol ve mevcut sesli okuma düğmeleri bağlandı. Sınav kaynağı kaydı sınav takibini işaretler; per-ders soru havuzu ve ödev/dönem bağlantıları sonraki dilimde. Exact-SHA kabul açık.
 
+- Faz 5 oturum/tekrar: aynı konu/adım adı farklı Hoca derslerinde ayrı zayıf kayıt oluşturur; doğru soru, bilmiyorum ve sonraki adım notları mevcut oturum kaydına bağlanır. Yeni ders planı önceki oturum notunu veri olarak alır. Zamanı gelen tekrar kayıtlı soruyla, eski sorusuz kayıt ise tek soru üretimiyle açılır; mevcut Hoca değerlendirmesi ve tek kullanımlık tekrar kimliği kullanılır. İki aralıklı doğru tekrar kuralı korunur (1+3 gün; 7 gün üçüncü aşama gerektirir, karar değişikliği yapılmadı). Native bağlantı ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

@@ -72,6 +72,14 @@ class WebStudyExams:
         return {"text":hoca.control_typed(self._study_dependencies.current_profile(),
                 operation=operation,step=step,question=question,started=started,course_id=course_id,answer=answer)}
 
+    def study_hoca_review_start(self,wid,course_id):
+        from modules import hoca
+        return hoca.review_start(self._study_dependencies.current_profile(),wid,course_id)
+
+    def study_hoca_review_answer(self,wid,course_id,token,answer):
+        from modules import hoca
+        return hoca.review_answer(self._study_dependencies.current_profile(),wid,course_id,token,answer)
+
     def study_quiz_next(self, mk: str='', topic: str='') -> dict | None:
         services = self._study_dependencies
         studyexam = services.exams

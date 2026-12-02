@@ -611,6 +611,47 @@ class SessionMemoryTests(unittest.TestCase):
         self.assertEqual(self.p.data.get('hoca_courses', []), [])
 
 
+class ScopedReviewTests(unittest.TestCase):
+    def test_same_topic_in_two_courses_is_independent_and_review_requires_time_and_token(self):
+        p=Profile()
+        a=hoca_workspace.add_course(p,'Biyoloji')
+        b=hoca_workspace.add_course(p,'Sağlık')
+        for course in (a,b):
+            with patch.object(hoca.llm,'ask',side_effect=[PLAN,TEACH]):
+                hoca.start(p,'Hücre',course_id=course['id'])
+                hoca.teach(p)
+            hoca.give_up(p,now=0)
+        rows=hoca.weak_topics(p)
+        self.assertEqual(len(rows),2)
+        first=rows[0]
+        with self.assertRaises(hoca.HocaError):hoca.review_start(p,first['id'],a['id'],now=1)
+        with self.assertRaises(hoca.HocaError):hoca.review_start(p,first['id'],b['id'],now=86400)
+        with patch.object(hoca.llm,'ask',side_effect=AssertionError('reuse saved question')):
+            review=hoca.review_start(p,first['id'],a['id'],now=86400)
+        self.assertNotIn('answer',review)
+        with patch.object(hoca.llm,'ask',return_value='{"correct":true,"feedback":"Doğru"}') as ask:
+            with self.assertRaises(hoca.HocaError):hoca.review_answer(p,first['id'],a['id'],'stale','cevap',now=86400)
+            hoca.review_answer(p,first['id'],a['id'],review['token'],'cevap',now=86400)
+            with self.assertRaises(hoca.HocaError):hoca.review_answer(p,first['id'],a['id'],review['token'],'cevap',now=86400)
+            ask.assert_called_once()
+        self.assertEqual(first['good'],1)
+        self.assertEqual(first['due'],4*86400)
+        self.assertTrue(hoca_workspace.get_session(p,a['id'],'Hücre')['solved'])
+        self.assertEqual(rows[1]['good'],0)
+
+    def test_correct_step_and_stop_record_resume_notes(self):
+        p=Profile()
+        c=hoca_workspace.add_course(p,'Biyoloji')
+        with patch.object(hoca.llm,'ask',side_effect=[PLAN,TEACH,'{"correct":true,"feedback":"Doğru"}']):
+            hoca.start(p,'Hücre',course_id=c['id'])
+            hoca.teach(p)
+            hoca.grade(p,'cevap')
+        hoca.stop(p)
+        session=hoca_workspace.get_session(p,c['id'],'Hücre')
+        self.assertTrue(session['solved'])
+        self.assertIn('Organeller',session['next_step'])
+
+
 class HocaAssignmentReminderTests(unittest.TestCase):
     """5. adım: bir ödevi hatırlatmaya çevirme, mevcut çakışma-sorma hattı (_reminder_or_confirm) üzerinden."""
 

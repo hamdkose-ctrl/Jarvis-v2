@@ -349,6 +349,8 @@ def _study(runtime, args, request_id):
             if operation not in ('answer','next','give_up','exit'):
                 raise ValueError('Geçersiz Hoca işlemi.')
             result=bridge.study_hoca_control(operation,integer('step',0,7),text('question',300,True),integer('started',1,4102444800),integer('course_id',1) if args.get('course_id') is not None else None,text('answer',4000,True))
+        elif action == 'hoca_review_start':result=bridge.study_hoca_review_start(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None)
+        elif action == 'hoca_review_answer':result=bridge.study_hoca_review_answer(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None,text('token',32),text('answer',4000))
         elif action == 'speak':result=bridge.study_speak(text('text',6000))
         elif action == 'stop':result=bridge.stop_speaking()
         elif action == 'courses':
