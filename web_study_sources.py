@@ -85,6 +85,27 @@ class WebStudySources:
         services = self._study_dependencies
         return services.study.lesson(services.current_profile(), str(topic), str(course), str(mk), bool(simpler), **({'course_id':course_id} if course_id is not None else {}))
 
+    def study_hoca_speak(self, text, *, course_id, source_version=None, started=None, step=None, question=None):
+        """Check the observed Hoca source/step before reusing the normal voice queue."""
+        from modules import hoca, hoca_workspace
+        from modules.personalization import _LOCK
+        profile=self._study_dependencies.current_profile()
+        with _LOCK:
+            if started is not None:
+                lesson=hoca.active(profile)
+                pending=(lesson or {}).get("pending") or {}
+                if (not lesson or lesson.get("course_id")!=course_id or lesson.get("started")!=started
+                        or lesson.get("active")!=step or pending.get("question")!=question or not pending.get("text")):
+                    raise ValueError("Ders adımı değişti; eski anlatım seslendirilmedi.")
+                hoca._check_source(profile,lesson)
+                return self.study_speak(pending["text"])
+            if course_id is None or not source_version:
+                raise ValueError("Ders kaynağı doğrulanamadı.")
+            course=hoca_workspace.get_course(profile,course_id)
+            if not course or hoca.source_version(hoca._course_source_signature(course))!=source_version:
+                raise ValueError("Ders kaynağı değişti; eski anlatım seslendirilmedi.")
+            return self.study_speak(text)
+
     def study_speak(self, text: str) -> bool:
         """Anlatımı Jarvis'in sesiyle okur (Durdur: stop_speaking)."""
         services = self._study_dependencies
