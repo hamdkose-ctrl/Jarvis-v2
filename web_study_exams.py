@@ -37,6 +37,7 @@ class WebStudyExams:
                          "exam_enabled":bool(c.get("exam_enabled")),
                          "credit":c.get("credit",0),"grade":hoca_workspace.course_grade(profile,c["id"]),
                          "assignments":hoca_workspace.list_assignments(profile,c["id"]),
+                         "syllabus_proposal":c.get("syllabus_proposal"),
                          "sources":[{"type":s["type"],"label":s["label"],"index":i,"exam":{k:s["exam"][k] for k in ("label","year","period","session")} if s.get("exam") else None} for i,s in enumerate(c.get("sources",[]))],
                          "sessions":[{"topic":topic,**{k:v for k,v in session.items() if k in ("unclear","solved","next_step","updated")}}
                                      for topic,session in sorted(c.get("sessions",{}).items(),key=lambda kv:-kv[1].get("updated",0))[:20]]}
@@ -63,6 +64,14 @@ class WebStudyExams:
         if operation=="credit":
             return hw.set_course_credit(p,course_id,fields["credit"])
         raise ValueError("Geçersiz ödev işlemi.")
+
+    def study_hoca_syllabus_preview(self,course_id,path):
+        from modules import hoca_workspace
+        return hoca_workspace.syllabus_preview(self._study_dependencies.current_profile(),course_id,path)
+
+    def study_hoca_syllabus_apply(self,course_id,token,ids):
+        from modules import hoca_workspace
+        return hoca_workspace.syllabus_apply(self._study_dependencies.current_profile(),course_id,token,ids)
 
     def study_hoca_course_add(self,name,level):
         from modules import hoca_workspace

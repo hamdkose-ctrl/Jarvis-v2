@@ -359,6 +359,12 @@ def _study(runtime, args, request_id):
             elif operation=='credit':fields={'credit':number('credit')}
             else:raise ValueError('Geçersiz ödev işlemi.')
             result=bridge.study_hoca_assignment(cid,operation,**fields)
+        elif action == 'hoca_syllabus_preview':result=bridge.study_hoca_syllabus_preview(integer('course_id',1),path())
+        elif action == 'hoca_syllabus_apply':
+            ids=args.get('ids')
+            if not isinstance(ids,list) or not 1<=len(ids)<=30 or any(type(i) is not int or not 1<=i<=30 for i in ids):
+                raise ValueError('Geçersiz ders programı seçimi.')
+            result=bridge.study_hoca_syllabus_apply(integer('course_id',1),text('token',32),ids)
         elif action == 'hoca_source_add':result=bridge.study_hoca_source_add(integer('course_id',1),text('source_type',40),path())
         elif action == 'hoca_start':result=bridge.study_hoca_start(text('topic',120),integer('course_id',1) if args.get('course_id') is not None else None)
         elif action == 'hoca_control':

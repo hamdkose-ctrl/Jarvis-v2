@@ -258,6 +258,29 @@ class DecomposeAssignmentTests(unittest.TestCase):
                 hw.decompose_assignment(p, c["id"], "Dönem projesi")
 
 
+class SyllabusTests(unittest.TestCase):
+    def test_preview_is_evidence_bound_and_apply_is_explicit_course_scoped(self):
+        from modules import llm
+        import json
+        p=_profile()
+        a=hw.add_course(p,"Fizik");b=hw.add_course(p,"Kimya")
+        response={"items":[{"title":"Vize","due":"2027-01-12","evidence":"Vize 12.01.2027"},
+                           {"title":"Proje","due":"2027-02-01","evidence":"Proje tarihi sonra"},
+                           {"title":"Uydurma","due":"2027-01-01","evidence":"Belgede yok"}]}
+        with patch.object(hw,"read_source_text",return_value="Vize 12.01.2027\nProje tarihi sonra"),patch.object(llm,"ask",return_value=json.dumps(response)):
+            proposal=hw.syllabus_preview(p,a["id"],"program.pdf")
+        self.assertEqual([x["due"] for x in proposal["items"]],["2027-01-12",""])
+        self.assertEqual(hw.list_assignments(p,a["id"]),[])
+        with self.assertRaises(hw.HocaWorkspaceError):hw.syllabus_apply(p,b["id"],proposal["token"],[1])
+        with patch.object(p,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):hw.syllabus_apply(p,a["id"],proposal["token"],[1])
+        self.assertEqual(hw.list_assignments(p,a["id"]),[])
+        self.assertEqual(hw.syllabus_apply(p,a["id"],proposal["token"],[1])["added"],1)
+        self.assertEqual(hw.list_assignments(p,a["id"])[0]["evidence"],"Vize 12.01.2027")
+        with self.assertRaises(hw.HocaWorkspaceError):hw.syllabus_apply(p,a["id"],proposal["token"],[2])
+        self.assertNotIn("events",p.data)
+
+
 class NativeAssignmentTests(unittest.TestCase):
     def test_decompose_existing_assignment_is_idempotent_and_atomic(self):
         from modules import llm

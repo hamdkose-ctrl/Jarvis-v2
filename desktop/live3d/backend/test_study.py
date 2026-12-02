@@ -83,6 +83,13 @@ class StudyTests(unittest.TestCase):
         self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('hoca_source_add',course_id=2,source_type='pdf',path='outside')
 
+    def test_hoca_syllabus_typed_requests(self):
+        self.call('hoca_syllabus_preview',course_id=2,path=str(self.path))
+        self.bridge.study_hoca_syllabus_preview.assert_called_once_with(2,str(self.path))
+        self.call('hoca_syllabus_apply',course_id=2,token='a'*32,ids=[1,2])
+        self.bridge.study_hoca_syllabus_apply.assert_called_once_with(2,'a'*32,[1,2])
+        with self.assertRaises(ValueError):self.call('hoca_syllabus_apply',course_id=2,token='a'*32,ids=[True])
+
     def test_hoca_assignment_typed_requests(self):
         self.call('hoca_assignment',course_id=2,operation='add',title='Proje',due='2027-01-01')
         self.bridge.study_hoca_assignment.assert_called_once_with(2,'add',title='Proje',due='2027-01-01')
