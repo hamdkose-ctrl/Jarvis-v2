@@ -39,6 +39,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T118: Tekrar koşu değerlendirmesi (Faz 5)
+
+- **Sorun:** “Repeated-run evaluation: YOK”; tek koşu “geçti” demek yeterli değil
+  (T115’te CI kırmızı, yerelde 60/60 yeşil olmuştu)
+- **Ekleme:** `modules/repeated_run_eval.py` + script: N koşu, süreden bağımsız imza,
+  sapan koşu numarası, kararlı/kararsız/kırık ayrımı, `--json` kayıt
+- **Kanıt:** kararlı test 3/3 aynı imza; kasıtlı kararsız test `sapan kosular: [2]`, çıkış 1;
+  yeni `test_repeated_run_eval.py` 5/5 OK
+- **Açık:** araç kararsızlığı gösterir, nedenini bulmaz; varsayılan 3 koşu sınırlı örnek
 ### 2026-12-02 — T117: Kötü niyetli dosya eval'i (Faz 5)
 
 - **Sorun:** ek belge sınırları vardı ama kanıt yoktu; batarya iki kusur buldu:
