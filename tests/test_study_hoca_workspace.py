@@ -91,6 +91,28 @@ class LessonCourseLinkTests(unittest.TestCase):
         ask.assert_not_called()
         self.assertIsNone(hoca_workspace.get_session(self.p,course["id"],"Hücre"))
 
+    def test_source_version_and_existing_voice_queue_reject_stale_narration(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from web_study_sources import WebStudySources
+        from modules import hoca
+        course=hoca_workspace.add_course(self.p,"Biyoloji")
+        book=self.root/"book.txt"
+        book.write_text("Hücre.",encoding="utf-8")
+        hoca_workspace.add_source(self.p,course["id"],"kitap",str(book))
+        with patch.object(llm,"ask",return_value="Ders anlatımı"):
+            lesson=study.lesson(self.p,"Hücre",course_id=course["id"])
+        self.assertEqual(lesson["source_version"],hoca.source_version(hoca._course_source_signature(course)))
+        bridge=WebStudySources()
+        events=Mock()
+        bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.p,events=events)
+        self.assertTrue(bridge.study_hoca_speak(lesson["text"],course_id=course["id"],source_version=lesson["source_version"]))
+        events.put.assert_called_once_with(("say_slow","Ders anlatımı",self.p.slug))
+        book.unlink()
+        with self.assertRaisesRegex(ValueError,"kaynağı değişti"):
+            bridge.study_hoca_speak(lesson["text"],course_id=course["id"],source_version=lesson["source_version"])
+        self.assertEqual(events.put.call_count,1)
+
     def test_source_changed_during_long_lesson_cannot_write_session(self):
         course=hoca_workspace.add_course(self.p,"Biyoloji")
         book=self.root/"book.txt"
