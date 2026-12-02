@@ -244,6 +244,31 @@ class HocaExamScopeTests(unittest.TestCase):
             self.assertEqual(general["quiz_attempt"],{"id":"general","qid":"general-q"})
             self.assertEqual(general["results"],[{"q":"general-q","ok":True}])
 
+    def test_scoped_exam_mock_never_writes_general_state_and_old_results_are_not_current(self):
+        from modules import studyexam
+        p=Profile()
+        c=hoca_workspace.add_course(p,"Biyoloji")
+        source=hoca_workspace.add_source(p,c["id"],"çıkmış_soru","book.pdf")
+        q={"n":1,"text":"Hücre?","options":{"A":"Bir","B":"İki"}}
+        parsed={"bio":{"name":"Biyoloji","code":"441","questions":[q],"answers":{1:"A"}}}
+        with patch.object(hoca_workspace,"_parse_exam_source",return_value=(parsed,"a"*64)):
+            hoca_workspace.select_exam_section(p,c["id"],0,"bio","a"*64,2025)
+        with studyexam.course_scope(p,c["id"]):
+            self.assertTrue(studyexam.courses(p)[0]["selected"])
+            with self.assertRaises(ValueError):studyexam.set_courses(p,[])
+            m=studyexam.mock_start(p,1)
+            self.assertEqual(studyexam.related_questions(p,"Hücre"),[])
+            self.assertIsNone(studyexam.quiz_next(p))
+            self.assertTrue(studyexam.mock_answer(p,m["current"]["id"],"A",m["id"])["status"]["finished"])
+            self.assertEqual(studyexam.stats(p)[f"hoca:{c['id']}"]["correct"],1)
+        self.assertNotIn("study",p.data)
+        with patch.object(hoca_workspace,"_parse_exam_source",return_value=(parsed,"b"*64)):
+            hoca_workspace.select_exam_section(p,c["id"],0,"bio","b"*64,2025)
+        with studyexam.course_scope(p,c["id"]):
+            self.assertEqual(studyexam.stats(p)[f"hoca:{c['id']}"]["asked"],0)
+            self.assertEqual(len(studyexam._results(p)),1)
+        self.assertNotIn("study",p.data)
+
     def test_course_scope_shares_profile_lock_and_does_not_write_general_bank(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
