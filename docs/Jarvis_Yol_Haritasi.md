@@ -63,6 +63,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T126: Kırpma olayının boyutu kota satırına yazılıyor
+
+- **Sorun:** 413 kırpma kayıtları `0` boyutla yazılıyordu; "kırpıldı" görünüyor ama
+  **ne kadar** gönderildiği kayıtta yoktu
+- **Ekleme:** `413-trim` ve `413-trim-agresif` kayıtları artık `usage_meter.size(...)`
+  yazıyor; davranış değişmedi, yalnız kayıt anlamlı sayı taşıyor
+- **Kanıt:** kırmızı-before `AssertionError: 0 not greater than 0`; sonra 3/3 OK;
+  komşular 5/5 + 3/3 + 10/10
+- **Açık:** `size()` karakter yaklaşımıdır; canlıdaki eski kayıtlar sıfır boyutlu kalır
 ### 2026-12-02 — T125: İki kademeli 413 kırpması
 
 - **Sorun:** T124 tek kademeydi: koruyan kırpma sonrası gövde hâlâ büyükse istek hata veriyordu

@@ -621,13 +621,13 @@ def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | No
         if not re.search(r'\bTPM\b|tokens per minute', getattr(r, 'text', '') or '', re.I):
             trimmed = _trim_after_413(msgs)
             if trimmed is not None:
-                usage_meter.record('groq', model, 0, 0, '413-trim')
+                usage_meter.record('groq', model, usage_meter.size(trimmed), 0, '413-trim')
                 r = requests.post(_GROQ_URL, headers=headers,
                                   json={**body, 'messages': trimmed}, timeout=transport_timeouts(5, 30))
     if r.status_code == 413 and trimmed is not None:
         tight = _trim_after_413_aggressive(msgs)
         if tight is not None and len(tight) < len(trimmed):
-            usage_meter.record('groq', model, 0, 0, '413-trim-agresif')
+            usage_meter.record('groq', model, usage_meter.size(tight), 0, '413-trim-agresif')
             r = requests.post(_GROQ_URL, headers=headers,
                               json={**body, 'messages': tight},
                               timeout=transport_timeouts(5, 30))
