@@ -53,6 +53,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T123: Bilgi koruyan kırpma (Faz 5)
+
+- **Sorun:** T122 ölçümü 413 kırpmasının bilginin yalnız %22’sini koruduğunu gösterdi;
+  kullanıcının önceki mesajdaki dosya yolu kayboluyordu
+- **Ekleme:** `modules/context_trim.py` — `trim_preserving` (yol/kod tutanaklı eski mesajı
+  geri ekler, sonuç her zaman küçük), `compare_trim` (tabanla yan yana ölçüm)
+- **Kanıt:** kırmızı-before `ImportError` + sayı-gürültüsü hatası; sonra 7/7 OK; ölçüm
+  %22 → %56 korunum (yol kaybı 5 → 2), gövde 4 → 7 mesaj
+- **Açık:** istek yoluna **bağlanmadı**; sayılar hâlâ kaybediliyor; gövde %75 büyük
 ### 2026-12-02 — T122: Sıkıştırma kalitesi ölçümü (Faz 5)
 
 - **Sorun:** 413 sonrası kırpma gövdeyi küçültüyordu ama **ne kaybettiği** ölçülmüyordu;
