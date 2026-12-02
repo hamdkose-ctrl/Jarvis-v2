@@ -851,6 +851,17 @@ def model_names(owner=None):
     return user_models.get(owner if owner is not None else current_user(), _MODELS)
 
 
+def _remember_fallback(key, idx: int) -> None:
+    """Yedek modele gecis durumunu saklar; kullanicinin model sirasi degisince eski durum silinir (T130).
+
+    Ayni kullanicinin tek aktif kaydi kalir: eski anahtarlar birikirse `_fallback_states`
+    sinirsiz buyur ve eski siraya ait bayat gecis yeni siraya uygulanir.
+    """
+    owner = key[0] if isinstance(key, tuple) and key else None
+    with _fallback_lock:
+        for old in [k for k in _fallback_states if k != key and isinstance(k, tuple) and k and k[0] == owner]:
+            _fallback_states.pop(old, None)
+        _fallback_states[key] = (int(idx), time.time())
 def active_model(owner=None):
     owner = owner if owner is not None else current_user()
     names = model_names(owner)
