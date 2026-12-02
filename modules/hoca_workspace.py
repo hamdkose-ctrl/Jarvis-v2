@@ -530,7 +530,7 @@ def term_overview(profile, include_done: bool = False) -> list[dict]:
 
 @_profile_locked
 def record_session(profile, course_id: int, topic: str, *, unclear: str | None = None,
-                    solved: str | None = None, next_step: str | None = None) -> dict:
+                    solved: str | None = None, next_step: str | None = None, _persist: bool = True) -> dict:
     """Oturum hafızası: konu başına anlaşılmayan nokta + çözülen soru + sonraki adım.
     Her çağrı mevcut girdiye ekler (liste), `next_step` ise üzerine yazar (tek güncel durum)."""
     course = _require_course(profile, course_id)
@@ -550,6 +550,9 @@ def record_session(profile, course_id: int, topic: str, *, unclear: str | None =
     if next_step is not None:
         session["next_step"] = _clip(next_step, _TEXT_MAX)
     session["updated"] = int(time.time())
+    # The Hoca lesson transaction owns rollback and the single final save.
+    if not _persist:
+        return session
     try:
         profile.save()
     except Exception:
