@@ -368,6 +368,7 @@ def _study(runtime, args, request_id):
                 raise ValueError('Geçersiz ders programı seçimi.')
             result=bridge.study_hoca_syllabus_apply(integer('course_id',1),text('token',32),ids)
         elif action == 'hoca_source_add':result=bridge.study_hoca_source_add(integer('course_id',1),text('source_type',40),path())
+        elif action == 'hoca_source_rebind':result=bridge.study_hoca_source_rebind(integer('course_id',1),integer('index'),text('token',64),path())
         elif action == 'hoca_start':result=bridge.study_hoca_start(text('topic',120),integer('course_id',1) if args.get('course_id') is not None else None)
         elif action == 'hoca_control':
             operation=text('operation',20)
