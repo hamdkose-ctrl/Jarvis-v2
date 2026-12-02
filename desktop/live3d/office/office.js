@@ -24,13 +24,14 @@ function applyVisual(){if(scene){scene.ayar.mesai={baslangic:view.baslangic,biti
 function renderScene(ms,jobs,owner){const r=roster(ms),key=JSON.stringify([owner,r]);const p=project(jobs,ms);states=p.states;
  if(!sceneEnabled||!OfisSahnesi)return;
  if(key!==sceneKey){scene?.yokEt();scene=null;sceneKey=key;knownJobs=new Set(p.mapped.map(j=>j.id));$('#error').hidden=true;delete $('#office').dataset.ready;
- try{const teams=[...new Set(r.map(x=>x.ekip).filter(Boolean))].map(ad=>({id:ad,ad}));scene=new OfisSahnesi($('#office'),{calisanlar:r,ekipler:teams,ofisAdi:'JARVIS',mesai:{baslangic:view.baslangic,bitis:view.bitis},logo:'../assets/jarvis_logo.png',secildi:select});applyVisual();initializeHistory(scene,p.mapped);scene.duraklat=$('#pause').getAttribute('aria-pressed')==='true';$('#office').dataset.ready='true';}catch(e){console.error(e);$('#error').hidden=false;$('#error').textContent='3D Ofis Açılamadı: '+e.message;closeScene();$('#scene-progress').textContent='3D Ofis Açılamadı. Uzman Listesini Kullanabilirsin.';}}
+ try{const teams=[...new Set(r.map(x=>x.ekip).filter(Boolean))].map(ad=>({id:ad,ad}));scene=new OfisSahnesi($('#office'),{calisanlar:r,ekipler:teams,ofisAdi:'JARVIS',mesai:{baslangic:view.baslangic,bitis:view.bitis},logo:'../assets/jarvis-mark.svg',secildi:select});applyVisual();initializeHistory(scene,p.mapped);scene.duraklat=$('#pause').getAttribute('aria-pressed')==='true';$('#office').dataset.ready='true';}catch(e){console.error(e);$('#error').hidden=false;$('#error').textContent='3D Ofis Açılamadı: '+e.message;closeScene();$('#scene-progress').textContent='3D Ofis Açılamadı. Uzman Listesini Kullanabilirsin.';}}
  else if(scene&&live){for(const j of p.mapped){if(!knownJobs.has(j.id)&&['bitti','hata','durduruldu'].includes(j.durum))initializeHistory(scene,[j]);else scene.gorev(j);knownJobs.add(j.id);}}
  if(scene){for(const [id,v] of states){const m=scene.masalar.get(id);if(m)m.jarvisQueued=v.label==='Sırada';scene.durum(id,v.state,v.state==='bosta'?'':v.label);} }
 }
 function closeScene(){sceneEpoch++;sceneEnabled=false;sceneLoading=false;scene?.yokEt();scene=null;sceneKey='';knownJobs.clear();delete $('#office').dataset.ready;$('.scene-panel').classList.remove('scene-active');$('#scene-open').disabled=false;$('#scene-close').hidden=true;$('#reset').disabled=true;$('#pause').disabled=true;$('#scene-progress').textContent='';}
 async function openScene(){if(closed||sceneLoading||sceneEnabled)return;sceneLoading=true;const epoch=++sceneEpoch;$('#scene-open').disabled=true;$('#scene-close').hidden=false;$('#scene-progress').textContent='3D Ofis Hazırlanıyor…';try{
  const mod=await import('./ofis3d.js');
+ if(document.fonts)await document.fonts.ready;
  // Paint the loading UI before synchronous WebGL construction.
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
  if(closed||epoch!==sceneEpoch)return;

@@ -250,12 +250,12 @@ function levhaDokusu(yazi, gen = 512) {
   x.lineWidth = 3;
   x.strokeRect(10, 10, gen - 20, 108);
   x.fillStyle = '#cbaf8b';
-  x.font = '600 62px "Cormorant Garamond", "Palatino Linotype", Georgia, serif';
+  x.font = '600 62px "Jarvis Display", "Segoe UI", sans-serif';
   x.textAlign = 'center';
   x.textBaseline = 'middle';
   let kay = 0;
-  if ('letterSpacing' in x) { x.letterSpacing = '14px'; kay = 7; }
-  x.fillText(yazi, gen / 2 + kay, 68);
+  if ('letterSpacing' in x) { x.letterSpacing = '1px'; kay = .5; }
+  x.fillText(window.JarvisDesign?.titleCase(yazi)||yazi, gen / 2 + kay, 68);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -335,7 +335,7 @@ function isikDokusu(tur) {
   return t;
 }
 
-// LED kanal harf tabela yazısı (logodaki gibi serif). hale=true: arkadan aydınlatmanın duvara vuran bulanık ışığı.
+// LED kanal harf tabela yazısı (ortak arayüz başlık fontu). hale=true: arkadan aydınlatmanın duvara vuran bulanık ışığı.
 // Döndürür: doku ve yazının tuval genişliğine oranı (logo harflerin hemen yanına konur).
 const TABELA_G = 2048, TABELA_Y = 768, TABELA_ANA = 300, TABELA_ALT = 590;
 function tabelaYazisi(ana, alt, hale) {
@@ -347,7 +347,7 @@ function tabelaYazisi(ana, alt, hale) {
   x.textBaseline = 'middle';
   x.fillStyle = '#ffffff';
   const yaz = (metin, y, boyut, aralik, agirlik) => {
-    const font = () => `${agirlik} ${boyut}px "Cormorant Garamond", "Palatino Linotype", "Book Antiqua", Georgia, "Noto Serif", serif`;
+    const font = () => `${agirlik} ${boyut}px "Jarvis Display", "Segoe UI", sans-serif`;
     x.font = font();
     if ('letterSpacing' in x) x.letterSpacing = `${aralik}px`;
     while (x.measureText(metin).width > TABELA_G * 0.86 && boyut > 60) { boyut -= 8; x.font = font(); }
@@ -356,10 +356,10 @@ function tabelaYazisi(ana, alt, hale) {
     return gen;
   };
   const ciz = () => {
-    const anaG = yaz(ana, TABELA_ANA, 330, 34, 600);
+    const anaG = yaz(ana, TABELA_ANA, 330, 4, 600);
     let altG = 0;
     if (alt) {
-      altG = yaz(alt, TABELA_ALT, 104, 56, 600);
+      altG = yaz(alt, TABELA_ALT, 104, 4, 600);
       const cizgi = Math.min(260, (anaG - altG) / 2 - 50);
       if (cizgi > 40) {
         x.fillRect(TABELA_G / 2 - altG / 2 - 50 - cizgi, TABELA_ALT - 3, cizgi, 6);
@@ -777,8 +777,8 @@ export class OfisSahnesi {
   _ledTabela(G) {
     const ad = String(this.ayar.ofisAdi || 'Ofis').trim();
     const ek = ad.match(/^(.+?)\s+ofis[iı]?$/i);
-    const ana = (ek ? ek[1] : ad).toLocaleUpperCase('tr-TR');
-    const alt = ek ? 'OFİS' : '';
+    const ana = window.JarvisDesign?.titleCase(ek ? ek[1] : ad)||(ek ? ek[1] : ad);
+    const alt = ek ? 'Ofis' : '';
     const yuz = tabelaYazisi(ana, alt, false), hale = tabelaYazisi(ana, alt, true);
     const yaziG = THREE.MathUtils.clamp(G * 0.27, 2.4, 5), yaziY = yaziG * TABELA_Y / TABELA_G;
     const harfG = yaziG * yuz.oran;
