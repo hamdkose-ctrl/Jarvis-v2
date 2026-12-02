@@ -287,6 +287,16 @@ class ReminderCommandTests(ProfileCase):
 
 
 class RepeatingDueTests(ProfileCase):
+    def test_failed_event_creation_leaves_no_phantom_event(self):
+        self.profile.add_event('Var olan', '2026-10-18T09:00')
+        before=list(self.profile.data['events'])
+        with patch.object(self.profile,'save',side_effect=OSError('disk')):
+            with self.assertRaises(OSError):
+                self.profile.add_event('Kaydedilemeyen','2026-10-18T10:00')
+        self.assertEqual(self.profile.data['events'],before)
+        self.assertEqual(self.reload().data['events'],before)
+
+
     def test_fires_and_moves_to_next_day(self):
         self.profile.add_event('İlaç', '2026-10-18T09:00', repeat='daily')
         due = self.profile.due_events(datetime(2026, 10, 18, 9, 0, 5))
