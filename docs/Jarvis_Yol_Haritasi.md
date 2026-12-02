@@ -53,6 +53,14 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T128: Bağlantı hatasında sınırlı tekrar
+
+- **Sorun:** tek `requests.post` çağrısı; bir kopma isteği hemen öldürüyordu. `failure_policy`
+  içindeki `MAX_RETRIES`/`backoff_sleep` hazırdı ama **hiç çağrılmıyordu** (#573/#574 yarım)
+- **Ekleme:** `llm._post_with_retry` — yalnız `RequestException` için, `MAX_RETRIES` sınırıyla,
+  denemeler arasında `backoff_sleep`; HTTP yanıtında tekrar yok
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 4/4 + 6/6 + 5/5 + 3/3 + 3/3 + 10/10
+- **Açık:** 5xx/429 otomatik tekrarı yok; yanıtı yolda kaybolan istek ikinci kez gidebilir
 - **Ölçülen:** `tests.test_architecture_guard` 36/36; PR dalında 360 odaklı Brain testi OK. Tam doğrulama
   (`Jarvis-v2-watcher` venv, `-X utf8 -m modules.validation`) exit 0, "Tüm test grupları başarılı."
   `scripts/brain_acceptance.py compare` exit 0: 465/465 senaryo, `135 accepted + 44 better +
