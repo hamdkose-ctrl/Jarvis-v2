@@ -558,7 +558,7 @@ class HocaWorkspaceIntegrationTests(unittest.TestCase):
         def changed(*args, **kwargs):
             book.write_text('Değişen kaynak metni.', encoding='utf-8')
             return PLAN
-        with patch.object(hoca.llm, 'ask', side_effect=changed):
+        with patch('modules.nxapi.allowed', return_value=book), patch.object(hoca.llm, 'ask', side_effect=changed):
             with self.assertRaisesRegex(hoca.HocaError, 'Ders kaynağı değişti'):
                 hoca.start(self.p, 'Hücre', course_id=course['id'])
         self.assertIsNone(hoca.active(self.p))
