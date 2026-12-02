@@ -74,6 +74,8 @@
 
 - Faz 5 ödev kimliği: görev ve takvim kayıtlarına mevcut profil yazımı içinde `hoca_assignment={course_id, assignment_id}` eklenir. Görev tekilleştirme ödev kimliğine, hatırlatma tekilleştirme ödev kimliği ve saate bağlıdır; aynı ders/başlık/tarihteki farklı ödevler artık ayrı kayıttır. Onaylı ve çakışmasız hatırlatma aynı mevcut yazıcıdan geçer. İnisiyatif: önceden elle oluşturulmuş veya kimliksiz kayıtlar başlığa bakılarak sahiplenilmez; otomatik göç, silme ve çift yönlü senkronizasyon yapılmaz. Gerçek profil JSON yazımını içeren regresyonlar eklendi; exact-SHA CI/PC kabulü ve genel eşzamanlı Hoca kayıt denetimi açık.
 
+- Faz 5 eşzamanlı çalışma alanı yazımları: ders/kaynak/ödev oluşturma, not/kredi, syllabus uygulama ve oturum notu mevcut `personalization._LOCK` altında doğrulama → değişiklik → save/rollback yapar. Model ve kitapçık okuma kilit dışında; parçalama, syllabus önerisi ve kitapçık seçimi kilit altında güncel kimlik/durum kontrolüyle yazılır. Aynı ödevin paralel parçalanması tek alt görev seti bırakır, tamamlanmış ödevin geç modeli yazılmaz. Thread/Barrier regresyonları eklendi; çalıştırılmış kabul kanıtı yok. Aktif Hoca ders adımı/soru/tekrar ve studyexam ile ortak yazım kilidi denetimi ayrı kalan iştir.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
