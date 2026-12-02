@@ -36,7 +36,7 @@
 
 - Faz 2 çapraz denetim: dönüşüm/metin çıktısı kanıtı gerçek atomik yayına taşındı; Excel çevirisi de aynı owner/RID kanıtını üretir. Workbench son yayın öncesi mevcut iptal kontrolünü uygular. Tek klasör izlemesi kapatılırken diğer klasörlerin bekleyenleri korunur; eski kural ve değişen kaynak tekrar işlenmez. Regresyonlar eklendi. Önceki SHA üzerinde taklit DOM/IPC ile 8 renderer senaryosu geçti; Python/Windows CI ve güncel SHA PC kabulü açık.
 
-- Faz 3 ilk dilim: kaynak metnindeki seçili bölüm profil/kaynak/sürüm kimliği ve gerçek metin eşleşmesiyle doğrulanır; yalnız seçili metin ve aynı seçimin takip konuşması gönderilir. Özgün PDF dosyası mevcut fakat eski metadata bayrağı eksik olduğunda gerçek sayfa kullanılır; sayfa numarası yanıta eklenir. Native seçili metni anlat, özgün PDF bağlama ve yenileme, açık matematik Çöz düğmesi bağlandı. Metin seçimi takip isteğinde aynı kimlikle korunur; eski seçim reddedilir. Exact-SHA CI/PC/fiziksel kabul açık.
+- Faz 3 ilk dilim: kaynak metnindeki seçili bölüm profil/kaynak/sürüm kimliği ve gerçek metin eşleşmesiyle doğrulanır; yalnız seçili metin ve aynı seçimin takip konuşması gönderilir. Özgün PDF dosyası mevcut fakat eski metadata bayrağı eksik olduğunda gerçek sayfa kullanılır; sayfa numarası yanıta eklenir. Native seçili metni anlat, özgün PDF bağlama ve yenileme, açık matematik Çöz düğmesi bağlandı. Metin seçimi normal soru ve takip isteğinde aynı kimlikle korunur; eski seçim reddedilir. Matematik oturumu eski kitap seçiminin temizlenmesinden etkilenmez; moda dönüşte mevcut matematik cevabı geri yüklenir. Çöz düğmesi yeni yazılan soruya da erişilebilir. Exact-SHA CI/PC/fiziksel kabul açık.
 
 ### Masaüstü maskottan günlük kullanım
 
