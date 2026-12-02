@@ -208,6 +208,8 @@ def _move_verified(source: Path, target: Path, owner: str) -> None:
     files._move_create_only(source, target)
     nxapi.invalidate_file_inventory()
     _record([row], owner)
+    from modules import requests_state
+    requests_state.record_panel_output(target)
 
 
 def _create_verified(target: Path, text: str, owner: str) -> None:
@@ -238,6 +240,8 @@ def _create_verified(target: Path, text: str, owner: str) -> None:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
     _record([row], owner)
+    from modules import requests_state
+    requests_state.record_panel_output(target)
 
 
 def _valid_name(new: str, old: Path) -> tuple[str | None, str]:
@@ -421,6 +425,8 @@ def _undo_claimed(owner: str) -> str:
                 else:
                     files._move_create_only(Path(new), Path(old))
                     nxapi.invalidate_file_inventory()
+                    from modules import requests_state
+                    requests_state.record_panel_output(Path(old))
                     done += 1
         except (OSError, resource_leases.LeaseConflict):
             pending.append(entry)
