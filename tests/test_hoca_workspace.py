@@ -14,6 +14,101 @@ def _profile():
     return p
 
 
+class ConcurrentWorkspaceTests(unittest.TestCase):
+    def test_parallel_course_and_assignment_ids_are_unique(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        p=_profile()
+        gate=Barrier(8)
+        def course(i):
+            gate.wait(timeout=5)
+            return hw.add_course(p, f"Ders {i}")["id"]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            ids=list(pool.map(course,range(8)))
+        self.assertEqual(sorted(ids),list(range(1,9)))
+        gate=Barrier(8)
+        def assignment(i):
+            gate.wait(timeout=5)
+            return hw.add_assignment(p,ids[0],f"Ödev {i}")["id"]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            ids2=list(pool.map(assignment,range(8)))
+        self.assertEqual(sorted(ids2),list(range(1,9)))
+
+    def test_failed_write_cannot_rollback_another_successful_write(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        p=_profile()
+        course=hw.add_course(p,"Fizik")
+        entered,release,second_started,second_saved=Event(),Event(),Event(),Event()
+        def save():
+            if not entered.is_set():
+                entered.set()
+                if not release.wait(timeout=5):
+                    raise RuntimeError("test timeout")
+                raise OSError("disk")
+            second_saved.set()
+        p.save=save
+        def second():
+            second_started.set()
+            return hw.add_assignment(p,course["id"],"Başarılı")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first=pool.submit(hw.add_assignment,p,course["id"],"Başarısız")
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                other=pool.submit(second)
+                self.assertTrue(second_started.wait(timeout=5))
+                self.assertFalse(second_saved.wait(timeout=.1))
+            finally:
+                release.set()
+            with self.assertRaises(OSError):
+                first.result(timeout=5)
+            result=other.result(timeout=5)
+        self.assertEqual(hw.list_assignments(p,course["id"]),[result])
+        self.assertEqual(result["id"],1)
+
+    def test_two_model_plans_commit_only_one_set_of_subtasks(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from modules import llm
+        p=_profile()
+        course=hw.add_course(p,"Fizik")
+        parent=hw.add_assignment(p,course["id"],"Proje")
+        gate=Barrier(2)
+        def answer(*args,**kwargs):
+            gate.wait(timeout=5)
+            return '{"subtasks":[{"title":"Araştır"},{"title":"Yaz"}]}'
+        with patch.object(llm,"ask",side_effect=answer), ThreadPoolExecutor(max_workers=2) as pool:
+            futures=[pool.submit(hw.decompose_assignment,p,course["id"],"",assignment_id=parent["id"]) for _ in range(2)]
+            first,second=[f.result(timeout=10) for f in futures]
+        self.assertEqual(first["subtasks"],second["subtasks"])
+        self.assertEqual(len(course["assignments"]),3)
+
+    def test_model_wait_does_not_hold_profile_lock_and_done_parent_rejects_plan(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from modules import llm
+        p=_profile()
+        course=hw.add_course(p,"Fizik")
+        parent=hw.add_assignment(p,course["id"],"Proje")
+        entered,release=Event(),Event()
+        def answer(*args,**kwargs):
+            entered.set()
+            if not release.wait(timeout=5):
+                raise RuntimeError("test timeout")
+            return '{"subtasks":[{"title":"Araştır"},{"title":"Yaz"}]}'
+        with patch.object(llm,"ask",side_effect=answer), ThreadPoolExecutor(max_workers=2) as pool:
+            planning=pool.submit(hw.decompose_assignment,p,course["id"],"",assignment_id=parent["id"])
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                pool.submit(hw.set_assignment_done,p,course["id"],parent["id"],True).result(timeout=2)
+            finally:
+                release.set()
+            with self.assertRaises(hw.HocaWorkspaceError):
+                planning.result(timeout=5)
+        self.assertEqual(course["assignments"],[parent])
+        self.assertTrue(parent["done"])
+
+
 class SaveRollbackTests(unittest.TestCase):
     def test_failed_course_creation_does_not_reserve_name_or_id(self):
         p = _profile()
