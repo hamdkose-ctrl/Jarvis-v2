@@ -2,6 +2,7 @@
 import base64
 import copy
 import io
+import hashlib
 import os
 import json
 import math
@@ -252,7 +253,19 @@ def _attachment(path):
     reference = {'name': source.name, 'text':'', 'note':note}
     if suffix == '.pdf':
         reference['_pdf_bytes'] = original_pdf
+        reference['pdf_hash'] = hashlib.sha256(original_pdf).hexdigest()
     return reference, stream.getvalue()
+
+
+def _verified_pdf(folder, reference):
+    """Use the same immutable bytes for verification and rendering."""
+    path = folder / Path(reference['pdf']).name
+    with file_resource_guard.claim_paths(path):
+        data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if reference.get('pdf_hash') and reference['pdf_hash'] != digest:
+        raise ValueError('Matematik PDF kaynağı değişti; dosyayı yeniden yükle.')
+    return data, digest
 
 
 def clear(profile):
@@ -272,8 +285,13 @@ def clear(profile):
             raise
         folder = study._dir(profile)/'math'
         if folder.is_dir():
+            from modules import resource_leases
             for file in list(folder.glob('*.png')) + list(folder.glob('*.pdf')):
-                file.unlink(missing_ok=True)
+                try:
+                    with file_resource_guard.claim_paths(file):
+                        file.unlink(missing_ok=True)
+                except (OSError, resource_leases.LeaseConflict):
+                    _record_failure('modules/math_tutor.py:clear_cleanup')
     return True
 
 
@@ -285,8 +303,9 @@ def preview(profile, page=1):
         result = {'name': reference.get('name',''), 'text': reference.get('text',''), 'note': reference.get('note',''), 'image_id': reference.get('image','')}
         if reference.get('pdf'):
             from modules.study_preview import pdf_page, image_url
-            image, count = pdf_page(str(study._dir(profile)/'math'/Path(reference['pdf']).name), page)
-            result.update(image=image_url(image), image_id=f"{reference['pdf']}:{page}", page=page, pages=count, source_page=True)
+            data, digest = _verified_pdf(study._dir(profile)/'math', reference)
+            image, count = pdf_page(data, page)
+            result.update(image=image_url(image), image_id=f"{reference['pdf']}:{digest}:{page}", page=page, pages=count, source_page=True)
             return result
         if str(reference.get('name','')).lower().endswith('.pdf'):
             result['note'] = 'Eski kayıtta özgün PDF saklanmamış. Sayfa düzeni için PDF’yi yeniden yükle.'
@@ -331,6 +350,7 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
             raise ValueError('Yeni kaynaksız soru eski alan veya dosya içeremez.')
         reference = {}
     data = b''
+    implicit_pdf_selection = False
     if selection and not isinstance(selection, dict):
         raise ValueError('Geçersiz sayfa veya alan seçimi.')
     if selection and attachment_path:
@@ -341,7 +361,8 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
         # A follow-up without UI coordinates must not silently fall back to page one.
         scope=previous_scope or {}
         page=scope.get('page') or 1
-        selection={'image_id':f"{reference['pdf']}:{page}",'page':page}
+        selection={'page':page}
+        implicit_pdf_selection = True
         if scope.get('box') is not None:
             selection['box']=scope['box']
         else:
@@ -372,8 +393,12 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
             if reference.get('pdf'):
                 from modules.study_preview import selected_page
                 page = selection.get('page', 1)
-                key = f"{reference['pdf']}:{page}"
-                cropped, _ = selected_page(folder/Path(reference['pdf']).name, selection, key)
+                verified, digest = _verified_pdf(folder, reference)
+                key = f"{reference['pdf']}:{digest}:{page}"
+                if implicit_pdf_selection:
+                    selection['image_id'] = key
+                cropped, _ = selected_page(verified, selection, key)
+                reference['pdf_hash'] = digest
             else:
                 if not image:
                     raise ValueError('Alan seçmek için görsel ekle.')
@@ -481,8 +506,12 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
                 with file_resource_guard.claim_paths(target):
                     target.unlink(missing_ok=True)
             raise
+        from modules import resource_leases
         for old in list(folder.glob('*.png')) + list(folder.glob('*.pdf')):
             if old.name not in {reference.get('image'), reference.get('pdf')}:
-                with file_resource_guard.claim_paths(old):
-                    old.unlink(missing_ok=True)
+                try:
+                    with file_resource_guard.claim_paths(old):
+                        old.unlink(missing_ok=True)
+                except (OSError, resource_leases.LeaseConflict):
+                    _record_failure('modules/math_tutor.py:old_attachment_cleanup')
         return {'text':answer,'work':work,'goal':goal,'scope':scope,'turns':state['math_turns'],'topic':state['last_topic'],'attachment':reference.get('name',''),'verification':verification,'revision':state['math_revision']}

@@ -41,7 +41,7 @@ def selected_page(path, selection, key, *, source_identity=None):
         raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
     if source_identity is None and selection.get('image_id') != key:
         raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
-    image, count = pdf_page(str(path), selection.get('page', 1))
+    image, count = pdf_page(path if isinstance(path,bytes) else str(path), selection.get('page', 1))
     if source_identity is not None:
         key = source_page_id(*source_identity, selection.get('page', 1), image)
         if selection.get('image_id') != key:
@@ -121,15 +121,17 @@ def restore_original(profile, doc_id, path):
     import tempfile
     from pathlib import Path
     from modules import file_resource_guard, nxapi, study
+    from modules.personalization import _LOCK
     allowed = nxapi.allowed(path)
     if allowed is None or not allowed.is_file() or allowed.suffix.lower() != '.pdf':
         raise ValueError('İzinli klasörden özgün PDF dosyasını seç.')
-    with study._jobs_lock:
+    with study._jobs_lock, _LOCK:
         state = study._state(profile)
         item = next((d for d in state.get('docs', []) if int(d['id']) == int(doc_id)), None)
         if item is None:
             raise ValueError('Kaynak bulunamadı; yeniden seç.')
         generation = state.get('source_generation', 0)
+        observed = dict(item)
         expected_hash = item.get('source_hash')
         original_text = (study._dir(profile) / f"{int(item['id'])}.txt").read_text(encoding='utf8')
     with tempfile.TemporaryDirectory(prefix='jarvis-original-pdf-') as tmp:
@@ -168,25 +170,22 @@ def restore_original(profile, doc_id, path):
                             shutil.copyfileobj(verified, stream)
                         stream.flush()
                         os.fsync(stream.fileno())
-                    os.link(staging, target)
-                    before_flag = item.get('original_pdf')
-                    before_hash = item.get('source_hash')
-                    try:
-                        item['original_pdf'] = True
-                        item['source_hash'] = digest
-                        profile.save()
-                    except Exception:
-                        _record_failure('modules/study_preview.py:restore_original:profile_save')
-                        if before_flag is None:
-                            item.pop('original_pdf', None)
-                        else:
-                            item['original_pdf'] = before_flag
-                        if before_hash is None:
-                            item.pop('source_hash', None)
-                        else:
-                            item['source_hash'] = before_hash
-                        target.unlink(missing_ok=True)
-                        raise
+                    with _LOCK:
+                        current = study._state(profile)
+                        if (current.get('source_generation',0)!=generation
+                                or not any(d is item for d in current.get('docs',[])) or item != observed):
+                            raise ValueError('Kaynak değişti; yeniden seç.')
+                        os.link(staging, target)
+                        try:
+                            item['original_pdf'] = True
+                            item['source_hash'] = digest
+                            profile.save()
+                        except Exception:
+                            _record_failure('modules/study_preview.py:restore_original:profile_save')
+                            item.clear()
+                            item.update(observed)
+                            target.unlink(missing_ok=True)
+                            raise
                 finally:
                     if staging is not None:
                         staging.unlink(missing_ok=True)

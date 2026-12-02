@@ -55,6 +55,23 @@ class OriginalPageTests(unittest.TestCase):
         self.assertEqual(mt.preview(self.profile, 2)['image_id'], view['image_id'])
         mt.clear(self.profile); self.assertFalse(saved.exists())
 
+    def test_math_modified_pdf_rejects_old_selection_and_implicit_followup(self):
+        with patch.object(mt.llm,'ask_image',return_value=self.reply):
+            mt.solve(self.profile,'',str(self.path))
+        view=mt.preview(self.profile,2)
+        saved=study._dir(self.profile)/'math'/self.profile.data['study']['math_attachment']['pdf']
+        writer=PdfWriter()
+        writer.add_blank_page(width=300,height=100)
+        writer.add_blank_page(width=100,height=300)
+        with saved.open('wb') as stream:
+            writer.write(stream)
+        with self.assertRaisesRegex(ValueError,'PDF kaynağı değişti'):
+            mt.preview(self.profile,2)
+        for selection in (None,{'image_id':view['image_id'],'page':2,'full_page':True}):
+            with patch.object(mt.llm,'ask_image') as model, self.assertRaisesRegex(ValueError,'PDF kaynağı değişti'):
+                mt.solve(self.profile,'Anlat',selection=selection)
+            model.assert_not_called()
+
     def test_fresh_math_question_does_not_send_or_retain_old_pdf(self):
         with patch.object(mt.llm,'ask_image',return_value=self.reply):
             mt.solve(self.profile,'Önceki PDF sorusu',str(self.path))
@@ -279,6 +296,22 @@ class OriginalPageTests(unittest.TestCase):
         with patch.object(sp, 'pdf_page', side_effect=changed), self.assertRaises(ValueError):
             sp.restore_original(self.profile, 1, str(self.path))
         self.assertFalse((study._dir(self.profile)/'1.source.pdf').exists())
+
+    def test_restore_metadata_commit_holds_profile_lock(self):
+        from modules.personalization import _LOCK
+        from concurrent.futures import ThreadPoolExecutor
+        self.legacy_source()
+        def save():
+            def attempt():
+                acquired=_LOCK.acquire(timeout=.1)
+                if acquired:
+                    _LOCK.release()
+                return acquired
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                self.assertFalse(pool.submit(attempt).result(timeout=2))
+        self.profile.save=save
+        with patch.object(study,'_read_isolated',return_value='Denklem hesaplarının ders içeriği.'):
+            self.assertTrue(sp.restore_original(self.profile,1,str(self.path))['ok'])
 
     def test_restore_existing_original_never_overwrites_a_foreign_file(self):
         import hashlib
