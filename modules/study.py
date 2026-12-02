@@ -1006,8 +1006,10 @@ def ask(profile, question, mode=None, *, context=None):
     book_hits = [] if independent else _search_items(profile, question, top=4, kind="book")
     exam_hits = []
     if recent_years:
+        parsed_bank=None
         try:
             from modules import studyexam
+            parsed_bank=studyexam.bank(profile)
             exam_hits = studyexam.related_questions(profile, question, k=5)   # yalnız seçili derslerin soruları
         except Exception:   # noqa: BLE001
             _record_failure('modules/study.py:ask')
@@ -1015,10 +1017,9 @@ def ask(profile, question, mode=None, *, context=None):
         if not exam_hits:
             # Parsed exam banks own course selection and active mock exclusions.
             # A raw booklet fallback would bypass both and expose answer keys.
-            from modules import studyexam
             mock=s.get("mock_session") or {}
             active_mock=bool(mock.get("qids")) and not mock.get("finished")
-            if not active_mock and not studyexam.bank(profile):
+            if not active_mock and parsed_bank == {}:
                 exam_hits = _search_items(profile, question, top=6, kind="exam", recent_exam_only=True)
     all_hits = exam_hits + book_hits
     if mode=="source" and not s.get("docs"):
