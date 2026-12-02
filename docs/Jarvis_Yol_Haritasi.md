@@ -53,6 +53,13 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T133: Alt istek ana tura bağlı (Faz 5 parent/child)
+
+- **Sorun:** kota satırı çocuk isteğin hangi kullanıcı turuna ait olduğunu taşımıyordu (envanter 594: YOK)
+- **Ekleme:** `requests_state.register_background` ebeveyni kaydeder, `parent_of()` okur;
+  `usage_meter` satırına `parent` yazılır
+- **Kanıt:** 4 + 2 yeni test; komşular 7/7 + 3/3 + 9/9 + 10/10; muhafız OK
+- **Açık:** bağ yalnız istek kaydı/kota satırında; kapsayan istek yoksa ebeveyn boş kalır
 ### 2026-12-02 — T132: Aynı cevap satırı çiftlenmez
 
 - **Sorun:** aynı "Cevap: …" satırı iki kez yazılınca kartta model iki kez basılıyor, 8 satırlık

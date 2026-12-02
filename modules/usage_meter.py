@@ -222,6 +222,13 @@ def record(provider: str, model: str = '', chars_in: int = 0, chars_out: int = 0
         capture=_ATTEMPT.get()
         if capture is not None and capture['owner']==(owner or _owner()):
             row.update(request_id=capture['request_id'],attempt_id=capture['attempt_id'])
+            try:
+                from modules import requests_state
+                parent = requests_state.parent_of(capture['owner'], capture['request_id'])
+                if parent:
+                    row['parent'] = parent  # alt istek ana tura bagli (T133)
+            except Exception:
+                _record_failure('modules/usage_meter.py:parent')
             row['usage']=dict(capture['usage'])
             started=capture.get('started')
             if type(started) is float:
