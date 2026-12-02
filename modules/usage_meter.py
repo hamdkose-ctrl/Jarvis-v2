@@ -28,7 +28,8 @@ _ATTEMPT = ContextVar('router_usage_attempt',default=None)
 
 @contextmanager
 def capture_attempt(owner,request_id,attempt_id):
-    capture={'owner':owner,'request_id':request_id,'attempt_id':attempt_id,'usage':{},'finish_reason':None}
+    capture={'owner':owner,'request_id':request_id,'attempt_id':attempt_id,'usage':{},'finish_reason':None,
+             'started':time.monotonic()}
     token=_ATTEMPT.set(capture)
     try:yield capture
     finally:_ATTEMPT.reset(token)
@@ -222,6 +223,10 @@ def record(provider: str, model: str = '', chars_in: int = 0, chars_out: int = 0
         if capture is not None and capture['owner']==(owner or _owner()):
             row.update(request_id=capture['request_id'],attempt_id=capture['attempt_id'])
             row['usage']=dict(capture['usage'])
+            started=capture.get('started')
+            if type(started) is float:
+                # Deneme basindan bu satira kadar gecen sure: hangi model ne kadar yavas.
+                row['ms']=max(int((time.monotonic()-started)*1000),0)
         if tokens and all(type(x) is int and x >= 0 for x in tokens[:2]) and len(tokens) == 2:
             row['ti'], row['to'] = tokens        # sağlayıcının bildirdiği token; tahmin yazılmaz
         path = _dir() / (_slug(owner or _owner()) + '.jsonl')
@@ -469,6 +474,45 @@ _LABEL = {'gemini': 'Gemini', 'groq': 'Groq', 'ollama': 'Ollama (yerel)', 'cloud
           'gemini-ses': 'Gemini ses çevirme'}
 
 
+def _ms(value: int) -> str:
+    if value < 1000:
+        return f'{value} ms'
+    return f'{value / 1000:.1f} sn'.replace('.', ',')
+
+
+def trace(owner: str | None = None, day: str | None = None) -> dict:
+    """Model bazinda LLM izi: cagri, ok/hata, olculen ortanca sure (ms) ve token.
+
+    Sure yalniz yakalanan denemede yazilir; olculmeyen cagri ortancaya girmez.
+    Anahtar 'saglayici|model'. Kayit yoksa bos sozluk.
+    """
+    out: dict[str, dict] = {}
+    try:
+        for row in rows(owner, day):
+            key = str(row.get('p') or '') + '|' + str(row.get('m') or '')
+            entry = out.setdefault(key, {'calls': 0, 'ok': 0, 'errors': 0, 'timed': 0,
+                                         'latencies': [], 'tokens': [0, 0]})
+            entry['calls'] += 1
+            if row.get('r') == 'ok':
+                entry['ok'] += 1
+            else:
+                entry['errors'] += 1
+            if type(row.get('ms')) is int:
+                entry['timed'] += 1
+                entry['latencies'].append(row['ms'])
+            if type(row.get('ti')) is int and type(row.get('to')) is int:
+                entry['tokens'][0] += row['ti']
+                entry['tokens'][1] += row['to']
+    except Exception:
+        _record_failure('modules/usage_meter.py:trace')
+        return {}
+    for entry in out.values():
+        values = sorted(entry.pop('latencies'))
+        entry['p50_ms'] = values[len(values) // 2] if values else None
+        entry['tokens'] = tuple(entry['tokens'])
+    return out
+
+
 def summary(owner: str | None = None, day: str | None = None) -> str:
     data, partial = _read_rows(owner, day)
     day = day or datetime.now(_TR).date().isoformat()
@@ -493,7 +537,9 @@ def summary(owner: str | None = None, day: str | None = None) -> str:
             used = sum(r['ti'] + r['to'] for r in counted)
             tokens = ', ' + f'{used:,}'.replace(',', '.') + ' token' + ('' if len(counted) == len(mine) else
                                                                 f' ({len(counted)} çağrıda bildirildi)')
-        lines.append(f'- {_LABEL.get(name, name)}: {count} çağrı{tokens}' + (f' ({extra})' if extra else ''))
+        timed = sorted(r['ms'] for r in mine if type(r.get('ms')) is int)
+        latency = f', ortanca {_ms(timed[len(timed) // 2])}' if timed else ''
+        lines.append(f'- {_LABEL.get(name, name)}: {count} çağrı{tokens}{latency}' + (f' ({extra})' if extra else ''))
     # Önbellek: sağlayıcı cached_tokens bildirdiyse giriş token'ının ne kadarı
     # önbellekten geldi. Bildirim yoksa satır yazılmaz (tahmin üretilmez).
     cache_rows = [r['usage'] for r in data

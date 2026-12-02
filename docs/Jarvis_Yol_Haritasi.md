@@ -39,6 +39,16 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T120: LLM izi — çağrı süresi ve model bazlı iz (Faz 5)
+
+- **Sorun:** kota satırında sağlayıcı/model/sonuç vardı, **süre** yoktu; “hangi model ne
+  kadar yavaş” cevapsızdı, tur süresiyle model süresi karışıyordu
+- **Ekleme:** `capture_attempt` başlangıç anı; `record()` satıra `ms`; `trace()` ile
+  `sağlayıcı|model` bazında çağrı/ok/hata/ortanca süre/token; özette `ortanca 1,2 sn`
+- **Kanıt:** kırmızı-before `ms` yok + `ortanca` yok; sonra `test_llm_trace.py` 4/4 OK;
+  komşular 7/7+3/3+9/9+30/30+6/6+5/5+10/10+10/10; muhafız OK
+- **Açık:** `ms` deneme→kayıt süresidir (ağ dahil), saf model düşünme süresi değil;
+  yakalama dışı çağrılarda süre yok; dış tracing servisi değil
 ### 2026-12-02 — T119: Token verimliliği (Faz 5)
 
 - **Sorun:** “tur kaç token harcadı” vardı, “eylem başına kaç token” yoktu; token kaydı
