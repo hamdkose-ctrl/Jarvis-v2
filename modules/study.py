@@ -302,7 +302,6 @@ def add_async(profile, path, kind="book", year=None, period="", session="") -> d
         except Exception as exc:   # noqa: BLE001
             _record_failure('modules/study.py:run')
             job["state"], job["error"] = "error", str(exc)[:200]
-            _record_failure('modules/study.py:run')
         snapshot.unlink(missing_ok=True)
         job["t"] = time.time()
 
@@ -393,7 +392,6 @@ def clear(profile):
                 s.clear()
                 s.update(before_state)
                 raise
-        _LAST_TOPIC.pop(profile.slug, None)
         # The new generation is durably fenced before any destructive step.
         # A physical owner may still be using the file; leave that file
         # orphaned rather than deleting its live source underneath it.
@@ -827,7 +825,6 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
         s['last_topic']=topic
         s['lesson_context']={'topic':topic,'course':course,'mk':mk}
         profile.save()
-        _LAST_TOPIC[profile.slug] = topic
     if course_id is not None:
         from modules.personalization import _LOCK
         with _LOCK:
@@ -851,11 +848,9 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
     return result
 
 
-_LAST_TOPIC: dict[str, str] = {}      # son anlatılan konu (yan paneldeki görsel/video araması için)
-
-
 def last_topic(profile) -> str:
-    return _LAST_TOPIC.get(profile.slug) or _state(profile).get("last_topic", "")
+    data=getattr(profile,"data",{})
+    return (data.get("study") or {}).get("last_topic","")
 
 
 def _learning_text(text):
@@ -967,7 +962,6 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
     state["active_doc"] = info["id"]
     state.pop("lesson_context",None)
     state.pop("last_topic",None)
-    _LAST_TOPIC.pop(profile.slug,None)
     state.setdefault("progress", []).append({"ts":datetime.now().strftime("%Y-%m-%d %H:%M"),"mode":selected_mode,"q":q[:180],"doc_id":info["id"]})
     state["progress"] = state["progress"][-100:]
     profile.save()
@@ -1089,7 +1083,6 @@ def ask(profile, question, mode=None, *, context=None):
     elif unlock or kind=='new':
         s.pop('lesson_context',None)
     s['last_topic']=topic
-    _LAST_TOPIC[profile.slug] = topic
     if all_hits:
         labels=[]
         for x in all_hits:
