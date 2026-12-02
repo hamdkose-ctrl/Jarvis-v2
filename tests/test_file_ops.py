@@ -291,6 +291,20 @@ class FileOpsTests(unittest.TestCase):
         self.assertIn('geri aldım', file_ops.execute_typed('undo', owner='alice'))
         self.assertFalse((self.desktop / 'typed note.txt').exists())
 
+    def test_typed_mutations_use_explicit_nested_source_not_same_named_root_file(self):
+        nested=self.documents/"Proje"/"Plan"
+        nested.mkdir(parents=True)
+        root_file=self.write(self.documents,"rapor.txt","root")
+        source=self.write(nested,"rapor.txt","nested")
+        self.assertIn("yaptım",file_ops.execute_typed("rename",owner="alice",path=str(source),name="yeni"))
+        renamed=nested/"yeni.txt"
+        self.assertFalse(source.exists())
+        self.assertEqual(renamed.read_text(),"nested")
+        self.assertIn("taşıdım",file_ops.execute_typed("move",owner="alice",path=str(renamed),folder="masaüstü"))
+        self.assertEqual((self.desktop/"yeni.txt").read_text(),"nested")
+        self.assertEqual(root_file.read_text(),"root")
+        self.assertFalse(renamed.exists())
+
     def test_typed_file_mutation_executor_rejects_outside_root_source(self):
         outside = self.home / 'outside.txt'
         outside.write_text('do not move', encoding='utf-8')
