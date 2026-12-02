@@ -157,6 +157,22 @@ class FilesContentSearchTests(unittest.TestCase):
                     self.assertEqual(filesend.transfer_typed('alice','search','same'),'sent')
                     sent.assert_called_once_with(a)
 
+    def test_brain_and_both_file_surfaces_share_the_same_owner_snapshot(self):
+        from io import BytesIO
+        from modules import brain_candidates
+        base=self.dir/'Jarvis Dosyaları'
+        with patch.object(nxapi,'FILES_DIR',base),patch.object(nxapi,'_roots',return_value=[base]),patch.object(nxapi,'_SCOPE_CACHE',{}),patch.object(nxapi,'_scan_files',wraps=nxapi._scan_files) as scan:
+            a=nxapi.save_upload_stream('same.txt',BytesIO(b'alice'),owner='alice')
+            b=nxapi.save_upload_stream('same.txt',BytesIO(b'bob'),owner='bob')
+            self.assertEqual(nxapi.scoped_files(6,owner='alice')['files'][0]['path'],str(a))
+            self.assertEqual(nxapi.list_files(owner='alice')['files'][0]['path'],str(a))
+            self.assertEqual(brain_candidates._default_file_reader(limit=10,owner='alice')[0]['path'],str(a))
+            self.assertEqual(scan.call_count,1)
+            self.assertEqual(list(brain_candidates._cached_file_reader(limit=10,owner='bob')),[])
+            self.assertEqual(scan.call_count,1)
+            self.assertEqual(brain_candidates._default_file_reader(limit=10,owner='bob')[0]['path'],str(b))
+            self.assertEqual(scan.call_count,2)
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

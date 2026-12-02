@@ -113,19 +113,13 @@ class SingleOwnerStillLiveTests(unittest.TestCase):
         from modules import nxapi
         with TemporaryDirectory() as td, patch.object(nxapi, "FILES_DIR", Path(td)), \
                 patch.object(nxapi, "_scan_files", return_value=[]) as scan:
-            saved = dict(nxapi._FILE_CACHE)
-            with nxapi._FILE_CACHE_LOCK:
-                nxapi._FILE_CACHE.update(rows=None, ts=0.0)
-            try:
+            with patch.object(nxapi,'_SCOPE_CACHE',{}):
                 nxapi.list_files()
                 nxapi.list_files()
-                self.assertEqual(scan.call_count, 1, "taze önbellek ikinci isteği taramamalı")
+                self.assertEqual(scan.call_count,1,"taze önbellek ikinci isteği taramamalı")
                 nxapi.list_files(force=True)
-                self.assertEqual(scan.call_count, 2, "force gerçek tarama yapmalı")
-            finally:
-                with nxapi._FILE_CACHE_LOCK:
-                    nxapi._FILE_CACHE.update(saved)
-        self.assertIn("nxapi.list_files(force=bool(force))", Path("web_files.py").read_text(encoding="utf-8"))
+                self.assertEqual(scan.call_count,2,"force gerçek tarama yapmalı")
+        self.assertIn("nxapi.list_files(force=bool(force),owner=self._files_owner())",Path("web_files.py").read_text(encoding="utf-8"))
 
 
 class OrphanModuleIsGoneTests(unittest.TestCase):

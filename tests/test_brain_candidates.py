@@ -131,17 +131,11 @@ class CandidateBuilderTests(unittest.TestCase):
         from modules import nxapi
         stale = {"path": "C:/tmp/stale.txt", "name": "stale.txt", "mtime": 1.0}
         fresh = {"path": "C:/tmp/fresh.txt", "name": "fresh.txt", "mtime": 2.0}
-        with nxapi._FILE_CACHE_LOCK:
-            old_rows, old_ts = nxapi._FILE_CACHE["rows"], nxapi._FILE_CACHE["ts"]
-            nxapi._FILE_CACHE["rows"], nxapi._FILE_CACHE["ts"] = [stale], 0.0
-        try:
-            with patch.object(nxapi, "_scan_files", return_value=[fresh]) as scan:
-                refs = self._build(file_reader=None)
-            self.assertEqual([ref.id for ref in refs], [fresh["path"]])
-            scan.assert_called_once_with()
-        finally:
-            with nxapi._FILE_CACHE_LOCK:
-                nxapi._FILE_CACHE["rows"], nxapi._FILE_CACHE["ts"] = old_rows, old_ts
+        key=nxapi._scope_spec(6,'hamdi')[0]
+        with patch.object(nxapi,'_SCOPE_CACHE',{key:(0.0,[stale])}), patch.object(nxapi,'_scan_files',return_value=[fresh]) as scan:
+            refs=self._build(file_reader=None)
+            self.assertEqual([ref.id for ref in refs],[fresh['path']])
+            scan.assert_called_once()
 
     def test_active_live_candidate_precedes_memory_duplicate(self):
         live = ContextReference(id="42", kind="task", source="active_context", owner="hamdi", provenance={"state": "live"})

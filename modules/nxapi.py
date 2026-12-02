@@ -163,12 +163,10 @@ def _where(folder: Path) -> str:
     return " › ".join(_TR.get(p, p) for p in parts) or "Ana klasör"
 
 
-_FILE_CACHE: dict = {"rows": None, "ts": 0.0}          # tam tarama sonucu (items, limit öncesi)
 _FILE_CACHE_LOCK = threading.Lock()
-_FILE_TTL = 45.0                                        # saniye; kısa ömürlü, arayüz tepkisi korunur
-_file_generation = 0
-_file_refreshing = threading.Event()                    # arka plan taraması sürüyor mu
-_SCOPE_CACHE = {}  # bounded root snapshots, shared by paging and name queries
+_FILE_TTL = 45.0
+_SCOPE_CACHE = {}  # key=(scope, roots, excludes); bounded shared snapshots
+_SCAN_TOKENS = {}  # per-snapshot in-flight identity; older scans cannot overwrite newer ones
 
 
 def _scan_files(roots=None, *, exclude=()) -> list[dict]:
@@ -208,8 +206,7 @@ def _scan_files(roots=None, *, exclude=()) -> list[dict]:
     return items
 
 
-def scoped_files(scope: int, query: str = '', *, force=False, owner=None) -> dict:
-    """Scan the requested explorer location before the shared listing limit."""
+def _scope_spec(scope,owner=None):
     if type(scope) is not int or scope not in (0,1,2,3,4,6):
         raise ValueError('Geçersiz dosya konumu.')
     roots = _roots()
@@ -227,20 +224,50 @@ def scoped_files(scope: int, query: str = '', *, force=False, owner=None) -> dic
     # JARVIS uploads are a separate UI location even inside Documents.
     excluded = (FILES_DIR.resolve(),) if scope in (1,2,3,4) else ()
     key = (scope, tuple(str(r.resolve()) for r in candidates), excluded)
-    now=time.monotonic()
+    return key,candidates,excluded,own
+
+
+def cached_file_rows(owner=None):
+    """Read only the fresh all-locations snapshot; never scan on ordinary chat."""
+    key,_,_,_=_scope_spec(6,owner)
     with _FILE_CACHE_LOCK:
-        cached=_SCOPE_CACHE.get(scope)
-    if not force and cached and cached[0]==key and now-cached[1]<_FILE_TTL:
-        rows=cached[2]
-    else:
-        rows=sorted(_scan_files(candidates,exclude=excluded),key=lambda r:(-r['mtime'],r['path']))
-        with _FILE_CACHE_LOCK:
-            _SCOPE_CACHE[scope]=(key,time.monotonic(),rows)
-    capped = len(rows) >= 4000
+        cached=_SCOPE_CACHE.get(key)
+        if cached is not None and time.monotonic()-cached[0]<_FILE_TTL:
+            return [dict(row) for row in cached[1]]
+    return None
+
+
+def scoped_files(scope: int, query: str = '', *, force=False, owner=None) -> dict:
+    """One inventory cache for Brain observations, both UIs, and paging."""
+    key,candidates,excluded,own=_scope_spec(scope,owner)
+    with _FILE_CACHE_LOCK:
+        cached=_SCOPE_CACHE.get(key)
+        if not force and cached is not None and time.monotonic()-cached[0]<_FILE_TTL:
+            rows=cached[1]
+            token=None
+        else:
+            token=object()
+            _SCAN_TOKENS[key]=token
+    if token is not None:
+        try:
+            rows=sorted(_scan_files(candidates,exclude=excluded),key=lambda r:(-r['mtime'],r.get('path','')))
+            with _FILE_CACHE_LOCK:
+                if _SCAN_TOKENS.get(key) is token:
+                    _SCOPE_CACHE.pop(key,None)
+                    _SCOPE_CACHE[key]=(time.monotonic(),rows)
+                    while len(_SCOPE_CACHE)>24:
+                        _SCOPE_CACHE.pop(next(iter(_SCOPE_CACHE)))
+                elif key in _SCOPE_CACHE:
+                    rows=_SCOPE_CACHE[key][1]
+        finally:
+            with _FILE_CACHE_LOCK:
+                if _SCAN_TOKENS.get(key) is token:
+                    _SCAN_TOKENS.pop(key,None)
+    capped=len(rows)>=4000
     from modules.turkish_text import lower
-    needle = lower(query.strip())
-    rows = [r for r in rows if not needle or needle in lower(r['name'])]
-    return {'files':rows,'dir':str(own or FILES_DIR),'scan_limited':capped}
+    needle=lower(query.strip())
+    return {'files':[dict(r) for r in rows if not needle or needle in lower(r['name'])],
+            'dir':str(own or FILES_DIR),'scan_limited':capped}
 
 
 def describe_file(path) -> dict | None:
@@ -257,54 +284,9 @@ def describe_file(path) -> dict | None:
 
 
 def list_files(limit: int = 400, force: bool = False, *, owner=None) -> dict:
-    """Kullanıcının klasörlerindeki belgeler/görseller, en yeniden eskiye (alt klasörlere 2 seviye iner).
-
-    Sonuç TTL önbelleğinden gelir; süresi dolmuşsa İLK yanıtı önbellekteki (eski ama hızlı) liste
-    verir ve aynı anda arka planda yeni tarama başlatır — arayüz asla disk beklemesin.
-    force=True doğrudan senkron tarama yapar (arayüzde "yenile" düğmesi gibi).
-    """
-    if owner:
-        data=scoped_files(6,force=force,owner=owner)
-        return {**_shape_files(data['files'],limit),'dir':data['dir']}
-    global _file_generation
-    FILES_DIR.mkdir(parents=True, exist_ok=True)
-    now = time.monotonic()
-    with _FILE_CACHE_LOCK:
-        rows, cached_at = _FILE_CACHE["rows"], _FILE_CACHE["ts"]
-        fresh = rows is not None and not force and (now - cached_at) < _FILE_TTL
-        if rows is None or force or ((now - cached_at) >= _FILE_TTL and not _file_refreshing.is_set()):
-            _file_generation += 1
-            generation = _file_generation
-            _file_refreshing.set()
-            if fresh or rows is None or force:
-                # İlk istek (önbellek boş) ya da zorla: senkron tarama.
-                try:
-                    rows = _scan_files()
-                    _FILE_CACHE["rows"], _FILE_CACHE["ts"] = rows, time.monotonic()
-                finally:
-                    _file_refreshing.clear()
-            else:
-                # Bayat önbellek: eski listeyi hemen ver, arkada tazele.
-                threading.Thread(target=_background_refresh, args=(generation,), daemon=True, name="dosya-onbellek").start()
-    if rows is None:   # arka plan taraması ilk kez çalışıyorsa ve boş döndüyse
-        rows = []
-    return _shape_files(rows, limit)
-
-
-def _background_refresh(generation=None) -> None:
-    """Scan outside the UI lock; an obsolete scan cannot replace a forced refresh."""
-    if generation is None:
-        with _FILE_CACHE_LOCK:
-            generation = _file_generation
-    try:
-        rows = _scan_files()
-        with _FILE_CACHE_LOCK:
-            if generation == _file_generation:
-                _FILE_CACHE["rows"], _FILE_CACHE["ts"] = rows, time.monotonic()
-    finally:
-        with _FILE_CACHE_LOCK:
-            if generation == _file_generation:
-                _file_refreshing.clear()
+    """Recovery UI keeps its list/count shape, not a second inventory."""
+    data=scoped_files(6,force=force,owner=owner)
+    return {**_shape_files(data['files'],limit),'dir':data['dir']}
 
 
 _SHAPE_CACHE = {}

@@ -131,28 +131,9 @@ def _active_context_refs(owner: str, context: ActiveContext, limit: int) -> list
     return refs
 
 
-def _fresh_cached_file_rows() -> list[Mapping[str, Any]] | None:
-    """Return a snapshot only when nxapi's existing file cache is fresh."""
+def _fresh_cached_file_rows(owner=None) -> list[Mapping[str, Any]] | None:
     from modules import nxapi
-
-    lock = getattr(nxapi, "_FILE_CACHE_LOCK", None)
-    cache = getattr(nxapi, "_FILE_CACHE", None)
-    ttl = getattr(nxapi, "_FILE_TTL", 0.0)
-    if lock is None or not isinstance(cache, dict):
-        return None
-    with lock:
-        cached = cache.get("rows")
-        cached_at = cache.get("ts")
-        fresh = (
-            isinstance(cached, list)
-            and isinstance(cached_at, (int, float))
-            and not isinstance(cached_at, bool)
-            and isinstance(ttl, (int, float))
-            and not isinstance(ttl, bool)
-            and ttl > 0
-            and (time.monotonic() - cached_at) < ttl
-        )
-        return list(cached) if fresh else None
+    return nxapi.cached_file_rows(owner)
 
 
 def _sorted_file_rows(rows: Iterable[Mapping[str, Any]], limit: int) -> list[Mapping[str, Any]]:
@@ -161,22 +142,19 @@ def _sorted_file_rows(rows: Iterable[Mapping[str, Any]], limit: int) -> list[Map
     return out[:limit]
 
 
-def _cached_file_reader(*, limit: int) -> Iterable[Mapping[str, Any]]:
+def _cached_file_reader(*, limit: int, owner=None) -> Iterable[Mapping[str, Any]]:
     """Observe only an already-fresh nxapi cache; never start synchronous discovery."""
-    rows = _fresh_cached_file_rows()
+    rows = _fresh_cached_file_rows(owner)
     return _sorted_file_rows(rows or (), limit)
 
 
-def _default_file_reader(*, limit: int) -> Iterable[Mapping[str, Any]]:
+def _default_file_reader(*, limit: int, owner=None) -> Iterable[Mapping[str, Any]]:
     """Observe nxapi inventory, scanning only when no fresh cache exists."""
     from modules import nxapi
 
-    rows = _fresh_cached_file_rows()
+    rows = _fresh_cached_file_rows(owner)
     if rows is None:
-        # Reuse the inventory owner's generation fence and cache. This call
-        # observes metadata only; it does not select an operation or open files.
-        nxapi._background_refresh()
-        rows = _fresh_cached_file_rows() or []
+        rows = nxapi.scoped_files(6,owner=owner)['files']
     return _sorted_file_rows(rows, limit)
 
 
@@ -281,7 +259,8 @@ def build_candidates(
     if file_reader is not None:
         reader = file_reader
     else:
-        reader = _default_file_reader if allow_file_scan else _cached_file_reader
+        selected_reader = _default_file_reader if allow_file_scan else _cached_file_reader
+        reader = lambda *,limit: selected_reader(limit=limit,owner=owner)
     refs: list[ContextReference] = []
     # Current/live observations precede profile inventory and memory observations.
     refs.extend(_active_context_refs(owner, active_context, provider_limit))

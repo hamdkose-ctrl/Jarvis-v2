@@ -18,6 +18,8 @@
 
 - Son denetim: matematik seçici sonucu konu/önceki cevap olarak saklar. Taildrop arama, seçim ve gönderme aktif profil yükleme kökünü ve aynı profil sınırını kullanır; 600 sn aktarım için 630 sn mevcut istek bütçesi ayrılır (başlamış Taildrop kopyasını geri alma vaadi yoktur). Exact-SHA Windows/PC/fiziksel kabul açık.
 
+- Brain adayları ve iki dosya yüzeyi tek kapsam anahtarlı önbelleği kullanır; normal sohbet taramaz, eski tarama yeni zorunlu yenilemeyi ezemez. Önceki önbellek kaldırıldı, ilgili testler yeni API'ye taşındı. Exact-SHA Windows/PC/fiziksel kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
