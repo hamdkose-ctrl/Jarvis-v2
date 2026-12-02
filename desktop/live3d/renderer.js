@@ -8,6 +8,8 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 const api=window.desktopDemo,stage=document.getElementById('stage'),message=document.getElementById('message');
 let colorProfile='balanced',applyProfile=null,liveEyes=null,eyeStatus='Gözler hazırlanıyor';
+let headBone=null,headLean=0,reactionUntil=0;
+const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let eyeMode='idle',eyeError='',eyesEnabled=true;
 let mixer,model,action,current='rest',wanted='wave',ready=false,fps=0,bindInfo='',requestId=0;
 let jarvisMode='demo',jarvisState=null,mouthLevel=0,mouthAt=-Infinity;
@@ -74,7 +76,7 @@ const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}
 try{liveEyes=await createLiveEyes(pairs,gradeRGB);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
 applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=balanced?1.05:1.2;light.intensity=balanced?1.60:1.8;fill.intensity=.7;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.needsUpdate=true;}report();};
 applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('finished',onMotionFinished);mixer.addEventListener('loop',onMotionLoop);ready=true;message.hidden=true;
-const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);mixer.update(dt);const next=liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
+const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);if(headBone)headBone.rotation.z-=headLean;mixer.update(dt);if(!headBone&&model)headBone=model.getObjectByName('mixamorigHead')||model.getObjectByName('Head')||null;if(headBone){const goal=reducedMotion.matches?0:jarvisMode==='connected'?(jarvisState==='listening'?-.10:jarvisState==='thinking'?.055:performance.now()<reactionUntil?.04:0):0;headLean+=(goal-headLean)*Math.min(1,dt*4);headBone.rotation.z+=headLean;}const next=reducedMotion.matches?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
 await switchMotion(wanted);
  // Draw the first real frame explicitly instead of waiting for a hidden window's RAF.
@@ -145,6 +147,7 @@ async function switchMotion(id){
   }catch(e){if(ticket===requestId){wanted=current;failure(e);}}
 }
 api.onJarvisState(info=>{
+  if(jarvisMode==='connected'&&jarvisState==='working'&&info.state==='idle')reactionUntil=performance.now()+1200;
   const next=liveMotion.receive(info.mode,info.state);jarvisMode=info.mode;jarvisState=info.state;
   // Update audio even when the state has not changed; do not restart clips.
   mouthLevel=jarvisMode==='connected'&&jarvisState==='speaking'?info.mouthLevel||0:0;mouthAt=performance.now();liveEyes?.audio(mouthLevel);

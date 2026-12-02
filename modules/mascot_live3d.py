@@ -23,7 +23,9 @@ def frame(runtime, visible=None, reply=None):
     if state not in _STATES or runtime.engine.flags.get("sleep"):
         state = "idle"
     level = mascot_audio_meter.aperture() if state == "speaking" and runtime.engine.flags.get("speak", True) else 0.0
-    data = {"v": 1, "kind": "state", "state": state, "mouthLevel": round(level, 3)}
+    data = {"v": 1, "kind": "state", "state": state, "mouthLevel": round(level, 3),
+            "micEnabled": bool(runtime.engine.flags.get("mic", True)),
+            "soundEnabled": bool(runtime.engine.flags.get("speak", True))}
     # MASCOT_V53_CAPTION: use audible text from the single VoiceLane, never history.
     if state == "speaking" and runtime.engine.flags.get("speak", True):
         try:

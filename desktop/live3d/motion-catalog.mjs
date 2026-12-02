@@ -178,7 +178,7 @@ export const oneShot = new Set(motions.filter(m=>m.once).map(m=>m.id));
 export const stateFace = state => ({listening:'listening',thinking:'thinking',working:'working',speaking:'speaking'}[state] || 'idle');
 const stateMotion = {idle:'idle',listening:'standing',thinking:'standing',working:'work',greeting:'wave'};
 export class LiveMotion {
-  constructor(random=Math.random){this.random=random;this.mode='demo';this.state=null;this.motion=null;this.lastTalk='talk2';this.elapsed=0;this.limit=0;}
+  constructor(random=Math.random){this.random=random;this.mode='demo';this.state=null;this.motion=null;this.lastTalk='talk2';this.elapsed=0;this.limit=0;this.idleVisits=0;}
   choose(motion){this.motion=motion;this.elapsed=0;this.limit=this.state==='idle'?(motion==='idle'?30+25*this.random():4+2*this.random()):0;return motion;}
   receive(mode,state){
     if(mode===this.mode&&state===this.state)return null;
@@ -191,7 +191,7 @@ export class LiveMotion {
   tick(dt){
     if(this.mode!=='connected')return null;
     this.elapsed+=Math.max(0,Math.min(.1,Number.isFinite(dt)?dt:0));
-    if(this.state==='idle'&&this.elapsed>=this.limit)return this.choose(this.motion==='idle'?'standing':'idle');
+    if(this.state==='idle'&&this.elapsed>=this.limit){if(this.motion==='idle'){this.idleVisits++;return this.choose(this.idleVisits%3===0?'wave_alt':'standing');}return this.choose('idle');}
     return null;
   }
   loop(id){
@@ -200,6 +200,7 @@ export class LiveMotion {
     this.lastTalk=id==='talk'?'talk2':'talk';return this.choose(this.lastTalk);
   }
   finished(id){
+    if(this.mode==='connected'&&this.state==='idle'&&id==='wave_alt'&&this.motion===id)return this.choose('idle');
     if(this.mode==='connected'&&this.state==='greeting'&&this.motion===id&&id==='wave')return this.choose('idle');
     return null;
   }
