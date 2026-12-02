@@ -253,6 +253,21 @@ class HocaAtomicCommitTests(unittest.TestCase):
         self.assertEqual(self.lesson["active"],1)
         self.assertEqual(session["solved"],[question["question"]])
 
+    def test_course_session_failure_is_not_silently_committed(self):
+        import copy
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        before=copy.deepcopy(self.p.data)
+        pending=self.lesson["pending"]
+        with patch.object(hoca,"_evaluate",return_value={"correct":False,"feedback":"Tekrar"}), \
+             patch.object(hoca_workspace,"record_session",side_effect=hoca_workspace.HocaWorkspaceError("Oturum hatası")), \
+             patch.object(self.p,"save",wraps=self.p.save) as save:
+            with self.assertRaisesRegex(hoca_workspace.HocaWorkspaceError,"Oturum hatası"):
+                hoca.grade(self.p,"yanlış")
+            save.assert_not_called()
+        self.assertEqual(self.p.data,before)
+        self.assertIs(self.lesson["pending"],pending)
+
     def test_wrong_grade_and_give_up_rollback_weak_records(self):
         with patch.object(hoca.llm,"ask",return_value=TEACH):
             hoca.teach(self.p)
