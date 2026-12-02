@@ -64,7 +64,7 @@
 
 - Faz 5 ödev/dönem/not: mevcut Hoca ödev, kredi, not ve dönem haritası sözleşmeleri typed native köprüye açıldı. İnisiyatif: mevcut ödevi parçalama ana kaydı çoğaltmaz; alt görevler tek profil kaydında yazılır ve yazma hatasında geri alınır. Geçersiz model tarihleri boş bırakılır, sonlu olmayan not/kredi reddedilir. 100'lük kredi ağırlıklı projeksiyon resmi 4'lük GPA olarak sunulmaz. Native dönem haritası, ödev ekle/tamamla/yeniden aç, mevcut ödevi parçala, kredi ve not girişi, eksik kredi/notlu dersleri gösteren projeksiyon bağlandı. Exact-SHA kabul açık.
 
-- Faz 5 syllabus: mevcut salt-okunur dosya okuyucudan en fazla 24 bin karakterlik metinle aday ödev/sınav çıkarılır; birebir kaynak alıntısı ve açık sayısal tam tarih kanıtı aranır. Belirsiz tarih boş kalır. Ders kapsamlı öneri kimliği ve açık aday seçimiyle mevcut ödev kayıtlarına tek seferde yazılır; takvim/görev etkisi yoktur. Native ekran ve exact-SHA kabul açık.
+- Faz 5 syllabus: mevcut salt-okunur dosya okuyucudan en fazla 24 bin karakterlik metinle aday ödev/sınav çıkarılır; birebir kaynak alıntısı ve açık sayısal tam tarih kanıtı aranır. Belirsiz tarih boş kalır. Ders kapsamlı öneri kimliği ve açık aday seçimiyle mevcut ödev kayıtlarına tek seferde yazılır; takvim/görev etkisi yoktur. Native belge seçimi, kaynak alıntılı aday listesi, açık seçerek ekleme ve ödevde kaynak kanıtı gösterimi bağlandı. Model belirsiz tarihleri tamamlamaz; takvime otomatik yazılmaz. Exact-SHA kabul açık.
 
 ### Masaüstü maskottan günlük kullanım
 
