@@ -144,6 +144,40 @@ class StudyModeSessionTests(unittest.TestCase):
                 study.ask(self.p,'Motor','teacher',context={'kind':'lesson','topic':'Motor'})
         self.assertEqual(study.status(self.p)['native_lesson'],{})
 
+    def test_general_lesson_drops_late_result_after_source_or_mode_change(self):
+        for change in (lambda: study.remove(self.p, 1),
+                       lambda: study.set_mode(self.p, 'exam'),
+                       lambda: study.clear(self.p)):
+            with self.subTest(change=change):
+                self.p.data['study'].update(mode='teacher', docs=[
+                    {'id':1,'title':'Hücre.txt','kind':'book'}], progress=[])
+                def late(*args, **kwargs):
+                    change()
+                    return 'Geç anlatım'
+                with patch.object(study, '_search_items', return_value=[]), \
+                     patch.object(study.llm, 'ask', side_effect=late):
+                    with self.assertRaisesRegex(ValueError, 'oturumu değişti'):
+                        study.lesson(self.p, 'Hücre')
+                self.assertEqual(self.p.data['study']['progress'], [])
+                self.assertNotIn('lesson_context', self.p.data['study'])
+                self.assertNotIn('last_topic', self.p.data['study'])
+
+    def test_general_lesson_and_mode_save_failure_restore_previous_state(self):
+        from copy import deepcopy
+        state = self.p.data['study']
+        state.update(mode='teacher', progress=[{'q':'Önceki soru'}],
+                     last_topic='Eski', lesson_context={'topic':'Eski','native_mode':'teacher'})
+        before = deepcopy(state)
+        with patch.object(study, '_search_items', return_value=[]), \
+             patch.object(study.llm, 'ask', return_value='Yeni anlatım'), \
+             patch.object(self.p, 'save', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                study.lesson(self.p, 'Motor')
+            self.assertEqual(state, before)
+            with self.assertRaises(OSError):
+                study.set_mode(self.p, 'exam')
+            self.assertEqual(state, before)
+
     def test_native_followup_contains_explicit_previous_answer(self):
         self.p.data['study'].update(lesson_context={'topic':'Hücre'})
         context={'kind':'followup','topic':'Motor','question':'Stator nedir?','answer':'Stator sabit parçadır.'}

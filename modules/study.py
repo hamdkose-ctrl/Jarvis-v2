@@ -132,12 +132,21 @@ def status(profile):
 def set_mode(profile, mode):
     if mode not in MODES:
         raise ValueError("Geçersiz çalışma modu.")
-    state=_state(profile)
-    if state['mode'] != mode and (state.get('lesson_context') or {}).get('native_mode'):
-        state.pop('lesson_context',None)
-    state["mode"] = mode
-    profile.save()
-    return status(profile)
+    from modules.personalization import _LOCK
+    with _LOCK:
+        state=_state(profile)
+        previous=dict(state)
+        if state['mode'] != mode and (state.get('lesson_context') or {}).get('native_mode'):
+            state.pop('lesson_context',None)
+        state["mode"] = mode
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/study.py:set_mode_save')
+            state.clear()
+            state.update(previous)
+            raise
+        return status(profile)
 
 
 def _read_isolated(path) -> str:
@@ -763,8 +772,18 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
     kaynakları da anlatıma eklenir ve ders adı belirtilmemişse dersin kayıtlı adı kullanılır.
     Eski genel kaynak deposu (bu modülün kendi `docs` listesi) ayrıca ve değişmeden kullanılmaya devam eder."""
     from modules import studyexam, hoca_workspace
+    from modules.personalization import _LOCK
     course_ctx = None
     resume = None
+    if course_id is None:
+        # Resolve automatic selection before capturing the lesson's input state.
+        with _LOCK:
+            studyexam.selected(profile)
+            state = _state(profile)
+            observed_keys = ('source_generation', 'docs', 'courses', 'courses_explicit',
+                             'mode', 'lesson_context', 'source_session', 'active_doc',
+                             'last_topic', 'progress', 'mock_session')
+            observed = copy.deepcopy({key: state.get(key) for key in observed_keys})
     if course_id is not None:
         hoca_course = hoca_workspace.get_course(profile, course_id)
         if not hoca_course:
@@ -818,15 +837,25 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
     text = llm.ask(prompt, system=system, max_tokens=900 if simpler else 3500).strip()
     if not text:raise ValueError("Konu anlatımı üretilemedi; ilerleme kaydedilmedi.")
     if course_id is None:
-        s = _state(profile)
-        s.setdefault("progress", []).append({"ts": datetime.now().strftime("%Y-%m-%d %H:%M"), "mode": "teacher",
-                                             "q": f"Konu anlatımı: {topic}"[:180], "exam_years": _recent_exam_years(s)})
-        s["progress"] = s["progress"][-100:]
-        s['last_topic']=topic
-        s['lesson_context']={'topic':topic,'course':course,'mk':mk}
-        profile.save()
+        with _LOCK:
+            s = _state(profile)
+            if s is not state or {key: s.get(key) for key in observed_keys} != observed:
+                raise ValueError("Çalışma kaynakları veya oturumu değişti; eski anlatım kaydedilmedi.")
+            previous = dict(s)
+            s["progress"] = (s.get("progress", []) + [
+                {"ts": datetime.now().strftime("%Y-%m-%d %H:%M"), "mode": "teacher",
+                 "q": f"Konu anlatımı: {topic}"[:180], "exam_years": _recent_exam_years(s)}
+            ])[-100:]
+            s['last_topic']=topic
+            s['lesson_context']={'topic':topic,'course':course,'mk':mk}
+            try:
+                profile.save()
+            except Exception:
+                _record_failure('modules/study.py:lesson_save')
+                s.clear()
+                s.update(previous)
+                raise
     if course_id is not None:
-        from modules.personalization import _LOCK
         with _LOCK:
             if (hoca_workspace.get_course(profile,course_id) is not hoca_course
                     or hoca._course_source_signature(hoca_course)!=source_signature):
