@@ -641,6 +641,10 @@ def analyze_recent_exams(profile, force=False):
     sel = studyexam.selected(profile)
     sig = _exam_signature(s)                       # seçili dersler imzaya dahil (selected() otomatik seçebilir)
     old = s.get("exam_analysis") or {}
+    if not sel and studyexam.bank(profile):
+        # A parsed booklet is not permission to analyze every unrelated course.
+        return {"status":"select_courses","years":years,"top_topics":[],"rising_topics":[],
+                "question_types":[],"note":"Analiz için Dersler bölümünden ders seç."}
     if not force and old.get("status") == "ready" and old.get("signature") == sig:
         return old
     if sel:
@@ -661,10 +665,11 @@ def analyze_recent_exams(profile, force=False):
         result = {"status": "ready", "years": years, "per_course": per, "source": "kitapçık",
                   "top_topics": [{"name": k, "count": v, "pct": round(v * 100 / n, 1)}
                                  for k, v in sorted(merged.items(), key=lambda kv: -kv[1])][:10],
-                  "rising_topics": [r for a in per for r in a["rising_topics"]][:6],
+                  "rising_topics": sorted(({**r,"course":a["label"]} for a in per for r in a["rising_topics"]),key=lambda r:-r["delta_pct"])[:6],
                   "question_types": [{"name": "Çoktan seçmeli", "count": sum(a["question_count"] for a in per), "pct": 100.0}],
                   "question_count": sum(a["question_count"] for a in per),
                   "confidence": "yüksek" if total and keyed==total and tagged==total else "orta" if total and tagged==total else "düşük",
+                  "analysis_scope":"parsed_questions",
                   "coverage":{"questions":total,"with_key":keyed,"tagged":tagged},
                   "signature": sig, "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M")}
         s["exam_analysis"] = result

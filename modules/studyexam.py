@@ -108,16 +108,21 @@ def parse(text: str) -> dict:
     if key:
         klines = key.split("\n")
         khdrs = _headers(klines)
+        # Keep contradictory keys unknown, not whichever entry happened to be last.
+        candidates = {}
         for k, (i, code, name, j) in enumerate(khdrs):
             end = khdrs[k + 1][0] if k + 1 < len(khdrs) else len(klines)
-            ans = {}
+            mk = _match_key(code, name)
+            if mk not in courses:
+                continue
+            ans = candidates.setdefault(mk, {})
             for ln in klines[j + 1:end]:
                 m = _KEY_LINE.match(ln)
                 if m:
-                    ans[int(m.group(1))] = m.group(2)
-            mk = _match_key(code, name)
-            if mk in courses and ans:
-                courses[mk]["answers"] = ans
+                    ans.setdefault(int(m.group(1)), set()).add(m.group(2))
+        for mk, ans in candidates.items():
+            courses[mk]["answers"] = {q["n"]:next(iter(ans[q["n"]])) for q in courses[mk]["questions"]
+                if len(ans.get(q["n"], ())) == 1 and next(iter(ans[q["n"]])) in q["options"]}
     return courses
 
 
@@ -132,7 +137,7 @@ import random as _random
 import time as _time
 from datetime import date as _date, datetime as _dt, timedelta as _td
 
-_BANK_V = 1
+_BANK_V = 2
 from contextvars import ContextVar
 from functools import wraps
 _bank_snapshot = ContextVar('jarvis_exam_snapshot', default=None)
@@ -221,8 +226,10 @@ def courses(profile) -> list[dict]:
 def set_courses(profile, keys) -> list[dict]:
     st = _study()
     valid = set(bank(profile))
-    st._state(profile)["courses"] = [k for k in (keys or []) if k in valid][:8]
-    st._state(profile).pop("exam_analysis", None)
+    state = st._state(profile)
+    state["courses"] = list(dict.fromkeys(k for k in (keys or []) if k in valid))[:8]
+    state["courses_explicit"] = True
+    state.pop("exam_analysis", None)
     profile.save()
     return courses(profile)
 
@@ -250,7 +257,7 @@ def selected(profile) -> list[str]:
     s = st._state(profile)
     b = bank(profile)
     sel = [k for k in (s.get("courses") or []) if k in b]
-    if not sel:
+    if not sel and not s.get("courses_explicit"):
         sel = suggest_courses(profile)
         if sel:
             s["courses"] = sel
@@ -311,7 +318,7 @@ def course_analysis(profile, mk: str, tags: dict | None = None) -> dict:
                 rising.append({"name": t, "delta_pct": round(d * 100, 1), "newest_count": c})
         rising.sort(key=lambda x: -x["delta_pct"])
     return {"key": mk, "label": b["label"], "years": years, "question_count": len(b["items"]), "top_topics": top,
-            "rising_topics": rising[:5], "with_key": sum(1 for q in b["items"] if q.get("answer"))}
+            "rising_topics": rising[:5], "with_key": sum(1 for q in b["items"] if q.get("answer") in q["options"])}
 
 
 # ============================================================ soru çözme ve başarı
@@ -465,8 +472,8 @@ def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
 
 def _grade(profile, qid: str, choice: str, question=None) -> dict:
     mk, q = _find(profile, qid) if question is None else (question['mk'],question)
-    if not q or not q.get("answer"):
-        raise ValueError("Bu sorunun cevap anahtarı bulunamadı.")
+    if not q or not q.get("answer") or q["answer"] not in q["options"]:
+        raise ValueError("Bu sorunun geçerli cevap anahtarı bulunamadı.")
     choice = str(choice or "").strip().upper()
     if choice not in q["options"]:
         raise ValueError("Soruda bulunan şıklardan birini seç.")

@@ -26,6 +26,22 @@ class StudyQualityTests(unittest.TestCase):
         while any(j['state']=='running' for j in study._jobs.get(self.p.slug,[])) and time.monotonic()<until:threading.Event().wait(.01)
         self.assertFalse(any(j['state']=='running' for j in study._jobs.get(self.p.slug,[])))
 
+    def test_explicit_empty_course_selection_never_suggests_or_analyzes_other_courses(self):
+        self.p.data['study']['docs'].append({'id':2,'title':'Biyoloji_1.pdf','kind':'book'})
+        self.assertTrue(exam.suggest_courses(self.p))
+        exam.set_courses(self.p,[])
+        self.assertEqual(exam.selected(self.p),[])
+        self.assertIsNone(exam.quiz_next(self.p))
+        with patch.object(llm,'ask',side_effect=AssertionError('unselected courses must not be analyzed')):
+            result=study.analyze_recent_exams(self.p,True)
+        self.assertEqual(result['status'],'select_courses')
+
+    def test_unselected_parsed_booklet_is_not_sent_as_generic_analysis(self):
+        self.p.data['study']['courses']=[]
+        with patch.object(llm,'ask',side_effect=AssertionError('select the course first')):
+            result=study.analyze_recent_exams(self.p,True)
+        self.assertEqual(result['status'],'select_courses')
+
     def test_small_question_bank_continues_after_every_question_answered(self):
         for _ in range(8):
             q=exam.quiz_next(self.p,self.mk);self.assertIsNotNone(q)

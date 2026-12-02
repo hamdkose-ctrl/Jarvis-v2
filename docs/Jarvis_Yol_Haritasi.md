@@ -44,6 +44,8 @@
 
 - Faz 3 çapraz denetim: yalnız mevcut ses kesme isteği uzun ofis işlem kilidinin dışından geçebilir; sahip doğrulaması ve diğer işlemin kilidi korunur. Kaynak yanıtı hazırlanırken mod değiştiyse eski oturum kaydedilmez. Native Sesi durdur düğmesi çalışma sürerken etkin kalır; ses kesme isteği kabulü fiziksel sessizlik kanıtı olarak gösterilmez. Bağlantı/sahip hatasında bekleyen kaynak ekleme ve metin seçimi temizlenir. Exact-SHA kabul açık.
 
+- Faz 4 ilk dilim: açık boş ders seçimi korunur; ayrıştırılmış kitapçıkta ders seçilmeden bütün kitapçığı modele gönderme yolu kullanılmaz. Çelişkili veya mevcut şıklarda olmayan cevap anahtarı geçersiz sayılır; soru saklanır ama puanlanmaz. Ayrıştırma önbellek sürümü yenilenir. Yükselen konular ders adıyla ve gerçek artış oranına göre sıralanır. Native kapsam/güven gösterimi ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

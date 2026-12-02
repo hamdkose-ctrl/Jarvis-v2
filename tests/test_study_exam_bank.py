@@ -52,6 +52,14 @@ class ExamParseTests(unittest.TestCase):
         self.assertEqual(len(c), 2)                       # içindekiler satırları ders sayılmaz
 
 
+    def test_conflicting_and_invalid_key_entries_are_not_gradeable(self):
+        from modules import studyexam as se
+        text=SAMPLE.replace("1.  C\n2.  D\n3.  A","1.  C\n1.  B\n2.  E\n3.  A")
+        bio=next(v for v in se.parse(text).values() if v["code"]=="441")
+        self.assertEqual(bio["answers"],{3:"A"})
+        self.assertEqual(len(bio["questions"]),3)
+
+
 class _Profile:
     slug = "deneme"
 
