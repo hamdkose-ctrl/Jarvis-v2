@@ -354,6 +354,7 @@ def _study(runtime, args, request_id):
         elif action == 'explain':result=bridge.study_explain(text('qid',200),text('choice',20,True))
         elif action == 'mock_start':result=bridge.study_mock_start(integer('count',0,100))
         elif action == 'mock_answer':result=bridge.study_mock_answer(text('qid',200),text('choice',20),text('session',200,True))
+        elif action == 'mock_abandon':result=bridge.study_mock_abandon(text('session',200))
         elif action == 'plan':
             cfg=args.get('cfg')
             if not isinstance(cfg,dict) or set(cfg)!={'exam_date','minutes','time','days'}:raise ValueError('Geçersiz çalışma programı.')

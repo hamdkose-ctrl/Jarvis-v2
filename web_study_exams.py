@@ -59,6 +59,10 @@ class WebStudyExams:
         studyexam = services.exams
         return studyexam.mock_start(services.current_profile(), int(count))
 
+    def study_mock_abandon(self, session_id: str) -> dict:
+        services = self._study_dependencies
+        return services.exams.mock_abandon(services.current_profile(), str(session_id))
+
     def study_mock_status(self) -> dict:
         services = self._study_dependencies
         studyexam = services.exams

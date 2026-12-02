@@ -724,6 +724,22 @@ def mock_status(profile) -> dict:
             "started":sess.get("started",""),"finished_at":sess.get("finished","")}
 
 
+def mock_abandon(profile, session_id: str) -> dict:
+    """Explicitly discard an unfinished attempt without grading it."""
+    with _ANSWER_LOCK:
+        state=_study()._state(profile)
+        sess=state.get("mock_session")
+        if not sess or not session_id or sess.get("id")!=session_id or sess.get("finished"):
+            raise ValueError("Bırakılacak aktif deneme bulunamadı.")
+        state.pop("mock_session")
+        try:
+            profile.save()
+        except Exception:
+            state["mock_session"]=sess
+            raise
+        return {"abandoned":True}
+
+
 @_bank_operation
 def mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
     with _ANSWER_LOCK:

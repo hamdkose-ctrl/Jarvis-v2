@@ -184,6 +184,20 @@ class StudyQualityTests(unittest.TestCase):
         self.assertNotIn('topics',self.p.data['study'])
         self.assertNotIn('exam_analysis',self.p.data['study'])
 
+    def test_abandon_unfinished_mock_releases_questions_without_grading(self):
+        m=exam.mock_start(self.p,0)
+        q=m['current']
+        ans=self.p.data['study']['mock_session']['questions'][q['id']]['answer']
+        exam.mock_answer(self.p,q['id'],ans,m['id'])
+        with self.assertRaises(ValueError):exam.mock_abandon(self.p,'stale')
+        with patch.object(self.p,'save',side_effect=OSError('disk')):
+            with self.assertRaises(OSError):exam.mock_abandon(self.p,m['id'])
+        self.assertTrue(exam.mock_status(self.p)['active'])
+        self.assertEqual(exam.mock_abandon(self.p,m['id']),{'abandoned':True})
+        self.assertEqual(exam._results(self.p),[])
+        self.assertFalse(exam.mock_status(self.p)['active'])
+        self.assertIsNotNone(exam.quiz_next(self.p,self.mk))
+
     def test_old_mock_session_answer_cannot_grade_replacement_session(self):
         old=exam.mock_start(self.p,3);new=exam.mock_start(self.p,3)
         self.assertNotEqual(old['id'],new['id'])

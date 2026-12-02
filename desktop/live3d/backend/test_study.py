@@ -63,6 +63,10 @@ class StudyTests(unittest.TestCase):
         self.call('quiz',mk='math',topic='geometri');self.bridge.study_quiz_next.assert_called_once_with('math','geometri');self.call('answer',qid='Q1',choice='B',attempt='attempt1');self.bridge.study_quiz_answer.assert_called_once_with('Q1','B','attempt1');self.call('wrong');self.bridge.study_wrong_next.assert_called_once_with()
     def test_mock_session_identity(self):
         self.call('mock_start',count=20);self.bridge.study_mock_start.assert_called_once_with(20);self.call('mock_answer',qid='Q2',choice='D',session='mock1');self.bridge.study_mock_answer.assert_called_once_with('Q2','D','mock1')
+    def test_abandon_mock_forwards_exact_session(self):
+        self.call('mock_abandon',session='mock1');self.bridge.study_mock_abandon.assert_called_once_with('mock1')
+        with self.assertRaises(ValueError):self.call('mock_abandon',session='')
+
     def test_plan_and_reminder(self):
         cfg={'exam_date':'2027-06-01','minutes':60,'time':'18:00','days':[1,3]};self.call('plan',cfg=cfg);self.bridge.study_plan_set.assert_called_once_with(cfg);self.call('reminders');self.bridge.study_plan_reminders.assert_called_once_with()
     def test_hoca_and_voice_existing_methods(self):
