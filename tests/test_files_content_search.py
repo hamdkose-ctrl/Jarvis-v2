@@ -132,6 +132,31 @@ class FilesContentSearchTests(unittest.TestCase):
             self.assertTrue(a.exists())
             self.assertTrue(b.exists())
 
+    def test_phone_search_and_proof_respect_explicit_owner_and_budget(self):
+        from io import BytesIO
+        from types import SimpleNamespace
+        from modules import llm, filesend, requests_state
+        base=self.dir/'Jarvis Dosyaları'
+        with patch.object(nxapi,'FILES_DIR',base),patch.object(Path,'home',return_value=self.dir):
+            a=nxapi.save_upload_stream('same.txt',BytesIO(b'alice'),owner='alice')
+            b=nxapi.save_upload_stream('same.txt',BytesIO(b'bob'),owner='bob')
+            with llm.owner_context('alice'):
+                self.assertEqual(filesend.find('same'),[a])
+                self.assertIsNone(filesend._file_proof(b))
+                with patch.object(filesend,'_exe') as exe:
+                    self.assertIn('başka bir profile',filesend.send(b))
+                    exe.assert_not_called()
+                with patch.object(filesend,'_exe',return_value='tailscale'),patch.object(filesend,'phone_target',return_value=('100.64.0.1','test')),patch.object(requests_state,'allow_long_operation') as budget,patch.object(filesend.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as transfer:
+                    self.assertIn('gönderildi',filesend.send(a))
+                    budget.assert_called_once_with(630)
+                    self.assertEqual(transfer.call_args.kwargs['timeout'],600)
+            with llm.owner_context('bob'):
+                self.assertEqual(filesend.find('same'),[b])
+                self.assertIsNone(filesend._file_proof(a))
+                with patch.object(filesend,'send',return_value='sent') as sent:
+                    self.assertEqual(filesend.transfer_typed('alice','search','same'),'sent')
+                    sent.assert_called_once_with(a)
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

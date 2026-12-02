@@ -16,6 +16,8 @@
 
 - Son çapraz denetim: matematik cevabı kendi motor revizyonuyla eşleştiğinde yenileme bağlamı silmez; dış çözüm konu/geçmişi geri yükler. Kaybolan kaynak işi iki ardışık durum okumasında hata verir. Dosya sonuç sorgusu en az yakın zamanda sorgulanan kaydı seçer. Özgün PDF olmadan kayıtlı metin çalışma seçeneği açıkça seçilir; HTML/HTM metin önizlemesi ve XLSM Excel düğmeleri mevcut okuyucuya bağlanır. Genel dosya bulma/taşıma/yeniden adlandırma köklerine aktif profil yükleme klasörü eklendi; fiziksel işlem, geri alma ve Hoca video yol denetimi aynı profil sınırına bağlı. Önceden var olan doğrudan alt klasöre inmeme kuralı korunur. Windows CI/PC kabulü açık.
 
+- Son denetim: matematik seçici sonucu konu/önceki cevap olarak saklar. Taildrop arama, seçim ve gönderme aktif profil yükleme kökünü ve aynı profil sınırını kullanır; 600 sn aktarım için 630 sn mevcut istek bütçesi ayrılır (başlamış Taildrop kopyasını geri alma vaadi yoktur). Exact-SHA Windows/PC/fiziksel kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
