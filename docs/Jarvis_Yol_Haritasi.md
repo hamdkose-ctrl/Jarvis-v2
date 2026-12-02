@@ -100,6 +100,8 @@
 
 - Faz 5 çapraz denetim dilimi 1: başlangıçta #995 için 88 değişen dosya, main ile 182 ileri/12 geri commit saptandı. Çakışmalara dokunulmadı. Canonical Brain ActiveContext artık geçersiz kaynaklı dersin eski konu/adım/soru içeriğini sunmaz; yalnız bırakma/kontrol kimliğini korur. Kaynak durum okuması profil kaydı oluşturmaz. Doğru cevapta çift checkpoint kaldırıldı; ders bitişi/yanlış cevap oturum kaydı hatası yutulmaz, mevcut tek-kayıt rollback devreye girer. İki regresyon eklendi. Bu statik denetim bütün 88 dosyanın kabulü değildir; kalan native/UI, sınav, görev/takvim ve test-fixture çapraz denetimi ile gerçek Windows/PC kabulü açıktır.
 
+- Faz 5 çapraz denetim dilimi 2: Çalışma ses kesme isteği renderer `serial` kuyruğuna ve Electron `office-rpc` tek istek sınırına takılıyordu; mevcut Python OfficeRequests refleksinin aynı dar owner/stop istisnası iki üst katmana bağlandı, ikinci eşzamanlı stop ve normal işler yine bekleyen istek sınırına tabi. Çoklu kitap seçiminin kısmi başarısızlığında eski cevap/alan/kaynak temizlenir, kaydedilen kaynakların durumu yeniden okunur, açık seçim gerekir. Kaynakları temizleme eski genel cevabı da kaldırır; busy durumunda belge seçimi değişmez, picker sahibi/bağlantı nesli doğrulanır. Renderer ve RPC regresyonları eklendi; iki manifest hash'i eski değerleri doğrulanarak yenilendi. Ana süreçte drop kısmi başarısızlığı, diğer picker'lar, genel dosya işlem yolları ve gerçek Windows/PC kabulü ayrıca denetlenecek; testler henüz yürütülmedi.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
