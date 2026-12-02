@@ -509,7 +509,9 @@ def record_session(profile, course_id: int, topic: str, *, unclear: str | None =
     topic_key = _clip(topic, _TOPIC_MAX)
     if not topic_key:
         raise HocaWorkspaceError("Konu boş olamaz.")
-    session = course["sessions"].get(topic_key)
+    previous = course['sessions'].get(topic_key)
+    session = previous
+    before = dict(session) if isinstance(session, dict) else None
     if not isinstance(session, dict):
         session = {"unclear": [], "solved": [], "next_step": ""}
         course["sessions"][topic_key] = session
@@ -520,7 +522,18 @@ def record_session(profile, course_id: int, topic: str, *, unclear: str | None =
     if next_step is not None:
         session["next_step"] = _clip(next_step, _TEXT_MAX)
     session["updated"] = int(time.time())
-    profile.save()
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:record_session')
+        if before is not None:
+            session.clear()
+            session.update(before)
+        elif previous is not None:
+            course['sessions'][topic_key] = previous
+        else:
+            course['sessions'].pop(topic_key, None)
+        raise
     return session
 
 
