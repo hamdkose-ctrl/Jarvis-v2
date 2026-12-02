@@ -94,6 +94,8 @@
 
 - Faz 5 sesli Hoca zinciri: Brain State kapısı `hoca.lesson.control` → mevcut typed Core `hoca_control` → Hoca değerlendirme/anlatım → oturum `speech_override` → mevcut Voice Front. Noktalamasız açık `cevabım ATP` STT biçimi tanınır; cevap metninin harfleri ve işaretleri korunur, serbest cümleler otomatik cevap sayılmaz. Typed Hoca başlangıcında seslendirilecek ders/adım, yeni kaydedilen ders kimliğine bağlanır. Mevcut prepare/handoff gerçek çağrı zincirini kullanan ses kaynaklı regresyon eklendi (model taklit, fiziksel STT/TTS değil). Eski Hoca metin girişlerinin kalan referansları, sesle kayıtlı ders seçimi ve genel kabul ayrıca denetlenmelidir. Windows CI ve aynı SHA PC kabulü doğrulanmadı.
 
+- Faz 5 eski Hoca girişlerinin emekliliği: araç kataloğu artık ham `handle` eylemini ilan etmez; durum kontrolü `start/control_typed/snapshot` girişlerini doğrular. Mevcut `hoca.lesson.start` semantik sözleşmesine açık video/dosya kaynak türü eklendi; Core kaynak adresini yalnız kullanıcının orijinal tam komutundan çıkarır, model yol/URL üretmez. Video mevcut YouTube okuyucusu ve web izin sınırını, altyazı/dosya mevcut profil kökü ve okuyucuyu kullanır. Video açıklamasının altyazı olmadığı belirtilir. Typed Core video/dosya regresyonlarına geçildi. Karar: yerel kaynak komutu tırnaklı mutlak yol, video komutu HTTPS YouTube adresi ister. Eski `hoca.handle` ve `intent` henüz silinmedi; kalan eski test çağrıları typed davranışa taşınacak, canlı Brain/STT ve Windows kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
