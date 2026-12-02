@@ -255,7 +255,7 @@ app.whenReady().then(async()=>{
     try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(/^(?:[a-z]{2,3}\.)?wikipedia\.org$/.test(u.hostname)||u.hostname==='commons.wikimedia.org'||u.hostname==='www.youtube.com'))throw Error('Kaynak adresi desteklenmiyor.');await shell.openExternal(u.href);return {ok:true};}catch(err){return {ok:false,error:String(err.message||err)};}
   });
   ipcMain.handle('demo:study',async(e,args)=>{
-    if(!workspaceTrusted(e)||!args||!['read','mode','add','exam_add','remove','preview','math_preview','ask','math','math_clear','lesson','speak','stop','courses','analysis','quiz','wrong','answer','explain','mock_start','mock_answer','plan','reminders','hoca','hoca_toggle','restore','clear_sources','media'].includes(args.action))return {ok:false,error:'Geçersiz çalışma isteği.'};
+    if(!workspaceTrusted(e)||!args||!['read','mode','add','exam_add','remove','preview','math_preview','ask','math','math_clear','lesson','speak','stop','courses','analysis','quiz','wrong','answer','explain','mock_start','mock_answer','mock_abandon','plan','reminders','hoca','hoca_toggle','hoca_course_add','hoca_assignment','hoca_syllabus_preview','hoca_syllabus_apply','hoca_source_add','hoca_start','hoca_control','hoca_exam_sections','hoca_exam_select','hoca_quiz_next','hoca_quiz_answer','hoca_review_start','hoca_review_answer','restore','clear_sources','media'].includes(args.action))return {ok:false,error:'Geçersiz çalışma isteği.'};
     const r=await officeRPC.call('study',args);
     if(r.ok&&args.action==='hoca'&&r.data.result===true&&workspaceTrusted(e)){showNativeChat();}
     return r;
