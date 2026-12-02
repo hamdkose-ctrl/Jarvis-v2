@@ -407,7 +407,8 @@ def focus(profile, limit: int = 3) -> list[dict]:
 @_bank_operation
 def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict | None:
     s = _study()._state(profile)
-    keys = [mk] if mk else selected(profile)
+    selected_keys = selected(profile)
+    keys = [mk] if mk and mk in selected_keys else [] if mk else selected_keys
     b = bank(profile)
     # A newer wrong answer must not be hidden by an older correct answer.
     recent = {r["q"]:r.get("ok") for r in _results(profile)[-200:]}
