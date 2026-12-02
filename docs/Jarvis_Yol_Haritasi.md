@@ -14,6 +14,8 @@
 
 - Ters denetim: native dosya sürükleme hedef konumu sıfırlar; kaynak yükleme gerçek kayıt kimliği/içerik özetiyle seçilir, matematikte motorun çözüm revizyonu ve sayfası izlenir. PDF sayfa/alan önizlemesi doğrulanmadığında sessiz metin/ilk sayfa geri düşüşü engellenir. XLSM/HTML/HTM listelemeye alındı. Yeni native/eski web dosya yüklemeleri ve klasör aktarımı profil dizinine ayrılır; listeleme, seçili yol, yerel içerik araması ve envanter diğer profil yüklemelerini kapsam dışı tutar. Geçmiş ortak dosyalar taşınmaz, ortak/eski olarak etiketlenir. Windows kullanıcı hesabının dosya ACL izolasyonu değildir. CI ve fiziksel kabul açık.
 
+- Son çapraz denetim: matematik cevabı kendi motor revizyonuyla eşleştiğinde yenileme bağlamı silmez; dış çözüm konu/geçmişi geri yükler. Kaybolan kaynak işi iki ardışık durum okumasında hata verir. Dosya sonuç sorgusu en az yakın zamanda sorgulanan kaydı seçer. Özgün PDF olmadan kayıtlı metin çalışma seçeneği açıkça seçilir; HTML/HTM metin önizlemesi ve XLSM Excel düğmeleri mevcut okuyucuya bağlanır. Windows CI/PC kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

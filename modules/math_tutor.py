@@ -460,4 +460,4 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
             if old.name not in {reference.get('image'), reference.get('pdf')}:
                 with file_resource_guard.claim_paths(old):
                     old.unlink(missing_ok=True)
-        return {'text':answer,'work':work,'goal':goal,'scope':scope,'turns':state['math_turns'],'topic':state['last_topic'],'attachment':reference.get('name',''),'verification':verification}
+        return {'text':answer,'work':work,'goal':goal,'scope':scope,'turns':state['math_turns'],'topic':state['last_topic'],'attachment':reference.get('name',''),'verification':verification,'revision':state['math_revision']}

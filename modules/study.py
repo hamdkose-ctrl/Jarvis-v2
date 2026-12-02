@@ -117,6 +117,7 @@ def status(profile):
     return {"mode": s.get("mode", "teacher"), "modes": MODES, "docs": docs_,
             "math_attachment": (s.get("math_attachment") or {}).get("name", ""),
             "math_revision": s.get("math_revision",0), "math_scope": s.get("math_scope"),
+            "math_topic": s.get("last_topic","") if s.get("mode")=="math" else "",
             "math_turns": list(s.get("math_turns") or [])[-8:] if s.get("mode")=="math" else [],
             "books": books, "exams": exams, "recent_exam_years": _recent_exam_years(s),
             "exam_priority": EXAM_PRIORITY, "exam_analysis": s.get("exam_analysis") or {},

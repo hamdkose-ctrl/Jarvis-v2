@@ -80,3 +80,9 @@ class FilePreviewTests(unittest.TestCase):
         result=self.bridge.file_preview(str(file),'alice')
         self.assertEqual(result['text'],'Bu belgenin gerçek içeriği')
         self.assertNotIn('image',result)
+        for ext in ('html','htm'):
+            file=self.root/f'not.{ext}'
+            file.write_text('<html><body><p>Görünür belge metni</p></body></html>',encoding='utf8')
+            result=self.bridge.file_preview(str(file),'alice')
+            self.assertIn('Görünür belge metni',result['text'])
+            self.assertNotIn('image',result)

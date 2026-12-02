@@ -141,7 +141,7 @@ class WebFiles:
         suffix = file.suffix.lower()
         formats = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG',
                    '.webp': 'WEBP', '.gif': 'GIF', '.bmp': 'BMP'}
-        text_formats = {'.docx','.xlsx','.xlsm','.csv','.txt','.md','.pptx','.rtf','.odt','.json'}
+        text_formats = {'.docx','.xlsx','.xlsm','.csv','.txt','.md','.pptx','.rtf','.odt','.json','.html','.htm'}
         if suffix != '.pdf' and suffix not in formats and suffix not in text_formats:
             raise ValueError('Bu türün önizlemesi yok. Dosyayı Aç düğmesiyle inceleyebilirsin.')
 
