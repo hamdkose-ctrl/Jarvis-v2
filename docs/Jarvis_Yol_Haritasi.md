@@ -39,6 +39,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T117: Kötü niyetli dosya eval'i (Faz 5)
+
+- **Sorun:** ek belge sınırları vardı ama kanıt yoktu; batarya iki kusur buldu:
+  XLSX sayfa sırası sözlükseldi (`sheet10` < `sheet2`), bozuk ZIP `BadZipFile` ham kaçıyordu
+- **Düzeltme:** sayfa sıralaması sayısal; ZIP açılışı/iç okuma `Rejected('corrupt')` döner
+- **Kanıt:** yeni `test_adversarial_file_eval.py` 13/13 OK; kırmızı-before
+  `[4, 30, 12, 19] != [4, 12, 19, 30]` + `ERROR: test_bozuk_zip_corrupt_doner`;
+  komşular 9/9 + 14/14 + 6/6 + 13/13 + 10/10
+- **Açık:** tam sızma testi değil; PDF polyglot ve OCR kapsam dışı
 ### 2026-12-02 — T116: Tur trajectory kaydı (Faz 5)
 
 - **Sorun:** tur başına eylem sayısı vardı, sırası yoktu; “hangi eylem önce” ölçülemiyordu
