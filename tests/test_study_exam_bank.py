@@ -127,5 +127,28 @@ class StudyFlowTests(unittest.TestCase):
                 self.assertTrue(prof.data["events"][0]["when"].endswith("T19:00"))
 
 
+class AutomaticCourseSelectionTests(unittest.TestCase):
+    def test_failed_automatic_selection_restores_state_and_retries(self):
+        from modules import studyexam as se
+        for existing in (None, []):
+            with self.subTest(existing=existing):
+                prof = _Profile([])
+                state = prof.data["study"]
+                if existing is not None:
+                    state["courses"] = existing
+                with patch.object(se, "bank", return_value={"bio": {}}), \
+                     patch.object(se, "suggest_courses", return_value=["bio"]), \
+                     patch.object(prof, "save", side_effect=[OSError("disk full"), None]) as save:
+                    with self.assertRaises(OSError):
+                        se.selected(prof)
+                    if existing is None:
+                        self.assertNotIn("courses", state)
+                    else:
+                        self.assertIs(state["courses"], existing)
+                    self.assertEqual(se.selected(prof), ["bio"])
+                    self.assertEqual(state["courses"], ["bio"])
+                    self.assertEqual(save.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -297,6 +297,7 @@ def suggest_courses(profile) -> list[str]:
     return out[:4]
 
 
+@_locked_exam
 @_bank_operation
 def selected(profile) -> list[str]:
     s = _exam_state(profile)
@@ -308,8 +309,18 @@ def selected(profile) -> list[str]:
     if not sel and not s.get("courses_explicit"):
         sel = suggest_courses(profile)
         if sel:
+            had_courses = "courses" in s
+            previous = s.get("courses")
             s["courses"] = sel
-            profile.save()
+            try:
+                profile.save()
+            except Exception:
+                _record_failure("modules/studyexam.py:selected_save")
+                if had_courses:
+                    s["courses"] = previous
+                else:
+                    s.pop("courses", None)
+                raise
     return sel
 
 
