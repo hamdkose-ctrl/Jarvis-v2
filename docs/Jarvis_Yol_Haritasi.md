@@ -22,7 +22,7 @@
 
 - Faz 1 dosya yönetimi: yükleme, klasör aktarımı, tek dosya oluşturma/taşıma/yeniden adlandırma ve geri alma sonrası ortak envanter anlık görüntüleri geçersiz kılınır. Devam eden eski tarama önbelleği tekrar dolduramaz; normal sohbet tarama başlatmaz. Klasör aktarımı kopyadan önce benzersiz hedef dizini atomik olarak ayırır. Yerel dosya regresyonları eklendi; exact-SHA Windows CI/PC ve fiziksel kabul bekleniyor. Diğer açık PR'ların entegrasyonu bu dilimin dışında.
 
-- Faz 1 devamı: native dosya değişikliği için kapalı işlem zarfı, mevcut motor kuyruğu/RID ve `file_ops.execute_typed` bağlantısı eklendi. Arayüz bağlama ve exact SHA CI/PC/fiziksel kabul açık.
+- Faz 1 devamı: native dosya değişikliği için kapalı işlem zarfı, mevcut motor kuyruğu/RID ve `file_ops.execute_typed` bağlantısı eklendi. Native ekranda oluşturma, taşıma, yeniden adlandırma ve geri alma kontrolleri aynı sonuç paneline bağlandı. Model yeniden yorumlamaz; tek seçili yol ve mevcut kök/izin/geri alma sınırları korunur. Kuyruk kabulü sonuç değildir. Regresyonlar eklendi; exact SHA CI/PC/fiziksel kabul açık.
 
 ### Masaüstü maskottan günlük kullanım
 
