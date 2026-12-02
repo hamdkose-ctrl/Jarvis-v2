@@ -39,6 +39,50 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T117: Kötü niyetli dosya eval'i (Faz 5)
+
+- **Sorun:** ek belge sınırları vardı ama kanıt yoktu; batarya iki kusur buldu:
+  XLSX sayfa sırası sözlükseldi (`sheet10` < `sheet2`), bozuk ZIP `BadZipFile` ham kaçıyordu
+- **Düzeltme:** sayfa sıralaması sayısal; ZIP açılışı/iç okuma `Rejected('corrupt')` döner
+- **Kanıt:** yeni `test_adversarial_file_eval.py` 13/13 OK; kırmızı-before
+  `[4, 30, 12, 19] != [4, 12, 19, 30]` + `ERROR: test_bozuk_zip_corrupt_doner`;
+  komşular 9/9 + 14/14 + 6/6 + 13/13 + 10/10
+- **Açık:** tam sızma testi değil; PDF polyglot ve OCR kapsam dışı
+### 2026-12-02 — T116: Tur trajectory kaydı (Faz 5)
+
+- **Sorun:** tur başına eylem sayısı vardı, sırası yoktu; “hangi eylem önce” ölçülemiyordu
+- **Düzeltme:** `note_action` adları `_TRAJ` içinde sırayla tutar (20 adım, 32 karakter, maskeli);
+  `finish` satıra `traj` yazar; bitmemiş turlar 500 kimlikle sınırlı
+- **Kanıt:** yeni `test_turn_trajectory.py` 5/5 OK; kırmızı-before `KeyError: 'traj'` ×3;
+  komşular 9/9 + 5/5 + 2/2 + 3/3 + 2/2 + 8/8 + 10/10
+- **Açık:** yalnız niyet adı ve çağrı sırası; argüman/sonuç yok, 20 adımdan sonrası yok
+### 2026-12-02 — T115: PII smoke testi + etiket maskeleme (Faz 5)
+
+- **Sorun:** ölçüm yazıcıları “metin yazmıyor” diyor ama kanıt yoktu; test yazılınca
+  `usage_meter` `s` alanı ham metni, `turn_metrics` `src`/`not` ilk 12/60 karakteri maskesiz yazıyordu
+- **Düzeltme:** `turn_metrics._clean`, `usage_meter._label` → `privacy.redact(force=True)`;
+  maskeleme başarısızsa etiket yazılmaz
+- **Kanıt:** yeni `test_pii_smoke.py` 2/2 OK; kırmızı-before gerçek PII satırıyla `AssertionError`;
+  komşular 9/9 + 5/5 + 2/2 + 3/3 + 7/7 + 9/9 + 3/3 + 8/8 + 10/10
+- **Açık:** şekilsiz PII (ad/adres) maskelenmez; test yalnız yazıcı API'sini kapsar
+### 2026-12-01 — T114: Tur başına sağlayıcı token’ı (Faz 5 maliyet)
+
+- **Sorun:** kota satırları `request_id` taşıyor, tur satırları `rid` taşıyor; ikisi birleşmiyordu,
+  “bu tur ne kadar token harcadı” görünmüyordu
+- **Düzeltme:** `usage_meter.tokens_by_request` + `turn_metrics.summary` içinde yalnız eşleşen tur
+  varsa `Token:` satırı; para karşılığı hesaplanmıyor (fiyat tablosu yok)
+- **Kanıt:** 2/2 OK; kırmızı-before `AttributeError` + `'Token:' not found`; komşular 9/9 + 5/5 + 7/7 + 9/9 + 3/3 + 8/8
+- **Açık:** fiyat tablosu yok → TL/USD yok; yalnız `request_id` taşıyan çağrılar sayılıyor
+### 2026-12-01 — T113: Planlayıcı alt işi ana tura bağlı ölçülüyor (Faz 5 parent/child)
+
+- **Sorun:** arka plan planlayıcısı model çağırıyor ama tur ölçümüne satır yazmıyordu;
+  “hangi plan hangi turdan doğdu” ölçülemiyordu
+- **Düzeltme:** `turn_metrics.start(..., parent=)` + satırda `par` alanı;
+  `canonical_planning_queue.execute` planlayıcıyı ana `request_id`’ye bağlayıp `ok/hata` yazar;
+  `summary` yalnız veri varsa `Alt iş:` satırı ekler
+- **Kanıt:** 3/3 OK; kırmızı-before 3 `AssertionError`; komşular 14/14 + 26/26 + 11/11 + 6/6 + 9/9 + 5/5
+- **Açık:** yalnız ilk planlama; plan revizyonu ve görev yürütücüleri henüz satır yazmıyor;
+  iptal ile hata ayrımı yok
 ### 2026-12-01 — T112: Tur başına eylem sayısı ölçülüyor (Faz 5)
 
 - **Sorun:** tur kaydı süre/sonuç yazıyor, tur içinde kaç eylem çalıştığını yazmıyordu
