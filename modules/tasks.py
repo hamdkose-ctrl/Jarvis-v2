@@ -15,7 +15,7 @@ def _tasks(profile) -> list[dict]:
     return profile.data.setdefault("tasks", [])
 
 
-def add(profile, text: str, when: str = "") -> dict:
+def add(profile, text: str, when: str = "", *, hoca_assignment: dict | None = None) -> dict:
     if not text.strip():
         raise ValueError("Görev açıklaması gerekli.")
     if when:
@@ -27,6 +27,8 @@ def add(profile, text: str, when: str = "") -> dict:
             when, text = parsed, title or text
     t = {"id": profile._new_id(), "text": text.strip(), "done": False,
          "ts": datetime.now().strftime("%Y-%m-%d %H:%M"), "when": when}
+    if hoca_assignment is not None:
+        t["hoca_assignment"] = dict(hoca_assignment)
     rows = _tasks(profile)
     rows.append(t)
     try:
