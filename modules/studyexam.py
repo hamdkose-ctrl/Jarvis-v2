@@ -184,6 +184,14 @@ def _bank_operation(fn):
     return run
 
 
+def _locked_exam(fn):
+    """Keep bank snapshot creation and short exam transactions under one lock."""
+    @wraps(fn)
+    def run(profile,*args,**kwargs):
+        with _ANSWER_LOCK:
+            return fn(profile,*args,**kwargs)
+    return run
+
 
 def _study():
     from modules import study
@@ -249,16 +257,26 @@ def courses(profile) -> list[dict]:
     return sorted(rows, key=lambda r: (not r["selected"], r["label"]))
 
 
+@_locked_exam
 def set_courses(profile, keys) -> list[dict]:
     if _course_exam.get() is not None and _course_exam.get()[0] is profile:
         raise ValueError('Hoca dersinin soru havuzu kaynak seçiminden belirlenir.')
     st = _study()
     valid = set(bank(profile))
     state = st._state(profile)
-    state["courses"] = list(dict.fromkeys(k for k in (keys or []) if k in valid))[:8]
+    previous=dict(state)
+    chosen=list(dict.fromkeys(k for k in (keys or []) if k in valid))[:8]
+    if chosen != state.get("courses") or not state.get("courses_explicit"):
+        state.pop("quiz_attempt",None)
+    state["courses"] = chosen
     state["courses_explicit"] = True
     state.pop("exam_analysis", None)
-    profile.save()
+    try:
+        profile.save()
+    except Exception:
+        state.clear()
+        state.update(previous)
+        raise
     return courses(profile)
 
 
@@ -454,6 +472,7 @@ def _active_mock_questions(profile):
     return set(qids)|{q.get('legacy_id') for q in questions.values() if q.get('legacy_id')}
 
 
+@_locked_exam
 @_bank_operation
 def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict | None:
     s = _exam_state(profile)
@@ -524,19 +543,17 @@ def _find(profile, qid: str):
     return (mk, legacy[0]) if len(legacy) == 1 else (mk, None)
 
 
+@_locked_exam
 @_bank_operation
 def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
     with _ANSWER_LOCK:
         attempt=_exam_state(profile).get('quiz_attempt') or {}
-        scoped = _course_exam.get()
-        if scoped is not None and scoped[0] is profile and not attempt_id:
-            raise ValueError('Derse ait aktif soru denemesi gerekli.')
-        if attempt_id and (attempt.get('id')!=attempt_id or attempt.get('qid')!=qid):
-            raise ValueError('Bu soru denemesi artık aktif değil; yeni soruyu cevapla.')
         mk,question=_find(profile,qid)
         reserved=_active_mock_questions(profile)
         if qid in reserved or (question and question['id'] in reserved):
             raise ValueError('Bu soru devam eden denemeye ait; önce denemeyi tamamla.')
+        if not attempt_id or attempt.get('id')!=attempt_id or attempt.get('qid')!=qid:
+            raise ValueError('Bu soru denemesi artık aktif değil; yeni soruyu cevapla.')
         if mk not in selected(profile):
             raise ValueError('Bu soru artık seçili derslere ait değil.')
         if attempt.get('qid')==qid and attempt.get('result'):
@@ -685,6 +702,7 @@ def wrong_summary(profile) -> dict:
     return {"active": active, "due": [x for x in active if x["due_now"]], "learned": learned}
 
 
+@_locked_exam
 @_bank_operation
 def wrong_next(profile) -> dict | None:
     w = wrong_summary(profile)
@@ -707,6 +725,7 @@ def wrong_next(profile) -> dict | None:
     q['attempt_id']=attempt;return q
 
 
+@_locked_exam
 @_bank_operation
 def mock_start(profile, count: int = 10) -> dict:
     """Son 3 yılın gerçek soru havuzundan dağılımı koruyan 10/20/tam deneme başlatır."""
@@ -746,6 +765,7 @@ def mock_start(profile, count: int = 10) -> dict:
         return mock_status(profile)
 
 
+@_locked_exam
 @_bank_operation
 def mock_status(profile) -> dict:
     sess = _exam_state(profile).get("mock_session") or {}
@@ -806,6 +826,7 @@ def mock_abandon(profile, session_id: str) -> dict:
         return {"abandoned":True}
 
 
+@_locked_exam
 @_bank_operation
 def mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
     with _ANSWER_LOCK:
@@ -814,7 +835,7 @@ def mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
 
 def _mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
     sess = _exam_state(profile).get("mock_session") or {}
-    if session_id and session_id!=sess.get('id'):
+    if not session_id or session_id!=sess.get('id'):
         raise ValueError('Bu deneme artık aktif değil; güncel denemeyi cevapla.')
     if qid not in (sess.get("qids") or []):
         raise ValueError("Bu soru aktif denemeye ait değil.")
