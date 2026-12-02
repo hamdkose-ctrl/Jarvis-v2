@@ -84,6 +84,8 @@
 
 - Faz 5 Hoca/Dosyalar kaynak denetimi: iki öğretim motoru da kayıtlı kitapların tamamı okunamadığında açık hata verir; gerçekten kitapsız ders genel bilgiyle devam edebilir. Kısmi kaynak başarısında okunabilen metin ve uyarı korunur. Uzun Hoca anlatımı kaynak imzasını model öncesi alır, oturum notu yazmadan önce aynı profil kilidinde yeniden doğrular; genel çalışma bağlamına yazmaz. Dört kaynak regresyon senaryosu eklendi/güncellendi. Dosya taşıma/silme sonrası kaynak durumu, native uyarı sunumu, dosya seçimi ve uçtan uca Windows kabulü ayrıca denetlenecek.
 
+- Faz 5 taşınan/silinen kitaplar: aktif Hoca dersinin kaynak imzası mevcut file_worker izin sınırıyla karşılaştırılır. Kaynak değişmişse eski soru/anlatım snapshot'ta gizlenir, sohbet konu bağlamı verilmez, cevap/ilerleme ve yeni model sonucu kaydedilmez; dersi bırakma mümkün kalır. Aynı konu yeniden başlatılırken eski imza kullanılamaz. Önceki oturum notu ve kaynak kaydı silinmez. İnisiyatif: dosya adı/yolu üzerinden otomatik yeniden bağlama yapılmaz; bağımsız sınav kitapçığı snapshot'ı bu değişiklikten etkilenmez. İki regresyon eklendi; native kaynak durumu/yeniden bağlama arayüzü ve Windows kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
