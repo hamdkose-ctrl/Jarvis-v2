@@ -445,18 +445,20 @@ def syllabus_apply(profile,course_id,token,ids):
 
 
 def set_assignment_done(profile,course_id,assignment_id,done):
-    if type(done) is not bool:
-        raise HocaWorkspaceError("Geçersiz ödev durumu.")
-    assignment=_find_assignment(_require_course(profile,course_id),assignment_id)
-    before=assignment.get("done",False)
-    assignment["done"]=done
-    try:
-        profile.save()
-    except Exception:
-        _record_failure("modules/hoca_workspace.py:assignment_done")
-        assignment["done"]=before
-        raise
-    return assignment
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if type(done) is not bool:
+            raise HocaWorkspaceError("Geçersiz ödev durumu.")
+        assignment=_find_assignment(_require_course(profile,course_id),assignment_id)
+        before=assignment.get("done",False)
+        assignment["done"]=done
+        try:
+            profile.save()
+        except Exception:
+            _record_failure("modules/hoca_workspace.py:assignment_done")
+            assignment["done"]=before
+            raise
+        return assignment
 
 
 def get_assignment(profile, course_id: int, assignment_id: int) -> dict:
