@@ -53,6 +53,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T127: Retry-After HTTP-tarihi biçimi
+
+- **Sorun:** 429 beklemesi `Retry-After` başlığını yalnız saniye sanıyordu; tarih biçimi
+  gelince sessizce 60 saniyeye düşüyordu (sunucu 5 sn dediyse de 5 dk dediyse de aynı)
+- **Ekleme:** `llm._retry_after_seconds` (sayı ya da HTTP-tarihi → saniye);
+  `_limit_seconds` bunu kullanır, 5–3600 sözleşmesi korunur
+- **Kanıt:** kırmızı-before `60 != 20`, `60 != 5`, `60 != 3600`; sonra 6/6 OK;
+  komşular 4/4 + 4/4 + 5/5 + 3/3 + 3/3 + 10/10; muhafız OK
+- **Açık:** retry politikası (kaç deneme) hâlâ eksik; bu yalnız süreyi düzeltir
 ### 2026-12-02 — T126: Kırpma olayının boyutu kota satırına yazılıyor
 
 - **Sorun:** 413 kırpma kayıtları `0` boyutla yazılıyordu; "kırpıldı" görünüyor ama

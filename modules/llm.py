@@ -770,13 +770,35 @@ _fallback_states = {}
 _rate_limited = {}
 
 
-def _limit_seconds(daily: bool, retry_after=None) -> int:
+def _retry_after_seconds(retry_after) -> float:
+    """Retry-After: saniye ("12") ya da HTTP-tarihi ("Wed, 02 Dec 2026 15:00:00 GMT")."
+    """
+    text = str(retry_after or '').strip()
+    if not text:
+        return 0
     try:
-        wait = int(float(retry_after))
+        return float(text)
     except (TypeError, ValueError):
-        wait = 0
+        pass
+    try:
+        from datetime import timezone
+        from email.utils import parsedate_to_datetime
+        target = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        return 0
+    if target is None:
+        return 0
+    if target.tzinfo is None:
+        target = target.replace(tzinfo=timezone.utc)
+    return target.timestamp() - time.time()
+
+
+def _limit_seconds(daily: bool, retry_after=None) -> int:
+    wait = _retry_after_seconds(retry_after)
     if wait > 0:
-        return max(5, min(wait, 3600))
+        return max(5, min(int(wait), 3600))
+    if wait < 0 or (_retry_after_seconds(retry_after) == 0 and str(retry_after or '').strip()[:1].isdigit()):
+        return 5
     return 3600 if daily else 60
 
 
