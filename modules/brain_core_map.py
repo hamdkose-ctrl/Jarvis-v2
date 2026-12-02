@@ -996,13 +996,13 @@ def _finance_alert_manage_args(arguments: Mapping[str, Any]) -> dict[str, Any] |
 
 
 def _hoca_start_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Typed lesson target and explicit bounded public-source request.
+    """Typed lesson target and explicit user-owned source request.
 
     The model decides the subject; a research fetch additionally requires the
     user's own explicit Hoca research syntax. It is not a second semantic
     classifier and does not accept model-supplied URLs or source objects.
     """
-    if set(arguments) - {"original_text", "topic", "level", "research"}:
+    if set(arguments) - {"original_text", "topic", "level", "research", "source_kind"}:
         return None
     topic = arguments.get("topic")
     if not isinstance(topic, str) or not topic.strip() or "\x00" in topic or len(topic) > 160:
@@ -1016,8 +1016,27 @@ def _hoca_start_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
     result: dict[str, Any] = {"topic": topic.strip()}
     if level is not None:
         result["level"] = level
+    source_kind = arguments.get("source_kind")
+    original = arguments.get("original_text")
+    if source_kind is not None:
+        if research or source_kind not in ("video", "file") or not isinstance(original,str):
+            return None
+        # Only the exact user-written reference reaches the existing source reader.
+        # The model never supplies a path, URL or source object.
+        if source_kind == "video":
+            match=re.fullmatch(r'\s*hoca\s+modu\s*:\s*video\s+(https://(?:www\.)?(?:youtube\.com|youtu\.be)/[^\s"<>]+)\s*',original,re.I)
+            if not match or topic.strip().casefold()!="video":
+                return None
+        else:
+            import ntpath
+            match=re.fullmatch(r'\s*hoca\s+modu\s*:\s*(?:kaynak|altyazı)\s+"([^"\r\n\x00]{1,2048})"\s*',original,re.I)
+            if not match or topic.strip().casefold() not in ("kaynak","altyazı") or not (os.path.isabs(match.group(1)) or ntpath.isabs(match.group(1))):
+                return None
+        result.update(source_kind=source_kind,source_ref=match.group(1))
+    elif isinstance(original,str) and re.match(r'\s*hoca\s+modu\s*:\s*(?:video\s+https?://|(?:kaynak|altyazı)\s+["“])',original,re.I):
+        # A failed explicit source command must not silently become a generic lesson.
+        return None
     if research:
-        original = arguments.get("original_text")
         source = (re.fullmatch(r"\s*hoca modu\s*:\s*araştır\s+(.+?)\s*[.!]*",
                                original.casefold())
                   if isinstance(original, str) else None)
