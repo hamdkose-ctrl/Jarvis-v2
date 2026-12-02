@@ -220,6 +220,45 @@ class StudyModeSessionTests(unittest.TestCase):
                 study.set_mode(self.p, 'exam')
             self.assertEqual(state, before)
 
+    def test_general_chat_does_not_restore_context_after_clear(self):
+        self.p.data['study'].update(mode='teacher', lesson_context={'topic':'Hücre'})
+        def late(*args, **kwargs):
+            study.clear(self.p)
+            return 'Geç cevap'
+        with patch.object(study, '_search_items', return_value=[]), \
+             patch.object(study.llm, 'ask', side_effect=late):
+            with self.assertRaisesRegex(ValueError, 'konusu değişti'):
+                study.ask(self.p, 'Devam et')
+        state = self.p.data['study']
+        self.assertNotIn('last_topic', state)
+        self.assertNotIn('lesson_context', state)
+        self.assertEqual(state['progress'], [])
+
+    def test_native_chat_save_failure_restores_previous_topic_and_progress(self):
+        from copy import deepcopy
+        state = self.p.data['study']
+        state.update(mode='teacher', last_topic='Eski', progress=[{'q':'Önceki'}],
+                     lesson_context={'topic':'Eski','native_mode':'teacher'})
+        before = deepcopy(state)
+        with patch.object(study.llm, 'ask', return_value='Yeni cevap'), \
+             patch.object(self.p, 'save', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                study.ask(self.p, 'Motor', 'teacher', context={'kind':'lesson','topic':'Motor'})
+        self.assertEqual(state, before)
+
+    def test_legacy_math_reply_cannot_reappear_after_empty_session_clear(self):
+        from modules import math_tutor
+        self.p.data['study']['mode'] = 'math'
+        def late(*args, **kwargs):
+            math_tutor.clear(self.p)
+            return 'Geç hesap'
+        with patch.object(study, '_search_items', return_value=[]), \
+             patch.object(study.llm, 'ask', side_effect=late):
+            with self.assertRaisesRegex(ValueError, 'konusu değişti'):
+                study.ask(self.p, '2+2', 'math')
+        self.assertEqual(self.p.data['study']['math_turns'], [])
+        self.assertNotIn('last_topic', self.p.data['study'])
+
     def test_native_followup_contains_explicit_previous_answer(self):
         self.p.data['study'].update(lesson_context={'topic':'Hücre'})
         context={'kind':'followup','topic':'Motor','question':'Stator nedir?','answer':'Stator sabit parçadır.'}

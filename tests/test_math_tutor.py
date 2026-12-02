@@ -145,6 +145,39 @@ class MathTutorTests(unittest.TestCase):
         with patch.object(mt.llm,'ask',side_effect=model),self.assertRaises(ValueError):mt.solve(self.p,'2+2')
         self.assertEqual(self.p.data['study']['math_turns'],[])
 
+    def test_math_clear_save_failure_keeps_attachment_and_session(self):
+        from copy import deepcopy
+        from PIL import Image
+        source = nxapi.FILES_DIR/'clear-source.png'
+        Image.new('RGB',(96,64),'white').save(source)
+        study._state(self.p)['mode'] = 'math'
+        with patch.object(mt.llm,'ask_image',return_value=self.reply):
+            mt.solve(self.p,'',str(source))
+        state = self.p.data['study']
+        before = deepcopy(state)
+        path = study._dir(self.p)/'math'/state['math_attachment']['image']
+        original = path.read_bytes()
+        with patch.object(self.p,'save',side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                mt.clear(self.p)
+        self.assertEqual(state,before)
+        self.assertEqual(path.read_bytes(),original)
+        mt.clear(self.p)
+        self.assertNotIn('last_topic',state)
+        self.assertFalse(path.exists())
+
+    def test_math_reply_cannot_commit_after_mode_change_or_general_clear(self):
+        for change in (lambda:study.set_mode(self.p,'teacher'), lambda:study.clear(self.p)):
+            with self.subTest(change=change):
+                study._state(self.p)['mode']='math'
+                def late(*args,**kwargs):
+                    change()
+                    return self.reply
+                with patch.object(mt.llm,'ask',side_effect=late),self.assertRaises(ValueError):
+                    mt.solve(self.p,'2+2')
+                self.assertFalse(self.p.data['study'].get('math_turns'))
+                self.assertFalse(self.p.data['study'].get('math_attachment'))
+
     def test_new_attachment_does_not_keep_old_images(self):
         from PIL import Image
         source=nxapi.FILES_DIR/'soru.png';Image.new('RGB',(30,30)).save(source)

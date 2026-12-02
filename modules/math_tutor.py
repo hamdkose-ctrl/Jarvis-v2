@@ -258,9 +258,18 @@ def _attachment(path):
 def clear(profile):
     with _LOCK:
         state = study._state(profile)
+        before = dict(state)
         state['math_turns'] = []; state.pop('math_attachment', None); state.pop('math_scope', None)
         state['math_revision'] = state.get('math_revision',0)+1
-        profile.save()
+        if state.get('mode') == 'math':
+            state.pop('last_topic', None)
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/math_tutor.py:clear_save')
+            state.clear()
+            state.update(before)
+            raise
         folder = study._dir(profile)/'math'
         if folder.is_dir():
             for file in list(folder.glob('*.png')) + list(folder.glob('*.pdf')):
@@ -313,6 +322,8 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
         state = study._state(profile)
         turns = list(state.get('math_turns', []))[-8:]
         revision = state.get('math_revision',0)
+        original_mode = state.get('mode')
+        source_generation = state.get('source_generation',0)
         previous_scope = state.get('math_scope')
         reference = dict(state.get('math_attachment') or {})
     if fresh:
@@ -430,7 +441,8 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
         answer += '\n\n'+reference['note']
     with _LOCK:
         state = study._state(profile)
-        if state.get('math_revision',0)!=revision or list(state.get('math_turns',[]))[-8:]!=turns:
+        if (state.get('math_revision',0)!=revision or list(state.get('math_turns',[]))[-8:]!=turns
+                or state.get('mode')!=original_mode or state.get('source_generation',0)!=source_generation):
             raise ValueError('Matematik çalışması değişti; eski yanıt kaydedilmedi.')
         before = copy.deepcopy(state)
         published = []
