@@ -174,6 +174,13 @@ class StudyQualityTests(unittest.TestCase):
                 exam.explain(self.p,q['id'])
         self.assertEqual(exam._results(self.p),[])
 
+    def test_active_mock_questions_are_not_in_related_lesson_evidence(self):
+        m=exam.mock_start(self.p,0)
+        question=m['current']
+        self.assertEqual(exam.related_questions(self.p,question['text'],mk=self.mk),[])
+        exam.mock_abandon(self.p,m['id'])
+        self.assertTrue(exam.related_questions(self.p,question['text'],mk=self.mk))
+
     def test_late_exam_tagging_cannot_restore_cleared_sources(self):
         def late(*args,**kwargs):
             study.clear(self.p)
