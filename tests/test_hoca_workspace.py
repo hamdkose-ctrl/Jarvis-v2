@@ -159,6 +159,23 @@ class AssignmentTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_failed_session_save_restores_previous_memory(self):
+        p = _profile()
+        c = hw.add_course(p, "Biyoloji")
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.record_session(p, c["id"], "Hücre", solved="Soru")
+        self.assertIsNone(hw.get_session(p, c["id"], "Hücre"))
+        original = hw.record_session(p, c["id"], "Hücre", next_step="Birinci adım")
+        original["checkpoint"] = {"active": 0}
+        before = dict(original)
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.record_session(p, c["id"], "Hücre", solved="Soru", next_step="İkinci adım")
+        self.assertIs(hw.get_session(p, c["id"], "Hücre"), original)
+        self.assertEqual(original, before)
+
+
     def test_record_and_get_session(self):
         p = _profile()
         c = hw.add_course(p, "Biyoloji")
