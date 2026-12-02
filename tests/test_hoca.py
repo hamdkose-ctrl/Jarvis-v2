@@ -88,14 +88,6 @@ class HocaCheckTests(unittest.TestCase):
         with patch.object(hoca.llm, 'ask', return_value=PLAN):
             hoca.start(self.p, 'Hücre')
 
-    def test_control_words_are_explicit_not_topic_guessing(self):
-        for t in ('sonraki konuya geç', 'Sonraki adıma geçelim', 'geç', 'ilerleyelim'):
-            self.assertEqual(hoca.intent(t), 'next', t)
-        for t in ('konuyu değiştir', 'başka konuya geçelim', 'dersi bitir'):
-            self.assertEqual(hoca.intent(t), 'change', t)
-        for t in ('mitokondri ne işe yarar', 'bir örnek ver', 'IĞDIR nerede', 'Osmanlı geç dönem nedir', 'devam eden süreç ne', 'geç kaldım', 'devam', 'devam et'):  # çıplak devam hedef motorunundur
-            self.assertEqual(hoca.intent(t), 'stay', t)
-
     def test_question_is_one_call_and_stored_for_grading(self):
         with patch.object(hoca.llm, 'ask', return_value='{"question":"Hücre neyin birimi?","answer":"Canlının yapı birimi"}') as ask:
             q = hoca.check_question(self.p)
@@ -320,54 +312,42 @@ class HocaAtomicCommitTests(unittest.TestCase):
         self.assertEqual(row["review_token"],"")
 
 
-class HocaChatTests(unittest.TestCase):
+class HocaTypedControlTests(unittest.TestCase):
     def setUp(self):
-        self.p = Profile()
+        self.p=Profile()
+
+    def _dispatch(self,action,args):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from modules import engine_intents
+        session=SimpleNamespace(speech_override=None)
+        runtime=SimpleNamespace(profile=self.p,_session=lambda:session,
+                                richtext=richtext,_record_failure=Mock())
+        with patch("config.load_settings",return_value={"hoca_enabled":True}), patch("modules.requests_state.check"):
+            return engine_intents.dispatch(runtime,action,args,"","")
 
     def _start(self):
-        with patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-            return hoca.handle(self.p, 'hoca modu: hücre')
+        with patch.object(hoca.llm,'ask',side_effect=[PLAN,TEACH]):
+            return self._dispatch('hoca_start',{'topic':'hücre'})
 
-    def test_start_phrases_and_disabled_flag(self):
-        out = self._start()
-        self.assertIn('Hücre canlının yapı birimidir', out)
-        self.assertIn('Hücre neyin birimi?', out)
-        self.assertIn('cevap:', out)
-        p2 = Profile()
-        with patch.object(hoca.llm, 'ask') as ask:
-            self.assertIsNone(hoca.handle(p2, 'hoca modu: hücre', enabled=False))
-            self.assertIsNone(hoca.handle(p2, 'mitokondri konusunu öğret', enabled=False))
-        ask.assert_not_called()
-        p3 = Profile()
-        with patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-            self.assertIn('Hücre neyin birimi?', hoca.handle(p3, 'Mitokondri konusunu öğret'))
-        self.assertEqual(hoca.active(p3)['topic'], 'mitokondri')
+    def _control(self,operation,answer=""):
+        lesson=hoca.active(self.p)
+        pending=lesson.get("pending") or {}
+        return self._dispatch("hoca_control",{"operation":operation,"step":lesson["active"],
+                              "question":pending.get("question",""),"started":lesson["started"],
+                              "course_id":lesson.get("course_id"),"answer":answer})
 
-    def test_no_topic_asks_for_one_without_model(self):
-        with patch.object(hoca.llm, 'ask') as ask:
-            out = hoca.handle(self.p, 'hoca modu')
-        ask.assert_not_called()
-        self.assertIn('Hangi konu', out)
-
-    def test_unrelated_sentences_go_normal_path(self):
-        self._start()
-        with patch.object(hoca.llm, 'ask') as ask:
-            for t in ('hava nasıl', 'yarın toplantı var mı', 'mitokondri ne işe yarar', 'ışığı kapat', 'cevap vermek zor'):
-                self.assertIsNone(hoca.handle(self.p, t), t)
-        ask.assert_not_called()
-        self.assertEqual(hoca.current_step(self.p)['title'], 'Hücre nedir')
-
-    def test_no_active_lesson_means_no_interception(self):
-        with patch.object(hoca.llm, 'ask') as ask:
-            for t in ('sonraki konuya geç', 'cevap: bir şey', 'devam', 'bilmiyorum', 'zayıf konularım'):
-                self.assertIsNone(hoca.handle(self.p, t), t)
-        ask.assert_not_called()
+    def test_start_returns_explanation_and_question(self):
+        out=self._start()
+        self.assertIn('Hücre canlının yapı birimidir',out)
+        self.assertIn('Hücre neyin birimi?',out)
+        self.assertIn('cevap:',out)
 
     def test_correct_answer_moves_on_with_next_explanation(self):
         self._start()
         nxt = '{"text":"Organeller hücrenin organlarıdır.","question":"Çekirdek ne yapar?","answer":"Yönetir"}'
         with patch.object(hoca.llm, 'ask', side_effect=['{"correct":true,"feedback":"Doğru."}', nxt]):
-            out = hoca.handle(self.p, 'cevap: canlının yapı birimi')
+            out = self._control('answer','canlının yapı birimi')
         self.assertIn('Doğru.', out)
         self.assertIn('Organeller', out)
         self.assertIn('Çekirdek ne yapar?', out)
@@ -375,7 +355,7 @@ class HocaChatTests(unittest.TestCase):
     def test_wrong_answer_shows_expected_and_stays(self):
         self._start()
         with patch.object(hoca.llm, 'ask', return_value='{"correct":false,"feedback":"Eksik."}'):
-            out = hoca.handle(self.p, 'cevabım: organ')
+            out = self._control('answer','organ')
         self.assertIn('Canlının yapı birimi', out)
         self.assertEqual(hoca.current_step(self.p)['title'], 'Hücre nedir')
         self.assertEqual(len(hoca.weak_topics(self.p)), 1)
@@ -383,7 +363,7 @@ class HocaChatTests(unittest.TestCase):
     def test_give_up_marks_weak_without_model_call(self):
         self._start()
         with patch.object(hoca.llm, 'ask') as ask:
-            out = hoca.handle(self.p, 'bilmiyorum')
+            out = self._control('give_up')
         ask.assert_not_called()
         self.assertIn('Canlının yapı birimi', out)
         self.assertEqual(len(hoca.weak_topics(self.p)), 1)
@@ -392,32 +372,32 @@ class HocaChatTests(unittest.TestCase):
         self._start()
         nxt = '{"text":"T2","question":"Q2?","answer":"A2"}'
         with patch.object(hoca.llm, 'ask', return_value=nxt):
-            out = hoca.handle(self.p, 'sonraki adıma geç')
+            out = self._control('next')
         self.assertIn('Q2?', out)
         self.assertEqual(hoca.current_step(self.p)['title'], 'Organeller')
-        out = hoca.handle(self.p, 'konuyu değiştir')
+        out = self._control('exit')
         self.assertIn('bıraktım', out)
         self.assertIsNone(hoca.active(self.p))
 
     def test_model_error_is_shown_not_swallowed(self):
         self._start()
         with patch.object(hoca.llm, 'ask', side_effect=RuntimeError('429')):
-            out = hoca.handle(self.p, 'cevap: x')
+            out = self._control('answer','x')
         self.assertIn('hazırlanamadı', out)
         self.assertEqual(hoca.current_step(self.p)['title'], 'Hücre nedir')
 
     def test_last_step_finishes_lesson(self):
         with patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-            hoca.handle(self.p, 'hoca modu: hücre')
+            self._dispatch('hoca_start',{'topic':'hücre'})
         hoca.advance(self.p); hoca.advance(self.p)
-        out = hoca.handle(self.p, 'sonraki adıma geç')
+        out = self._control('next')
         self.assertIn('Ders bitti', out)
         self.assertIsNone(hoca.active(self.p))
 
     def test_weak_list_command(self):
         self._start()
-        hoca.handle(self.p, 'bilmiyorum')
-        out = hoca.handle(self.p, 'zayıf konularım')
+        self._control('give_up')
+        out = self._control('weak')
         self.assertIn('Hücre nedir', out)
 
 
@@ -427,7 +407,7 @@ class HocaChatTests(unittest.TestCase):
         with patch('modules.research_providers.search_public', return_value=[candidate]) as search, \
              patch('modules.research_providers.extract_source', return_value=source) as extract, \
              patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-            output = hoca.handle(self.p, 'hoca modu: araştır hücre')
+            output = self._dispatch('hoca_start',{'topic':'hücre','research':True})
 
         search.assert_called_once_with('hücre')
         extract.assert_called_once_with(candidate['url'])
@@ -500,7 +480,7 @@ class HocaSnapshotTests(unittest.TestCase):
         p = Profile()
         self.assertEqual(hoca.snapshot(p, enabled=False), {'enabled': False, 'lesson': None, 'weak': []})
         with patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]) as ask:
-            hoca.handle(p, 'hoca modu: hücre')
+            hoca.start(p, 'hücre'); hoca.teach(p)
             n = ask.call_count
             snap = hoca.snapshot(p)
             self.assertEqual(ask.call_count, n)  # model çağırmaz
@@ -508,7 +488,7 @@ class HocaSnapshotTests(unittest.TestCase):
         self.assertEqual(snap['lesson']['total'], 3)
         self.assertEqual(snap['lesson']['question'], 'Hücre neyin birimi?')
         self.assertEqual(snap['lesson']['steps'], ['Hücre nedir', 'Organeller', 'Zar'])
-        hoca.handle(p, 'bilmiyorum')
+        hoca.give_up(p)
         w = hoca.snapshot(p, now=0)['weak'][0]
         self.assertFalse(w['due_now'])
         self.assertTrue(hoca.snapshot(p, now=w['due'])['weak'][0]['due_now'])
@@ -542,7 +522,7 @@ class HocaBridgeTests(unittest.TestCase):
         import web_study_exams
         p = Profile()
         with patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-            hoca.handle(p, 'hoca modu: hücre')
+            hoca.start(p, 'hücre'); hoca.teach(p)
         ex = SimpleNamespace(stats=lambda p: {}, courses=lambda p: [], selected=lambda p: [], focus=lambda p, n: [],
                              plan=lambda p: {}, today=lambda p, prepared_plan: {}, wrong_summary=lambda p: {}, mock_status=lambda p: {})
         services = SimpleNamespace(exams=ex, study=SimpleNamespace(status=lambda p: {}), current_profile=lambda: p)
