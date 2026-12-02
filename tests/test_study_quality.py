@@ -14,7 +14,7 @@ class StudyQualityTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.p=_Profile([{'id':1,'title':'2025.txt','kind':'exam','year':2025,'chars':len(SAMPLE)}])
-        for module,name,value in [(study,'ROOT',self.root/'study'),(study,'_jobs',{}),(study,'_LAST_TOPIC',{})]:
+        for module,name,value in [(study,'ROOT',self.root/'study'),(study,'_jobs',{})]:
             p=patch.object(module,name,value);p.start();self.addCleanup(p.stop)
         (study._dir(self.p)/'1.txt').write_text(SAMPLE)
         self.mk=next(iter(exam.bank(self.p)));self.p.data['study']['courses']=[self.mk]
@@ -317,7 +317,11 @@ class StudyQualityTests(unittest.TestCase):
     def test_lesson_topic_survives_restart_and_followup_uses_lock(self):
         with patch.object(llm,'embed',side_effect=ValueError('no embed')),patch.object(llm,'ask',return_value='Hücre anlatımı'):
             study.lesson(self.p,'Hücre','Biyoloji',self.mk)
-        study._LAST_TOPIC.clear();self.assertEqual(study.last_topic(self.p),'Hücre')
+        self.assertEqual(study.last_topic(self.p),'Hücre')
+        self.p.data['study']['last_topic']='Yeni konu'
+        self.assertEqual(study.last_topic(self.p),'Yeni konu')
+        self.p.data['study'].pop('last_topic')
+        self.assertEqual(study.last_topic(self.p),'')
         with patch.object(llm,'embed',side_effect=ValueError()),patch.object(study,'analyze_recent_exams',return_value={}),patch.object(llm,'ask',return_value='Daha sade açıklama') as model:
             study.ask(self.p,'Bunu daha sade anlat')
         self.assertIn('AKTİF KONU: Hücre',model.call_args.kwargs['system'])
