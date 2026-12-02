@@ -215,6 +215,86 @@ class HocaConcurrentLessonTests(unittest.TestCase):
         self.assertIs(hoca.active(self.p),two)
 
 
+class HocaAtomicCommitTests(unittest.TestCase):
+    def setUp(self):
+        from modules import personalization
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        users=patch.object(personalization,"USERS_DIR",Path(folder.name))
+        users.start()
+        self.addCleanup(users.stop)
+        self.p=personalization.Profile("Hoca atomic")
+        self.course=hoca_workspace.add_course(self.p,"Biyoloji")
+        with patch.object(hoca.llm,"ask",return_value=PLAN):
+            self.lesson=hoca.start(self.p,"Hücre",course_id=self.course["id"])
+
+    def assert_failed_commit(self,operation):
+        import copy
+        before=copy.deepcopy(self.p.data)
+        disk=self.p.path.read_bytes()
+        with patch.object(self.p,"save",side_effect=OSError("disk")) as save:
+            with self.assertRaises(OSError):
+                operation()
+        self.assertEqual(save.call_count,1)
+        self.assertEqual(self.p.data,before)
+        self.assertEqual(self.p.path.read_bytes(),disk)
+        self.assertIs(self.p.data["hoca"]["lesson"],self.lesson)
+
+    def test_failed_teach_does_not_create_checkpoint_or_pending_question(self):
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            self.assert_failed_commit(lambda:hoca.teach(self.p))
+        self.assertIsNone(hoca_workspace.get_session(self.p,self.course["id"],"Hücre"))
+
+    def test_correct_grade_commits_once_and_preserves_question_on_failure(self):
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        question=self.lesson["pending"]
+        session=hoca_workspace.get_session(self.p,self.course["id"],"Hücre")
+        with patch.object(hoca,"_evaluate",return_value={"correct":True,"feedback":"Doğru"}):
+            self.assert_failed_commit(lambda:hoca.grade(self.p,"cevap"))
+            self.assertIs(self.lesson["pending"],question)
+            self.assertIs(hoca_workspace.get_session(self.p,self.course["id"],"Hücre"),session)
+            with patch.object(self.p,"save",wraps=self.p.save) as save:
+                result=hoca.grade(self.p,"cevap")
+            self.assertTrue(result["correct"])
+            self.assertEqual(save.call_count,1)
+        self.assertEqual(self.lesson["active"],1)
+        self.assertEqual(session["solved"],[question["question"]])
+
+    def test_wrong_grade_and_give_up_rollback_weak_records(self):
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        with patch.object(hoca,"_evaluate",return_value={"correct":False,"feedback":"Tekrar"}):
+            self.assert_failed_commit(lambda:hoca.grade(self.p,"yanlış"))
+        self.assert_failed_commit(lambda:hoca.give_up(self.p))
+        self.assertEqual(hoca.weak_topics(self.p),[])
+
+    def test_failed_advance_stop_and_restart_restore_original_lesson(self):
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        self.assert_failed_commit(lambda:hoca.advance(self.p))
+        self.assert_failed_commit(lambda:hoca.stop(self.p))
+        with patch.object(hoca.llm,"ask",return_value=PLAN):
+            self.assert_failed_commit(lambda:hoca.start(self.p,"Atom",course_id=self.course["id"]))
+
+    def test_review_result_and_session_note_commit_together(self):
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        hoca.give_up(self.p,now=0)
+        row=hoca.weak_topics(self.p)[0]
+        review=hoca.review_start(self.p,row["id"],self.course["id"],now=86400)
+        with patch.object(hoca,"_evaluate",return_value={"correct":True,"feedback":"Doğru"}):
+            def answer():
+                return hoca.review_answer(self.p,row["id"],self.course["id"],review["token"],"cevap",now=86400)
+            self.assert_failed_commit(answer)
+            self.assertEqual(row["review_token"],review["token"])
+            with patch.object(self.p,"save",wraps=self.p.save) as save:
+                self.assertTrue(answer()["correct"])
+            self.assertEqual(save.call_count,1)
+        self.assertEqual(row["good"],1)
+        self.assertEqual(row["review_token"],"")
+
+
 class HocaChatTests(unittest.TestCase):
     def setUp(self):
         self.p = Profile()
