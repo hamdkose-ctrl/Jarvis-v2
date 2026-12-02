@@ -1002,7 +1002,7 @@ def _hoca_start_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
     user's own explicit Hoca research syntax. It is not a second semantic
     classifier and does not accept model-supplied URLs or source objects.
     """
-    if set(arguments) - {"original_text", "topic", "level", "research", "source_kind"}:
+    if set(arguments) - {"original_text", "topic", "level", "research", "source_kind", "course_name"}:
         return None
     topic = arguments.get("topic")
     if not isinstance(topic, str) or not topic.strip() or "\x00" in topic or len(topic) > 160:
@@ -1018,6 +1018,18 @@ def _hoca_start_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
         result["level"] = level
     source_kind = arguments.get("source_kind")
     original = arguments.get("original_text")
+    course_name=arguments.get("course_name")
+    if course_name is not None:
+        if (research or source_kind is not None or not isinstance(course_name,str)
+                or not course_name.strip() or len(course_name)>80 or "\x00" in course_name
+                or not isinstance(original,str)):
+            return None
+        # The semantic proposal selects a named registered course; Core only
+        # accepts complete, literally grounded names, never model course IDs.
+        name=text_fold.fold(course_name)
+        if not re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",text_fold.fold(original)):
+            return None
+        result["course_name"]=course_name.strip()
     if source_kind is not None:
         if research or source_kind not in ("video", "file") or not isinstance(original,str):
             return None
