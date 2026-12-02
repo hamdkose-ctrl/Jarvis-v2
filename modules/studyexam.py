@@ -888,7 +888,7 @@ DAYS_TR = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi",
 
 
 def plan_cfg(profile) -> dict:
-    c = _study()._state(profile).setdefault("plan_cfg", {})
+    c = dict(_study()._state(profile).get("plan_cfg") or {})
     c.setdefault("minutes", 60)
     c.setdefault("days", [0, 1, 2, 3, 4, 5])
     c.setdefault("time", "20:00")
@@ -902,6 +902,8 @@ def plan_cfg(profile) -> dict:
     return c
 
 
+@_locked_exam
+@_bank_operation
 def set_plan_cfg(profile, cfg: dict) -> dict:
     if "time" in cfg:
         from datetime import time as _time
@@ -911,7 +913,10 @@ def set_plan_cfg(profile, cfg: dict) -> dict:
             raise ValueError("Geçerli saat gir: 00:00–23:59")
     if cfg.get("exam_date"):
         _date.fromisoformat(str(cfg["exam_date"]))
-    had_reminders = bool(_study()._state(profile).get("plan_reminders"))
+    # Resolve any existing automatic course selection before staging config.
+    selected(profile)
+    state=_study()._state(profile)
+    had_reminders = bool(state.get("plan_reminders"))
     c = plan_cfg(profile)
     if "minutes" in cfg:
         c["minutes"] = max(15, min(480, int(cfg["minutes"] or 60)))
@@ -922,10 +927,20 @@ def set_plan_cfg(profile, cfg: dict) -> dict:
     if "exam_date" in cfg:
         d = str(cfg["exam_date"] or "")
         c["exam_date"] = d if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) else ""
-    profile.save()
-    if had_reminders:
-        set_reminders(profile)
-    return plan(profile)
+    previous=dict(state)
+    previous_events=list(profile.data.get("events",[]))
+    try:
+        state["plan_cfg"]=c
+        prepared=plan(profile)
+        if had_reminders:
+            _reconcile_plan_reminders(profile,prepared)
+        profile.save()
+    except BaseException:
+        state.clear()
+        state.update(previous)
+        profile.data["events"]=previous_events
+        raise
+    return prepared
 
 
 @_bank_operation
@@ -1014,38 +1029,49 @@ def plan(profile, days_ahead: int = 7) -> dict:
 
 
 @_bank_operation
-def set_reminders(profile) -> int:
-    """Reconcile only reminders actually created by this study plan."""
-    p=plan(profile)
+def _reconcile_plan_reminders(profile, prepared):
+    """Stage only plan-owned events; caller holds the profile lock and saves once."""
     state=_study()._state(profile)
-    managed=state.setdefault("plan_reminders",[])
+    managed=state.get("plan_reminders") or []
     now=_dt.now().strftime("%Y-%m-%dT%H:%M")
     desired={}
-    for d in p["days"]:
+    for d in prepared["days"]:
         when=f"{d['date']}T{d['time']}"
         if when<=now:continue
         txt=" + ".join(f"{b.get('topic') or b['text']} {b['minutes']} dk" for b in d["blocks"])
         desired[when]="Çalışma: "+txt
     kept=[]
-    for proof in list(managed):
+    for proof in managed:
         ev=next((e for e in profile.data.get("events",[]) if e.get("id")==proof.get("id")),None)
-        if not ev or ev.get("title")!=proof.get("title") or ev.get("when")!=proof.get("when"):
+        if (not ev or ev.get("title")!=proof.get("title") or ev.get("when")!=proof.get("when")
+                or any(ev.get(k) for k in ("repeat","hoca_assignment","snooze","base"))):
             continue
         when=proof["when"]
         if desired.get(when)==proof["title"]:
             kept.append(proof)
             desired.pop(when)
         elif when>now:
-            profile.delete_event(proof["id"])
+            profile.delete_event(proof["id"],_persist=False)
     for when,title in desired.items():
-        before={e.get("id") for e in profile.data.get("events",[])}
-        profile.add_event(title,when)
-        created=[e for e in profile.data.get("events",[]) if e.get("id") not in before and e.get("title")==title and e.get("when")==when]
-        if len(created)!=1:
-            raise ValueError("Çalışma hatırlatıcısı kayıt kimliği doğrulanamadı.")
-        kept.append({k:created[0][k] for k in ("id","title","when")})
-        state["plan_reminders"]=list(kept)
-        profile.save()
+        created=profile.add_event(title,when,_persist=False)
+        kept.append({k:created[k] for k in ("id","title","when")})
     state["plan_reminders"]=kept
-    profile.save()
     return len(kept)
+
+
+@_locked_exam
+def set_reminders(profile) -> int:
+    """Commit the calendar changes and their ownership proof together."""
+    prepared=plan(profile)
+    state=_study()._state(profile)
+    previous=dict(state)
+    previous_events=list(profile.data.get("events",[]))
+    try:
+        count=_reconcile_plan_reminders(profile,prepared)
+        profile.save()
+    except BaseException:
+        state.clear()
+        state.update(previous)
+        profile.data["events"]=previous_events
+        raise
+    return count
