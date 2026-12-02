@@ -120,9 +120,11 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
     topic = _clip(topic, _TOPIC_MAX)
     if not topic:
         raise HocaError("Hangi konuyu çalışmak istediğini söyler misin?")
-    prior_lesson=active(profile)
-    prior_state=_state(profile).get('lesson')
-    prior_version=_lesson_version(prior_state)
+    from modules.personalization import _LOCK
+    with _LOCK:
+        prior_lesson=active(profile)
+        prior_state=_state(profile).get('lesson')
+        prior_version=_lesson_version(prior_state)
     course_signature = None
     explicit_source = source is not None
     if course_id is not None:
@@ -571,13 +573,15 @@ def review_answer(profile,wid,course_id,token,reply,now=None):
 
 # --- Adım anlatımı (açıklama + kontrol sorusu tek model çağrısında) ---
 
-def teach(profile) -> dict:
+def teach(profile, *, expected=None) -> dict:
     """Aktif adımın anlatımı ve kontrol sorusu. Aynı adım için bekleyen varsa model çağrılmaz."""
     lesson = active(profile)
     step = current_step(profile)
     if not lesson or not step:
         raise HocaError("Şu an aktif bir ders yok.")
     pending = lesson.get("pending")
+    if expected is not None and (lesson is not expected[0] or step is not expected[1]):
+        raise HocaError("Ders adımı değişti; eski anlatım hazırlanmadı.")
     if pending and pending.get("step") == lesson["active"] and pending.get("text"):
         return {"text": pending["text"], "question": pending["question"]}
     prompt = f"Konu: {lesson['topic']}\nSeviye: {lesson.get('level') or 'belirtilmedi'}\nAdım: {step['title']} ({step['goal']})"
@@ -706,12 +710,21 @@ def _research_source(topic: str) -> dict:
     raise HocaError("Araştırma adaylarından yeterli metin içeren okunabilir kaynak bulunamadı.")
 
 
-def _lesson_text(profile) -> str:
-    lesson = active(profile)
-    t = teach(profile)
-    n = len(lesson["steps"])
-    step = current_step(profile)
-    return f"Adım {lesson['active'] + 1}/{n}: {step['title']}\n{t['text']}\n\nKontrol sorusu: {t['question']}\n{_HINT}"
+def _lesson_text(profile, expected=None) -> str:
+    from modules.personalization import _LOCK
+    with _LOCK:
+        lesson = active(profile)
+        step = current_step(profile)
+        if not lesson or not step or (expected is not None and (lesson is not expected[0] or step is not expected[1])):
+            raise HocaError("Ders adımı değişti; eski anlatım gösterilmedi.")
+        index=lesson["active"]
+        n=len(lesson["steps"])
+        title=step["title"]
+    t = teach(profile,expected=(lesson,step))
+    with _LOCK:
+        if active(profile) is not lesson or current_step(profile) is not step or (lesson.get("pending") or {}).get("question")!=t["question"]:
+            raise HocaError("Ders sorusu değişti; eski anlatım gösterilmedi.")
+        return f"Adım {index + 1}/{n}: {title}\n{t['text']}\n\nKontrol sorusu: {t['question']}\n{_HINT}"
 
 
 def _finished(profile) -> str:
@@ -730,38 +743,47 @@ def control_typed(profile, *, operation: str, step: int, question: str,
     """
     from modules import requests_state
     requests_state.check()
-    lesson = active(profile)
-    pending = lesson.get("pending") if isinstance(lesson, dict) else None
-    if (not isinstance(lesson, dict) or type(step) is not int or step < 0
-            or lesson.get("active") != step or not isinstance(question, str)
-            or lesson.get("started") != started or lesson.get("course_id") != course_id
-            or (question and (not isinstance(pending, dict)
-                              or pending.get("step") != step
-                              or pending.get("question") != question))
-            or (not question and isinstance(pending, dict)
-                and pending.get("step") == step and pending.get("question"))):
-        return "Ders sorusu değişti; bu cevapla işlem yapmadım."
-    if operation == "weak":
-        weak = weak_topics(profile)
-        return ("Zayıf konuların: " + ", ".join(w["title"] for w in weak)
-                if weak else "Şu an zayıf konun yok.")
-    if operation == "exit":
-        stop(profile)
-        return "Dersi bıraktım. İstediğinde 'hoca modu: konu' diye yeniden başlarız."
-    if operation == "next":
-        if not advance(profile):
-            return _finished(profile)
-        return _lesson_text(profile)
-    if operation == "give_up" and question:
-        return (f"Doğrusu: {give_up(profile)}\nBu adımı zayıf konulara yazdım; "
-                "devam etmek için 'sonraki adım' de.")
-    if operation != "answer" or not question or not isinstance(answer, str) or not answer.strip():
-        return "Ders cevabını doğrulayamadım; işlem başlatılmadı."
-    graded = grade(profile, answer)
+    from modules.personalization import _LOCK
+    with _LOCK:
+        lesson = active(profile)
+        pending = lesson.get("pending") if isinstance(lesson, dict) else None
+        if (not isinstance(lesson, dict) or type(step) is not int or step < 0
+                or lesson.get("active") != step or not isinstance(question, str)
+                or lesson.get("started") != started or lesson.get("course_id") != course_id
+                or (question and (not isinstance(pending, dict)
+                                  or pending.get("step") != step
+                                  or pending.get("question") != question))
+                or (not question and isinstance(pending, dict)
+                    and pending.get("step") == step and pending.get("question"))):
+            return "Ders sorusu değişti; bu cevapla işlem yapmadım."
+        if operation == "weak":
+            weak = weak_topics(profile)
+            return ("Zayıf konuların: " + ", ".join(w["title"] for w in weak)
+                    if weak else "Şu an zayıf konun yok.")
+        if operation == "exit":
+            stop(profile)
+            return "Dersi bıraktım. İstediğinde 'hoca modu: konu' diye yeniden başlarız."
+        if operation == "next":
+            if not advance(profile):
+                return _finished(profile)
+            target=(lesson,current_step(profile))
+        if operation == "give_up" and question:
+            return (f"Doğrusu: {give_up(profile)}\nBu adımı zayıf konulara yazdım; "
+                    "devam etmek için 'sonraki adım' de.")
+        if operation not in ("answer","next") or (operation=="answer" and (not question or not isinstance(answer, str) or not answer.strip())):
+            return "Ders cevabını doğrulayamadım; işlem başlatılmadı."
+        expected=(lesson,pending,current_step(profile))
+    if operation=="next":
+        return _lesson_text(profile,target)
+    graded = grade(profile, answer, expected=expected)
     if graded["correct"]:
-        if not current_step(profile):
-            return f"{graded['feedback']}\n\n" + _finished(profile)
-        return f"{graded['feedback']}\n\n" + _lesson_text(profile)
+        with _LOCK:
+            if active(profile) is not lesson:
+                if lesson.get("done") and _state(profile).get("lesson") is lesson:
+                    return f"{graded['feedback']}\n\n" + _finished(profile)
+                return f"{graded['feedback']}\nDers değişti; yeni dersin anlatımına dokunmadım."
+            following=current_step(profile)
+        return f"{graded['feedback']}\n\n" + _lesson_text(profile,(lesson,following))
     return (f"{graded['feedback']}\nDoğrusu: {graded['expected']}\n"
             "Bu adımı zayıf konulara yazdım; devam etmek için 'sonraki adım' de.")
 
