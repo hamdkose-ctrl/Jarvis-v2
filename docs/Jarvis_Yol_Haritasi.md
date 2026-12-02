@@ -30,9 +30,9 @@
 
 - Faz 2 devamı: açık sütun seçimi ile gruplama/toplama ve sütun birleştirme mevcut Workbench hesaplarına bağlandı; bilinmeyen sütun tahmin edilmez, kaynak sütun ezilmez. Excel/Word/PDF çıktı biçimi işlem zarfında taşınır. Tek seçili belgeye soru mevcut `docs.insights` üzerinden veridir, efekt komutu olarak yorumlanmaz. Native belge masasında sütun adları (her satır bir başlık), çıktı biçimi ve soru alanları aynı profil ve seçili dosya grubuna bağlıdır; yeni işçi/model planı yok. Regresyonlar eklendi; exact-SHA CI/PC/fiziksel kabul açık.
 
-- Faz 2 çıktı kanıtı: Workbench ve belge dönüştürme yayımlanan gerçek dosyanın yol/boyut/mtime bilgilerini mevcut owner/RID istek günlüğüne ekler. Sonuçtan açma yalnız aynı isteğin mevcut ve değişmemiş çıktısını kullanır; model yanıtından yol çıkarılmaz. Native düğme bağlantısı ve test kabulü açık.
+- Faz 2 çıktı kanıtı: Workbench ve belge dönüştürme yayımlanan gerçek dosyanın yol/boyut/mtime bilgilerini mevcut owner/RID istek günlüğüne ekler. Sonuçtan açma yalnız aynı isteğin mevcut ve değişmemiş çıktısını kullanır; model yanıtından yol çıkarılmaz. Native sonuç kartında Aç/Klasörde göster bağlandı. Çeviri gibi yalnız metin döndüren eski çıktı yolları bu kanıt kapsamına dahil değil; exact-SHA test kabulü açık.
 
-- Faz 2 izleme: mevcut `watcher.apply` için tek teklif doğrulayıcı native dosya kuyruğuyla paylaşılır. Listeleme, ekleme, klasör bazlı/tüm durdurma ve bekleyen dosyaları işleme mevcut owner/RID üzerinden yürütülür; yeni izleme döngüsü/kayıt deposu yok. Arayüz ve exact-SHA kabul açık.
+- Faz 2 izleme: mevcut `watcher.apply` için tek teklif doğrulayıcı native dosya kuyruğuyla paylaşılır. Listeleme, ekleme, klasör bazlı/tüm durdurma ve bekleyen dosyaları işleme mevcut owner/RID üzerinden yürütülür; yeni izleme döngüsü/kayıt deposu yok. Native Envanter Raporu altında izleme kontrolleri ve mevcut sonuç paneli bağlandı. Ortak Jarvis kökü ve alt klasör izlenmeme sınırı görünür. Exact-SHA CI/PC/fiziksel kabul açık.
 
 ### Masaüstü maskottan günlük kullanım
 
