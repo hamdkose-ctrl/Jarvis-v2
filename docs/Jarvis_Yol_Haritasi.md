@@ -2,6 +2,16 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-02 — Windows OCR: ilk okumada `winsdk` yüklensin
+
+- **Sorun:** `pc_vision` “winsdk yüklü mü?” diye yalnız `sys.modules`’a bakıyordu. Uygulama
+  `winsdk`’yi daha önce import etmediyse ilk canlı OCR çağrısı, paket kurulu olsa bile boş
+  dönüyordu. Canlı okuma bu yüzden “WhatsApp ekranını okuyamadım” diyordu.
+- **Yapılan:** `_winsdk_missing` önce açık `None` sentinel’ini korur; anahtar hiç yoksa paketi
+  tembelce bir kez import eder. Böylece gerçek eksiklik ile “henüz import edilmedi” ayrılır.
+- **Kanıt:** `tests.test_ocr_yok` 6/6 OK. Canlı WhatsApp okuması düzeltmeden sonra
+  “WhatsApp son gelen mesaj: 2c şaft son drum” döndürdü; mesaj uydurulmadı, mail’e düşülmedi.
+- **Dürüst sınır:** Gerçek mikrofonlu M-2 turu ve canlı gönderim kabulü hâlâ ölçülmedi.
 ### 2026-12-02 — WhatsApp: sohbeti doğrula, son mesajı oku
 
 - **Sorun:** Gönderim, sohbet gerçekten açılmadan yazma alanına tıklıyordu; “son mesajı oku” ise
