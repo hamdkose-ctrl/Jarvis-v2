@@ -265,8 +265,11 @@ def _week_plan(runtime, kind: str) -> str:
     return ' '.join(parts)
 
 
-def _add_event(runtime, title: str, when: str) -> str:
-    runtime.profile.add_event(title, when)
+def _add_event(runtime, title: str, when: str, *, hoca_assignment=None) -> str:
+    if hoca_assignment is None:
+        runtime.profile.add_event(title, when)
+    else:
+        runtime.profile.add_event(title, when, hoca_assignment=hoca_assignment)
     return f'Takvime ekledim: {title}, {runtime.whenmod.describe(when)}.'
 
 def _conflicts(runtime, when: str) -> list[str]:
@@ -294,12 +297,14 @@ def _conflicts(runtime, when: str) -> list[str]:
         _record_failure('main.py:_conflicts')
     return out
 
-def _save_reminder(runtime, title: str, when: str, repeat: str | None) -> str:
+def _save_reminder(runtime, title: str, when: str, repeat: str | None, *, hoca_assignment=None) -> str:
     if repeat:
         runtime.profile.add_event(title, when, repeat=repeat)
         hhmm = when[11:16]
         rule = runtime.whenmod.describe_repeat(repeat, int(hhmm[:2]), int(hhmm[3:]))
         return f'Tamam, {rule} hatırlatacağım: {title}. İlki {runtime.whenmod.describe(when)}.'
+    if hoca_assignment is not None:
+        return runtime._add_event(title, when, hoca_assignment=_hoca_assignment_identity(hoca_assignment))
     return runtime._add_event(title, when)
 
 def _reminder_or_confirm(runtime, title: str, when: str, repeat: str | None = None, *, hoca_assignment=None) -> str:
@@ -311,8 +316,8 @@ def _reminder_or_confirm(runtime, title: str, when: str, repeat: str | None = No
         with _LOCK:
             if not _hoca_reminder_valid(runtime, hoca_assignment, (title, when, repeat)):
                 raise ValueError("Ödev veya hatırlatma zamanı değişti; kayıt eklenmedi.")
-            if _hoca_reminder_exists(runtime.profile, title, when):
-                return "Bu ders ve saatte hatırlatma zaten kayıtlı."
+            if _hoca_reminder_exists(runtime.profile, hoca_assignment, when):
+                return "Bu ödev ve saatte hatırlatma zaten kayıtlı."
             return _finish_reminder_proposal(runtime, title, when, repeat, clash, hoca_assignment)
     return _finish_reminder_proposal(runtime, title, when, repeat, clash)
 
@@ -325,6 +330,8 @@ def _finish_reminder_proposal(runtime, title, when, repeat, clash, hoca_assignme
         runtime._session().pending_event_title = pending
         return (f"{runtime.whenmod.describe(when)} saatinde zaten şu var: {'; '.join(clash[:3])}. "
                 f"'{title}' kaydını yine de ekleyeyim mi?")
+    if hoca_assignment is not None:
+        return _save_reminder(runtime, title, when, repeat, hoca_assignment=hoca_assignment)
     return _save_reminder(runtime, title, when, repeat)
 
 
@@ -345,9 +352,14 @@ def _hoca_reminder_target(profile, course_id, assignment_id, hhmm):
     return f"{course['name']} · {assignment['title']}", when
 
 
-def _hoca_reminder_exists(profile, title, when):
+def _hoca_assignment_identity(target):
+    return {key: target[key] for key in ('course_id', 'assignment_id')}
+
+
+def _hoca_reminder_exists(profile, target, when):
+    identity = _hoca_assignment_identity(target)
     return next((e for e in profile.data.get('events', [])
-                 if e.get('title') == title and e.get('when') == when and not e.get('repeat')), None)
+                 if e.get('hoca_assignment') == identity and e.get('when') == when and not e.get('repeat')), None)
 
 
 def _hoca_reminder_valid(runtime, target, confirmed):
@@ -927,9 +939,9 @@ def continue_pending_event_title(runtime, command: str, cmd_lower: str) -> str |
             with _LOCK:
                 if not _hoca_reminder_valid(runtime, pending['hoca_assignment'], confirmed):
                     return "Ödev veya hatırlatma zamanı değişti; kayıt eklemedim."
-                if _hoca_reminder_exists(runtime.profile, confirmed[0], confirmed[1]):
-                    return "Bu ders ve saatte hatırlatma zaten kayıtlı."
-                return _save_reminder(runtime, *confirmed)
+                if _hoca_reminder_exists(runtime.profile, pending['hoca_assignment'], confirmed[1]):
+                    return "Bu ödev ve saatte hatırlatma zaten kayıtlı."
+                return _save_reminder(runtime, *confirmed, hoca_assignment=pending['hoca_assignment'])
         return _save_reminder(runtime, *confirmed)
     if not isinstance(pending, str) or not pending.strip():
         session.pending_event_title = None
