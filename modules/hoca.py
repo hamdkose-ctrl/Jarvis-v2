@@ -269,7 +269,7 @@ def _course_source_signature(course):
         p=Path(src.get("ref",""))
         try:
             meta=p.stat() if p.is_file() and file_worker._is_within_allowed(p) else None
-        except (OSError,ValueError):
+        except (OSError,ValueError,RuntimeError):
             meta=None
         rows.append([src.get("type"),src.get("ref"),src.get("label"),meta.st_size if meta else None,meta.st_mtime_ns if meta else None])
     return rows
@@ -284,8 +284,12 @@ def source_version(signature):
 def source_stale(profile,lesson):
     if not lesson or "source_signature" not in lesson or lesson.get("course_id") is None:
         return False
-    from modules import hoca_workspace
-    course=hoca_workspace.get_course(profile,lesson["course_id"])
+    # Observation must not initialize or write profile state.
+    data=getattr(profile,"data",None)
+    courses=data.get("hoca_courses",[]) if isinstance(data,dict) else []
+    if not isinstance(courses,list):
+        return True
+    course=next((c for c in courses if isinstance(c,dict) and c.get("id")==lesson["course_id"]),None)
     return course is None or _course_source_signature(course)!=lesson["source_signature"]
 
 
