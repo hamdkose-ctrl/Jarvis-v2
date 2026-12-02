@@ -580,6 +580,16 @@ def _trim_after_413(msgs: list[dict], keep: int = 4) -> list[dict] | None:
     return context_trim.trim_preserving(msgs, keep=keep)
 
 
+def _trim_after_413_aggressive(msgs: list[dict]) -> list[dict] | None:
+    """İkinci 413 için sert kırpma: sistem + son 2 mesaj, eski mesaj eklenmez.
+
+    İlk kırpma bilgiyi korumak için gövdeyi büyütür; hâlâ 413 gelirse istek
+    sığdırmak bilgi korumadan önce gelir. Kırpma gerekmiyorsa `None`.
+    """
+    from modules import context_trim
+    return context_trim.trim_preserving(msgs, keep=2, max_extra=0)
+
+
 def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | None = None) -> str:
     """One Groq transport attempt for the router-decided model."""
     key = user_groq_key(current_user())
@@ -607,12 +617,20 @@ def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | No
         # 413 iki hastalıktır (T2): (1) gövde istek sınırını aşıyor → kırpma çözüm;
         # (2) modelin **tüm TPM'i** tek istekle aşılıyor → kırpma çözüm değil.
         # Metinde TPM geçiyorsa kırpma denemesi yapılmaz; gövde sanılıp yanlış çözüm denenmez.
+        trimmed = None
         if not re.search(r'\bTPM\b|tokens per minute', getattr(r, 'text', '') or '', re.I):
             trimmed = _trim_after_413(msgs)
             if trimmed is not None:
                 usage_meter.record('groq', model, 0, 0, '413-trim')
                 r = requests.post(_GROQ_URL, headers=headers,
                                   json={**body, 'messages': trimmed}, timeout=transport_timeouts(5, 30))
+    if r.status_code == 413 and trimmed is not None:
+        tight = _trim_after_413_aggressive(msgs)
+        if tight is not None and len(tight) < len(trimmed):
+            usage_meter.record('groq', model, 0, 0, '413-trim-agresif')
+            r = requests.post(_GROQ_URL, headers=headers,
+                              json={**body, 'messages': tight},
+                              timeout=transport_timeouts(5, 30))
     if r.status_code == 413:
         # Groq also uses 413 when one request exceeds its model's entire TPM
         # capacity. Preserve that finding without a raw body or provider cooldown.

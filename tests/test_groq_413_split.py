@@ -42,9 +42,9 @@ class Split413(unittest.TestCase):
                 return post.call_count, exc
         return post.call_count, None
 
-    def test_body_too_big_is_trimmed_once(self):
+    def test_body_too_big_is_trimmed_in_two_stages(self):
         calls, exc = self._trimmed("Request too large for model.")
-        self.assertEqual(calls, 2)          # 1 orijinal + 1 kırpılmış tekrar
+        self.assertEqual(calls, 3)  # 1 orijinal + koruyan + agresif kirpma (T125)          # 1 orijinal + 1 kırpılmış tekrar
         self.assertEqual(exc.limit_kind, "request_size")
 
     def test_tpm_overflow_is_not_trimmed(self):
