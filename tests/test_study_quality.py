@@ -42,6 +42,42 @@ class StudyQualityTests(unittest.TestCase):
             result=study.analyze_recent_exams(self.p,True)
         self.assertEqual(result['status'],'select_courses')
 
+    def test_plan_uses_book_evidence_only_when_available_and_preserves_time_budget(self):
+        s=self.p.data['study']
+        s['topics'][self.mk]={q['id']:('Hücre' if i<2 else 'Kalıtım') for i,q in enumerate(self.questions)}
+        p=exam.plan(self.p,1)
+        self.assertEqual(p['weighting']['exam'],100)
+        s['docs'].append({'id':2,'title':'Biyoloji_1.txt','kind':'book'})
+        (study._dir(self.p)/'2.txt').write_text('Kalıtım ve genetik.',encoding='utf8')
+        with patch.object(llm,'ask',side_effect=AssertionError('plan must not call model')),patch.object(llm,'embed',side_effect=AssertionError('plan must not embed')):
+            p=exam.set_plan_cfg(self.p,{'minutes':15,'days':list(range(7))})
+            today=exam.today(self.p)
+        self.assertEqual(p['weighting']['exam'],70)
+        self.assertEqual(p['weighting']['book'],30)
+        self.assertEqual(today['target']['topic'],p['target']['topic'])
+        self.assertEqual(today['lesson_minutes']+today['question_minutes'],15)
+        self.assertEqual(today['questions'],2)
+        self.assertTrue(all(sum(b['minutes'] for b in d['blocks'])==15 for d in p['days']))
+
+    def test_wrong_review_requires_spaced_correct_answers(self):
+        from datetime import datetime,timedelta
+        q=self.questions[0]
+        now=datetime.now()
+        rows=exam._results(self.p)
+        def grade(ok,days):
+            rows.append({'q':q['id'],'mk':self.mk,'ok':ok,'ts':(now-timedelta(days=days)).strftime('%Y-%m-%d %H:%M')})
+        grade(False,6);grade(True,6);grade(True,6)
+        self.assertEqual(exam.wrong_summary(self.p)['active'][0]['correct_after'],0)
+        grade(True,4)
+        self.assertEqual(exam.wrong_summary(self.p)['active'][0]['correct_after'],1)
+        grade(True,3)
+        self.assertEqual(exam.wrong_summary(self.p)['learned'],0)
+        grade(True,0)
+        self.assertEqual(exam.wrong_summary(self.p)['learned'],1)
+        grade(False,0)
+        self.assertIsNone(exam.wrong_next(self.p))
+        self.assertEqual(exam.wrong_summary(self.p)['active'][0]['correct_after'],0)
+
     def test_small_question_bank_continues_after_every_question_answered(self):
         for _ in range(8):
             q=exam.quiz_next(self.p,self.mk);self.assertIsNotNone(q)

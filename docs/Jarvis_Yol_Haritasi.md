@@ -46,6 +46,8 @@
 
 - Faz 4 ilk dilim: açık boş ders seçimi korunur; ayrıştırılmış kitapçıkta ders seçilmeden bütün kitapçığı modele gönderme yolu kullanılmaz. Çelişkili veya mevcut şıklarda olmayan cevap anahtarı geçersiz sayılır; soru saklanır ama puanlanmaz. Ayrıştırma önbellek sürümü yenilenir. Yükselen konular ders adıyla ve gerçek artış oranına göre sıralanır. Native analizde soru/cevap anahtarı/etiket kapsaması, güven, sıklık, yükselen konular ve tip dağılımı gösterilir. Örnekleme ile yapılan model analizi kesin soru sayımı olarak sunulmaz. Exact-SHA kabul açık.
 
+- Faz 4 plan/yanlış tekrar: %70 sınav sıklığı + %30 kaynak konu eşleşmesi gerçek plan önceliğine uygulanır; kitap kanıtı yoksa %100 mevcut sınav verisi kullanılır. Kaynak sinyali en fazla 1 milyon kayıtlı metin karakterindeki yerel kelime eşleşmesidir; müfredat kapsamı kanıtı değildir. Süre oranı ayrı (%60 konu/%40 soru), günlük hedef ve haftalık program aynı bütçeyi kullanır. Aynı gün yapılan ezber tekrarları aralıklı öğrenme başarısı sayılmaz; yanlış sonrası 1 gün, ilk doğru tekrar sonrası 3 gün beklenir. Native bağlantı ve Python/Windows kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

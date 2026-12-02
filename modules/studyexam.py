@@ -409,7 +409,9 @@ def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict 
     s = _study()._state(profile)
     keys = [mk] if mk else selected(profile)
     b = bank(profile)
-    recent_ok = {r["q"] for r in _results(profile)[-200:] if r.get("ok")}
+    # A newer wrong answer must not be hidden by an older correct answer.
+    recent = {r["q"]:r.get("ok") for r in _results(profile)[-200:]}
+    recent_ok = {qid for qid,ok in recent.items() if ok}
     last = {r["q"] for r in _results(profile)[-15:]}
     st = stats(profile)
     pool, weights = [], []
@@ -464,6 +466,8 @@ def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
             raise ValueError('Bu soru denemesi artık aktif değil; yeni soruyu cevapla.')
         if attempt.get('qid')==qid and attempt.get('result'):
             return dict(attempt['result'])
+        if attempt_id and _find(profile,qid)[0] not in selected(profile):
+            raise ValueError('Bu soru artık seçili derslere ait değil.')
         result=_grade(profile,qid,choice)
         if attempt.get('qid')==qid:
             attempt['result']=result;profile.save()
@@ -519,18 +523,17 @@ def readiness(profile) -> int:
 @_bank_operation
 def today(profile) -> dict:
     """Tek tuşluk bugünkü çalışma hedefi: en önemli zayıf konu + anlatım/soru adımı."""
-    rows = focus(profile, 1)
     p = plan(profile, 1)
-    target = rows[0] if rows else None
+    target = p.get("target")
     if not target:
         return {"target": None, "readiness": readiness(profile), "days_left": p.get("days_left"),
-                "note": "Önce dersini seçip son 3 yıl sorularını analiz et."}
-    minutes = int(plan_cfg(profile).get("minutes") or 60)
-    lesson_min = max(10, round(minutes * .45))
-    question_count = max(5, round((minutes - lesson_min) / 3))
+                "note": p.get("note") or "Önce dersini seçip son 3 yıl sorularını analiz et."}
+    minutes = int(p["cfg"]["minutes"])
+    lesson_min = round(minutes * .6)
+    question_count = max(1, (minutes - lesson_min) // 3)
     return {"target": target, "readiness": readiness(profile), "days_left": p.get("days_left"),
-            "lesson_minutes": lesson_min, "questions": question_count,
-            "note": f"{lesson_min} dk konu anlatımı + {question_count} çıkmış soru"}
+            "lesson_minutes": lesson_min, "question_minutes": minutes-lesson_min, "questions": question_count,
+            "weighting":p.get("weighting"), "note": f"{lesson_min} dk konu anlatımı + {question_count} çıkmış soru (hedef)"}
 
 
 def _public_question(profile, qid: str) -> dict | None:
@@ -556,31 +559,36 @@ def wrong_summary(profile) -> dict:
         grouped.setdefault(str(r.get("q") or ""), []).append(r)
     now = _dt.now()
     active, learned = [], 0
+    selected_keys = set(selected(profile))
     for qid, rows in grouped.items():
         if not qid or not any(not r.get("ok") for r in rows):
             continue
         last_wrong = max(i for i, r in enumerate(rows) if not r.get("ok"))
-        after = rows[last_wrong + 1:]
+        def timestamp(row):
+            try:
+                return _dt.strptime(str(row.get("ts") or ""), "%Y-%m-%d %H:%M")
+            except ValueError:
+                return None
+        base_row = rows[last_wrong]
+        base_dt = timestamp(base_row) or now - _td(days=7)
         correct_after = 0
-        for r in after:
-            if r.get("ok"):
+        due = base_dt + _td(days=1)
+        for r in rows[last_wrong + 1:]:
+            at = timestamp(r)
+            # Immediate practice is allowed but is not spaced mastery evidence.
+            if r.get("ok") and at is not None and at >= due:
                 correct_after += 1
-            else:
-                correct_after = 0
+                base_row = r
+                due = at + _td(days=3)
+                if correct_after >= 2:
+                    break
+        q = _public_question(profile, qid)
+        if not q or q["mk"] not in selected_keys:
+            continue
         if correct_after >= 2:
             learned += 1
             continue
-        base_row = after[-1] if after else rows[last_wrong]
-        try:
-            base_dt = _dt.strptime(str(base_row.get("ts") or ""), "%Y-%m-%d %H:%M")
-        except ValueError:
-            base_dt = now - _td(days=7)
-        wait = 3 if correct_after == 1 else 1
-        due = base_dt + _td(days=wait)
         # Hiç dönülmeyen yanlış 7 günü aşınca sürekli gecikmiş olarak önde kalır.
-        q = _public_question(profile, qid)
-        if not q:
-            continue
         active.append({**q, "correct_after": correct_after, "due": due.strftime("%Y-%m-%d"),
                        "due_now": due <= now, "last": str(base_row.get("ts") or "")})
     active.sort(key=lambda x: (not x["due_now"], x["due"], x["course"], x["n"]))
@@ -590,7 +598,7 @@ def wrong_summary(profile) -> dict:
 @_bank_operation
 def wrong_next(profile) -> dict | None:
     w = wrong_summary(profile)
-    rows = w["due"] or w["active"]
+    rows = w["due"]
     if not rows:return None
     q=dict(rows[0]);attempt=uuid.uuid4().hex
     _study()._state(profile)['quiz_attempt']={'id':attempt,'qid':q['id']};profile.save()
@@ -723,14 +731,50 @@ def set_plan_cfg(profile, cfg: dict) -> dict:
 
 
 @_bank_operation
-def plan(profile, days_ahead: int = 7) -> dict:
-    """Haftalık program: sık çıkan ve zayıf konulara daha çok zaman. Yapay zekâ kullanmaz (anında, kotasız)."""
-    cfg = plan_cfg(profile)
+def _plan_priorities(profile):
+    """70/30 exam frequency and bounded lexical book evidence, then learning need.
+    Book matches are a local relevance signal, not a curriculum completeness claim.
+    No embeddings, model calls or new persistent index in the plan.
+    """
+    st = _study()
     rows = []
     for mk, c in stats(profile).items():
         for t in c["topics"]:
-            if t["name"] != "Diğer":
-                rows.append({"course": c["label"], "mk": mk, "topic": t["name"], "score": _priority(t)})
+            if t["name"] != "Diğer" and t["weight"] > 0:
+                rows.append({"course":c["label"],"mk":mk,"topic":t["name"],
+                             "weight":t["weight"],"asked":t["asked"],"correct":t["correct"],
+                             "book_hits":0})
+    terms = [st._words(r["topic"]) for r in rows]
+    remaining=1_000_000
+    for item in st._state(profile).get("docs", []):
+        if remaining<=0 or not rows:break
+        if item.get("kind")!="book":continue
+        try:
+            with (st._dir(profile)/f"{item['id']}.txt").open(encoding="utf-8") as stream:
+                text=stream.read(remaining)
+        except (OSError,UnicodeError):continue
+        remaining-=len(text)
+        for chunk in st._chunks(text):
+            words=st._words(chunk)
+            for row, needed in zip(rows,terms):
+                if needed and needed <= words:row["book_hits"]+=1
+    total_exam=sum(r["weight"] for r in rows) or 1
+    total_book=sum(r["book_hits"] for r in rows)
+    exam_share=st.EXAM_PRIORITY/100 if total_book else 1.0
+    for row in rows:
+        signal=exam_share*row["weight"]/total_exam
+        if total_book:signal+=(1-exam_share)*row["book_hits"]/total_book
+        row["score"]=_priority({**row,"weight":signal*100})
+    rows.sort(key=lambda row:-row["score"])
+    return rows, {"exam":round(exam_share*100),"book":round((1-exam_share)*100),
+                  "book_evidence":bool(total_book),"method":"bounded_topic_word_matches"}
+
+
+@_bank_operation
+def plan(profile, days_ahead: int = 7) -> dict:
+    """Haftalık program: sık çıkan ve zayıf konulara daha çok zaman. Yapay zekâ kullanmaz (anında, kotasız)."""
+    cfg = plan_cfg(profile)
+    rows, weighting = _plan_priorities(profile)
     today = _date.today()
     exam = None
     try:
@@ -738,12 +782,13 @@ def plan(profile, days_ahead: int = 7) -> dict:
     except ValueError:
         exam = None
     left = (exam - today).days if exam else None
-    if not rows:
-        return {"cfg": cfg, "days": [], "days_left": left, "note": "Program için önce Derslerim'den dersini seç ve soruları analiz et."}
+    if not rows or (exam and exam<today):
+        return {"cfg": cfg, "days": [], "days_left": left, "target":None, "weighting":weighting,
+                "note": "Sınav tarihi geçti; yeni tarih seç." if exam and exam<today else "Program için önce Derslerim'den dersini seç ve soruları analiz et."}
     rows.sort(key=lambda r: -r["score"])
     tot = sum(r["score"] for r in rows) or 1
     # konuları puanlarıyla orantılı sıraya diz (en büyük kalan yöntemi), sonra günlere dağıt
-    seq, acc = [], {r["topic"] + r["mk"]: 0.0 for r in rows}
+    seq, acc = [], {(r["mk"],r["topic"]): 0.0 for r in rows}
     study_days = []
     d = today
     while len(study_days) < days_ahead and (not exam or d <= exam):
@@ -752,22 +797,22 @@ def plan(profile, days_ahead: int = 7) -> dict:
         d += _td(days=1)
     for _ in study_days:
         for r in rows:
-            acc[r["topic"] + r["mk"]] += r["score"] / tot
-        best = max(rows, key=lambda r: acc[r["topic"] + r["mk"]])
-        acc[best["topic"] + best["mk"]] -= 1
+            acc[(r["mk"],r["topic"])] += r["score"] / tot
+        best = max(rows, key=lambda r: acc[(r["mk"],r["topic"])])
+        acc[(best["mk"],best["topic"])] -= 1
         seq.append(best)
     m = cfg["minutes"]
     out = []
-    for i, (day, main) in enumerate(zip(study_days, seq)):
-        review = rows[(i + 1) % len(rows)] if len(rows) > 1 else main
+    for day, main in zip(study_days, seq):
+        review = main
         is_exam_eve = exam and (exam - day).days <= 2
         out.append({"date": day.isoformat(), "day": DAYS_TR[day.weekday()], "time": cfg["time"],
                     "blocks": ([{"kind": "deneme", "text": "Genel tekrar + karışık çıkmış soru denemesi", "minutes": m}]
                                if is_exam_eve else
                                [{"kind": "konu", "course": main["course"], "topic": main["topic"], "minutes": round(m * .6)},
                                 {"kind": "soru", "course": review["course"], "topic": review["topic"], "minutes": m - round(m * .6),
-                                 "questions": max(5, (m - round(m * .6)) // 3)}])})
-    return {"cfg": cfg, "days": out, "days_left": left}
+                                 "questions": max(1, (m - round(m * .6)) // 3)}])})
+    return {"cfg": cfg, "days": out, "days_left": left, "target":rows[0], "weighting":weighting}
 
 
 @_bank_operation
