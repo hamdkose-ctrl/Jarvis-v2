@@ -750,7 +750,8 @@ class HocaAssignmentExportTests(unittest.TestCase):
         with patch.object(self.planner,"_conflicts",return_value=["14:00 Toplantı"]):
             result=self.export("reminder",time="14:00")
         self.assertTrue(result["pending"])
-        self.assertEqual(self.session.pending_event_title,{"confirm":("Proje","2099-01-02T14:00",None)})
+        self.assertEqual(self.session.pending_event_title["confirm"],("Biyoloji · Proje","2099-01-02T14:00",None))
+        self.assertEqual(self.session.pending_event_title["hoca_assignment"],{"owner":self.p.slug,"course_id":self.course["id"],"assignment_id":self.assignment["id"],"time":"14:00"})
         self.assertEqual(self.p.data["events"],[])
         with self.assertRaises(ValueError):
             self.export("reminder",time="15:00")
@@ -765,6 +766,35 @@ class HocaAssignmentExportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.export("reminder",time="15:00")
         self.assertEqual(len(self.p.data["events"]),1)
+
+    def test_pending_reminder_rechecks_assignment_before_write(self):
+        from modules import brain_entry, requests_state
+        with patch.object(self.planner,"_conflicts",return_value=["Toplantı"]):
+            self.export("reminder",time="14:00")
+        self.assignment["done"]=True
+        with patch.object(brain_entry,"pending_answer_owned",return_value=True), patch.object(brain_entry,"matched_protocol",return_value=False), patch.object(requests_state,"check"):
+            answer=self.planner.continue_pending_event_title(self.engine,"evet","evet")
+        self.assertIn("eklemedim",answer)
+        self.assertIsNone(self.session.pending_event_title)
+        self.assertEqual(self.p.data["events"],[])
+
+    def test_pending_reminder_writes_once_for_unchanged_assignment(self):
+        from modules import brain_entry, requests_state
+        with patch.object(self.planner,"_conflicts",return_value=["Toplantı"]):
+            self.export("reminder",time="14:00")
+        with patch.object(brain_entry,"pending_answer_owned",return_value=True), patch.object(brain_entry,"matched_protocol",return_value=False), patch.object(requests_state,"check"):
+            self.planner.continue_pending_event_title(self.engine,"evet","evet")
+            self.planner.continue_pending_event_title(self.engine,"evet","evet")
+        self.assertEqual(len(self.p.data["events"]),1)
+        self.assertEqual(self.p.data["events"][0]["title"],"Biyoloji · Proje")
+
+    def test_different_courses_with_same_assignment_title_do_not_collide(self):
+        course=hoca_workspace.add_course(self.p,"Kimya")
+        assignment=hoca_workspace.add_assignment(self.p,course["id"],"Proje",due="2099-01-02")
+        with patch.object(self.planner,"_conflicts",return_value=[]):
+            self.export("reminder",time="14:00")
+            self.bridge.study_hoca_assignment(course["id"],"reminder",assignment_id=assignment["id"],time="14:00")
+        self.assertEqual([e["title"] for e in self.p.data["events"]],["Biyoloji · Proje","Kimya · Proje"])
 
     def test_completed_or_undated_assignment_not_exported(self):
         self.assignment["done"]=True
@@ -794,7 +824,7 @@ class HocaAssignmentReminderTests(unittest.TestCase):
         rt = self._runtime()
         with patch.object(main_planner, '_reminder_or_confirm', return_value='Tamam.') as rc:
             out = main_planner._hoca_assignment_reminder(rt, self.course['id'], a['id'])
-        rc.assert_called_once_with(rt, 'Vize', '2026-12-01T09:00')
+        rc.assert_called_once_with(rt, 'Biyoloji · Vize', '2026-12-01T09:00', hoca_assignment={'owner':self.p.slug,'course_id':self.course['id'],'assignment_id':a['id'],'time':'09:00'})
         self.assertEqual(out, 'Tamam.')
 
     def test_custom_time_used_when_valid(self):
@@ -803,7 +833,7 @@ class HocaAssignmentReminderTests(unittest.TestCase):
         rt = self._runtime()
         with patch.object(main_planner, '_reminder_or_confirm', return_value='Tamam.') as rc:
             main_planner._hoca_assignment_reminder(rt, self.course['id'], a['id'], time='14:30')
-        rc.assert_called_once_with(rt, 'Final', '2026-12-10T14:30')
+        rc.assert_called_once_with(rt, 'Biyoloji · Final', '2026-12-10T14:30', hoca_assignment={'owner':self.p.slug,'course_id':self.course['id'],'assignment_id':a['id'],'time':'14:30'})
 
     def test_invalid_time_falls_back_to_default(self):
         from modules import main_planner
@@ -811,7 +841,7 @@ class HocaAssignmentReminderTests(unittest.TestCase):
         rt = self._runtime()
         with patch.object(main_planner, '_reminder_or_confirm', return_value='Tamam.') as rc:
             main_planner._hoca_assignment_reminder(rt, self.course['id'], a['id'], time='saat 2 gibi')
-        rc.assert_called_once_with(rt, 'Final', '2026-12-10T09:00')
+        rc.assert_called_once_with(rt, 'Biyoloji · Final', '2026-12-10T09:00', hoca_assignment={'owner':self.p.slug,'course_id':self.course['id'],'assignment_id':a['id'],'time':'09:00'})
 
     def test_missing_due_date_raises_clear_error(self):
         from modules import main_planner
