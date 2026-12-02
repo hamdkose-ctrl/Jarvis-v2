@@ -955,6 +955,19 @@ class HocaAssignmentExportTests(unittest.TestCase):
         self.assertEqual(self.p.data["tasks"][0]["hoca_assignment"],{"course_id":self.course["id"],"assignment_id":self.assignment["id"]})
         self.assertFalse(self.assignment["done"])
 
+    def test_exported_task_remains_linked_on_failed_toggle_or_delete(self):
+        from modules import tasks
+        result=self.export("task")
+        row=self.p.data["tasks"][0]
+        previous=dict(row)
+        with patch.object(self.p,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):tasks.toggle(self.p,result["id"])
+            self.assertEqual(row,previous)
+            with self.assertRaises(OSError):tasks.delete(self.p,result["id"])
+            self.assertIs(self.p.data["tasks"][0],row)
+        self.assertEqual(self.export("task")["id"],result["id"])
+        self.assertEqual(len(self.p.data["tasks"]),1)
+
     def test_reminder_conflict_uses_existing_pending_confirmation(self):
         with patch.object(self.planner,"_conflicts",return_value=["14:00 Toplantı"]):
             result=self.export("reminder",time="14:00")
