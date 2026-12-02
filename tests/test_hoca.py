@@ -453,11 +453,12 @@ class HocaEngineHookTests(unittest.TestCase):
         runtime, session = self._runtime(p)
         plan = brain_core_map.core_plan("hoca.lesson.start", {"topic": "hücre"})
         self.assertEqual(plan, ("hoca_start", {"topic": "hücre"}))
+        lesson={"topic":"hücre","steps":[{"title":"Giriş"},{"title":"Devam"}],"active":0,"done":False}
         with patch("config.load_settings", return_value={
                     "hoca_enabled": enabled, "hoca_voice_full": voice_full}), \
              patch("modules.requests_state.check"), \
-             patch.object(hoca, "start",
-                          return_value={"topic": "hücre", "steps": [{}, {}]}) as start, \
+             patch.object(hoca, "start", return_value=lesson) as start, \
+             patch.object(hoca, "active", return_value=lesson), \
              patch.object(hoca, "_lesson_text",
                           return_value="Hücre neyin birimi?") as lesson_text:
             answer = engine_intents.dispatch(runtime, *plan, "hücre konusunu öğret",
