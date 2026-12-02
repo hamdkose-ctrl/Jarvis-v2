@@ -375,14 +375,7 @@ def _advance(profile,lesson):
     if lesson["active"] >= len(lesson.get("steps") or []):
         lesson["done"] = True
         lesson.pop("source", None)
-        course_id = lesson.get("course_id")
-        if course_id is not None:
-            from modules import hoca_workspace
-            try:
-                hoca_workspace.record_session(profile, course_id, lesson.get("topic", ""),
-                                               next_step="Ders tamamlandı; yeni konu seçilebilir.",_persist=False)
-            except hoca_workspace.HocaWorkspaceError:
-                pass
+        _session_note(profile,lesson,next_step="Ders tamamlandı; yeni konu seçilebilir.")
     if not lesson["done"]:
         following=current_step(profile)
         if following:
@@ -494,16 +487,9 @@ def grade(profile, reply: str, now: float | None = None, *, expected=None) -> di
                 _advance(profile,lesson)
             else:
                 _mark_weak(profile, lesson.get("topic"), step, now, lesson.get("course_id"), pending)
-                course_id = lesson.get("course_id")
-                if course_id is not None:
-                    from modules import hoca_workspace
-                    try:
-                        hoca_workspace.record_session(profile, course_id, lesson.get("topic", ""),
-                                                       unclear=_clip(step.get("title"), _TITLE_MAX),
-                                                       next_step=f"'{_clip(step.get('title'), _TITLE_MAX)}' adımını tekrar et.",_persist=False)
-                    except hoca_workspace.HocaWorkspaceError:
-                        pass
-            _checkpoint(profile,lesson,completed=lesson["done"])
+                _session_note(profile,lesson,unclear=_clip(step.get("title"), _TITLE_MAX),
+                              next_step=f"'{_clip(step.get('title'), _TITLE_MAX)}' adımını tekrar et.")
+                _checkpoint(profile,lesson,completed=lesson["done"])
             return {"correct": ok, "feedback": _clip(data.get("feedback"), 300), "expected": expected}
 
 
