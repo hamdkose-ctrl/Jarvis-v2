@@ -213,9 +213,16 @@ def _exam_bank(profile, item) -> dict:
     except OSError:
         return {}
     courses = parse(text)
+    from modules import file_resource_guard, resource_leases
+    import release_guard
+    # The claim is nonblocking, including when a caller owns the profile lock.
     try:
-        f.write_text(_json.dumps({"v": _BANK_V, "courses": courses}, ensure_ascii=False), encoding="utf-8")
-    except OSError:
+        with file_resource_guard.claim_paths(f):
+            with _ANSWER_LOCK:
+                if item not in st._state(profile)['docs']:
+                    return {}
+                release_guard.atomic(f, _json.dumps({"v": _BANK_V, "courses": courses}, ensure_ascii=False).encode("utf-8"))
+    except (OSError, resource_leases.LeaseConflict):
         pass
     return courses
 
@@ -330,16 +337,18 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
     st = _study()
     if _course_exam.get() is not None and _course_exam.get()[0] is profile:
         raise ValueError('Genel sınav konu etiketleme işlemi Hoca dersinde kullanılamaz.')
-    s = st._state(profile)
-    b = bank(profile).get(mk)
-    if not b:
-        return {}
-    cache = s.setdefault("topics", {}).get(mk) or {}
-    ids = [q["id"] for q in b["items"]]
-    source_signature=st._exam_signature(s)
-    generation=s.get("source_generation",0)
-    if not force and ids and all(i in cache for i in ids):
-        return cache
+    with _ANSWER_LOCK:
+        s = st._state(profile)
+        b = bank(profile).get(mk)
+        if not b:
+            return {}
+        previous = (s.get("topics") or {}).get(mk)
+        cache = previous or {}
+        ids = [q["id"] for q in b["items"]]
+        source_signature=st._exam_signature(s)
+        generation=s.get("source_generation",0)
+        if not force and ids and all(i in cache for i in ids):
+            return cache
     lines = []
     for q in b["items"]:
         opts = " | ".join(f"{k}) {v[:60]}" for k, v in q["options"].items())
@@ -352,12 +361,25 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
     data = st._json_object(raw) or {}
     tags = data.get("t") if isinstance(data.get("t"), dict) else data
     out = {i: str(tags.get(i) or "").strip()[:40] for i in ids if isinstance(tags, dict) and str(tags.get(i) or "").strip()}
-    if s.get("source_generation",0)!=generation or st._exam_signature(s)!=source_signature:
-        raise ValueError("Sınav kaynakları veya ders seçimi değişti; eski analiz kaydedilmedi.")
-    if out:
-        s["topics"][mk] = out
-        profile.save()
-    return out
+    with _ANSWER_LOCK:
+        if st._state(profile) is not s or s.get("source_generation",0)!=generation or st._exam_signature(s)!=source_signature:
+            raise ValueError("Sınav kaynakları veya ders seçimi değişti; eski analiz kaydedilmedi.")
+        if (s.get("topics") or {}).get(mk) is not previous:
+            raise ValueError("Konu etiketleri değişti; eski analiz kaydedilmedi.")
+        if out:
+            had = "topics" in s
+            old_topics = s.get("topics")
+            s["topics"] = {**(old_topics or {}), mk:out}
+            try:
+                profile.save()
+            except Exception:
+                _record_failure("modules/studyexam.py:tag_topics_save")
+                if had:
+                    s["topics"] = old_topics
+                else:
+                    s.pop("topics",None)
+                raise
+        return out
 
 
 @_bank_operation

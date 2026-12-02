@@ -224,6 +224,52 @@ class StudyQualityTests(unittest.TestCase):
         self.assertNotIn('topics',self.p.data['study'])
         self.assertNotIn('exam_analysis',self.p.data['study'])
 
+    def test_late_analysis_aggregation_cannot_restore_removed_source(self):
+        original = exam.course_analysis
+        def late(*args, **kwargs):
+            result = original(*args, **kwargs)
+            study.remove(self.p,1)
+            return result
+        with patch.object(exam,'course_analysis',side_effect=late):
+            with self.assertRaisesRegex(ValueError,'eski analiz'):
+                study.analyze_recent_exams(self.p)
+        self.assertNotIn('exam_analysis',self.p.data['study'])
+
+    def test_analysis_and_topic_save_failures_keep_previous_records(self):
+        from copy import deepcopy
+        state = self.p.data['study']
+        before = deepcopy(state)
+        with patch.object(self.p,'save',side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                study.analyze_recent_exams(self.p)
+            self.assertEqual(state,before)
+            with patch.object(llm,'ask',return_value=json.dumps({'t':{self.questions[0]['id']:'Yeni konu'}})):
+                with self.assertRaises(OSError):
+                    exam.tag_topics(self.p,self.mk,force=True)
+            self.assertEqual(state,before)
+
+    def test_late_embedding_does_not_recreate_removed_source_cache(self):
+        item = self.p.data['study']['docs'][0]
+        def late(*args, **kwargs):
+            study.remove(self.p,1)
+            return [[1.0]]
+        with patch.object(study,'_EMB_FAIL',{}), patch.object(llm,'embed',side_effect=late):
+            self.assertIsNone(study._vectors(self.p,item,['Hücre']))
+        self.assertFalse((study._dir(self.p)/'1.emb.json').exists())
+
+    def test_late_exam_parse_does_not_recreate_removed_source_cache(self):
+        item = self.p.data['study']['docs'][0]
+        path = study._dir(self.p)/'1.exam.json'
+        path.unlink(missing_ok=True)
+        original = exam.parse
+        def late(text):
+            result = original(text)
+            study.remove(self.p,1)
+            return result
+        with patch.object(exam,'parse',side_effect=late):
+            self.assertEqual(exam._exam_bank(self.p,item),{})
+        self.assertFalse(path.exists())
+
     def test_abandon_unfinished_mock_releases_questions_without_grading(self):
         m=exam.mock_start(self.p,0)
         q=m['current']

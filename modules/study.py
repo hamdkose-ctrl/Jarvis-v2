@@ -445,6 +445,12 @@ _EMB_FAIL: dict[str, float] = {}   # anlam vektörü çıkarılamayan dosya -> s
 
 def _vectors(profile, item, chunks):
     if len(chunks) > 500: return None
+    from modules.personalization import _LOCK
+    with _LOCK:
+        state = _state(profile)
+        generation = state.get('source_generation',0)
+        if item not in state['docs']:
+            return None
     f = _dir(profile) / f"{item['id']}.emb.json"
     tag = llm.provider()
     try:
@@ -461,13 +467,20 @@ def _vectors(profile, item, chunks):
         return None
     if len(vecs) != len(chunks): return None
     import release_guard
-    from modules import file_resource_guard
-    # Cache updates are intentional replacements, but a private partial JSON
-    # must not leak to another process or overlap a deleted study source.
-    with file_resource_guard.claim_paths(f):
-        release_guard.atomic(
-            f, json.dumps({"tag": tag, "v": vecs}).encode('utf-8'),
-        )
+    from modules import file_resource_guard, resource_leases
+    # Claims precede the profile lock, matching source removal.
+    try:
+        with file_resource_guard.claim_paths(f):
+            with _LOCK:
+                current = _state(profile)
+                if current is not state or current.get('source_generation',0)!=generation or item not in current['docs']:
+                    return None
+                release_guard.atomic(
+                    f, json.dumps({"tag": tag, "v": vecs}).encode('utf-8'),
+                )
+    except (OSError, resource_leases.LeaseConflict):
+        _record_failure('modules/study.py:_vectors:cache')
+        return None
     return vecs
 
 
@@ -649,27 +662,49 @@ def analyze_recent_exams(profile, force=False):
 
     Kitapçık ders ders ayrıştırılabiliyorsa (AÖL / MEB biçimi) yalnız SEÇİLİ dersler, bütün soruları ve cevap
     anahtarıyla analiz edilir; ayrıştırılamıyorsa eski yönteme (metinden örnekleyerek özet) düşülür."""
-    s = _state(profile)
-    years = _recent_exam_years(s)
-    if not years:
-        return {"status": "empty", "years": []}
     from modules import studyexam
-    sel = studyexam.selected(profile)
-    sig = _exam_signature(s)                       # seçili dersler imzaya dahil (selected() otomatik seçebilir)
-    generation=s.get("source_generation",0)
+    from modules.personalization import _LOCK
+    with _LOCK:
+        s = _state(profile)
+        years = _recent_exam_years(s)
+        if not years:
+            return {"status": "empty", "years": []}
+        sel = studyexam.selected(profile)
+        sig = _exam_signature(s)
+        generation = s.get("source_generation",0)
+        previous_analysis = s.get("exam_analysis")
+        old = previous_analysis or {}
     def ensure_current():
-        if generation!=s.get("source_generation",0) or sig!=_exam_signature(s):
+        if _state(profile) is not s or generation!=s.get("source_generation",0) or sig!=_exam_signature(s):
             raise ValueError("Sınav kaynakları veya ders seçimi değişti; eski analiz kaydedilmedi.")
-    old = s.get("exam_analysis") or {}
+    def commit(result):
+        with _LOCK:
+            ensure_current()
+            if s.get("exam_analysis") is not previous_analysis:
+                raise ValueError("Sınav analizi değişti; eski analiz kaydedilmedi.")
+            had = "exam_analysis" in s
+            s["exam_analysis"] = result
+            try:
+                profile.save()
+            except Exception:
+                _record_failure("modules/study.py:exam_analysis_save")
+                if had:
+                    s["exam_analysis"] = previous_analysis
+                else:
+                    s.pop("exam_analysis",None)
+                raise
+            return result
     if not sel and studyexam.bank(profile):
         # A parsed booklet is not permission to analyze every unrelated course.
         result={"status":"select_courses","years":years,"top_topics":[],"rising_topics":[],
                 "question_types":[],"note":"Analiz için Dersler bölümünden ders seç.","signature":sig}
-        s["exam_analysis"]=result
-        profile.save()
-        return result
+        return commit(result)
     if not force and old.get("status") == "ready" and old.get("signature") == sig:
-        return old
+        with _LOCK:
+            ensure_current()
+            if s.get("exam_analysis") is previous_analysis:
+                return old
+            raise ValueError("Sınav analizi değişti; eski analiz kaydedilmedi.")
     if sel:
         per = []
         for mk in sel:
@@ -696,9 +731,7 @@ def analyze_recent_exams(profile, force=False):
                   "analysis_scope":"parsed_questions",
                   "coverage":{"questions":total,"with_key":keyed,"tagged":tagged},
                   "signature": sig, "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M")}
-        s["exam_analysis"] = result
-        profile.save()
-        return result
+        return commit(result)
     selected = [x for x in s.get("docs", []) if x.get("kind") == "exam" and int(x.get("year") or 0) in years]
     if not selected:
         return {"status": "empty", "years": []}
@@ -727,9 +760,7 @@ def analyze_recent_exams(profile, force=False):
     ensure_current()
     result = _aggregate_exam_analysis(data, years)
     result.update({"signature": sig, "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M")})
-    s["exam_analysis"] = result
-    profile.save()
-    return result
+    return commit(result)
 
 
 def _analysis_prompt(a):
