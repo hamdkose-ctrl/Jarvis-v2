@@ -485,7 +485,19 @@ def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict 
         return None
     k, q, t = _random.choices(pool, weights=weights, k=1)[0]
     attempt=uuid.uuid4().hex
-    s["quiz_attempt"]={"id":attempt,"qid":q["id"]};profile.save()
+    with _ANSWER_LOCK:
+        had_attempt = 'quiz_attempt' in s
+        before = s.get('quiz_attempt')
+        s['quiz_attempt'] = {'id': attempt, 'qid': q['id']}
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/studyexam.py:quiz_next_save')
+            if had_attempt:
+                s['quiz_attempt'] = before
+            else:
+                s.pop('quiz_attempt', None)
+            raise
     return {"attempt_id":attempt,"id": q["id"], "course": b[k]["label"], "mk": k, "year": q["year"],
             "period": q.get("period", ""), "session": q.get("session", ""),
             "n": q["n"], "text": q["text"], "options": q["options"], "topic": t}
@@ -505,6 +517,9 @@ def _find(profile, qid: str):
 def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
     with _ANSWER_LOCK:
         attempt=_exam_state(profile).get('quiz_attempt') or {}
+        scoped = _course_exam.get()
+        if scoped is not None and scoped[0] is profile and not attempt_id:
+            raise ValueError('Derse ait aktif soru denemesi gerekli.')
         if attempt_id and (attempt.get('id')!=attempt_id or attempt.get('qid')!=qid):
             raise ValueError('Bu soru denemesi artık aktif değil; yeni soruyu cevapla.')
         mk,question=_find(profile,qid)
