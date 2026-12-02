@@ -1,6 +1,8 @@
 """Bounded hot request journal without losing durable duplicate rejection."""
 from contextvars import ContextVar
 import json
+import hashlib
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -28,10 +30,22 @@ class RequestArchiveTests(unittest.TestCase):
             state.record_panel_output(output)
             self.assertEqual(state.panel_outputs('alice','output'),[])
         proof=state.panel_outputs('alice','output')
-        self.assertEqual(proof,[{'path':str(output.resolve()),'size':output.stat().st_size,'mtime_ns':output.stat().st_mtime_ns}])
+        self.assertEqual(proof,[{'path':str(output.resolve()),'size':output.stat().st_size,'mtime_ns':output.stat().st_mtime_ns,'sha256':hashlib.sha256(b'actual output').hexdigest()}])
         self.assertEqual(state.panel_outputs('bob','output'),[])
         rows=json.loads(state._journal.read_text())
         self.assertEqual(next(r for r in rows if r['user']=='alice')['outputs'],proof)
+
+    def test_same_size_same_mtime_replacement_changes_output_proof(self):
+        output=state._journal.parent/'out.txt'
+        output.write_bytes(b'first')
+        original=state.panel_output_proof(output)
+        stamp=output.stat()
+        output.write_bytes(b'other')
+        os.utime(output,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        changed=state.panel_output_proof(output)
+        self.assertEqual(changed['size'],original['size'])
+        self.assertEqual(changed['mtime_ns'],original['mtime_ns'])
+        self.assertNotEqual(changed['sha256'],original['sha256'])
 
     def test_old_ids_rejected_after_compaction_and_reload(self):
         for n in range(10):self.completed(str(n))
