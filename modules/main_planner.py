@@ -302,30 +302,74 @@ def _save_reminder(runtime, title: str, when: str, repeat: str | None) -> str:
         return f'Tamam, {rule} hatırlatacağım: {title}. İlki {runtime.whenmod.describe(when)}.'
     return runtime._add_event(title, when)
 
-def _reminder_or_confirm(runtime, title: str, when: str, repeat: str | None = None) -> str:
+def _reminder_or_confirm(runtime, title: str, when: str, repeat: str | None = None, *, hoca_assignment=None) -> str:
     """Çakışma varsa eklemeden önce sorar; cevap pending_event_title üzerinden gelir."""
     clash = _conflicts(runtime, when)
+    if hoca_assignment is not None:
+        # Network conflict reads must not hold the profile mutation lock.
+        from modules.personalization import _LOCK
+        with _LOCK:
+            if not _hoca_reminder_valid(runtime, hoca_assignment, (title, when, repeat)):
+                raise ValueError("Ödev veya hatırlatma zamanı değişti; kayıt eklenmedi.")
+            if _hoca_reminder_exists(runtime.profile, title, when):
+                return "Bu ders ve saatte hatırlatma zaten kayıtlı."
+            return _finish_reminder_proposal(runtime, title, when, repeat, clash, hoca_assignment)
+    return _finish_reminder_proposal(runtime, title, when, repeat, clash)
+
+
+def _finish_reminder_proposal(runtime, title, when, repeat, clash, hoca_assignment=None):
     if clash:
-        runtime._session().pending_event_title = {'confirm': (title, when, repeat)}
+        pending = {'confirm': (title, when, repeat)}
+        if hoca_assignment is not None:
+            pending['hoca_assignment'] = hoca_assignment
+        runtime._session().pending_event_title = pending
         return (f"{runtime.whenmod.describe(when)} saatinde zaten şu var: {'; '.join(clash[:3])}. "
                 f"'{title}' kaydını yine de ekleyeyim mi?")
     return _save_reminder(runtime, title, when, repeat)
 
-def _hoca_assignment_reminder(runtime, course_id: int, assignment_id: int, time: str = '09:00') -> str:
-    """Hoca'nın bir ödevini/deadline'ını hatırlatma olarak takvime ekler (5. adım, Hamdi'nin
-    kararı: mail-takvim.md'deki mevcut çakışma-sorma hattı (`_reminder_or_confirm`) aynen
-    kullanılır, Hoca'ya özel ayrı bir onay kuralı yazılmaz). Henüz bir sohbet komutuna/ekrana
-    bağlı değil; UI/komut yazılınca bu fonksiyon çağrılacak."""
+
+def _hoca_reminder_target(profile, course_id, assignment_id, hhmm):
     from modules import hoca_workspace
-    assignment = hoca_workspace.get_assignment(runtime.profile, course_id, assignment_id)
-    hhmm = time if re.fullmatch(r'\d{2}:\d{2}', time or '') else '09:00'
-    when = f"{assignment.get('due', '')}T{hhmm}"
+    assignment = hoca_workspace.get_assignment(profile, course_id, assignment_id)
+    course = hoca_workspace.get_course(profile, course_id)
+    if assignment.get('done'):
+        raise hoca_workspace.HocaWorkspaceError("Tamamlanmış ödev için hatırlatma oluşturulmaz.")
+    due = assignment.get('due', '')
+    when = f"{due}T{hhmm}"
     try:
-        datetime.strptime(when, '%Y-%m-%dT%H:%M')
+        if datetime.strptime(when, '%Y-%m-%dT%H:%M').strftime('%Y-%m-%dT%H:%M') != when:
+            raise ValueError()
     except ValueError:
         raise hoca_workspace.HocaWorkspaceError(
-            f"'{assignment['title']}' ödevinin geçerli bir tarihi yok (YYYY-MM-DD biçiminde olmalı).")
-    return _reminder_or_confirm(runtime, assignment['title'], when)
+            f"'{assignment['title']}' ödevinin geçerli bir tarihi/saati yok.")
+    return f"{course['name']} · {assignment['title']}", when
+
+
+def _hoca_reminder_exists(profile, title, when):
+    return next((e for e in profile.data.get('events', [])
+                 if e.get('title') == title and e.get('when') == when and not e.get('repeat')), None)
+
+
+def _hoca_reminder_valid(runtime, target, confirmed):
+    from modules import hoca_workspace
+    if not isinstance(target, dict) or target.get('owner') != runtime.profile.slug:
+        return False
+    if type(target.get('course_id')) is not int or type(target.get('assignment_id')) is not int:
+        return False
+    try:
+        title, when = _hoca_reminder_target(runtime.profile, target['course_id'], target['assignment_id'], target.get('time', ''))
+        return tuple(confirmed) == (title, when, None) and datetime.fromisoformat(when) > datetime.now()
+    except (hoca_workspace.HocaWorkspaceError, ValueError):
+        return False
+
+
+def _hoca_assignment_reminder(runtime, course_id: int, assignment_id: int, time: str = '09:00') -> str:
+    """Existing reminder approval path; bind the Hoca assignment until confirmation."""
+    hhmm = time if re.fullmatch(r'\d{2}:\d{2}', time or '') else '09:00'
+    title, when = _hoca_reminder_target(runtime.profile, course_id, assignment_id, hhmm)
+    target = {'owner': runtime.profile.slug, 'course_id': course_id,
+              'assignment_id': assignment_id, 'time': hhmm}
+    return _reminder_or_confirm(runtime, title, when, hoca_assignment=target)
 
 _FOLD = str.maketrans('çğıöşüâî', 'cgiosuai')
 
@@ -878,6 +922,14 @@ def continue_pending_event_title(runtime, command: str, cmd_lower: str) -> str |
                 and (confirmed[2] is None or isinstance(confirmed[2], str))):
             return "Hatırlatma onayının hedefi geçersiz; kayıt eklemedim."
         requests_state.check()
+        if 'hoca_assignment' in pending:
+            from modules.personalization import _LOCK
+            with _LOCK:
+                if not _hoca_reminder_valid(runtime, pending['hoca_assignment'], confirmed):
+                    return "Ödev veya hatırlatma zamanı değişti; kayıt eklemedim."
+                if _hoca_reminder_exists(runtime.profile, confirmed[0], confirmed[1]):
+                    return "Bu ders ve saatte hatırlatma zaten kayıtlı."
+                return _save_reminder(runtime, *confirmed)
         return _save_reminder(runtime, *confirmed)
     if not isinstance(pending, str) or not pending.strip():
         session.pending_event_title = None
