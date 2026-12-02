@@ -83,6 +83,21 @@ class StudyTests(unittest.TestCase):
         self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('hoca_source_add',course_id=2,source_type='pdf',path='outside')
 
+    def test_hoca_speech_uses_existing_speech_action_with_scope(self):
+        scope={'course_id':2,'source_version':'a'*64}
+        self.call('speak',text='Anlatım',hoca_scope=scope)
+        self.bridge.study_hoca_speak.assert_called_once_with('Anlatım',**scope)
+        self.bridge.study_hoca_speak.reset_mock()
+        short={'course_id':None,'started':123,'step':0,'question':'Soru?'}
+        self.call('speak',text='Adım',hoca_scope=short)
+        self.bridge.study_hoca_speak.assert_called_once_with('Adım',**short)
+        with self.assertRaises(ValueError):
+            self.call('speak',text='Eski',hoca_scope={'course_id':2,'source_version':'bad'})
+        with self.assertRaises(ValueError):
+            self.call('speak',text='Eski',hoca_scope={**short,'step':True})
+        self.call('speak',text='Genel')
+        self.bridge.study_speak.assert_called_once_with('Genel')
+
     def test_hoca_source_rebind_is_owner_scoped_and_typed(self):
         self.call('hoca_source_rebind',course_id=2,index=0,token='a'*64,path=str(self.path))
         self.bridge.study_hoca_source_rebind.assert_called_once_with(2,0,'a'*64,str(self.path))
