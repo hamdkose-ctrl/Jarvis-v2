@@ -53,6 +53,12 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T135: Makbuz kapsamı metriği (Faz 5 · 626)
+
+- **Sorun:** dış etki niyetlerinde doğrulanmış makbuz oranı ölçülmüyordu
+- **Ekleme:** `receipt_coverage.scan/line`; sağlık raporuna "Makbuz kapsamı" satırı
+- **Kanıt:** 6 yeni test; `test_service_health.py` 6/6; muhafız + drift OK
+- **Açık:** kapsam yalnız yerel efekt günlüğü — makbuz üretmeyen dış etki kayda girmez
 ### 2026-12-02 — T134: Faz 5 kapanışı (maliyet tahmini + envanter düzeltmesi)
 
 - **Sorun:** Faz 5 envanteri eskiydi; maliyet (603) ve toplu işleme (612) açıktı
