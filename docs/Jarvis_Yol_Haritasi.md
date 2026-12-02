@@ -53,6 +53,11 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T136: Gerçek read-only benchmark koşucusu (Faz 5 · 611)
+
+- **Ekleme:** `bench_run` fixture üzerinde gerçek okumaları koşturup JarvisBench ile puanlıyor
+- **Kanıt:** 4 yeni test; `python -m modules.bench_run` → 4/4 PASS
+- **Açık:** aday worker yok; LLM sürücülü uçtan uca koşu kapsam dışı
 ### 2026-12-02 — T135: Makbuz kapsamı metriği (Faz 5 · 626)
 
 - **Sorun:** dış etki niyetlerinde doğrulanmış makbuz oranı ölçülmüyordu
