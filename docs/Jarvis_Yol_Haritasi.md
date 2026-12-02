@@ -53,6 +53,14 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T124: 413 kırpması istek yoluna bağlandı
+
+- **Sorun:** T123’ün bilgi koruyan kırpması yazıldı ama 413 işleyicisi hâlâ taban
+  `trim_for_request_limit`’i çağırıyordu; iyileştirme canlıda devrede değildi
+- **Ekleme:** `llm._trim_after_413` sarmalayıcısı → `context_trim.trim_preserving`; 413
+  yolu bunu kullanıyor, taban fonksiyon ölçüm için duruyor
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 5/5 + 7/7 + 8/8 + 10/10; muhafız OK
+- **Açık:** gövde büyük (4 → 7 mesaj), 413 yine olabilir; sayılar hâlâ kaybedilebilir
 ### 2026-12-02 — T123: Bilgi koruyan kırpma (Faz 5)
 
 - **Sorun:** T122 ölçümü 413 kırpmasının bilginin yalnız %22’sini koruduğunu gösterdi;
