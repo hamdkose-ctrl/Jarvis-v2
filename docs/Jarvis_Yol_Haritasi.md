@@ -53,6 +53,14 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T129: Cevabı veren model ayrıca tutuluyor
+
+- **Sorun:** model adı yalnız iz metninde yaşıyordu; `take_route()` izi temizleyince "son
+  cevabı hangi model verdi" cevapsız kalıyordu (#577/#588 bu bilgiye dayanıyor)
+- **Ekleme:** `llm._route_model` (iş parçacığına özel) + `llm.route_model()`; `note_route`
+  adı `" · "` ayırıcısından yazar; `take_route()` davranışı değişmedi
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 83/83 + 13/13 + 10/10 + 8/8 + 5/5 + 10/10
+- **Açık:** arayüz henüz göstermiyor; ad iz metninden ayrıştırılıyor
 ### 2026-12-02 — T128: Bağlantı hatasında sınırlı tekrar
 
 - **Sorun:** tek `requests.post` çağrısı; bir kopma isteği hemen öldürüyordu. `failure_policy`
