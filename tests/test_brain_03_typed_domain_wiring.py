@@ -518,6 +518,27 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
             start.assert_not_called()
             ask.assert_not_called()
 
+    def test_course_and_source_evidence_comes_from_actual_model_boundary(self):
+        from modules import brain_model_understanding as understanding
+        command="Biyoloji dersinde Hücre konusunu anlat"
+        supplied={"topic":"Hücre","course_name":"Biyoloji"}
+        def resolve(args,text):
+            return understanding._action_arguments(
+                capability_id="hoca.lesson.start",supplied=args,text=text,
+                deterministic_arguments={},slots=(),by_slot={},slot_labels={},
+                current=None,resolving_file_ambiguity=False,file_operation_hint=None,
+                file_refs=[],owner=self.owner)
+        self.assertTrue(understanding._arguments_are_grounded(
+            capability_id="hoca.lesson.start",supplied=supplied,
+            sources={"topic":"Hücre","course_name":"Biyoloji"},text=command))
+        self.assertFalse(understanding._arguments_are_grounded(
+            capability_id="hoca.lesson.start",supplied=supplied,
+            sources={"topic":"Hücre"},text=command))
+        self.assertEqual(resolve(supplied,command),({"original_text":command,**supplied},()))
+        self.assertIsNone(resolve({**supplied,"original_text":command},"Merhaba"))
+        self.assertIsNone(resolve({"topic":"video","source_kind":"video",
+                                   "original_text":"hoca modu: video https://youtu.be/dQw4w9WgXcQ"},"Merhaba"))
+
     def test_course_name_must_be_grounded_and_not_combined_with_another_source(self):
         args={"original_text":"Biyoloji dersinde Hücre konusunu anlat","topic":"Hücre","course_name":"Biyoloji"}
         self.assertEqual(brain_core_map.core_plan("hoca.lesson.start",args),("hoca_start",{"topic":"Hücre","course_name":"Biyoloji"}))
