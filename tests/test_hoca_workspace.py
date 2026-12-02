@@ -14,6 +14,51 @@ def _profile():
     return p
 
 
+class SaveRollbackTests(unittest.TestCase):
+    def test_failed_course_creation_does_not_reserve_name_or_id(self):
+        p = _profile()
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.add_course(p, "Fizik")
+        self.assertEqual(hw.list_courses(p), [])
+        self.assertEqual(hw.add_course(p, "Fizik")["id"], 1)
+
+    def test_failed_source_and_assignment_do_not_leave_phantom_records(self):
+        p = _profile()
+        c = hw.add_course(p, "Fizik")
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.add_source(p, c["id"], "çıkmış_soru", "exam.pdf")
+            with self.assertRaises(OSError):
+                hw.add_assignment(p, c["id"], "Proje")
+        self.assertEqual(c["sources"], [])
+        self.assertFalse(c["exam_enabled"])
+        self.assertEqual(hw.list_assignments(p, c["id"]), [])
+        self.assertEqual(hw.add_assignment(p, c["id"], "Proje")["id"], 1)
+
+    def test_failed_credit_and_grade_preserve_previous_or_absent_values(self):
+        p = _profile()
+        c = hw.add_course(p, "Fizik")
+        a = hw.add_assignment(p, c["id"], "Proje")
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.set_course_credit(p, c["id"], 3)
+            with self.assertRaises(OSError):
+                hw.set_assignment_grade(p, c["id"], a["id"], 80)
+        self.assertNotIn("credit", c)
+        self.assertNotIn("grade", a)
+        hw.set_course_credit(p, c["id"], 2)
+        hw.set_assignment_grade(p, c["id"], a["id"], 70)
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.set_course_credit(p, c["id"], 5)
+            with self.assertRaises(OSError):
+                hw.set_assignment_grade(p, c["id"], a["id"], 90)
+        self.assertEqual(c["credit"], 2)
+        self.assertEqual(a["grade"]["score"], 70)
+        self.assertEqual(hw.gpa_projection(p)["value"], 70)
+
+
 class CourseTests(unittest.TestCase):
     def test_add_and_list_course(self):
         p = _profile()
