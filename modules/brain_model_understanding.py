@@ -422,10 +422,13 @@ def _argument_shape(capability_id: str) -> dict[str, Any]:
         return {"topic": "the verbatim requested lesson subject",
                 "level": ["başlangıç", "orta", "ileri", None],
                 "research": [True, False],
+                "source_kind": ["video", "file", None],
                 "argument_sources": ["topic", "level"],
                 "constraint": "research=true only for explicitly spoken 'hoca modu: araştır KONU'; "
-                              "Core fetches a bounded public source, never accept model URL, file or course ID; "
-                              "ordinary lesson research=false"}
+                              "source_kind=video only for 'hoca modu: video HTTPS_URL' (topic=video); "
+                              "source_kind=file only for 'hoca modu: kaynak' or 'hoca modu: altyazı' with an explicit quoted absolute path (topic=kaynak or altyazı). "
+                              "Core extracts the original reference, never output URL, path, source object or course ID. "
+                              "Ordinary lessons omit source_kind; research and source_kind are mutually exclusive."}
     if capability_id == "tasks.manage":
         return {"operation": ["list", "add", "complete", "delete", "clear_done"],
                 "text": "verbatim user-provided task title; omit on list/clear_done",
@@ -608,7 +611,7 @@ _CAPABILITY_PURPOSES = {
         "open the YouTube WEBSITE (optionally in Chrome or Firefox), search YouTube/Spotify content, or open music home",
         "The browser is an optional preference only for youtube_home; Core validates the closed service and browser; this does not launch a Windows app or claim page-load/playback success"),
     "hoca.lesson.start": (
-        "begin a new plain-topic teaching lesson with the existing Hoca lesson-plan and teaching worker",
+        "begin a teaching lesson with the existing Hoca worker; plain topic, explicit research, or explicit video/file source",
         "requires grounded topic and optional grounded level; enabled-setting checked in worker; existing active lesson pending/answer flow keeps ownership"),
     "tasks.manage": (
         "list the user's open tasks, add a grounded task or mark one exact-title open task complete",
