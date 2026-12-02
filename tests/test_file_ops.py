@@ -46,6 +46,38 @@ class FileOpsTests(unittest.TestCase):
             self.assertIn('geri aldım', file_ops.execute_typed('undo', owner='alice'))
             self.assertEqual(names(), {'yeni.txt': str(renamed)})
 
+    def test_panel_mutations_record_actual_targets_and_owner(self):
+        from modules import nxapi
+        base=self.documents / "Jarvis Dosyaları"
+        with patch.object(nxapi,"FILES_DIR",base), \
+             patch.object(requests_state,"_journal",self.home/"requests.json"), \
+             patch.object(requests_state,"_records",{}):
+            def run(rid,operation,**kwargs):
+                self.assertTrue(requests_state.register("alice",rid,panel={"operation":operation,"name":"test"}))
+                with requests_state.activate("alice",rid):
+                    result=file_ops.execute_typed(operation,owner="alice",**kwargs)
+                return result
+            def paths(rid):
+                self.assertEqual(requests_state.panel_outputs("bob",rid),[])
+                return [x["path"] for x in requests_state.panel_outputs("alice",rid)]
+            existing=self.write(self.desktop,"not.txt","existing")
+            self.assertIn("oluşturdum",run("create","create",folder="masaüstü",name="not",content="new"))
+            created=self.desktop/"not (1).txt"
+            self.assertEqual(paths("create"),[str(created.resolve())])
+            self.assertEqual(existing.read_text(),"existing")
+            self.assertIn("yaptım",run("rename","rename",path=str(created),name="yeni"))
+            renamed=self.desktop/"yeni.txt"
+            self.assertEqual(paths("rename"),[str(renamed.resolve())])
+            self.assertIn("taşıdım",run("move","move",path=str(renamed),folder="belgeler"))
+            moved=self.documents/"yeni.txt"
+            self.assertEqual(paths("move"),[str(moved.resolve())])
+            self.assertIn("geri aldım",run("undo","undo"))
+            self.assertEqual(paths("undo"),[str(renamed.resolve())])
+            self.assertFalse(moved.exists())
+            run("invalid","rename",path=str(renamed),name="not.txt")
+            self.assertEqual(paths("invalid"),[])
+            self.assertTrue(renamed.exists())
+
     def test_move_by_name_without_extension_and_turkish_suffixes(self):
         for command in ('rapor dosyasını belgelere taşı', 'rapor.pdf dosyasını belgelere taşı', "rapor'u belgelere taşı",
                         'indirilenlerdeki rapor dosyasını belgeler klasörüne taşı', 'lütfen Rapor dosyasını Belgelere taşır mısın'):
