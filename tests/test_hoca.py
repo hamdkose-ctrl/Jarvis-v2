@@ -277,6 +277,31 @@ class HocaAtomicCommitTests(unittest.TestCase):
         with patch.object(hoca.llm,"ask",return_value=PLAN):
             self.assert_failed_commit(lambda:hoca.start(self.p,"Atom",course_id=self.course["id"]))
 
+    def test_parallel_review_answers_consume_token_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        hoca.give_up(self.p,now=0)
+        row=hoca.weak_topics(self.p)[0]
+        review=hoca.review_start(self.p,row["id"],self.course["id"],now=86400)
+        gate=Barrier(2)
+        def evaluate(*args,**kwargs):
+            gate.wait(timeout=5)
+            return {"correct":True,"feedback":"Doğru"}
+        def submit():
+            try:
+                return hoca.review_answer(self.p,row["id"],self.course["id"],review["token"],"cevap",now=86400)["correct"]
+            except hoca.HocaError:
+                return False
+        with patch.object(hoca,"_evaluate",side_effect=evaluate), ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(lambda _:submit(),range(2)))
+        self.assertEqual(sorted(outcomes),[False,True])
+        self.assertEqual(row["good"],1)
+        self.assertEqual(row["review_token"],"")
+        session=hoca_workspace.get_session(self.p,self.course["id"],"Hücre")
+        self.assertEqual(session["solved"],[row["question"]])
+
     def test_review_result_and_session_note_commit_together(self):
         with patch.object(hoca.llm,"ask",return_value=TEACH):
             hoca.teach(self.p)
