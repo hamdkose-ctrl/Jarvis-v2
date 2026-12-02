@@ -730,6 +730,51 @@ class HocaWorkspaceIntegrationTests(unittest.TestCase):
                 hoca.start(self.p, 'Hücre', course_id=course['id'])
         self.assertIsNone(hoca.active(self.p))
 
+    def test_moved_book_invalidates_active_lesson_without_destroying_progress(self):
+        course=hoca_workspace.add_course(self.p,"Biyoloji")
+        book=self.root/"book.txt"
+        book.write_text("Hücre.",encoding="utf-8")
+        hoca_workspace.add_source(self.p,course["id"],"kitap",str(book))
+        with patch.object(hoca.llm,"ask",return_value=PLAN):
+            lesson=hoca.start(self.p,"Hücre",course_id=course["id"])
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        pending=lesson["pending"]
+        book.rename(self.root/"moved.txt")
+        with patch.object(hoca.llm,"ask") as ask:
+            for operation in (hoca.teach,hoca.check_question,hoca.advance,hoca.give_up):
+                with self.assertRaisesRegex(hoca.HocaError,"kaynağı değişti"):
+                    operation(self.p)
+            with self.assertRaisesRegex(hoca.HocaError,"kaynağı değişti"):
+                hoca.grade(self.p,"cevap")
+            ask.assert_not_called()
+        self.assertIs(lesson["pending"],pending)
+        self.assertEqual(lesson["active"],0)
+        self.assertEqual(hoca.context_for(self.p),"")
+        snap=hoca.snapshot(self.p)["lesson"]
+        self.assertTrue(snap["source_stale"])
+        self.assertEqual(snap["question"],"")
+        self.assertNotIn(pending["text"],snap["text"])
+
+    def test_file_change_while_grading_does_not_commit(self):
+        course=hoca_workspace.add_course(self.p,"Biyoloji")
+        book=self.root/"book.txt"
+        book.write_text("Hücre.",encoding="utf-8")
+        hoca_workspace.add_source(self.p,course["id"],"kitap",str(book))
+        with patch.object(hoca.llm,"ask",return_value=PLAN):
+            lesson=hoca.start(self.p,"Hücre",course_id=course["id"])
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        pending=lesson["pending"]
+        def evaluate(*args,**kwargs):
+            book.unlink()
+            return {"correct":True,"feedback":"Doğru"}
+        with patch.object(hoca,"_evaluate",side_effect=evaluate):
+            with self.assertRaisesRegex(hoca.HocaError,"kaynağı değişti"):
+                hoca.grade(self.p,"cevap")
+        self.assertEqual(lesson["active"],0)
+        self.assertIs(lesson["pending"],pending)
+
     def test_explicit_source_checkpoint_is_not_reused_as_course_book(self):
         course = hoca_workspace.add_course(self.p, 'Biyoloji')
         manual = {'text': 'Özel video dökümü.', 'label': 'Video', 'full': True}
