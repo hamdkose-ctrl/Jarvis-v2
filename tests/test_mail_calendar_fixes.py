@@ -346,6 +346,77 @@ class HocaRealReminderTests(ProfileCase):
         self.assertIsNone(rt._session().pending_event_title)
 
 
+class StudyPlanCalendarTransactionTests(ProfileCase):
+    def setUp(self):
+        super().setUp()
+        from modules import studyexam
+        self.exam=studyexam
+        self.day=(datetime.now()+timedelta(days=3)).date().isoformat()
+        self.manual=self.profile.add_event("Çalışma: Hücre 60 dk",self.day+"T12:00")
+        self.state=self.profile.data.setdefault("study",{"mode":"teacher","docs":[],"progress":[]})
+
+    def plan_at(self,time):
+        return {"days":[{"date":self.day,"time":time,"blocks":[{"topic":"Hücre","minutes":60}]}]}
+
+    def test_batch_failure_cannot_leave_unowned_event_or_duplicate(self):
+        with patch.object(self.exam,"plan",return_value=self.plan_at("12:00")):
+            with patch.object(self.profile,"save",side_effect=OSError("disk")) as save:
+                with self.assertRaises(OSError):
+                    self.exam.set_reminders(self.profile)
+                save.assert_called_once()
+            self.assertNotIn("plan_reminders",self.state)
+            self.assertEqual(self.profile.data["events"],[self.manual])
+            self.assertEqual(self.reload().data["events"],[self.manual])
+            with patch.object(self.profile,"save",wraps=self.profile.save) as save:
+                self.assertEqual(self.exam.set_reminders(self.profile),1)
+                save.assert_called_once()
+            self.assertEqual(self.exam.set_reminders(self.profile),1)
+        events=self.reload().data["events"]
+        self.assertEqual(len(events),2)
+        self.assertEqual(events[0],self.manual)
+        self.assertEqual(self.state["plan_reminders"][0]["id"],events[1]["id"])
+
+    def test_config_and_reminders_rollback_then_commit_together(self):
+        with patch.object(self.exam,"plan",return_value=self.plan_at("12:00")):
+            self.exam.set_reminders(self.profile)
+        self.state["plan_cfg"]={"time":"12:00","days":[0,1,2,3,4,5,6],"minutes":60}
+        self.profile.save()
+        import copy
+        before=copy.deepcopy(self.profile.data)
+        with patch.object(self.exam,"plan",return_value=self.plan_at("13:00")), \
+             patch.object(self.exam,"bank",return_value={}):
+            with patch.object(self.profile,"save",side_effect=OSError("disk")) as save:
+                with self.assertRaises(OSError):
+                    self.exam.set_plan_cfg(self.profile,{"time":"13:00"})
+                save.assert_called_once()
+            for key in ("study","events"):
+                self.assertEqual(self.profile.data[key],before[key])
+                self.assertEqual(self.reload().data[key],before[key])
+            with patch.object(self.profile,"save",wraps=self.profile.save) as save:
+                self.exam.set_plan_cfg(self.profile,{"time":"13:00"})
+                save.assert_called_once()
+        saved=self.reload().data
+        self.assertEqual(saved["study"]["plan_cfg"]["time"],"13:00")
+        self.assertEqual(len(saved["events"]),2)
+        self.assertEqual(saved["events"][0],self.manual)
+        self.assertEqual(saved["events"][1]["when"],self.day+"T13:00")
+        self.assertEqual(saved["study"]["plan_reminders"][0]["id"],saved["events"][1]["id"])
+
+    def test_changed_event_is_not_deleted_and_failed_manual_delete_rolls_back(self):
+        with patch.object(self.exam,"plan",return_value=self.plan_at("12:00")):
+            self.exam.set_reminders(self.profile)
+        managed=self.profile.data["events"][1]
+        managed["title"]="Kişisel çalışma"
+        self.profile.save()
+        with patch.object(self.exam,"plan",return_value={"days":[]}):
+            self.assertEqual(self.exam.set_reminders(self.profile),0)
+        self.assertEqual(self.reload().data["events"],[self.manual,managed])
+        with patch.object(self.profile,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.profile.delete_event(self.manual["id"])
+        self.assertEqual(self.profile.data["events"],[self.manual,managed])
+
+
 class RepeatingDueTests(ProfileCase):
     def test_failed_event_creation_leaves_no_phantom_event(self):
         self.profile.add_event('Var olan', '2026-10-18T09:00')
