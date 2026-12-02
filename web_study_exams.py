@@ -72,6 +72,7 @@ class WebStudyExams:
         from datetime import date, datetime
         from modules import hoca_workspace as hw, tasks, main_planner
         from modules.personalization import _LOCK
+        identity={"course_id":course_id,"assignment_id":assignment_id}
         def assignment_fields():
             assignment=hw.get_assignment(profile,course_id,assignment_id)
             if assignment.get("done"):
@@ -85,10 +86,10 @@ class WebStudyExams:
                 title,due=assignment_fields()
                 course=hw.get_course(profile,course_id)
                 label=f"{course['name']} · {title}"
-                existing=next((t for t in profile.data.get("tasks",[]) if t.get("text")==label and t.get("when")==due),None)
+                existing=next((t for t in profile.data.get("tasks",[]) if t.get("hoca_assignment")==identity),None)
                 if existing is not None:
                     return {"text":"Bu ödev için görev zaten kayıtlı.","id":existing["id"],"existing":True}
-                item=tasks.add(profile,label,due)
+                item=tasks.add(profile,label,due,hoca_assignment=identity)
                 return {"text":"Ödev görev listesine eklendi.","id":item["id"],"existing":False}
         if not re.fullmatch(r"\d{2}:\d{2}",hhmm or ""):
             raise ValueError("Hatırlatma saati SS:DD biçiminde olmalı.")
@@ -107,9 +108,9 @@ class WebStudyExams:
                     raise ValueError(str(exc)) from exc
                 if datetime.fromisoformat(when)<=datetime.now():
                     raise ValueError("Hatırlatma zamanı geçmişte olamaz.")
-                existing=main_planner._hoca_reminder_exists(profile,title,when)
+                existing=main_planner._hoca_reminder_exists(profile,identity,when)
                 if existing is not None:
-                    return {"text":"Bu başlık ve saatte hatırlatma zaten kayıtlı.","id":existing["id"],"existing":True,"pending":False}
+                    return {"text":"Bu ödev ve saatte hatırlatma zaten kayıtlı.","id":existing["id"],"existing":True,"pending":False}
                 session=engine._session()
                 if any(value for key,value in vars(session).items() if key.startswith("pending_")):
                     raise ValueError("Önce sohbetindeki bekleyen işlemi tamamla veya iptal et.")
