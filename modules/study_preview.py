@@ -33,19 +33,35 @@ def image_url(image):
     return 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
 
 
-def selected_page(path, selection, key):
+def selected_page(path, selection, key, *, source_identity=None):
     from modules.math_tutor import _crop
     import tempfile
     from pathlib import Path
-    if not isinstance(selection, dict) or selection.get('image_id') != key:
+    if not isinstance(selection, dict):
+        raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
+    if source_identity is None and selection.get('image_id') != key:
         raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
     image, count = pdf_page(str(path), selection.get('page', 1))
+    if source_identity is not None:
+        key = source_page_id(*source_identity, selection.get('page', 1), image)
+        if selection.get('image_id') != key:
+            raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
     if selection.get('full_page') is True:
         return image, count
     with tempfile.TemporaryDirectory(prefix='jarvis-page-') as tmp:
         saved = Path(tmp)/'page.png'
         image.save(saved, 'PNG')
         return _crop(saved, selection, {'image': key}), count
+
+
+def source_page_id(owner, doc_id, generation, page, image):
+    """Bind a selection to the actual rendered page, owner and catalog generation."""
+    import hashlib
+    import json
+    header = json.dumps([owner, doc_id, generation, page, image.mode, image.size],
+                        ensure_ascii=False, separators=(',', ':')).encode('utf8')
+    digest = hashlib.sha256(header + b'\x00' + image.tobytes()).hexdigest()
+    return 'source:' + digest
 
 
 def text_preview_id(profile, doc_id, text):
@@ -60,24 +76,40 @@ def text_preview_id(profile, doc_id, text):
 def source(profile, doc_id=0, page=1):
     from modules import study
     from modules.pdf_runtime import PdfReadError
-    items = study._state(profile).get('docs') or []
-    item = next((d for d in items if int(d['id']) == int(doc_id)), None) if doc_id else (items[-1] if items else None)
-    if not item:
-        raise ValueError('Geçerli bir kaynak seç.')
+    from modules.personalization import _LOCK
+    with _LOCK:
+        state = study._state(profile)
+        items = state.get('docs') or []
+        item = next((d for d in items if int(d['id']) == int(doc_id)), None) if doc_id else (items[-1] if items else None)
+        if not item:
+            raise ValueError('Geçerli bir kaynak seç.')
+        generation = state.get('source_generation',0)
+        observed = dict(item)
+    def ensure_current():
+        current = study._state(profile)
+        if (current is not state or current.get('source_generation',0)!=generation
+                or not any(d is item for d in current.get('docs',[])) or item != observed):
+            raise ValueError('Kaynak değişti; yeniden seç.')
     path = study._dir(profile) / f"{int(item['id'])}.source.pdf"
     preview_error = None
     if path.is_file():
         try:
             image, count = pdf_page(str(path), page)
+            with _LOCK:
+                ensure_current()
+                key = source_page_id(profile.slug, item['id'], generation, page, image)
             return {'id': item['id'], 'title': item['title'], 'image': image_url(image),
-                    'page': page, 'pages': count, 'source_page': True, 'image_id': f"source:{item['id']}:{page}"}
+                    'page': page, 'pages': count, 'source_page': True, 'image_id': key}
         except PdfReadError as exc:
             preview_error = str(exc)
-    info, text = study.source_info(profile, doc_id)
+    with _LOCK:
+        ensure_current()
+        info, text = study.source_info(profile, item['id'])
+        text_id = text_preview_id(profile,info['id'],text)
     note = 'Bu kaydın özgün PDF dosyası saklanmamış. Sayfa düzeni için PDF’yi yeniden yükle.' if str(item['title']).lower().endswith('.pdf') else 'Metin görünümü; özgün sayfa düzeni için PDF veya görsel yükle.'
     if preview_error:
         note = preview_error + ' Kayıtlı metin gösteriliyor. Özgün dosyayı yeniden bağlamayı deneyebilirsin; sorun sürerse PDF’nin kendisi incelenmeli.'
-    return {**info, 'text': text[:50000], 'text_id':text_preview_id(profile,info['id'],text), 'note': note,
+    return {**info, 'text': text[:50000], 'text_id':text_id, 'note': note,
             'missing_original': bool(preview_error or item.get('original_pdf') or str(item['title']).lower().endswith('.pdf'))}
 
 

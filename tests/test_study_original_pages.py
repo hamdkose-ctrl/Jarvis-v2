@@ -94,7 +94,8 @@ class OriginalPageTests(unittest.TestCase):
         self.assertEqual(saved.read_bytes(), self.original)
         view = sp.source(self.profile, item['id'], 2)
         self.assertTrue(view['source_page']); self.assertNotIn('text', view)
-        self.assertEqual(view['image_id'], 'source:1:2')
+        self.assertEqual(view['image_id'], sp.source(self.profile, item['id'], 2)['image_id'])
+        self.assertNotEqual(view['image_id'], sp.source(self.profile, item['id'], 1)['image_id'])
         with patch.object(study.llm, 'ask_image', return_value='Seçili kısmın açıklaması.') as model:
             study.ask_source(self.profile, 'Yalnız bu kısmı anlat', 1, selection={'image_id': view['image_id'], 'page': 2, 'box': [0, 0, .5, 1]})
             self.assertIn('Sayfa: 2', model.call_args.args[1])
@@ -103,6 +104,32 @@ class OriginalPageTests(unittest.TestCase):
             study.ask_source(self.profile,'Sağ tarafı anlat',1,selection={'image_id':view['image_id'],'page':2,'box':[.5,0,1,1]})
             self.assertNotIn('Yalnız bu kısmı anlat',model.call_args.args[1])
         study.remove(self.profile, 1); self.assertFalse(saved.exists())
+
+    def test_old_source_page_selection_rejects_replaced_pdf_before_model(self):
+        with patch.object(study,'_read_isolated',return_value='Özgün ders metni.'):
+            study.add(self.profile,str(self.path))
+        view=sp.source(self.profile,1,2)
+        target=study._dir(self.profile)/'1.source.pdf'
+        writer=PdfWriter()
+        writer.add_blank_page(width=300,height=100)
+        writer.add_blank_page(width=100,height=300)
+        with target.open('wb') as stream:
+            writer.write(stream)
+        self.assertNotEqual(view['image_id'],sp.source(self.profile,1,2)['image_id'])
+        with patch.object(study.llm,'ask_image') as model, self.assertRaisesRegex(ValueError,'sayfa değişti'):
+            study.ask_source(self.profile,'Anlat',1,selection={'image_id':view['image_id'],'page':2,'full_page':True})
+        model.assert_not_called()
+
+    def test_source_page_key_is_owner_and_generation_bound(self):
+        with patch.object(study,'_read_isolated',return_value='Özgün ders metni.'):
+            study.add(self.profile,str(self.path))
+        view=sp.source(self.profile,1,2)
+        other=SimpleNamespace(slug='bob',data={},save=lambda:None,_new_id=lambda:1)
+        with patch.object(study,'_read_isolated',return_value='Özgün ders metni.'):
+            study.add(other,str(self.path))
+        self.assertNotEqual(view['image_id'],sp.source(other,1,2)['image_id'])
+        self.profile.data['study']['source_generation']=1
+        self.assertNotEqual(view['image_id'],sp.source(self.profile,1,2)['image_id'])
 
     def test_study_source_id_collision_never_overwrites_existing_artifacts(self):
         with patch.object(study, '_read_isolated',

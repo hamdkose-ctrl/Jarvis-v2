@@ -980,6 +980,8 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
         snapshot = _state(profile)
         info, text = source_info(profile, doc_id)
         generation = snapshot.get('source_generation', 0)
+        source_item = next(d for d in snapshot['docs'] if d['id']==info['id'])
+        source_record = dict(source_item)
         selected_mode = mode or snapshot.get("mode", "source")
         original_mode = snapshot.get('mode')
         original_session = copy.deepcopy(snapshot.get('source_session') or {})
@@ -998,7 +1000,8 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
             raise ValueError('Seçili metin kaynakla eşleşmiyor; yeniden seç.')
         page_scope={'text_id':selection['text_id'],'text':selected_text}
     else:
-        page_scope = {'page':selection.get('page',1), 'box':None if selection.get('full_page') is True else selection.get('box')} if selection else None
+        page_scope = {'page':selection.get('page',1), 'image_id':selection.get('image_id'),
+                      'box':None if selection.get('full_page') is True else selection.get('box')} if selection else None
     if previous.get('doc_id') != info['id'] or previous.get('generation') != generation or previous.get('mode') != selected_mode or previous.get('page_scope') != page_scope:
         previous = {}
     turns = list(previous.get('turns') or [])[-8:]
@@ -1036,7 +1039,8 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
         if not original.is_file():
             raise ValueError('Özgün PDF bulunamadı; yeniden yükle.')
         page = selection.get('page', 1)
-        image, _ = selected_page(original, selection, f"source:{info['id']}:{page}")
+        image, _ = selected_page(original, selection, None,
+                                 source_identity=(profile.slug,info['id'],generation))
         focus = 'Yalnız seçili kırpılmış alanı anlat; tam sorunun cevabını verme.' if selection.get('full_page') is not True else 'Görüntüdeki özgün sayfayı temel al.'
         with tempfile.TemporaryDirectory(prefix='jarvis-source-') as tmp:
             path = Path(tmp)/'page.png'; image.save(path, 'PNG')
@@ -1049,6 +1053,8 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
         state = _state(profile)
         if state is not snapshot or state.get('source_generation',0)!=generation or not any(d['id']==info['id'] for d in state['docs']):
             raise ValueError('Kaynak yanıt hazırlanırken kaldırıldı; eski kaynak tekrar etkinleştirilmedi.')
+        if not any(d is source_item for d in state['docs']) or source_item != source_record:
+            raise ValueError('Kaynak değişti; eski kaynak yanıtı kaydedilmedi.')
         if state.get('mode') != original_mode:
             raise ValueError('Çalışma modu değişti; eski kaynak yanıtı kaydedilmedi.')
         if (state.get('source_session') or {}) != original_session or {key:state.get(key) for key in observed_keys} != observed:
