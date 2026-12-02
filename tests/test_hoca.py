@@ -153,6 +153,68 @@ class HocaCheckTests(unittest.TestCase):
 TEACH = '{"text":"Hücre canlının yapı birimidir.","question":"Hücre neyin birimi?","answer":"Canlının yapı birimi"}'
 
 
+class HocaConcurrentLessonTests(unittest.TestCase):
+    def setUp(self):
+        self.p=Profile()
+        with patch.object(hoca.llm,"ask",return_value=PLAN):
+            hoca.start(self.p,"Hücre")
+
+    def test_late_question_does_not_attach_to_next_step(self):
+        def answer(*args,**kwargs):
+            hoca.advance(self.p)
+            return '{"question":"Eski soru","answer":"Eski cevap"}'
+        with patch.object(hoca.llm,"ask",side_effect=answer):
+            with self.assertRaises(hoca.HocaError):
+                hoca.check_question(self.p)
+        self.assertEqual(hoca.active(self.p)["active"],1)
+        self.assertIsNone(hoca.active(self.p)["pending"])
+
+    def test_parallel_answers_only_advance_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        with patch.object(hoca.llm,"ask",return_value=TEACH):
+            hoca.teach(self.p)
+        gate=Barrier(2)
+        def evaluate(*args,**kwargs):
+            gate.wait(timeout=5)
+            return {"correct":True,"feedback":"Doğru"}
+        def submit():
+            try:
+                return hoca.grade(self.p,"cevap")["correct"]
+            except hoca.HocaError:
+                return False
+        with patch.object(hoca,"_evaluate",side_effect=evaluate), ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(lambda _:submit(),range(2)))
+        self.assertEqual(sorted(results),[False,True])
+        self.assertEqual(hoca.active(self.p)["active"],1)
+
+    def test_parallel_teach_returns_single_committed_question(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        import json
+        gate=Barrier(2)
+        def answer(*args,**kwargs):
+            from threading import current_thread
+            label=current_thread().name
+            gate.wait(timeout=5)
+            return json.dumps({"text":label,"question":label+"?","answer":"A"})
+        with patch.object(hoca.llm,"ask",side_effect=answer), ThreadPoolExecutor(max_workers=2) as pool:
+            one,two=list(pool.map(lambda _:hoca.teach(self.p),range(2)))
+        self.assertEqual(one,two)
+        self.assertEqual(hoca.active(self.p)["pending"]["question"],one["question"])
+
+    def test_restart_same_second_invalidates_old_typed_observation(self):
+        from modules import requests_state
+        with patch.object(hoca.time,"time",return_value=2000000000), patch.object(hoca.llm,"ask",return_value=PLAN):
+            one=hoca.start(self.p,"Atom")
+            two=hoca.start(self.p,"Atom")
+        self.assertNotEqual(one["started"],two["started"])
+        with patch.object(requests_state,"check"):
+            text=hoca.control_typed(self.p,operation="exit",step=0,question="",started=one["started"])
+        self.assertIn("değişti",text)
+        self.assertIs(hoca.active(self.p),two)
+
+
 class HocaChatTests(unittest.TestCase):
     def setUp(self):
         self.p = Profile()
