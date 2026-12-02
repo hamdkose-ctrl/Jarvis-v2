@@ -73,6 +73,31 @@ class RetiredSymbolIsGoneTests(unittest.TestCase):
         self.assertIn("news_pipeline.enough_evidence", text)
 
 
+class WorkspaceRetiredSymbolsTests(unittest.TestCase):
+    """Only domain-qualified removals: unrelated intent/handle/age APIs survive."""
+    def test_retired_workspace_symbols_do_not_return(self):
+        from modules import filesend, hoca, hoca_video, study
+        for mod, names in ((filesend, ("_ago",)),
+                           (hoca, ("handle", "intent", "_source_from")),
+                           (hoca_video, ("_allowed", "_ID")),
+                           (study, ("_LAST_TOPIC",))):
+            for name in names:
+                self.assertFalse(hasattr(mod, name), f"{mod.__name__}.{name} is retired")
+        for rel, path in _production_py():
+            tree=ast.parse(path.read_text(encoding="utf-8"))
+            retired={"filesend": {"_ago"}, "hoca": {"handle","intent","_source_from"},
+                     "hoca_video": {"_allowed","_ID"}, "study": {"_LAST_TOPIC"}}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                    self.assertNotIn(node.attr, retired.get(node.value.id,set()),
+                                     f"{rel}:{node.lineno} references retired symbol")
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    module=node.module.rsplit(".",1)[-1]
+                    for alias in node.names:
+                        self.assertNotIn(alias.name,retired.get(module,set()),
+                                         f"{rel}:{node.lineno} imports retired symbol")
+
+
 class SingleOwnerStillLiveTests(unittest.TestCase):
     def test_two_publisher_threshold_lives_in_enough_evidence(self):
         from modules import news_pipeline
