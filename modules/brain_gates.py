@@ -381,7 +381,7 @@ def _learning_match(reference: ContextReference, text: str, owner: str, request_
     return None
 
 
-def _hoca_match(reference: ContextReference, text: str, owner: str, request_id: str) -> GateObservation | None:
+def _hoca_match(reference: ContextReference, text: str, owner: str, request_id: str, *, raw_text: str) -> GateObservation | None:
     if reference.source != "profile.hoca" or reference.id not in {"lesson", "lesson.pending"}:
         return None
     pending = reference.id == "lesson.pending"
@@ -402,7 +402,9 @@ def _hoca_match(reference: ContextReference, text: str, owner: str, request_id: 
     if not pending:
         return None
     # No unprefixed free-text answer can bypass model/normal conversation.
-    answer = re.fullmatch(r"(?:cevap|cevabım)\s*[:,\-]\s*(.{1,500})", text, re.S)
+    # STT commonly omits punctuation. Only the explicit possessive prefix
+    # may omit it; preserve the answer itself (units, formulas, names).
+    answer = re.fullmatch(r"(?:(?:cevap|cevab[ıi]m)\s*[:,\-]\s*|cevab[ıi]m\s+)(.{1,500})", raw_text.strip(), re.S | re.I)
     if answer and answer.group(1).strip():
         return _hit(owner, request_id, "state", "hoca.lesson.control",
                     "answer:" + answer.group(1).strip(), "BOUNDED_HOCA_ANSWER")
@@ -509,7 +511,7 @@ def exact_state_gate(
             or _session_match(reference, normalized, owner, request_id)
             or _filesend_match(reference, normalized, owner, request_id)
             or _learning_match(reference, normalized, owner, request_id)
-            or _hoca_match(reference, normalized, owner, request_id)
+            or _hoca_match(reference, normalized, owner, request_id, raw_text=text)
             or _desktop_match(reference, normalized, owner, request_id)
             or _photo_match(reference, normalized, owner, request_id)
         )
