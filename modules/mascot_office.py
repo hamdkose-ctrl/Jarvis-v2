@@ -357,6 +357,8 @@ def _study(runtime, args, request_id):
             elif operation=='done' and type(args.get('done')) is bool:fields={'assignment_id':integer('assignment_id',1),'done':args['done']}
             elif operation=='grade':fields={'assignment_id':integer('assignment_id',1),'score':number('score'),'max_score':number('max_score'),'weight':number('weight')}
             elif operation=='credit':fields={'credit':number('credit')}
+            elif operation=='task':fields={'assignment_id':integer('assignment_id',1)}
+            elif operation=='reminder':fields={'assignment_id':integer('assignment_id',1),'time':text('time',5)}
             else:raise ValueError('Geçersiz ödev işlemi.')
             result=bridge.study_hoca_assignment(cid,operation,**fields)
         elif action == 'hoca_syllabus_preview':result=bridge.study_hoca_syllabus_preview(integer('course_id',1),path())
