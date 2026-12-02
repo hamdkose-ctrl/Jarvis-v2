@@ -118,6 +118,8 @@
 
 - Faz 5 çapraz denetim dilimi 10: çalışma motorundaki profil `last_topic` ile aynı veriyi ikinci kez tutan `_LAST_TOPIC` bellek sözlüğü kaldırıldı; `last_topic()` tek profil kaydını salt-okunur döndürür. Arka plan kaynak yükleme hatasının çift diagnostic kaydı kaldırıldı. Hoca video/metin/altyazı dosyalarındaki ikinci izin kontrolü ve kullanılmayan `_ID` regex sabiti kaldırıldı; mevcut file_worker izin sahibi okumadan önce kullanılır, altyazı ayrıştırıcısı ve belge okuma davranışı korunur. Değişen Hoca/Çalışma/ilgili test dosyalarında referans taraması ve default-branch araması yapıldı; bütün depo head taraması veya test kabulü değildir. İlgili regresyonlar güncellendi, yürütülmedi. Kalan temizlik, test fixture/çağrı zincirleri, kilit sırası ve Windows/PC kabulü açık.
 
+- Faz 5 çapraz denetim dilimi 11: Taildrop'taki çağrılmayan `_ago` biçimleyicisi kaldırıldı; aktif dosya aktarımı, seçim ve ham adaptör sözleşmelerine dokunulmadı. Mevcut AST emeklilik testine Hoca ham girişleri, çift dosya izni, `_LAST_TOPIC` ve Taildrop biçimleyicisi için nitelikli ad denetimi eklendi. Hoca alan notlarına güncel Brain/Core bağlantısı ve tarihsel notların geçersiz girişleri yeniden canlandırmaması gerektiği yazıldı. Değişen kaynakların seçili kümeleri tarandı; bütün head ağacında arama yapıldığı iddia edilmez. Başlangıçta 94 değişen dosya, main'e göre 246 ileri/19 geri commit; diğer PR ve çakışmalara dokunulmadı. Temizlikten test/üretim çağrı zinciri ve kilit sırası kabul denetimine geçilir; testler yürütülmedi.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
