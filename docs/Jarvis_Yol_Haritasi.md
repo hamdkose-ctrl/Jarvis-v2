@@ -53,6 +53,13 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T132: Aynı cevap satırı çiftlenmez
+
+- **Sorun:** aynı "Cevap: …" satırı iki kez yazılınca kartta model iki kez basılıyor, 8 satırlık
+  pencereden gerçek geçiş satırı düşebiliyordu
+- **Ekleme:** `llm.note_route` en son satırla birebir aynıysa eklemiyor; `take_route()` sözleşmesi aynı
+- **Kanıt:** kırmızı-before `Lists differ`; sonra 3/3 OK; komşular 83/83 + 3/3 + 5/5 + 8/8 + 10/10
+- **Açık:** yalnız ardışık tekrar bastırılıyor; araya satır girerse iki kayıt görünür
 ### 2026-12-02 — T131: Yedek geçiş kaydı yönlendiriciye bağlandı
 
 - **Sorun:** T130 yazma yolunu ekledi ama çağıran yoktu; `active_model()` hep ilk modeli dönüyordu

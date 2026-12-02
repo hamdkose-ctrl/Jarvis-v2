@@ -916,6 +916,8 @@ def note_route(text: str, ok: bool) -> None:
     notes = getattr(_route, "notes", None)
     if notes is None:
         notes = _route.notes = []
+    if notes and notes[-1] == (text, ok):
+        return  # yanit veren model sonradan ikinci kez "cevap" diye eklenince ciftlenmesin (T132)
     notes.append((text, ok))
     del notes[:-8]
 
