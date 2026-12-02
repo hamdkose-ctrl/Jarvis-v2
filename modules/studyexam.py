@@ -753,14 +753,15 @@ def mock_start(profile, count: int = 10) -> dict:
             "questions":{qid:snapshots[qid] for qid in chosen}}
     with _ANSWER_LOCK:
         state=_exam_state(profile)
-        previous=state.get("mock_session")
+        previous=dict(state)
         state["mock_session"]=sess
+        state.pop("quiz_attempt",None)
         try:
             profile.save()
         except Exception:
             _record_failure('modules/studyexam.py:mock_start_save')
-            if previous is None:state.pop("mock_session",None)
-            else:state["mock_session"]=previous
+            state.clear()
+            state.update(previous)
             raise
         return mock_status(profile)
 
