@@ -237,6 +237,10 @@ def _execute_file_paths(runtime, raw_paths, action):
         if not fmt:
             return 'Hangi biçime dönüştüreyim: Excel, Word ya da PDF?'
         saved = runtime.output.convert_document(path, fmt)
+        if saved:
+            from modules import requests_state
+            nxapi.invalidate_file_inventory()
+            requests_state.record_panel_output(saved['path'])
         return (f'Dosyayı {fmt.upper()} biçiminde kaydettim: {saved["path"]}' + ('\n' + saved['note'] if saved['note'] else '')) if saved else 'Dönüştürme iptal edildi.'
     if 'çevir' in act or 'cevir' in act:
         return 'Hangi dile çevireyim? Örneğin: Türkçeye çevir.'

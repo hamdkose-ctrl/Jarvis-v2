@@ -15,6 +15,7 @@ class FilesTests(unittest.TestCase):
         self.root=self.base/'Documents';self.jarvis=self.root/'Jarvis Dosyaları';self.jarvis.mkdir(parents=True)
         self.a=self.jarvis/'a.pdf';self.a.write_bytes(b'pdf');self.b=self.root/'b.txt';self.b.write_text('hello');self.out=self.base/'other';self.out.write_text('outside')
         self.profile=SimpleNamespace(slug='alice',name='Alice');self.rid='a'*32
+        modules.requests_state.panel_outputs=Mock(return_value=[])
         modules.nxapi.FILES_DIR=self.jarvis;modules.nxapi.home_folder=lambda n:self.root if n=='Documents' else None;modules.nxapi.ACTIONS={'analiz':'analiz'}
         def allowed(raw):
             p=Path(raw).resolve();return p if p==self.root or self.root in p.parents else None
@@ -86,6 +87,18 @@ class FilesTests(unittest.TestCase):
         modules.history.read.assert_called_with('alice',limit=3,source='dosyalar',rid=self.rid,role='assistant')
         modules.requests_state.request_state.return_value=None
         self.assertEqual(self.call('result',owner='alice',rid=self.rid)['replies'],[])
+    def test_open_result_requires_actual_owner_rid_output_and_current_identity(self):
+        stat=self.a.stat()
+        proof={'path':str(self.a),'size':stat.st_size,'mtime_ns':stat.st_mtime_ns}
+        modules.requests_state.panel_outputs.side_effect=lambda owner,rid:[proof] if (owner,rid)==('alice',self.rid) else []
+        self.call('open_result',owner='alice',rid=self.rid,path=str(self.a),reveal=False)
+        self.bridge.file_open.assert_called_once_with(str(self.a),False)
+        for args in (dict(owner='bob',rid=self.rid,path=str(self.a)),dict(owner='alice',rid='b'*32,path=str(self.a)),dict(owner='alice',rid=self.rid,path=str(self.b))):
+            with self.assertRaises(ValueError):self.call('open_result',reveal=False,**args)
+        self.a.write_bytes(b'changed')
+        with self.assertRaises(ValueError):self.call('open_result',owner='alice',rid=self.rid,path=str(self.a),reveal=False)
+        self.bridge.file_open.assert_called_once()
+
     def test_file_requests_can_be_restored_after_reopen(self):
         modules.requests_state.panel_requests=Mock(return_value=[{'rid':self.rid,'state':'queued','name':'a.pdf','operation':'analiz'}])
         self.assertEqual(self.call('results',owner='alice')['requests'][0]['rid'],self.rid)

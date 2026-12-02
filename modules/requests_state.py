@@ -14,7 +14,7 @@ _lock = threading.RLock()
 _TERMINAL_LIMIT = 512
 try:
     _saved = json.loads(_journal.read_text(encoding="utf-8"))
-    _records = {(r['user'], r['rid']): {'state': r['state'] if r['state'] in ('done','cancelled') else 'cancelled', 'deadline': 0, **({'panel':r['panel']} if isinstance(r.get('panel'),dict) else {})} for r in _saved}
+    _records = {(r['user'], r['rid']): {'state': r['state'] if r['state'] in ('done','cancelled') else 'cancelled', 'deadline': 0, **({'panel':r['panel']} if isinstance(r.get('panel'),dict) else {}), **({'outputs':r['outputs']} if isinstance(r.get('outputs'),list) else {})} for r in _saved}
 except (OSError, ValueError, KeyError, TypeError):
     _records = {}
 
@@ -47,7 +47,7 @@ def _save():
         except sqlite3.Error as exc:
             raise OSError('İstek kimlikleri güvenli arşivlenemedi.') from exc
     omitted = set(archived)
-    rows = [{'user':k[0], 'rid':k[1], 'state':v['state'], **({'panel':v['panel']} if 'panel' in v else {})} for k,v in _records.items() if k not in omitted]
+    rows = [{'user':k[0], 'rid':k[1], 'state':v['state'], **({'panel':v['panel']} if 'panel' in v else {}), **({'outputs':v['outputs']} if 'outputs' in v else {})} for k,v in _records.items() if k not in omitted]
     tmp = _journal.with_suffix('.tmp')
     tmp.write_text(json.dumps(rows), encoding='utf-8')
     os.replace(tmp, _journal)
@@ -155,6 +155,39 @@ def register(user, rid, seconds=90, *, execution_seconds=None, panel=None):
             del _records[key]
             raise
     return True
+
+
+def record_panel_output(path):
+    """Record only a real published artifact in the active file panel request."""
+    key = _current.get()
+    if key is None:
+        return
+    from pathlib import Path
+    with _lock:
+        record = _records.get(key)
+        if not record or 'panel' not in record or record['state'] not in ('running','cancelled'):
+            return
+        try:
+            p=Path(path).resolve(strict=True)
+            if not p.is_file():
+                return
+            st=p.stat()
+            proof={'path':str(p),'size':st.st_size,'mtime_ns':st.st_mtime_ns}
+        except (OSError,ValueError,RuntimeError):
+            return
+        outputs=record.setdefault('outputs',[])
+        if proof not in outputs and len(outputs)<20:
+            outputs.append(proof)
+            _save_terminal_state()
+
+
+def panel_outputs(user,rid):
+    """Read the same owner/RID journal, not model text or a new artifact store."""
+    with _lock:
+        record=_records.get((user,rid))
+        if not record or 'panel' not in record or record['state'] not in ('done','cancelled'):
+            return []
+        return [dict(x) for x in record.get('outputs',[]) if isinstance(x,dict)]
 
 
 def panel_requests(user):

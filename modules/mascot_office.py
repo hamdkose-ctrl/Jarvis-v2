@@ -148,6 +148,22 @@ def _files(runtime, args, request_id):
         if path is None or not (path.is_dir() if directory else path.is_file()):
             raise ValueError('Dosya veya klasör erişilebilir değil.')
         return str(path)
+    def published_outputs(rid):
+        from modules import requests_state
+        out=[]
+        for proof in requests_state.panel_outputs(owner,rid):
+            try:
+                raw=proof.get('path')
+                path=nxapi.allowed(raw) if isinstance(raw,str) else None
+                if path is None or not path.is_file():
+                    continue
+                st=path.stat()
+                if st.st_size!=proof.get('size') or st.st_mtime_ns!=proof.get('mtime_ns'):
+                    continue
+                out.append({'name':path.name,'path':str(path)})
+            except (OSError,ValueError,RuntimeError):
+                continue
+        return out
     def rows(items):
         out = []
         roots = [nxapi.FILES_DIR] + [nxapi.home_folder(n) for n in ('Desktop','Documents','Downloads','Pictures')]
@@ -192,6 +208,12 @@ def _files(runtime, args, request_id):
             elif action == 'open' and set(args) == {'action','owner','path','reveal'} and type(args['reveal']) is bool:
                 if runtime.bridge.file_open(checked(args['path']),args['reveal']) is not True:raise ValueError('Dosya açılamadı.')
                 result = {'opened':True}
+            elif action == 'open_result' and set(args)=={'action','owner','rid','path','reveal'} and isinstance(args['rid'],str) and _ID.fullmatch(args['rid']) and type(args['reveal']) is bool:
+                if not any(x['path']==args['path'] for x in published_outputs(args['rid'])):
+                    raise ValueError('Bu isteğin çıktı dosyası bulunamadı veya değişti.')
+                if runtime.bridge.file_open(checked(args['path']),args['reveal']) is not True:
+                    raise ValueError('Çıktı açılamadı.')
+                result={'opened':True}
             elif action == 'dir' and set(args) == {'action','owner'}:
                 if runtime.bridge.files_dir_open() is not True:raise ValueError('Klasör açılamadı.')
                 result = {'opened':True}
@@ -225,7 +247,7 @@ def _files(runtime, args, request_id):
                             replies=[str(e.get('text','')) for e in runtime.engine.event_log
                                      if e.get('rid')==rid and e.get('user')==profile.name and
                                      e.get('source')=='dosyalar' and e.get('kind')=='assistant'][-3:]
-                result={'rid':rid,'state':state,'replies':[x[:24000]+('\n[Yanıt kısaltıldı; tam metin sohbet geçmişinde.]' if len(x)>24000 else '') for x in replies]}
+                result={'rid':rid,'state':state,'outputs':published_outputs(rid) if state in ('done','cancelled') else [],'replies':[x[:24000]+('\n[Yanıt kısaltıldı; tam metin sohbet geçmişinde.]' if len(x)>24000 else '') for x in replies]}
             elif action in ('inventory','excel') and set(args) == {'action','owner','path'}:
                 path = checked(args['path'],True)
                 if action == 'excel':result = runtime.bridge.file_inventory_excel(path)

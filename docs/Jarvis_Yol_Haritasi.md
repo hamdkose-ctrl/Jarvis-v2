@@ -30,6 +30,8 @@
 
 - Faz 2 devamı: açık sütun seçimi ile gruplama/toplama ve sütun birleştirme mevcut Workbench hesaplarına bağlandı; bilinmeyen sütun tahmin edilmez, kaynak sütun ezilmez. Excel/Word/PDF çıktı biçimi işlem zarfında taşınır. Tek seçili belgeye soru mevcut `docs.insights` üzerinden veridir, efekt komutu olarak yorumlanmaz. Native belge masasında sütun adları (her satır bir başlık), çıktı biçimi ve soru alanları aynı profil ve seçili dosya grubuna bağlıdır; yeni işçi/model planı yok. Regresyonlar eklendi; exact-SHA CI/PC/fiziksel kabul açık.
 
+- Faz 2 çıktı kanıtı: Workbench ve belge dönüştürme yayımlanan gerçek dosyanın yol/boyut/mtime bilgilerini mevcut owner/RID istek günlüğüne ekler. Sonuçtan açma yalnız aynı isteğin mevcut ve değişmemiş çıktısını kullanır; model yanıtından yol çıkarılmaz. Native düğme bağlantısı ve test kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

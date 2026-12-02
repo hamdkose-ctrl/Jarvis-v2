@@ -462,6 +462,8 @@ def write_output(destination: Path, title: str, sheets: list[tuple[str, list[lis
             os.link(temp, destination)
             from modules import nxapi
             nxapi.invalidate_file_inventory()
+            from modules import requests_state
+            requests_state.record_panel_output(destination)
         finally:
             Path(temp).unlink(missing_ok=True)
 
