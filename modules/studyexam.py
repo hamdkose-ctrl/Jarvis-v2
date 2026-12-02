@@ -279,7 +279,6 @@ def suggest_courses(profile) -> list[str]:
 
 @_bank_operation
 def selected(profile) -> list[str]:
-    st = _study()
     s = _exam_state(profile)
     b = bank(profile)
     scoped=_course_exam.get()
