@@ -521,9 +521,9 @@ def readiness(profile) -> int:
 
 
 @_bank_operation
-def today(profile) -> dict:
-    """Tek tuşluk bugünkü çalışma hedefi: en önemli zayıf konu + anlatım/soru adımı."""
-    p = plan(profile, 1)
+def today(profile, prepared_plan=None) -> dict:
+    """Use the same plan snapshot when the overview already computed it."""
+    p = prepared_plan if prepared_plan is not None else plan(profile, 1)
     target = p.get("target")
     if not target:
         return {"target": None, "readiness": readiness(profile), "days_left": p.get("days_left"),
@@ -583,7 +583,8 @@ def wrong_summary(profile) -> dict:
                 if correct_after >= 2:
                     break
         q = _public_question(profile, qid)
-        if not q or q["mk"] not in selected_keys:
+        _, source = _find(profile,qid)
+        if not q or q["mk"] not in selected_keys or not source or source.get("answer") not in source["options"]:
             continue
         if correct_after >= 2:
             learned += 1

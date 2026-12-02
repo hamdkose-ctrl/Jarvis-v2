@@ -57,6 +57,8 @@ class StudyQualityTests(unittest.TestCase):
         self.assertEqual(today['target']['topic'],p['target']['topic'])
         self.assertEqual(today['lesson_minutes']+today['question_minutes'],15)
         self.assertEqual(today['questions'],2)
+        with patch.object(exam,'plan',side_effect=AssertionError('reuse existing plan')):
+            self.assertEqual(exam.today(self.p,p)['target'],today['target'])
         self.assertTrue(all(sum(b['minutes'] for b in d['blocks'])==15 for d in p['days']))
 
     def test_wrong_review_requires_spaced_correct_answers(self):
