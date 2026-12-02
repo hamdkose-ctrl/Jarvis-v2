@@ -181,6 +181,22 @@ class StudyQualityTests(unittest.TestCase):
         exam.mock_abandon(self.p,m['id'])
         self.assertTrue(exam.related_questions(self.p,question['text'],mk=self.mk))
 
+    def test_general_lesson_never_falls_back_to_raw_parsed_booklet(self):
+        m=exam.mock_start(self.p,0)
+        with patch.object(study,'_analysis_stale',return_value=False), \
+             patch.object(study,'_search_items',return_value=[]) as search, \
+             patch.object(study,'_system',return_value='teacher'), \
+             patch.object(llm,'ask',return_value='Açıklama.\nKONU: Hücre') as ask:
+            study.ask(self.p,'Hücre nedir?','teacher')
+            self.assertEqual([c.kwargs.get('kind') for c in search.call_args_list],['book'])
+            self.assertNotIn('[ÇIKMIŞ SORU ·',ask.call_args.args[0])
+            exam.mock_abandon(self.p,m['id'])
+            exam.set_courses(self.p,[])
+            search.reset_mock()
+            study.ask(self.p,'Hücre nedir?','teacher')
+            self.assertEqual([c.kwargs.get('kind') for c in search.call_args_list],['book'])
+            self.assertNotIn('[ÇIKMIŞ SORU ·',ask.call_args.args[0])
+
     def test_late_exam_tagging_cannot_restore_cleared_sources(self):
         def late(*args,**kwargs):
             study.clear(self.p)
