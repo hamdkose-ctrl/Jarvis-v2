@@ -82,6 +82,8 @@
 
 - Faz 5 sınav kayıt sınırı: Hoca course_scope ve sınav cevap yazımı mevcut profil kilidini paylaşır; salt bellek kitapçık anlık görüntüsü ve soru işlemi aynı kilitte, belge okuması dışında kalır. Ders seçimi Hoca bankasından türetilir, genel çalışma seçimi değiştirilmez. Kitapçık içeriği/bölümü/dönemi değişirse yalnız o dersin aktif denemesi aynı kayıtta iptal edilir, save hatasında eski kitapçık ve deneme geri yüklenir. Yanlış soru tekrarında quiz_attempt kaydı da hata geri alma korumasına alındı. İki regresyon eklendi; gerçek CI/PC kabulü henüz doğrulanmadı. Genel çalışma kaynak mutasyonlarının ve Hoca–Dosyalar sınırının denetimi açık.
 
+- Faz 5 Hoca/Dosyalar kaynak denetimi: iki öğretim motoru da kayıtlı kitapların tamamı okunamadığında açık hata verir; gerçekten kitapsız ders genel bilgiyle devam edebilir. Kısmi kaynak başarısında okunabilen metin ve uyarı korunur. Uzun Hoca anlatımı kaynak imzasını model öncesi alır, oturum notu yazmadan önce aynı profil kilidinde yeniden doğrular; genel çalışma bağlamına yazmaz. Dört kaynak regresyon senaryosu eklendi/güncellendi. Dosya taşıma/silme sonrası kaynak durumu, native uyarı sunumu, dosya seçimi ve uçtan uca Windows kabulü ayrıca denetlenecek.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
