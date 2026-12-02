@@ -356,11 +356,24 @@ class SourceReadingTests(unittest.TestCase):
         self.assertTrue(ctx["full"])
         self.assertEqual(ctx["warnings"], [])
 
-    def test_course_context_skips_unreadable_and_reports_warning(self):
+    def test_course_context_all_registered_books_unreadable_is_explicit(self):
         p = _profile()
         c = hw.add_course(p, "Biyoloji")
         hw.add_source(p, c["id"], "kitap", str(self.root / "yok.pdf"), label="Eksik kitap")
-        self.assertIsNone(hw.course_context(hw.get_course(p, c["id"])))
+        with self.assertRaisesRegex(hw.HocaWorkspaceError,"Eksik kitap"):
+            hw.course_context(hw.get_course(p, c["id"]))
+
+    def test_course_context_partial_failure_retains_readable_source_and_warning(self):
+        p = _profile()
+        c = hw.add_course(p, "Biyoloji")
+        hw.add_source(p,c["id"],"kitap",str(self.root/"yok.pdf"),label="Eksik kitap")
+        book=self.root/"kitap.txt"
+        book.write_text("Mitokondri ATP üretir.",encoding="utf-8")
+        hw.add_source(p,c["id"],"kitap",str(book),label="Mevcut kitap")
+        ctx=hw.course_context(c)
+        self.assertIn("Mitokondri",ctx["text"])
+        self.assertEqual(ctx["label"],"Mevcut kitap")
+        self.assertIn("Eksik kitap",ctx["warnings"][0])
 
 
 SUBTASK_PLAN = '{"subtasks":[{"title":"Kaynak araştırması","due":"2026-11-01"},{"title":"Taslak yazımı","due":"2026-11-05"},{"title":"Son okuma","due":"2026-11-08"}]}'
