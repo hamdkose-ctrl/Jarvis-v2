@@ -63,6 +63,40 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T124: 413 kırpması istek yoluna bağlandı
+
+- **Sorun:** T123’ün bilgi koruyan kırpması yazıldı ama 413 işleyicisi hâlâ taban
+  `trim_for_request_limit`’i çağırıyordu; iyileştirme canlıda devrede değildi
+- **Ekleme:** `llm._trim_after_413` sarmalayıcısı → `context_trim.trim_preserving`; 413
+  yolu bunu kullanıyor, taban fonksiyon ölçüm için duruyor
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 5/5 + 7/7 + 8/8 + 10/10; muhafız OK
+- **Açık:** gövde büyük (4 → 7 mesaj), 413 yine olabilir; sayılar hâlâ kaybedilebilir
+### 2026-12-02 — T123: Bilgi koruyan kırpma (Faz 5)
+
+- **Sorun:** T122 ölçümü 413 kırpmasının bilginin yalnız %22’sini koruduğunu gösterdi;
+  kullanıcının önceki mesajdaki dosya yolu kayboluyordu
+- **Ekleme:** `modules/context_trim.py` — `trim_preserving` (yol/kod tutanaklı eski mesajı
+  geri ekler, sonuç her zaman küçük), `compare_trim` (tabanla yan yana ölçüm)
+- **Kanıt:** kırmızı-before `ImportError` + sayı-gürültüsü hatası; sonra 7/7 OK; ölçüm
+  %22 → %56 korunum (yol kaybı 5 → 2), gövde 4 → 7 mesaj
+- **Açık:** istek yoluna **bağlanmadı**; sayılar hâlâ kaybediliyor; gövde %75 büyük
+### 2026-12-02 — T122: Sıkıştırma kalitesi ölçümü (Faz 5)
+
+- **Sorun:** 413 sonrası kırpma gövdeyi küçültüyordu ama **ne kaybettiği** ölçülmüyordu;
+  envanterde "bağlam sıkıştırma değerlendirmesi: YOK" duruyordu
+- **Ekleme:** `modules/compression_eval.py` — `extract` (yol/kod/sayı), `evaluate`,
+  `compare_facts`, `summarize`; sonuç `tam`/`kismi`/`zayif`/`bos`/`atlandi`
+- **Kanıt:** kırmızı-before `ImportError`; sonra `test_compression_eval.py` 8/8 OK;
+  gerçek `trim_for_request_limit` ile 12 mesaj: `%22 bilgi korundu (4/18)`, kayıp sayi 9, yol 5
+- **Açık:** yalnız sayı/yol/kod ölçer, anlam ölçmez; model tabanlı özetleme yok
+### 2026-12-02 — T121: A/B çalışan karşılaştırması (Faz 5)
+
+- **Sorun:** aynı iş iki yapılandırmaya verildiğinde hangisinin daha iyi olduğu ölçülmüyordu;
+  envanterde "A/B worker karşılaştırması: YOK" satırı duruyordu
+- **Ekleme:** `modules/worker_ab_eval.py` — `stats`, sabit sıralı `compare` (başarı →
+  ortanca süre → token), aynı iş listesini iki kolda koşturan `run_pair`, tek satır `summary`
+- **Kanıt:** kırmızı-before `ImportError`; sonra `test_worker_ab_eval.py` 7/7 OK; muhafız OK
+- **Açık:** otomatik seçici değil (yalnız ölçüm); karar sırası sabit; `ms` ağ dahil süredir
 ### 2026-12-02 — T120: LLM izi — çağrı süresi ve model bazlı iz (Faz 5)
 
 - **Sorun:** kota satırında sağlayıcı/model/sonuç vardı, **süre** yoktu; “hangi model ne
