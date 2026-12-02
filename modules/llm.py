@@ -881,6 +881,8 @@ LAST_SEC: dict = {}
 
 
 _LABELS = {"gemini": "Gemini", "groq": "Groq", "cloudflare": "Cloudflare", "ollama": "Ollama (yerel)",'custom':'Özel API'}
+# Cevap veren modelin adi, iz satirlari temizlendikten sonra da kalsin diye ayrica tutulur (T129).
+_route_model = threading.local()
 _route = threading.local()   # bu iş parçacığındaki isteğin model izi; yalnız sağlayıcı/model adı, metin yok
 
 
@@ -898,6 +900,8 @@ def _local_unavailable(error: BaseException) -> str | None:
 
 
 def note_route(text: str, ok: bool) -> None:
+    if ok:
+        _route_model.name = str(text or "").rsplit("·", 1)[-1].strip() or None
     notes = getattr(_route, "notes", None)
     if notes is None:
         notes = _route.notes = []
@@ -909,6 +913,11 @@ def discard_success_routes():
     """A completed classification/model call is not a completed user goal."""
     _route.notes=[row for row in (getattr(_route,'notes',None) or []) if not row[1]]
     _route.model=None
+
+
+def route_model():
+    """Son cevabi veren modelin adi; hic cevap alinmadiysa None."""
+    return getattr(_route_model, "name", None)
 
 
 def take_route() -> list[tuple[str, bool]]:
