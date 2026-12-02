@@ -53,6 +53,14 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T125: İki kademeli 413 kırpması
+
+- **Sorun:** T124 tek kademeydi: koruyan kırpma sonrası gövde hâlâ büyükse istek hata veriyordu
+- **Ekleme:** `_trim_after_413_aggressive` (sistem + son 2 mesaj) yalnız ikinci 413’te,
+  sonuç daha küçükse bir kez denenir; `413-trim-agresif` etiketi kota satırına yazılır
+- **Kanıt:** kırmızı-before `ProviderRequestLimitError` (3. gönderim yok); sonra 2/2 OK;
+  `test_groq_413_split.py` gönderim beklentisi 2 → 3 güncellendi; komşular 5/5 + 3/3 + 10/10
+- **Açık:** agresif kırpma bilgiyi feda eder; gerçek 413’te canlı doğrulama yok
 ### 2026-12-02 — T124: 413 kırpması istek yoluna bağlandı
 
 - **Sorun:** T123’ün bilgi koruyan kırpması yazıldı ama 413 işleyicisi hâlâ taban
