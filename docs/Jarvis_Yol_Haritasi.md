@@ -28,6 +28,8 @@
 
 - Faz 2 belge masası ilk dilim: PDF yerel OCR ve seçili belgelerden tablo, Excel/CSV birleştirme ve tekrar temizleme mevcut dosya zarfı/kuyruk ve Workbench'e bağlanıyor. Açık birleştirme/tekrar temizleme seçimi model planı istemez; aynı hesaplama/yazıcı çalışır, kaynaklar ezilmez. Yayımlanan Workbench çıktısı ortak dosya envanterini geçersiz kılar. Native Dosyalar ekranında uygun tür ve seçim sayısına göre OCR/Tablo oluştur/Birleştir/Tekrarları temizle düğmeleri ve aynı RID sonuç paneli bağlandı. Gruplama/toplama, sütun birleştirme, seçili belgeye soru ve çıktı biçimi sonraki dilimde; exact-SHA CI/PC/fiziksel kabul açık.
 
+- Faz 2 devamı: açık sütun seçimi ile gruplama/toplama ve sütun birleştirme mevcut Workbench hesaplarına bağlandı; bilinmeyen sütun tahmin edilmez, kaynak sütun ezilmez. Excel/Word/PDF çıktı biçimi işlem zarfında taşınır. Tek seçili belgeye soru mevcut `docs.insights` üzerinden veridir, efekt komutu olarak yorumlanmaz. Native kontrol bağlantısı ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

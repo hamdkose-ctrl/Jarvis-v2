@@ -125,6 +125,18 @@ class TableOperationTests(unittest.TestCase):
         self.assertEqual(len(_read_xlsx(self.tmp/'b_tekrarsiz.xlsx')[0]['Sonuç']),2)
         self.assertEqual((a.read_bytes(),b.read_bytes()),before)
 
+    def test_explicit_group_and_join_use_exact_columns_without_model(self):
+        a=self.tmp/'a.xlsx'
+        with patch.object(workbench.llm,'ask',side_effect=AssertionError('explicit columns must not call model')):
+            workbench.handle('hamdi',[str(a)],'grupla ve topla',typed_operation='group_sum',typed_parameters={'by':['Malzeme'],'sum':['Tutar']})
+            workbench.handle('hamdi',[str(a)],'sütunları birleştir',typed_operation='join_columns',typed_parameters={'columns':['Malzeme','Birim'],'name':'Kalem'})
+            with self.assertRaisesRegex(ValueError,'Sütun bulunamadı'):
+                workbench.handle('hamdi',[str(a)],'grupla',typed_operation='group_sum',typed_parameters={'by':['Malzem'],'sum':['Tutar']})
+            with self.assertRaisesRegex(ValueError,'ezemez'):
+                workbench.handle('hamdi',[str(a)],'birleştir',typed_operation='join_columns',typed_parameters={'columns':['Malzeme','Birim'],'name':'Malzeme'})
+        self.assertEqual(_read_xlsx(self.tmp/'a_grup_toplam.xlsx')[0]['Sonuç'][1],['Vida M8',1260.5])
+        self.assertEqual(_read_xlsx(self.tmp/'a_sutunlar.xlsx')[0]['Sonuç'][1][-1],'Vida M8 ad')
+
     def test_handle_writes_a_new_excel_with_preview_and_check_sheet(self):
         plan = json.dumps({"steps": [{"op": "merge"}, {"op": "group_sum", "by": ["Malzeme"], "sum": ["Tutar"]}]})
         before = (self.tmp / "a.xlsx").read_bytes()
@@ -359,6 +371,36 @@ class FileCommandTests(unittest.TestCase):
                     with self.subTest(operation=operation),self.assertRaises(ValueError):
                         main_documents.file_selection(operation,paths)
                 self.assertEqual(main_documents.file_selection('ocr',[str(pdf)])['paths'],[str(pdf)])
+
+    def test_selected_document_question_is_data_not_an_effect_command(self):
+        from modules import main_documents,nxapi,requests_state
+        from unittest.mock import Mock
+        runtime=self.runtime()
+        runtime.docs=SimpleNamespace(insights=Mock(return_value='cevap'))
+        runtime.kb=SimpleNamespace(remember=Mock())
+        session=SimpleNamespace(last_doc=None)
+        runtime._session=lambda:session
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.txt';a.write_text('test',encoding='utf8')
+            question='Telefonuma gönder ifadesi ne demek?'
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(main_documents,'_execute_file_paths',side_effect=AssertionError('effect routing used')):
+                selected=main_documents.file_selection('ask',[str(a)],{'question':question})
+                self.assertEqual(main_documents.execute_file_selection(runtime,selected),'cevap')
+                runtime.docs.insights.assert_called_once_with(str(a),question)
+                self.assertEqual(session.last_doc,('cevap',str(a),'analiz'))
+
+    def test_explicit_workbench_options_survive_queue_validation(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.csv';a.write_text('A,B',encoding='utf8')
+            options={'format':'.docx','by':['A'],'sum':['B']}
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selection=main_documents.file_selection('group_sum',[str(a)],options)
+                self.assertEqual(main_documents.validate_file_selection(selection),selection)
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selection),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a)],'Sütunlara göre grupla ve topla','.docx',typed_operation='group_sum',typed_parameters={'by':['A'],'sum':['B']})
+                with self.assertRaises(ValueError):main_documents.file_selection('group_sum',[str(a)])
+                with self.assertRaises(ValueError):main_documents.file_selection('table',[str(a)],{'format':'.exe'})
 
     def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
         from modules import nxapi, main_documents

@@ -34,10 +34,10 @@ def explicit_ui_file_command(command: str, file_pattern) -> bool:
     action = match.group(2).strip()
     return bool(action and len(action) <= 100 and _EXPLICIT_UI_FILE_ACTION.fullmatch(action))
 
-_WORKBENCH_LABELS = {'table':'Önemli yerleri tablo yap','merge':'Tabloları birleştir','dedupe':'Tekrar eden satırları temizle'}
+_WORKBENCH_LABELS = {'table':'Önemli yerleri tablo yap','merge':'Tabloları birleştir','dedupe':'Tekrar eden satırları temizle','group_sum':'Sütunlara göre grupla ve topla','join_columns':'Sütunları birleştir','ask':'Belgeye soru sor'}
 
 
-def file_selection(operation, raw_paths):
+def file_selection(operation, raw_paths, options=None):
     """Validate a deliberately chosen UI operation and its exact file targets."""
     from modules import nxapi
     if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare',*_WORKBENCH_LABELS}:
@@ -45,7 +45,7 @@ def file_selection(operation, raw_paths):
     if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\x00' not in p for p in raw_paths):
         raise ValueError('Geçersiz dosya seçimi.')
     minimum=2 if operation in ('compare','merge') else 1
-    maximum=10 if operation in ('compare',*_WORKBENCH_LABELS) else 1
+    maximum=10 if operation in ('compare',*_WORKBENCH_LABELS) and operation!='ask' else 1
     if not minimum<=len(raw_paths)<=maximum:
         raise ValueError('İşleme uygun sayıda dosya seç.')
     paths=[nxapi.allowed(p) for p in raw_paths]
@@ -53,12 +53,28 @@ def file_selection(operation, raw_paths):
         raise ValueError('Seçili dosyalar erişilebilir değil veya yinelenmiş.')
     if operation in _WORKBENCH_LABELS:
         from modules import workbench, docs
-        supported=docs.SUPPORTED if operation=='table' else workbench.TABULAR
+        supported=docs.SUPPORTED if operation in ('table','ask') else workbench.TABULAR
         if any(p.suffix.lower() not in supported for p in paths):
             raise ValueError('Bu işlem için uygun belge veya Excel/CSV dosyası seç.')
     if operation=='ocr' and paths[0].suffix.lower()!='.pdf':
         raise ValueError('Yerel OCR için tek bir PDF dosyası seç.')
-    return {'operation':operation,'paths':[str(p) for p in paths]}
+    result={'operation':operation,'paths':[str(p) for p in paths]}
+    if options is not None or operation in ('group_sum','join_columns','ask'):
+        if not isinstance(options,dict) or operation not in ('compare',*_WORKBENCH_LABELS):
+            raise ValueError('Belge işlem bilgileri geçersiz.')
+        if operation=='ask':
+            if set(options)!={'question'} or not isinstance(options['question'],str) or not options['question'].strip() or len(options['question'])>4000 or '\x00' in options['question']:
+                raise ValueError('Belge sorusu geçersiz.')
+            result['options']={'question':options['question'].strip()}
+        else:
+            extra={'by','sum'} if operation=='group_sum' else {'columns','name'} if operation=='join_columns' else set()
+            if set(options)!={'format',*extra} or options['format'] not in ('.xlsx','.docx','.pdf'):
+                raise ValueError('Çıktı biçimi veya tablo alanları geçersiz.')
+            if extra:
+                from modules import workbench
+                workbench.validate_typed_parameters(operation,{k:options[k] for k in extra})
+            result['options']=dict(options)
+    return result
 
 
 _MUTATION_LABELS = {'create':'Metin dosyası oluştur','move':'Taşı','rename':'Yeniden adlandır','undo':'Son dosya işlemini geri al'}
@@ -103,6 +119,8 @@ def validate_file_selection(selection):
         raise ValueError('Dosya işlemi doğrulanamadı.')
     if set(selection)=={'operation','paths'}:
         return file_selection(selection['operation'],selection['paths'])
+    if set(selection)=={'operation','paths','options'}:
+        return file_selection(selection['operation'],selection['paths'],selection['options'])
     if set(selection)=={'operation','paths','folder','name','content'}:
         return file_mutation(selection['operation'],selection['paths'],folder=selection['folder'],name=selection['name'],content=selection['content'])
     raise ValueError('Dosya işlemi doğrulanamadı.')
@@ -115,6 +133,8 @@ def file_selection_label(selection):
         target=selection['paths'][0] if selection['paths'] else selection['name']
         return _MUTATION_LABELS[operation]+(' · '+target if target else '')+(' → '+(selection['folder'] or selection['name']) if selection['paths'] and (selection['folder'] or selection['name']) else '')
     action='dosyalarını karşılaştır' if operation=='compare' else _WORKBENCH_LABELS[operation] if operation in _WORKBENCH_LABELS else nxapi.ACTIONS[operation]
+    options=selection.get('options',{})
+    if operation=='ask':action+=': '+options['question']
     return ' '.join('"'+p+'"' for p in selection['paths'])+' '+action
 
 
@@ -126,12 +146,25 @@ def execute_file_selection(runtime, selection):
         from modules import file_ops
         requests_state.check()
         return file_ops.execute_typed(checked['operation'],owner=runtime.profile.slug,path=checked['paths'][0] if checked['paths'] else '',folder=checked['folder'],name=checked['name'],content=checked['content'])
-    if checked['operation'] in _WORKBENCH_LABELS:
-        from modules import workbench
-        operation=checked['operation']
+    operation=checked['operation']
+    options=checked.get('options',{})
+    if operation=='ask':
+        path=checked['paths'][0]
         requests_state.check()
+        result=runtime.docs.insights(path,options['question'])
+        requests_state.check()
+        runtime._session().last_doc=(result,path,'analiz')
+        runtime.kb.remember(runtime.profile,path)
+        return result
+    if operation in _WORKBENCH_LABELS or (operation=='compare' and options):
+        from modules import workbench
+        requests_state.check()
+        label='dosyalarını karşılaştır' if operation=='compare' else _WORKBENCH_LABELS[operation]
         try:
-            return workbench.handle(runtime.profile.slug,checked['paths'],_WORKBENCH_LABELS[operation],typed_operation=operation if operation!='table' else None)
+            if not options:
+                return workbench.handle(runtime.profile.slug,checked['paths'],label,typed_operation=operation if operation!='table' else None)
+            params={k:v for k,v in options.items() if k!='format'}
+            return workbench.handle(runtime.profile.slug,checked['paths'],label,options['format'],typed_operation=operation if operation not in ('table','compare') else None,typed_parameters=params or None)
         except ValueError as exc:
             return str(exc)
     action='dosyalarını karşılaştır' if checked['operation']=='compare' else nxapi.ACTIONS[checked['operation']]

@@ -58,6 +58,12 @@ class FilesTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.call('workbench',owner='bob',**args)
         with self.assertRaises(ValueError):self.call('workbench',owner='alice',operation='merge',paths=[str(self.out)])
         self.bridge.file_workbench.assert_called_once()
+    def test_workbench_options_forward_without_reinterpretation(self):
+        self.bridge.file_workbench=Mock(return_value='ask')
+        options={'question':'Belge ne diyor?'}
+        result=self.call('workbench',owner='alice',operation='ask',paths=[str(self.b)],options=options)
+        self.assertEqual(result['rid'],self.rid)
+        self.bridge.file_workbench.assert_called_once_with('ask',[str(self.b)],self.rid,options=options)
     def test_compare_uses_existing_chat(self):
         self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.file_compare.assert_called_once_with([str(self.a),str(self.b)],self.rid);self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])
