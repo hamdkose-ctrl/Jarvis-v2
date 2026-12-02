@@ -89,6 +89,48 @@ class StudyModeSessionTests(unittest.TestCase):
                 study.ask_source(self.p, '', 1, 'source')
         self.assertNotIn('source_session', self.p.data['study'])
 
+    def test_source_save_failure_preserves_previous_document_and_conversation(self):
+        from copy import deepcopy
+        with patch.object(study.llm, 'ask', return_value='İlk kaynak'):
+            study.ask_source(self.p, 'Anlat', 1, 'source')
+        state = self.p.data['study']
+        before = deepcopy(state)
+        with patch.object(study.llm, 'ask', return_value='İkinci kaynak'), \
+             patch.object(self.p, 'save', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                study.ask_source(self.p, 'Anlat', 2, 'source')
+        self.assertEqual(state, before)
+
+    def test_late_source_response_preserves_new_general_lesson(self):
+        def late(*args, **kwargs):
+            with patch.object(study.llm, 'ask', return_value='Yeni ders'), \
+                 patch.object(study, '_search_items', return_value=[]):
+                study.lesson(self.p, 'Motor')
+            return 'Geç kaynak yanıtı'
+        with patch.object(study.llm, 'ask', side_effect=late):
+            with self.assertRaisesRegex(ValueError, 'başka bir yanıtla'):
+                study.ask_source(self.p, 'Anlat', 1, 'source')
+        state = self.p.data['study']
+        self.assertEqual(state['lesson_context']['topic'], 'Motor')
+        self.assertNotIn('source_session', state)
+        self.assertEqual(len(state['progress']), 1)
+
+    def test_mode_status_does_not_hold_profile_lock(self):
+        from modules.personalization import _LOCK
+        from concurrent.futures import ThreadPoolExecutor
+        original = study.status
+        def read_status(profile):
+            def acquire():
+                got = _LOCK.acquire(timeout=1)
+                if got:
+                    _LOCK.release()
+                return got
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                self.assertTrue(pool.submit(acquire).result(timeout=2))
+            return original(profile)
+        with patch.object(study, 'status', side_effect=read_status):
+            self.assertEqual(study.set_mode(self.p, 'teacher')['mode'], 'teacher')
+
     def test_math_followup_keeps_equation_without_biology_topic_lock(self):
         self.p.data['study'].update(mode='math', lesson_context={'topic': 'Hücre'})
         with patch.object(study, '_search_items', return_value=[]), patch('modules.studyexam.focus', return_value=[]), patch.object(study.llm, 'ask', side_effect=['x = 3\nKONU: Denklem', 'Yerine koy: 2 × 3 + 4 = 10\nKONU: Denklem']) as model:

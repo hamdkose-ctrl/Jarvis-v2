@@ -146,7 +146,8 @@ def set_mode(profile, mode):
             state.clear()
             state.update(previous)
             raise
-        return status(profile)
+    # status() reads pending jobs; do not acquire _jobs_lock under the profile lock.
+    return status(profile)
 
 
 def _read_isolated(path) -> str:
@@ -914,12 +915,17 @@ def source_info(profile, doc_id=0, topic=""):
 
 
 def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
-    info, text = source_info(profile, doc_id)
-    snapshot = _state(profile)
-    generation = snapshot.get('source_generation', 0)
-    selected_mode = mode or snapshot.get("mode", "source")
-    original_mode = snapshot.get('mode')
-    original_session = dict(snapshot.get('source_session') or {})
+    from modules.personalization import _LOCK
+    with _LOCK:
+        snapshot = _state(profile)
+        info, text = source_info(profile, doc_id)
+        generation = snapshot.get('source_generation', 0)
+        selected_mode = mode or snapshot.get("mode", "source")
+        original_mode = snapshot.get('mode')
+        original_session = copy.deepcopy(snapshot.get('source_session') or {})
+        observed_keys = ('lesson_context', 'last_topic', 'active_doc', 'progress',
+                         'math_revision', 'math_turns')
+        observed = copy.deepcopy({key:snapshot.get(key) for key in observed_keys})
     previous = original_session
     selected_text = None
     if isinstance(selection,dict) and 'text_id' in selection:
@@ -979,21 +985,30 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
     else:
         answer = llm.ask(prompt, system=system, max_tokens=2200)
     if not answer or not answer.strip():raise ValueError("Kaynak cevabı üretilemedi; ilerleme kaydedilmedi.")
-    state = _state(profile)
-    if state.get('source_generation',0)!=generation or not any(d['id']==info['id'] for d in state['docs']):
-        raise ValueError('Kaynak yanıt hazırlanırken kaldırıldı; eski kaynak tekrar etkinleştirilmedi.')
-    if state.get('mode') != original_mode:
-        raise ValueError('Çalışma modu değişti; eski kaynak yanıtı kaydedilmedi.')
-    if (state.get('source_session') or {}) != original_session:
-        raise ValueError('Kaynak çalışması başka bir yanıtla değişti; bu eski yanıt kaydedilmedi.')
-    turns += [{'role': 'Öğrenci', 'text': str(question or '').strip() or 'Bu bölümden çalışmaya başla'}, {'role': 'Jarvis', 'text': answer.strip()}]
-    state['source_session'] = {'doc_id': info['id'], 'generation': generation, 'mode': selected_mode, 'cursor': cursor, 'page_scope': page_scope, 'turns': turns[-8:]}
-    state["active_doc"] = info["id"]
-    state.pop("lesson_context",None)
-    state.pop("last_topic",None)
-    state.setdefault("progress", []).append({"ts":datetime.now().strftime("%Y-%m-%d %H:%M"),"mode":selected_mode,"q":q[:180],"doc_id":info["id"]})
-    state["progress"] = state["progress"][-100:]
-    profile.save()
+    with _LOCK:
+        state = _state(profile)
+        if state is not snapshot or state.get('source_generation',0)!=generation or not any(d['id']==info['id'] for d in state['docs']):
+            raise ValueError('Kaynak yanıt hazırlanırken kaldırıldı; eski kaynak tekrar etkinleştirilmedi.')
+        if state.get('mode') != original_mode:
+            raise ValueError('Çalışma modu değişti; eski kaynak yanıtı kaydedilmedi.')
+        if (state.get('source_session') or {}) != original_session or {key:state.get(key) for key in observed_keys} != observed:
+            raise ValueError('Kaynak çalışması başka bir yanıtla değişti; bu eski yanıt kaydedilmedi.')
+        turns += [{'role': 'Öğrenci', 'text': str(question or '').strip() or 'Bu bölümden çalışmaya başla'}, {'role': 'Jarvis', 'text': answer.strip()}]
+        before = dict(state)
+        state['source_session'] = {'doc_id': info['id'], 'generation': generation, 'mode': selected_mode, 'cursor': cursor, 'page_scope': page_scope, 'turns': turns[-8:]}
+        state["active_doc"] = info["id"]
+        state.pop("lesson_context",None)
+        state.pop("last_topic",None)
+        state["progress"] = (state.get("progress", []) + [
+            {"ts":datetime.now().strftime("%Y-%m-%d %H:%M"),"mode":selected_mode,"q":q[:180],"doc_id":info["id"]}
+        ])[-100:]
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/study.py:ask_source_save')
+            state.clear()
+            state.update(before)
+            raise
     citation=info['title']+(f" · Sayfa {page_scope['page']}" if page_scope and 'page' in page_scope else ' · Seçili metin' if selected_text is not None else '')
     return {"text": answer + "\n\nKaynak: " + citation, "topic": "", "source": info, "questions": info["questions"], "turns": turns[-8:], "section": cursor+1, "sections": len(chunks)}
 
