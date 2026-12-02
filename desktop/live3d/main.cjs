@@ -272,15 +272,16 @@ app.whenReady().then(async()=>{
   ipcMain.handle('demo:files-pick',async(e,owner,kind)=>{
     if(!workspaceTrusted(e)||connection.mode!=='connected'||filePicking||typeof owner!=='string'||!['upload','import_folder','inventory','study_book','study_exam','study_math','daily_image','study_restore'].includes(kind))return {ok:false,error:'Dosya bağlantısı gerekli.'};
     filePicking=true;
+    const generation=connectionGeneration,current=()=>workspaceTrusted(e)&&connection.mode==='connected'&&connectionGeneration===generation&&(!connection.owner||connection.owner===owner);
     try{
       const studyPick=kind.startsWith('study_')||kind==='daily_image';
       const selected=await dialog.showOpenDialog(workspace,{properties:kind==='upload'||kind==='study_book'?['openFile','multiSelections']:studyPick?['openFile']:['openDirectory'],...(studyPick?{filters:[{name:'Çalışma kaynakları',extensions:kind==='study_restore'?['pdf']:kind==='daily_image'?['png','jpg','jpeg','webp','gif','bmp']:kind==='study_math'?['pdf','docx','txt','md','png','jpg','jpeg','webp','gif','bmp']:['pdf','docx','xlsx','txt','md']}]}:{}),title:'JARVIS · '+(studyPick||kind==='upload'?'Dosya yükle':'Klasör seç')});
       if(selected.canceled)return {ok:true,cancelled:true};
-      if(!workspaceTrusted(e)||connection.mode!=='connected')return {ok:false,error:'Bağlantı değişti.'};
+      if(!current())return {ok:false,error:'Etkin kullanıcı veya bağlantı değişti.'};
       if(kind==='inventory')return {ok:true,data:{path:selected.filePaths[0]}};
       if(kind==='daily_image'&&(await fs.stat(selected.filePaths[0])).size>20*1024*1024)return {ok:false,error:'Not görseli en fazla 20 MB olabilir.'};
-      if(kind==='upload'||studyPick)return officeRPC.call('chat',{action:'upload',owner,paths:selected.filePaths});
-      return officeRPC.call('files',{action:'import_folder',owner,path:selected.filePaths[0]});
+      if(!current())return {ok:false,error:'Etkin kullanıcı veya bağlantı değişti.'};
+      return await (kind==='upload'||studyPick?officeRPC.call('chat',{action:'upload',owner,paths:selected.filePaths}):officeRPC.call('files',{action:'import_folder',owner,path:selected.filePaths[0]}));
     }catch(err){return {ok:false,error:String(err.message||err)};}finally{filePicking=false;}
   });
   ipcMain.on('demo:workspace',(e,kind)=>{
@@ -290,20 +291,23 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:file-drop',async(e,paths)=>{
     if(!trusted(e)||dropBusy||!Array.isArray(paths)||!paths.length)return;
     dropBusy=true;drag=null;
+    const generation=connectionGeneration,initialOwner=connection.owner;
+    const current=owner=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===generation&&(!connection.owner||connection.owner===owner);
     try{
       const entries=await droppedFiles.describe(paths);
       if(!entries.length){await dialog.showMessageBox(win,{type:'info',title:'JARVIS',message:'Okunabilir bir dosya bulunamadı.'});return;}
       const detail=entries.map(x=>x.name).join('\n')+(paths.length>10?'\nEn fazla 10 dosya alınır.':'');
       const answer=await dialog.showMessageBox(win,{type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Dosyalar','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
       if(answer.response!==0&&answer.response!==1)return;
-      if(win.isDestroyed())return;
+      if(win.isDestroyed()||connectionGeneration!==generation||(initialOwner&&connection.owner!==initialOwner))return;
       if(answer.response===0&&managed&&connection.mode==='connected'){
         const read=await officeRPC.call('files',{action:'list',force:false});if(!read.ok)throw Error(read.error);
         const consent=await dialog.showMessageBox(win,{type:'question',message:'Seçilen dosyalar Jarvis Dosyaları klasörüne kopyalansın mı?',buttons:['Yükle','Vazgeç'],defaultId:0,cancelId:1});
         if(consent.response!==0)return;
+        if(!current(read.data.owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
         const uploaded=await officeRPC.call('chat',{action:'upload',owner:read.data.owner,paths:entries.map(x=>x.file)});
         if(!uploaded.ok)throw Error(uploaded.error);
-        await openWorkspace('files',[],null,{imported:{owner:read.data.owner}});return;
+        if(current(read.data.owner))await openWorkspace('files',[],null,{imported:{owner:read.data.owner}});return;
       }
       if(answer.response===1&&managed&&connection.mode==='connected'){
         const read=await officeRPC.call('study',{action:'read'});if(!read.ok)throw Error(read.error);
@@ -311,9 +315,12 @@ app.whenReady().then(async()=>{
         if(math&&entries.length!==1)throw Error('Matematik için tek dosya bırak.');
         const consent=await dialog.showMessageBox(win,{type:'question',message:math?'Dosya matematik çözümü için JARVIS’e gönderilsin mi?':'Seçilen dosyalar çalışma kaynağı olarak eklensin mi?',buttons:['Ekle','Vazgeç'],defaultId:0,cancelId:1});
         if(consent.response!==0)return;
-        const uploaded=await officeRPC.call('chat',{action:'upload',owner,paths:entries.map(x=>x.file)});if(!uploaded.ok)throw Error(uploaded.error);
-        const sources=[];for(const file of uploaded.data.files){const r=await officeRPC.call('study',math?{action:'math',owner,path:file.path,question:'Bu soruyu adım adım çöz.',selection:null}:{action:'add',owner,path:file.path});if(!r.ok)throw Error(r.error);sources.push(r.data.result);}
-        await openWorkspace('study',[],null,{imported:{owner,math,sources:math?[]:sources}});return;
+        if(!current(owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
+        const sources=[];let error='';try{
+          const uploaded=await officeRPC.call('chat',{action:'upload',owner,paths:entries.map(x=>x.file)});if(!uploaded.ok)throw Error(uploaded.error);
+          for(const file of uploaded.data.files){if(!current(owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');const r=await officeRPC.call('study',math?{action:'math',owner,path:file.path,question:'Bu sorunun ne istediğini ve yöntemini anlat, tam çözümü ve sonucu verme.',selection:null,expected_mode:'math'}:{action:'add',owner,path:file.path,expected_mode:read.data.result.status.mode});if(!r.ok)throw Error(r.error);sources.push(r.data.result);}
+        }catch(err){error=String(err.message||err);}
+        if(current(owner))await openWorkspace('study',[],null,{imported:{owner,math,sources:math?[]:sources,error}});return;
       }
       const data=await droppedFiles.previews(entries);
       await openWorkspace(answer.response===0?'files':'study',data);
