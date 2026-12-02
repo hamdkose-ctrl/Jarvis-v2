@@ -90,6 +90,8 @@
 
 - Faz 5 uzun anlatım önbelleği: mevcut ders kaynak imzasının SHA-256 sürümü, uzun anlatım sonucu ve ders özetinde aynı sözleşmeyle taşınır. Yenileme farklı sürümde eski uzun anlatımı temizler; ders dışı ekrandan Çalışma'ya dönüşte geçici uzun anlatım yeniden kullanılmaz. Mevcut speak işlemi Hoca kapsamı ile uzun anlatımda kaynak sürümünü, adım anlatımında ders/adım/soru kimliğini motor tarafında kontrol eder; ayrı ses kuyruğu kurulmaz. Kaynak değişimi konuşma kuyruğuna kabul öncesi denetlenir, başlamış sesin dosya değişiminde kesilmesi kapsam dışıdır. Native ve renderer regresyonları, gerçek ses kuyruğu kabul testi ve manifest güncellemesi eklendi; test yürütümü henüz doğrulanmadı. Ekranlar arası dosya seçimi, sesli Brain çağrı zinciri ve genel kabul açık.
 
+- Faz 5 ekranlar arası kaynak seçimi: native kaynak aktarımı ilk durum okumasında sahibi ve modu doğrulanarak uygulanır; tek kaynak gerçek kayıt kimliği ve varsa içerik özetiyle seçilir. Çoklu aktarımda ilk belge otomatik seçilmez, açık kaynak seçimi veya bağımsız yeni soru gerekir. Önceki genel ders yanıtı yalnız ilk profil okumasında (aktarım yoksa) geri yüklenir; kaynak temizleme, başarısız aktarım veya yeni belge eski yanıtı geri getirmez. Bağlantısız yerel çalışma drop'u eski motor bağlamını kullanmaz; işlevsiz yerel önizleme değişkenleri kaldırıldı. Renderer regresyonu ve manifest güncellemesi eklendi. Brain sesli çağrı zinciri ve gerçek Windows/PC kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
