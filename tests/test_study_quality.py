@@ -221,6 +221,65 @@ class StudyQualityTests(unittest.TestCase):
         self.assertFalse(exam.mock_status(self.p)['active'])
         self.assertIsNotNone(exam.quiz_next(self.p,self.mk))
 
+    def test_identityless_answers_and_old_practice_after_mock_are_rejected(self):
+        q=exam.quiz_next(self.p,self.mk)
+        answer=exam._find(self.p,q['id'])[1]['answer']
+        with self.assertRaises(ValueError):
+            exam.quiz_answer(self.p,q['id'],answer)
+        m=exam.mock_start(self.p,0)
+        with self.assertRaises(ValueError):
+            exam.mock_answer(self.p,m['current']['id'],'A')
+        exam.mock_abandon(self.p,m['id'])
+        with self.assertRaises(ValueError):
+            exam.quiz_answer(self.p,q['id'],answer,q['attempt_id'])
+        self.assertEqual(exam._results(self.p),[])
+
+    def test_course_selection_rollback_and_source_removal_invalidate_attempt(self):
+        q=exam.quiz_next(self.p,self.mk)
+        s=self.p.data['study']
+        previous=s['quiz_attempt']
+        with patch.object(self.p,'save',side_effect=OSError('disk')):
+            with self.assertRaises(OSError):exam.set_courses(self.p,[])
+        self.assertIs(s['quiz_attempt'],previous)
+        exam.set_courses(self.p,[])
+        exam.set_courses(self.p,[self.mk])
+        with self.assertRaises(ValueError):
+            exam.quiz_answer(self.p,q['id'],'A',q['attempt_id'])
+        q=exam.quiz_next(self.p,self.mk)
+        study.remove(self.p,1)
+        self.assertNotIn('quiz_attempt',s)
+        with self.assertRaises(ValueError):
+            exam.quiz_answer(self.p,q['id'],'A',q['attempt_id'])
+        self.assertEqual(exam._results(self.p),[])
+
+    def test_bank_snapshot_and_grading_share_catalog_commit_lock(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from modules.personalization import _LOCK
+        q=exam.quiz_next(self.p,self.mk)
+        answer=exam._find(self.p,q['id'])[1]['answer']
+        entered,release,removed=threading.Event(),threading.Event(),threading.Event()
+        real=exam.bank
+        def slow_bank(profile):
+            if not entered.is_set():
+                entered.set()
+                if not release.wait(5):raise RuntimeError('test timeout')
+            return real(profile)
+        def remove():
+            study.remove(self.p,1)
+            removed.set()
+        with patch.object(exam,'bank',side_effect=slow_bank), ThreadPoolExecutor(max_workers=2) as pool:
+            grading=pool.submit(exam.quiz_answer,self.p,q['id'],answer,q['attempt_id'])
+            try:
+                self.assertTrue(entered.wait(5))
+                deleting=pool.submit(remove)
+                self.assertFalse(removed.wait(.1))
+            finally:
+                release.set()
+            self.assertTrue(grading.result(timeout=5)['ok'])
+            deleting.result(timeout=5)
+        self.assertEqual(len(exam._results(self.p)),1)
+        self.assertNotIn('quiz_attempt',self.p.data['study'])
+
     def test_old_mock_session_answer_cannot_grade_replacement_session(self):
         old=exam.mock_start(self.p,3);new=exam.mock_start(self.p,3)
         self.assertNotEqual(old['id'],new['id'])
