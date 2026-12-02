@@ -387,24 +387,6 @@ def _advance(profile,lesson):
     return current_step(profile)
 
 
-# --- Konu kilidi: yalnız açık komutlar adım değiştirir, geri kalan her şey aktif adımda kalır ---
-
-_NEXT = re.compile(r"\b(?:sonraki|bir sonraki|ileri)\s+(?:konu\w*|adım\w*|bölüm\w*)\s*(?:a|e|ya|ye)?\s*(?:geç\w*|ilerle\w*|git\w*)?")
-_NEXT_BARE = re.compile(r"(?:tamam\s+)?(?:geç(?:elim|ebiliriz)?|ilerle(?:yelim)?)")
-_CHANGE = re.compile(r"\bkonu(?:yu)?\s+değiştir\w*|\bbaşka\s+(?:bir\s+)?konu\w*|\bders(?:i)?\s+bitir\w*|\bdersten\s+çık\w*")
-
-
-def intent(text: str) -> str:
-    """'next' | 'change' | 'stay'. Konuya benzerlik tahmin edilmez; yalnız açık komutlar sayılır."""
-    from modules import turkish_text
-    t = turkish_text.lower(text).strip(" .!?")
-    if _CHANGE.search(t):
-        return "change"
-    if _NEXT.search(t) or _NEXT_BARE.fullmatch(t):
-        return "next"
-    return "stay"
-
-
 # --- Kontrol sorusu ve puanlama (adım başına en çok 2 model çağrısı) ---
 
 _DAY = 86400
@@ -753,32 +735,9 @@ def stop(profile) -> None:
 
 
 
-# --- Sohbet girişi: yalnız açık söyleniş ve açık ders cevapları yakalanır, gerisi normal yola gider ---
+# --- Typed ders sunumu ve mevcut kaynak araştırma okuyucusu ---
 
-_START = re.compile(r"hoca\s+modu(?:nu)?(?:\s+(?:aç\w*|başlat\w*))?\s*[:,\-]?\s*(?P<t>.*)")
-_START_TOPIC = re.compile(r"(?:bana\s+)?(?P<t>.+?)\s+(?:konusunu|konuyu)\s+öğret\w*")
-_ANSWER = re.compile(r"(?:cevap|cevabım)\s*[:,\-]\s*(?P<a>.+)", re.S)
-_GIVE_UP = re.compile(r"(?:bilmiyorum|bilmem|pas|pas geçiyorum)")
-_WEAK = re.compile(r"zayıf konular\w*|eksik konular\w*")
-_HINT = "(Cevap vermek için 'cevap: ...' yaz; bilmiyorsan 'bilmiyorum', geçmek için 'sonraki adım' de.)"
-
-
-_SOURCE_CMD = re.compile(r"(video(?=\s+(?:https?://|www\.|youtu))|(?:kaynak|altyazı)(?=\s*[:,\-]?\s*(?:[\"“]|[a-z]:[\\/]|[/~])))")
-_RESEARCH_CMD = re.compile(r"araştır\s*[:,\-]?\s*(?P<topic>.+)", re.S)
-
-
-def _source_from(kind: str, original: str) -> dict:
-    """'hoca modu: video <bağlantı>' / 'hoca modu: kaynak "<dosya yolu>"'; bağlantı ve yol büyük/küçük harfi korunur."""
-    from modules import hoca_video
-    if kind == "video":
-        m = re.search(r"https?://\S+", original)
-        if not m:
-            raise HocaError("Video bağlantısını da yaz: 'hoca modu: video https://youtu.be/…'.")
-        return hoca_video.video_source(m.group(0).rstrip(".,)!?"))
-    m = re.search(r"[\"“]([^\"”]+)[\"”]", original) or re.search(r"(?i)(?:kaynak|altyazı)\s*[:,\-]?\s*(\S.*)$", original)
-    if not m:
-        raise HocaError("Dosya yolunu tırnak içinde yaz: 'hoca modu: kaynak \"C:\\Users\\...\\ders.srt\"'.")
-    return hoca_video.file_source(m.group(1))
+_HINT = "(Cevap vermek için 'cevap: ...' yaz veya 'cevabım ...' de; bilmiyorsan 'bilmiyorum', geçmek için 'sonraki adım' de.)"
 
 
 def _research_source(topic: str) -> dict:
@@ -889,65 +848,6 @@ def control_typed(profile, *, operation: str, step: int, question: str,
         return f"{graded['feedback']}\n\n" + _lesson_text(profile,(lesson,following))
     return (f"{graded['feedback']}\nDoğrusu: {graded['expected']}\n"
             "Bu adımı zayıf konulara yazdım; devam etmek için 'sonraki adım' de.")
-
-
-def handle(profile, text: str, enabled: bool = True) -> str | None:
-    """Hoca modu cümlesini işler; hoca modunun olmadığı her cümle için None döner (normal yol)."""
-    if not enabled:
-        return None
-    from modules import turkish_text
-    t = turkish_text.lower(text).strip(" .!?")
-    try:
-        m = _START.fullmatch(t) or _START_TOPIC.fullmatch(t)
-        if m:
-            topic = m.group("t").strip(" .,:;")
-            if not topic:
-                return "Hangi konuyu çalışalım? Örneğin: 'hoca modu: hücre'."
-            research = _RESEARCH_CMD.fullmatch(topic)
-            if research:
-                research_topic = _clip(research.group("topic"), _TOPIC_MAX)
-                if not research_topic:
-                    raise HocaError("Araştırılacak konuyu yaz: 'hoca modu: araştır hücre'.")
-                source = _research_source(research_topic)
-                lesson = start(profile, research_topic, source=source)
-                return (f"Hoca modu: {lesson['topic']}, {len(lesson['steps'])} adım. "
-                        f"Kaynak: {source['url']}\n\n" + _lesson_text(profile))
-            kind = _SOURCE_CMD.match(topic)
-            if kind:
-                source = _source_from(kind.group(1), text)
-                lesson = start(profile, source["label"], source=source)
-                note = "" if source.get("full") else " Kaynak yalnız videonun başlığı ve açıklaması; konuşmasını bilmiyorum."
-                return f"Hoca modu: {lesson['topic']}, {len(lesson['steps'])} adım.{note}\n\n" + _lesson_text(profile)
-            lesson = start(profile, topic)
-            return f"Hoca modu: {lesson['topic']}, {len(lesson['steps'])} adım.\n\n" + _lesson_text(profile)
-        lesson = active(profile)
-        if not lesson:
-            return None
-        if _WEAK.fullmatch(t):
-            weak = weak_topics(profile)
-            return "Zayıf konuların: " + ", ".join(w["title"] for w in weak) if weak else "Şu an zayıf konun yok."
-        kind = intent(t)
-        if kind == "change":
-            stop(profile)
-            return "Dersi bıraktım. İstediğinde 'hoca modu: konu' diye yeniden başlarız."
-        if kind == "next":
-            if not advance(profile):
-                return _finished(profile)
-            return _lesson_text(profile)
-        a = _ANSWER.fullmatch(t)
-        if a and lesson.get("pending"):
-            r = grade(profile, a.group("a"))
-            if r["correct"]:
-                if not current_step(profile):
-                    return f"{r['feedback']}\n\n" + _finished(profile)
-                return f"{r['feedback']}\n\n" + _lesson_text(profile)
-            return (f"{r['feedback']}\nDoğrusu: {r['expected']}\nBu adımı zayıf konulara yazdım; "
-                    "devam etmek için 'sonraki adım' de.")
-        if _GIVE_UP.fullmatch(t) and lesson.get("pending"):
-            return f"Doğrusu: {give_up(profile)}\nBu adımı zayıf konulara yazdım; devam etmek için 'sonraki adım' de."
-        return None
-    except HocaError as exc:
-        return str(exc)
 
 
 @_profile_locked
