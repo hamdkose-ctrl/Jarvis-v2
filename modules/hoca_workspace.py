@@ -685,12 +685,20 @@ def select_exam_section(profile,course_id,index,key,digest,year,period="",sessio
                   "period":_clip(period,40),"session":_clip(session,40),"questions":questions}
         if sum(len(s.get("exam",{}).get("questions",[])) for s in course["sources"] if s is not source)+len(questions)>2000:
             raise HocaWorkspaceError("Dersin 2000 soru sınırı doldu.")
+        state=course.get("exam_state")
+        had_attempt=isinstance(state,dict) and "quiz_attempt" in state
+        previous_attempt=state.get("quiz_attempt") if had_attempt else None
+        changed=before!=snapshot
         source["exam"]=snapshot
+        if changed and had_attempt:
+            state.pop("quiz_attempt")
         try:profile.save()
         except Exception:
             _record_failure('modules/hoca_workspace.py:select_exam_section')
             if before is None:source.pop("exam",None)
             else:source["exam"]=before
+            if changed and had_attempt:
+                state["quiz_attempt"]=previous_attempt
             raise
         return {"label":snapshot["label"],"count":len(questions),"with_key":len(row["answers"])}
 
