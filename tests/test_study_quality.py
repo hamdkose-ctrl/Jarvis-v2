@@ -108,8 +108,45 @@ class StudyQualityTests(unittest.TestCase):
         current=exam.mock_status(self.p)['current'];self.assertNotIn('answer',current);self.assertEqual(current['id'],qid)
         private=self.p.data['study']['mock_session']['questions'][qid]
         result=exam.mock_answer(self.p,qid,private['answer'],session['id'])
-        self.assertTrue(result['result']['ok']);self.assertEqual(result['status']['answered'],1)
-        exam.mock_answer(self.p,qid,private['answer'],session['id']);self.assertEqual(len(exam._results(self.p)),1)
+        self.assertTrue(result['result']['recorded']);self.assertEqual(result['status']['answered'],1)
+        self.assertNotIn('correct',result['status'])
+        self.assertNotIn('answer',result['result'])
+        exam.mock_answer(self.p,qid,private['answer'],session['id']);self.assertEqual(len(exam._results(self.p)),0)
+        while not exam.mock_status(self.p)['finished']:
+            cur=exam.mock_status(self.p)['current']
+            key=self.p.data['study']['mock_session']['questions'][cur['id']]['answer']
+            exam.mock_answer(self.p,cur['id'],key,session['id'])
+        self.assertEqual(len(exam._results(self.p)),3)
+        self.assertEqual(exam.mock_status(self.p)['correct'],3)
+        exam.mock_answer(self.p,qid,private['answer'],session['id'])
+        self.assertEqual(len(exam._results(self.p)),3)
+
+    def test_mock_rejects_out_of_order_answers_and_reports_actual_pool_size(self):
+        m=exam.mock_start(self.p,20)
+        self.assertEqual((m['requested'],m['available'],m['total']),(20,3,3))
+        stored=self.p.data['study']['mock_session']
+        other=stored['qids'][1]
+        with self.assertRaisesRegex(ValueError,'ekrandaki'):
+            exam.mock_answer(self.p,other,stored['questions'][other]['answer'],m['id'])
+        self.assertEqual(exam.mock_status(self.p)['answered'],0)
+        self.assertNotIn('breakdown',exam.mock_status(self.p))
+        self.assertEqual(exam._results(self.p),[])
+
+    def test_reminders_reconcile_only_owned_events_and_skip_elapsed_time(self):
+        from datetime import datetime,timedelta
+        tomorrow=(datetime.now()+timedelta(days=1)).strftime('%Y-%m-%d')
+        past=(datetime.now()-timedelta(days=1)).strftime('%Y-%m-%d')
+        self.p.add_event('Çalışma: kişisel not',tomorrow+'T12:00')
+        manual=self.p.data['events'][0]['id']
+        target={'days':[{'date':past,'time':'12:00','blocks':[{'topic':'Hücre','minutes':60}]},{'date':tomorrow,'time':'12:00','blocks':[{'topic':'Hücre','minutes':60}]}]}
+        with patch.object(exam,'plan',return_value=target):
+            self.assertEqual(exam.set_reminders(self.p),1)
+            ids=[e['id'] for e in self.p.data['events']]
+            self.assertEqual(exam.set_reminders(self.p),1)
+            self.assertEqual([e['id'] for e in self.p.data['events']],ids)
+        with patch.object(exam,'plan',return_value={'days':[]}):
+            self.assertEqual(exam.set_reminders(self.p),0)
+        self.assertEqual([e['id'] for e in self.p.data['events']],[manual])
 
     def test_old_mock_session_answer_cannot_grade_replacement_session(self):
         old=exam.mock_start(self.p,3);new=exam.mock_start(self.p,3)

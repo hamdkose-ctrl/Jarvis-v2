@@ -48,6 +48,8 @@
 
 - Faz 4 plan/yanlış tekrar: %70 sınav sıklığı + %30 kaynak konu eşleşmesi gerçek plan önceliğine uygulanır; kitap kanıtı yoksa %100 mevcut sınav verisi kullanılır. Kaynak sinyali en fazla 1 milyon kayıtlı metin karakterindeki yerel kelime eşleşmesidir; müfredat kapsamı kanıtı değildir. Süre oranı ayrı (%60 konu/%40 soru), günlük hedef ve haftalık program aynı bütçeyi kullanır. Aynı gün yapılan ezber tekrarları aralıklı öğrenme başarısı sayılmaz; yanlış sonrası 1 gün, ilk doğru tekrar sonrası 3 gün beklenir. Native Bugünkü çalışmayı başlat mevcut ders anlatımını, ardından aynı ders/konu soru seçimini kullanır. Soru filtresi yeniden çizimde korunur, gerçek ok/answer sonucu gösterilir ve zamanı gelmemiş yanlış tekrar düğmesi kapalıdır. Çalışma özeti aynı hazırlanmış planı kullanır; ikinci kaynak taraması yoktur. Geçersiz cevap anahtarlı eski yanlışlar tekrar havuzuna alınmaz. Python/Windows kabul açık.
 
+- Faz 4 deneme/hatırlatıcı: yeni deneme tamamlanana kadar cevaplar yalnız seçim olarak saklanır; genel başarı kaydına veya yanlış defterine erken puan yazılmaz. Sabit soru anlık görüntüsü bitişte tek kez değerlendirilir. Eski deneme oturumlarının zaten yazılmış puanları tekrarlanmaz. İstenen/gerçek soru sayısı ve ders+konu kırılımı ayrı döner. Çalışma hatırlatıcıları yalnız kendi oluşturduğu kimlik/başlık/zaman kayıtlarını uzlaştırır; geçmiş saat ve kullanıcı tarafından oluşturulan aynı önekli kayıtlar korunur. Eski sahiplik kanıtsız hatırlatmalar otomatik silinmez. Native gösterim ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

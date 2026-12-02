@@ -109,7 +109,9 @@ class StudyFlowTests(unittest.TestCase):
                 p = se.set_plan_cfg(prof, {"minutes": 60, "days": [0, 1, 2, 3, 4, 5, 6], "time": "19:00"})
                 self.assertEqual(len(p["days"]), 7)
                 self.assertTrue(all(b["minutes"] > 0 for d in p["days"] for b in d["blocks"]))
-                self.assertEqual(se.set_reminders(prof), 7)
+                count=se.set_reminders(prof)
+                self.assertIn(count,(6,7))  # elapsed local time is not scheduled
+                self.assertEqual(len(prof.data["events"]),count)
                 with patch.object(llm, "ask", lambda *a, **k: "## Konu nedir?\nUzun anlatım"):
                     les = study.lesson(prof, "Hücre", "BİYOLOJİ – 1", q["mk"])
                 self.assertIn("Konu nedir", les["text"])
