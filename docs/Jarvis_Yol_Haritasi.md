@@ -66,6 +66,8 @@
 
 - Faz 5 syllabus: mevcut salt-okunur dosya okuyucudan en fazla 24 bin karakterlik metinle aday ödev/sınav çıkarılır; birebir kaynak alıntısı ve açık sayısal tam tarih kanıtı aranır. Belirsiz tarih boş kalır. Ders kapsamlı öneri kimliği ve açık aday seçimiyle mevcut ödev kayıtlarına tek seferde yazılır; takvim/görev etkisi yoktur. Native belge seçimi, kaynak alıntılı aday listesi, açık seçerek ekleme ve ödevde kaynak kanıtı gösterimi bağlandı. Model belirsiz tarihleri tamamlamaz; takvime otomatik yazılmaz. Exact-SHA kabul açık.
 
+- Faz 5 çapraz denetim: ders/kaynak/ödev/kredi/not ve oturum kaydı save hatasında bellek değişikliği geri alınır; ders sınavında aktif deneme kimliği zorunlu, yeni soru save hatası önceki denemeyi korur. Native Hoca aktif soru/komutları seçili dersle eşler; başka dersin aktif anlatımını değiştirmez. Kaynak imzası plan başlamadan alınır, model beklerken değişmiş kaynakla eski plan kaydedilmez; açık harici kaynak checkpoint'i ders kitabı gibi otomatik geri yüklenmez. Regresyonlar eklendi, exact-SHA Windows/PC ve fiziksel kabul açık. Hoca ödev hatırlatıcı helper mevcut; native işlemde kullanıcı/oturum onay sahipliği doğrulanmadan takvim bağlantısı tamamlanmış sayılmaz.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
