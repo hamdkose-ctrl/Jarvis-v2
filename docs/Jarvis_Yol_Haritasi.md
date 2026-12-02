@@ -2,6 +2,20 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+### 2026-12-02 — WhatsApp: sohbeti doğrula, son mesajı oku
+
+- **Sorun:** Gönderim, sohbet gerçekten açılmadan yazma alanına tıklıyordu; “son mesajı oku” ise
+  açık sohbet yokken yalnız hata veriyordu. WhatsApp ana penceresi küçük/ekran dışında kalınca
+  yanlış pencere (GDI+ hook) seçilebiliyordu.
+- **Yapılan:** `whatsapp_ui` yalnız gerçek WhatsApp penceresini seçip görünür hale getirir; sohbeti
+  başlıkla doğrular, eşleşmeyen sohbete yazmaz. `send_pending` önce sohbeti açar. `whatsapp_vision`
+  açık sohbet yoksa son sohbeti açar ve ancak doğrulanmış başlıkta okur; mail’e düşmez. Brain’in boş
+  bıraktığı `message.read` argümanları kapalı `channel=whatsapp`, `scope=last` sözleşmesinden tamamlanır.
+- **Kanıt:** 78 odaklı WhatsApp/Brain testi OK; `modules.architecture_guard` OK. Tam suite 7970 testte
+  yalnız Windows geçici klasör kilidi kaynaklı 1 hata verdi; aynı test tek başına geçti.
+- **Dürüst sınır:** Gerçek mikrofonlu sesli tur M-2 kabulü hâlâ ölçülmedi; canlı gönderim ve
+  “son mesajı oku” kabulü ayrı adımda doğrulanmalı.
+
 ### 2026-12-01 — WhatsApp: gözlenen adlardan kişi çözümü ve son mesaj okuma
 
 - **Sorun:** “bitaneme” rehberde yok diye kişi hiç aranmıyordu; “son mesajı oku” için de bir yol
