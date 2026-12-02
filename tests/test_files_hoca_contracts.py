@@ -37,9 +37,10 @@ class FilesHocaContractsTests(unittest.TestCase):
             cancel.assert_not_called()
 
     def test_hoca_catalog_does_not_advertise_retired_raw_command(self):
-        with patch.object(hoca, 'handle', None):
-            self.assertEqual(tool_hoca.status()['state'], 'ready')
-            actions=tool_contract.describe(tool_hoca.CONTRACT)['actions']
+        self.assertFalse(hasattr(hoca,'handle'))
+        self.assertFalse(hasattr(hoca,'intent'))
+        self.assertEqual(tool_hoca.status()['state'], 'ready')
+        actions=tool_contract.describe(tool_hoca.CONTRACT)['actions']
         self.assertEqual([action['id'] for action in actions], ['snapshot'])
         self.assertTrue(all(action['class']=='read' for action in actions))
 
