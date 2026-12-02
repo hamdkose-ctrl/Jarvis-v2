@@ -98,6 +98,14 @@ class StudyTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.call('hoca_assignment',course_id=2,operation='credit',credit=float('nan'))
         with self.assertRaises(ValueError):self.call('hoca_assignment',course_id=2,operation='done',assignment_id=1,done='true')
 
+    def test_hoca_assignment_export_typed_requests(self):
+        self.call('hoca_assignment',course_id=2,operation='task',assignment_id=1)
+        self.bridge.study_hoca_assignment.assert_called_once_with(2,'task',assignment_id=1)
+        self.call('hoca_assignment',course_id=2,operation='reminder',assignment_id=1,time='14:30')
+        self.bridge.study_hoca_assignment.assert_called_with(2,'reminder',assignment_id=1,time='14:30')
+        with self.assertRaises(ValueError):self.call('hoca_assignment',course_id=2,operation='reminder',assignment_id=True,time='14:30')
+        with self.assertRaises(ValueError):self.call('hoca_assignment',course_id=2,operation='reminder',assignment_id=1,time='')
+
     def test_hoca_exam_typed_requests(self):
         self.call('hoca_exam_sections',course_id=2,index=0)
         self.bridge.study_hoca_exam_sections.assert_called_once_with(2,0)
