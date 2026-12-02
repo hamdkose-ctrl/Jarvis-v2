@@ -98,6 +98,8 @@
 
 - Faz 5 kayıtlı dersin sesle seçimi: `hoca.lesson.start` mevcut semantik sözleşmesinde kullanıcının açıkça söylediği `course_name` alanı ve alıntısı kabul edilir. Core gerçek kullanıcı metninde tam ad sınırını doğrular, etkin profilde Türkçe büyük/küçük harf duyarlı olmayan tam eşleşmeyle tek gerçek ders kimliğini seçer; bulunamayan/çoklu eşleşme genel derse düşmez. Model ders ID'si, kaynak yolu veya kendi ürettiği `original_text` sağlayamaz. `hoca.start` aynı kayıtlı dersin kaynakları, seviye ve oturum hafızasıyla çalışır. Karar: otomatik benzer ad/varsayılan ders yok; kayıtlı ders adı açıkça söylenir, kaynak türü/araştırma ile birleştirilmez. Gerçek prepare/handoff/typed worker ses kaynaklı regresyonu (model taklit), ad/grounding ve sahte orijinal metin regresyonları eklendi. Fiziksel ses, canlı model, Windows CI ve exact SHA PC kabulü açık; sırada tüm PR çapraz denetimi.
 
+- Faz 5 çapraz denetim dilimi 1: başlangıçta #995 için 88 değişen dosya, main ile 182 ileri/12 geri commit saptandı. Çakışmalara dokunulmadı. Canonical Brain ActiveContext artık geçersiz kaynaklı dersin eski konu/adım/soru içeriğini sunmaz; yalnız bırakma/kontrol kimliğini korur. Kaynak durum okuması profil kaydı oluşturmaz. Doğru cevapta çift checkpoint kaldırıldı; ders bitişi/yanlış cevap oturum kaydı hatası yutulmaz, mevcut tek-kayıt rollback devreye girer. İki regresyon eklendi. Bu statik denetim bütün 88 dosyanın kabulü değildir; kalan native/UI, sınav, görev/takvim ve test-fixture çapraz denetimi ile gerçek Windows/PC kabulü açıktır.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
