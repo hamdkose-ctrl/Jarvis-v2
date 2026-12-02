@@ -38,7 +38,7 @@ class WebStudyExams:
                          "credit":c.get("credit",0),"grade":hoca_workspace.course_grade(profile,c["id"]),
                          "assignments":hoca_workspace.list_assignments(profile,c["id"]),
                          "syllabus_proposal":c.get("syllabus_proposal"),
-                         "sources":[{"type":s["type"],"label":s["label"],"index":i,"exam":{k:s["exam"][k] for k in ("label","year","period","session")} if s.get("exam") else None} for i,s in enumerate(c.get("sources",[]))],
+                         "sources":[{"type":s["type"],"label":s["label"],"index":i,"accessible":hoca_workspace.source_accessible(s) if s["type"] in ("kitap","pdf","çıkmış_soru") else None,"token":hoca_workspace.source_token(s),"exam":{k:s["exam"][k] for k in ("label","year","period","session")} if s.get("exam") else None} for i,s in enumerate(c.get("sources",[]))],
                          "sessions":[{"topic":topic,**{k:v for k,v in session.items() if k in ("unclear","solved","next_step","updated")}}
                                      for topic,session in sorted(c.get("sessions",{}).items(),key=lambda kv:-kv[1].get("updated",0))[:20]]}
                         for c in hoca_workspace.list_courses(profile)]
@@ -145,6 +145,10 @@ class WebStudyExams:
         # Existing read-only worker checks the actual file and owner namespace.
         hoca_workspace.read_source_text(path)
         return hoca_workspace.add_source(p,course_id,source_type,path,Path(path).name)
+
+    def study_hoca_source_rebind(self,course_id,index,token,path):
+        from modules import hoca_workspace
+        return hoca_workspace.rebind_source(self._study_dependencies.current_profile(),course_id,index,token,path)
 
     def study_hoca_start(self,topic,course_id=None):
         from modules import hoca
