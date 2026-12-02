@@ -49,6 +49,15 @@ class FilesTests(unittest.TestCase):
         self.bridge.file_mutation.assert_called_once_with('rename',[str(self.a)],'','new.pdf','',self.rid)
         with self.assertRaises(ValueError):self.call('mutate',owner='bob',**payload)
         self.bridge.file_mutation.assert_called_once()
+    def test_workbench_forwards_all_exact_paths_to_one_request(self):
+        self.bridge.file_workbench=Mock(return_value='table')
+        args=dict(operation='table',paths=[str(self.a),str(self.b)])
+        result=self.call('workbench',owner='alice',**args)
+        self.assertEqual(result['rid'],self.rid)
+        self.bridge.file_workbench.assert_called_once_with('table',args['paths'],self.rid)
+        with self.assertRaises(ValueError):self.call('workbench',owner='bob',**args)
+        with self.assertRaises(ValueError):self.call('workbench',owner='alice',operation='merge',paths=[str(self.out)])
+        self.bridge.file_workbench.assert_called_once()
     def test_compare_uses_existing_chat(self):
         self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.file_compare.assert_called_once_with([str(self.a),str(self.b)],self.rid);self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])

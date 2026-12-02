@@ -111,6 +111,20 @@ class TableOperationTests(unittest.TestCase):
         with patch.object(workbench.llm, "ask", return_value='{"steps":[{"op":"dedupe"}]}'):
             self.assertEqual(workbench.plan_steps("tekrar edenleri sil", self.tables())[0], {"op": "merge"})
 
+    def test_explicit_merge_and_dedupe_use_existing_calculation_without_model(self):
+        from modules import nxapi
+        a=self.tmp/'a.xlsx'; b=self.tmp/'b.csv'
+        before=(a.read_bytes(),b.read_bytes())
+        with patch.object(workbench.llm,'ask',side_effect=AssertionError('explicit operation must not call model')), patch.object(nxapi,'invalidate_file_inventory') as invalidate:
+            merged=workbench.handle('hamdi',[str(a),str(b)],'Tabloları birleştir',typed_operation='merge')
+            deduped=workbench.handle('hamdi',[str(b)],'Tekrar eden satırları temizle',typed_operation='dedupe')
+        self.assertEqual(invalidate.call_count,2)
+        self.assertIn(str(self.tmp/'a_birlesik.xlsx'),merged)
+        self.assertIn(str(self.tmp/'b_tekrarsiz.xlsx'),deduped)
+        self.assertEqual(len(_read_xlsx(self.tmp/'a_birlesik.xlsx')[0]['Sonuç']),7)
+        self.assertEqual(len(_read_xlsx(self.tmp/'b_tekrarsiz.xlsx')[0]['Sonuç']),2)
+        self.assertEqual((a.read_bytes(),b.read_bytes()),before)
+
     def test_handle_writes_a_new_excel_with_preview_and_check_sheet(self):
         plan = json.dumps({"steps": [{"op": "merge"}, {"op": "group_sum", "by": ["Malzeme"], "sum": ["Tutar"]}]})
         before = (self.tmp / "a.xlsx").read_bytes()
@@ -331,6 +345,20 @@ class FileCommandTests(unittest.TestCase):
                 path.unlink()
                 with self.assertRaises(ValueError):main_documents.execute_file_selection(runtime,selection)
                 execute.assert_called_once()
+
+    def test_file_panel_workbench_uses_exact_paths_and_rejects_wrong_formats(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.xlsx'; b=Path(folder)/'b.csv'; pdf=Path(folder)/'scan.pdf'
+            for p in (a,b,pdf):p.write_bytes(b'x')
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selected=main_documents.file_selection('merge',[str(a),str(b)])
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a),str(b)],'Tabloları birleştir',typed_operation='merge')
+                for operation,paths in [('merge',[str(a)]),('dedupe',[str(pdf)]),('ocr',[str(a)]),('table',[str(a),str(a)])]:
+                    with self.subTest(operation=operation),self.assertRaises(ValueError):
+                        main_documents.file_selection(operation,paths)
+                self.assertEqual(main_documents.file_selection('ocr',[str(pdf)])['paths'],[str(pdf)])
 
     def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
         from modules import nxapi, main_documents

@@ -34,18 +34,30 @@ def explicit_ui_file_command(command: str, file_pattern) -> bool:
     action = match.group(2).strip()
     return bool(action and len(action) <= 100 and _EXPLICIT_UI_FILE_ACTION.fullmatch(action))
 
+_WORKBENCH_LABELS = {'table':'Önemli yerleri tablo yap','merge':'Tabloları birleştir','dedupe':'Tekrar eden satırları temizle'}
+
+
 def file_selection(operation, raw_paths):
     """Validate a deliberately chosen UI operation and its exact file targets."""
     from modules import nxapi
-    if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare'}:
+    if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare',*_WORKBENCH_LABELS}:
         raise ValueError('Bilinmeyen dosya işlemi.')
     if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\x00' not in p for p in raw_paths):
         raise ValueError('Geçersiz dosya seçimi.')
-    if not (2<=len(raw_paths)<=10 if operation=='compare' else len(raw_paths)==1):
+    minimum=2 if operation in ('compare','merge') else 1
+    maximum=10 if operation in ('compare',*_WORKBENCH_LABELS) else 1
+    if not minimum<=len(raw_paths)<=maximum:
         raise ValueError('İşleme uygun sayıda dosya seç.')
     paths=[nxapi.allowed(p) for p in raw_paths]
     if any(p is None or not p.is_file() for p in paths) or len(set(paths))!=len(paths):
         raise ValueError('Seçili dosyalar erişilebilir değil veya yinelenmiş.')
+    if operation in _WORKBENCH_LABELS:
+        from modules import workbench, docs
+        supported=docs.SUPPORTED if operation=='table' else workbench.TABULAR
+        if any(p.suffix.lower() not in supported for p in paths):
+            raise ValueError('Bu işlem için uygun belge veya Excel/CSV dosyası seç.')
+    if operation=='ocr' and paths[0].suffix.lower()!='.pdf':
+        raise ValueError('Yerel OCR için tek bir PDF dosyası seç.')
     return {'operation':operation,'paths':[str(p) for p in paths]}
 
 
@@ -102,7 +114,7 @@ def file_selection_label(selection):
     if operation in _MUTATION_LABELS:
         target=selection['paths'][0] if selection['paths'] else selection['name']
         return _MUTATION_LABELS[operation]+(' · '+target if target else '')+(' → '+(selection['folder'] or selection['name']) if selection['paths'] and (selection['folder'] or selection['name']) else '')
-    action='dosyalarını karşılaştır' if operation=='compare' else nxapi.ACTIONS[operation]
+    action='dosyalarını karşılaştır' if operation=='compare' else _WORKBENCH_LABELS[operation] if operation in _WORKBENCH_LABELS else nxapi.ACTIONS[operation]
     return ' '.join('"'+p+'"' for p in selection['paths'])+' '+action
 
 
@@ -114,6 +126,14 @@ def execute_file_selection(runtime, selection):
         from modules import file_ops
         requests_state.check()
         return file_ops.execute_typed(checked['operation'],owner=runtime.profile.slug,path=checked['paths'][0] if checked['paths'] else '',folder=checked['folder'],name=checked['name'],content=checked['content'])
+    if checked['operation'] in _WORKBENCH_LABELS:
+        from modules import workbench
+        operation=checked['operation']
+        requests_state.check()
+        try:
+            return workbench.handle(runtime.profile.slug,checked['paths'],_WORKBENCH_LABELS[operation],typed_operation=operation if operation!='table' else None)
+        except ValueError as exc:
+            return str(exc)
     action='dosyalarını karşılaştır' if checked['operation']=='compare' else nxapi.ACTIONS[checked['operation']]
     requests_state.check()
     return _execute_file_paths(runtime,checked['paths'],action)
@@ -147,6 +167,8 @@ def _execute_file_paths(runtime, raw_paths, action):
                 result = local_ocr.read(stream.read(local_ocr.MAX_BYTES + 1))
         except ValueError as exc:
             return str(exc)
+        from modules import requests_state
+        requests_state.check()
         runtime._session().last_doc = (result['body'], str(paths[0]), 'yerel_ocr')
         return (result['body'] + '\n\nYerel OCR çıktısıdır; harf ve sayıları asıl belgeyle kontrol et.' +
                 (' İlk sayfa/metin sınırında kesildi.' if result['truncated'] else '') +

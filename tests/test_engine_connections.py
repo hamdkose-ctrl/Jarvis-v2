@@ -82,6 +82,22 @@ class EngineConnectionTests(unittest.TestCase):
         self.assertEqual(context.events.get_nowait()[5]['operation'],'undo')
         self.assertEqual(context.requests_state.register.call_args.kwargs['panel']['name'],'Son dosya işlemi')
 
+    def test_native_workbench_keeps_one_queue_request_for_multiple_files(self):
+        from tempfile import TemporaryDirectory
+        context=self.context()
+        context.requests_state=SimpleNamespace(register=Mock(return_value=True))
+        bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:context.pc_profile())
+        with TemporaryDirectory() as folder:
+            paths=[str(Path(folder)/n) for n in ('a.csv','b.csv')]
+            for p in paths:Path(p).write_text('A,B',encoding='utf8')
+            with patch('modules.nxapi.allowed',side_effect=lambda p:Path(p)):
+                bridge.file_workbench('merge',paths,'d'*32)
+            event=context.events.get_nowait()
+            self.assertEqual(event[2],'dosyalar')
+            self.assertEqual(event[4],'d'*32)
+            self.assertEqual(event[5],{'operation':'merge','paths':paths})
+            self.assertTrue(context.events.empty())
+
     def test_file_action_rejection_is_not_reported_as_success(self):
         context=self.context()
         context.requests_state=SimpleNamespace(register=Mock(return_value=False))

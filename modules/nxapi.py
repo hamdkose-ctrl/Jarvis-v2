@@ -327,6 +327,7 @@ ACTIONS = {
     "cevir_tr": "dosyasını Türkçeye çevir",
     "gorsel": "analiz et",
     "metin": "metni çıkar",
+    "ocr": "yerel OCR ile oku",
     "telefon": "telefona gönder",
     "gorsellestir": "dosyasını görselleştir",
 }

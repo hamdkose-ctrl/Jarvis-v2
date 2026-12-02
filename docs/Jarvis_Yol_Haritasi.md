@@ -26,6 +26,8 @@
 
 - Faz 1 çapraz denetim: dosya işlem formu aynı sahip/seçimde yeniden çizimde korunur; başka profile veya dosyaya taşınmaz. Biten/iptal edilen değişiklik eski içerik araması hedeflerini geçersiz kılar. Klasör aktarımında 300 dosya sınırı görünür; seçili klasör dışına yönlenen bağlantılar izlenmez. Regresyonlar eklendi, Windows/PC kabulü henüz açık.
 
+- Faz 2 belge masası ilk dilim: PDF yerel OCR ve seçili belgelerden tablo, Excel/CSV birleştirme ve tekrar temizleme mevcut dosya zarfı/kuyruk ve Workbench'e bağlanıyor. Açık birleştirme/tekrar temizleme seçimi model planı istemez; aynı hesaplama/yazıcı çalışır, kaynaklar ezilmez. Yayımlanan Workbench çıktısı ortak dosya envanterini geçersiz kılar. Arayüz ve exact-SHA test kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

@@ -460,6 +460,8 @@ def write_output(destination: Path, title: str, sheets: list[tuple[str, list[lis
             with open(temp, 'rb+') as source:
                 os.fsync(source.fileno())
             os.link(temp, destination)
+            from modules import nxapi
+            nxapi.invalidate_file_inventory()
         finally:
             Path(temp).unlink(missing_ok=True)
 
@@ -474,7 +476,7 @@ def preview(header: list[str], rows: list[list], limit: int = 10) -> str:
 
 # ------------------------------------------------------------------ giriş noktaları
 
-def handle(owner: str, paths: list[str], instruction: str, ext: str | None = None) -> str:
+def handle(owner: str, paths: list[str], instruction: str, ext: str | None = None, *, typed_operation: str | None = None) -> str:
     """Dosyalar + istek → yeni dosya ve sohbet önizlemesi. Hata durumunda ValueError ile açık mesaj."""
     paths = [str(p) for p in paths]
     exts = {Path(p).suffix.lower() for p in paths}
@@ -483,9 +485,11 @@ def handle(owner: str, paths: list[str], instruction: str, ext: str | None = Non
         raise ValueError("Bu dosyalarla tablo işi yapamam: " + ", ".join(unsupported))
     ext = ext or output_ext(instruction)
     notes = []
-    if exts <= TABULAR and _TABLE_OPS.search(instruction) and not re.search(r"karşılaştır|karsilastir|önemli", instruction, re.I):
+    if typed_operation is not None and (typed_operation not in ('merge','dedupe') or not paths or not exts <= TABULAR or (typed_operation=='merge' and len(paths)<2)):
+        raise ValueError('Açık tablo işlemi için uygun Excel/CSV kaynaklarını seç.')
+    if typed_operation is not None or (exts <= TABULAR and _TABLE_OPS.search(instruction) and not re.search(r"karşılaştır|karsilastir|önemli", instruction, re.I)):
         tables = [(Path(p).name, *load_table(p)) for p in paths]
-        steps = plan_steps(instruction, tables)
+        steps = [{'op':typed_operation}] if typed_operation is not None else plan_steps(instruction, tables)
         header, dict_rows = run_steps(steps, tables)
         rows = [[r.get(h) for h in header] for r in dict_rows]
         names = {"merge": "birlesik", "dedupe": "tekrarsiz", "group_sum": "grup_toplam", "join_columns": "sutunlar"}
