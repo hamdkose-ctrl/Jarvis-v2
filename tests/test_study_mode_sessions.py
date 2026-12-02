@@ -36,6 +36,23 @@ class StudyModeSessionTests(unittest.TestCase):
             self.assertNotIn('Motor statoru', model.call_args.args[0])
             self.assertEqual(len(reply['turns']), 4)
 
+    def test_selected_text_is_verified_and_keeps_only_same_selection_history(self):
+        from modules import study_preview
+        view=study_preview.source(self.p,1)
+        selected={'text_id':view['text_id'],'text':'Hücre zarı seçici geçirgendir.'}
+        with patch.object(study.llm,'ask',side_effect=['Zar açıklaması','Daha sade','Çekirdek açıklaması']) as model:
+            reply=study.ask_source(self.p,'Anlat',1,'source',selected)
+            self.assertIn('Seçili metin',reply['text'])
+            self.assertNotIn('Çekirdek kalıtsal',model.call_args.args[0])
+            study.ask_source(self.p,'Daha basit anlat',1,'source',selected)
+            self.assertIn('Zar açıklaması',model.call_args.args[0])
+            study.ask_source(self.p,'Anlat',1,'source',{**selected,'text':'Çekirdek kalıtsal bilgiyi taşır.'})
+            self.assertNotIn('Zar açıklaması',model.call_args.args[0])
+            for bad in ({**selected,'text':'Uydurulan metin'}, {**selected,'text_id':'text:bad'}):
+                with self.assertRaises(ValueError):study.ask_source(self.p,'Anlat',1,'source',bad)
+            with self.assertRaises(ValueError):study.ask_source(self.p,'Anlat',2,'source',selected)
+            self.assertEqual(model.call_count,3)
+
     def test_source_switch_drops_other_document_conversation(self):
         with patch.object(study.llm, 'ask', return_value='Hücreye özel eski yanıt'):
             study.ask_source(self.p, '', 1, 'source')

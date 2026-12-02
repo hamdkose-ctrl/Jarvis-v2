@@ -293,6 +293,10 @@ def _study(runtime, args, request_id):
     def selection():
         v = args.get('selection')
         if v is None:return None
+        if isinstance(v,dict) and 'text_id' in v:
+            if action!='ask' or type(args.get('doc')) is not int or args['doc']<1 or set(v)!={'text_id','text'} or not isinstance(v['text_id'],str) or len(v['text_id'])!=69 or not v['text_id'].startswith('text:') or not isinstance(v['text'],str) or not v['text'].strip() or len(v['text'])>5000:
+                raise ValueError('Geçersiz seçili metin.')
+            return v
         if not isinstance(v,dict) or not isinstance(v.get('image_id'),str) or len(v['image_id'])>200 or set(v)-{'image_id','page','full_page','box'}:
             raise ValueError('Geçersiz kaynak seçimi.')
         if 'page' in v and (type(v['page']) is not int or v['page']<1):raise ValueError('Geçersiz sayfa.')

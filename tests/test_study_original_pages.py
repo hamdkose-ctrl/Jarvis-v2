@@ -216,7 +216,14 @@ class OriginalPageTests(unittest.TestCase):
     def test_existing_original_without_metadata_flag_still_renders(self):
         self.legacy_source()
         (study._dir(self.profile)/'1.source.pdf').write_bytes(self.original)
-        self.assertTrue(sp.source(self.profile, 1)['source_page'])
+        view=sp.source(self.profile,1,2)
+        self.assertTrue(view['source_page'])
+        with patch.object(study.llm,'ask_image',return_value='Sayfa açıklaması') as model:
+            # This legacy fixture stores a progress dict in other tests; use a valid list here.
+            self.profile.data['study']['progress']=[]
+            reply=study.ask_source(self.profile,'Anlat',1,'source',{'image_id':view['image_id'],'page':2,'full_page':True})
+            self.assertIn('Kaynak: old.pdf · Sayfa 2',reply['text'])
+            model.assert_called_once()
 
     def test_wrong_original_and_foreign_profile_leave_record_unchanged(self):
         item = self.legacy_source()

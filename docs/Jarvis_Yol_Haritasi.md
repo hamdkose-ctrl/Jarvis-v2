@@ -36,6 +36,8 @@
 
 - Faz 2 çapraz denetim: dönüşüm/metin çıktısı kanıtı gerçek atomik yayına taşındı; Excel çevirisi de aynı owner/RID kanıtını üretir. Workbench son yayın öncesi mevcut iptal kontrolünü uygular. Tek klasör izlemesi kapatılırken diğer klasörlerin bekleyenleri korunur; eski kural ve değişen kaynak tekrar işlenmez. Regresyonlar eklendi. Önceki SHA üzerinde taklit DOM/IPC ile 8 renderer senaryosu geçti; Python/Windows CI ve güncel SHA PC kabulü açık.
 
+- Faz 3 ilk dilim: kaynak metnindeki seçili bölüm profil/kaynak/sürüm kimliği ve gerçek metin eşleşmesiyle doğrulanır; yalnız seçili metin ve aynı seçimin takip konuşması gönderilir. Özgün PDF dosyası mevcut fakat eski metadata bayrağı eksik olduğunda gerçek sayfa kullanılır; sayfa numarası yanıta eklenir. Native bağlantı ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

@@ -26,6 +26,14 @@ class StudyTests(unittest.TestCase):
     def test_source_and_page_selection(self):
         self.call('preview',doc=1,page=2);self.bridge.study_source_preview.assert_called_once_with(1,2)
         selection={'image_id':'source:1:2','page':2,'box':[.1,.2,.6,.8]};self.call('ask',question='Anlat',mode='source',doc=1,selection=selection);self.bridge.study_answer_with_context.assert_called_once_with('Anlat','source',1,selection)
+    def test_text_selection_is_forwarded_only_for_a_selected_source(self):
+        selection={'text_id':'text:'+'a'*64,'text':'Seçili cümle'}
+        self.call('ask',question='Anlat',mode='source',doc=1,selection=selection)
+        self.bridge.study_answer_with_context.assert_called_once_with('Anlat','source',1,selection)
+        with self.assertRaises(ValueError):self.call('ask',question='Anlat',mode='teacher',doc=0,selection=selection)
+        with self.assertRaises(ValueError):self.call('math',question='Anlat',selection=selection)
+        with self.assertRaises(ValueError):self.call('ask',question='Anlat',mode='source',doc=1,selection={**selection,'text':'x'*5001})
+
     def test_native_context_is_explicit_and_bounded(self):
         context={'kind':'followup','topic':'Motor','question':'Stator?','answer':'Sabit parça'}
         self.call('ask',question='Devam et',mode='teacher',doc=0,selection=None,context=context)

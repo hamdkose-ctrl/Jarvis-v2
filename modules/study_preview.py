@@ -48,6 +48,15 @@ def selected_page(path, selection, key):
         return _crop(saved, selection, {'image': key}), count
 
 
+def text_preview_id(profile, doc_id, text):
+    """Identity of the displayed text, bound to the source and its owner."""
+    import hashlib
+    from modules import study
+    generation=study._state(profile).get('source_generation',0)
+    value=f'{profile.slug}:{doc_id}:{generation}:'.encode('utf8')+text[:50000].encode('utf8')
+    return 'text:'+hashlib.sha256(value).hexdigest()
+
+
 def source(profile, doc_id=0, page=1):
     from modules import study
     from modules.pdf_runtime import PdfReadError
@@ -68,8 +77,8 @@ def source(profile, doc_id=0, page=1):
     note = 'Bu kaydın özgün PDF dosyası saklanmamış. Sayfa düzeni için PDF’yi yeniden yükle.' if str(item['title']).lower().endswith('.pdf') else 'Metin görünümü; özgün sayfa düzeni için PDF veya görsel yükle.'
     if preview_error:
         note = preview_error + ' Kayıtlı metin gösteriliyor. Özgün dosyayı yeniden bağlamayı deneyebilirsin; sorun sürerse PDF’nin kendisi incelenmeli.'
-    return {**info, 'text': text[:50000], 'note': note,
-            'missing_original': str(item['title']).lower().endswith('.pdf')}
+    return {**info, 'text': text[:50000], 'text_id':text_preview_id(profile,info['id'],text), 'note': note,
+            'missing_original': bool(preview_error or item.get('original_pdf') or str(item['title']).lower().endswith('.pdf'))}
 
 
 def restore_original(profile, doc_id, path):
