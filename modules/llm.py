@@ -590,6 +590,22 @@ def _trim_after_413_aggressive(msgs: list[dict]) -> list[dict] | None:
     return context_trim.trim_preserving(msgs, keep=2, max_extra=0)
 
 
+def _post_with_retry(url: str, **kwargs):
+    """Geçici bağlantı hatasında aynı isteği sınırlı kez tekrarlar (T128).
+
+    Yalnız `requests.RequestException` (kopma, zaman aşımı) tekrarlanır; HTTP
+    yanıtı geldiyse (4xx/5xx) tekrar edilmez — kararı çağıran verir.
+    """
+    attempts = max(1, int(failure_policy.MAX_RETRIES or 1))
+    for attempt in range(1, attempts + 1):
+        try:
+            return requests.post(url, **kwargs)
+        except requests.RequestException:
+            if attempt >= attempts:
+                raise
+            failure_policy.backoff_sleep(attempt)
+
+
 def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | None = None) -> str:
     """One Groq transport attempt for the router-decided model."""
     key = user_groq_key(current_user())
