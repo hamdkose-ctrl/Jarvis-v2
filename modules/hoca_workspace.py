@@ -179,6 +179,53 @@ def add_source(profile, course_id: int, source_type: str, ref: str, label: str =
     return source
 
 
+
+def source_accessible(source):
+    from pathlib import Path
+    from modules import file_worker
+    try:
+        p=Path(source.get("ref",""))
+        return p.is_file() and file_worker._is_within_allowed(p)
+    except (OSError,ValueError,RuntimeError):
+        return False
+
+
+def source_token(source):
+    # Binds the selection to the exact source record, not its list position alone.
+    data=[source.get(k) for k in ("type","ref","label","added")]
+    return hashlib.sha256(json.dumps(data,ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def rebind_source(profile,course_id,index,token,ref):
+    """Explicitly replace one book reference; never move/copy/delete the file."""
+    from pathlib import Path
+    from modules.personalization import _LOCK
+    with _LOCK:
+        course=_require_course(profile,course_id)
+        sources=course["sources"]
+        if type(index) is not int or not 0<=index<len(sources):
+            raise HocaWorkspaceError("Kaynak bulunamadı.")
+        old=sources[index]
+        if old.get("type") not in _READABLE_SOURCE_TYPES or source_token(old)!=token:
+            raise HocaWorkspaceError("Kaynak seçimi değişti; ekranı yenile.")
+    # File reading must remain outside the profile write lock.
+    read_source_text(ref)
+    with _LOCK:
+        if _require_course(profile,course_id) is not course or index>=len(sources) or sources[index] is not old or source_token(old)!=token:
+            raise HocaWorkspaceError("Kaynak seçimi değişti; ekranı yenile.")
+        if any(i!=index and item.get("type")==old["type"] and item.get("ref")==ref for i,item in enumerate(sources)):
+            raise HocaWorkspaceError("Seçilen dosya bu derste zaten kayıtlı.")
+        replacement={**old,"ref":ref,"label":Path(ref).name}
+        sources[index]=replacement
+        try:
+            profile.save()
+        except Exception:
+            sources[index]=old
+            _record_failure("modules/hoca_workspace.py:rebind_source")
+            raise
+        return replacement
+
+
 _ASSIGNMENT_ORIGINS = ("manual", "syllabus", "decomposed")
 
 
