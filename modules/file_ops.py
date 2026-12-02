@@ -116,7 +116,9 @@ def _roots() -> list[Path]:
     if shared.is_dir():
         out.append(shared)
     owner = llm.current_user()
-    if owner:
+    # Receipt owners may be wider than actual profile slugs. Ordinary roots
+    # remain usable, but only canonical profile slugs get a private upload root.
+    if isinstance(owner,str) and re.fullmatch(r'[a-z0-9]{1,128}',owner):
         own = nxapi.upload_dir(owner)
         if own.is_dir():
             out.append(own)

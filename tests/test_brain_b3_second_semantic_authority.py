@@ -185,7 +185,7 @@ class SecondSemanticAuthorityCensusTests(unittest.TestCase):
         "_contact_command": set(),
         "learning.handle": set(),  # BRAIN-03 dilim6: legacy semantic owner physically removed
         "_file_command": {"modules/brain_precedence.py", "modules/engine_commands.py",
-                          "modules/engine_tools.py", "modules/main_documents.py"},
+                          "modules/engine_tools.py"},  # typed file panel no longer invokes raw parser
         "system_control.windows_settings": set(),  # typed Windows Core adapter
         "selfctl.handle": set(),  # typed Jarvis-control Core adapter
         "_user_command": set(),

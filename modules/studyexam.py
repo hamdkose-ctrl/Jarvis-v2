@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import threading
 import uuid
+from modules.diagnostics import record_failure as _record_failure
 
 _ANSWER_LOCK=threading.RLock()
 
@@ -497,6 +498,7 @@ def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
                 attempt['result']=result
             profile.save()
         except Exception:
+            _record_failure('modules/studyexam.py:quiz_answer_save')
             _results(profile)[:]=before
             attempt.clear()
             attempt.update(previous)
@@ -675,6 +677,7 @@ def mock_start(profile, count: int = 10) -> dict:
         try:
             profile.save()
         except Exception:
+            _record_failure('modules/studyexam.py:mock_start_save')
             if previous is None:state.pop("mock_session",None)
             else:state["mock_session"]=previous
             raise
@@ -735,6 +738,7 @@ def mock_abandon(profile, session_id: str) -> dict:
         try:
             profile.save()
         except Exception:
+            _record_failure('modules/studyexam.py:mock_abandon_save')
             state["mock_session"]=sess
             raise
         return {"abandoned":True}
@@ -786,6 +790,7 @@ def _mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
             sess["finished"]=_dt.now().strftime("%Y-%m-%d %H:%M")
         profile.save()
     except Exception:
+        _record_failure('modules/studyexam.py:mock_answer_save')
         answers.clear()
         answers.update(before_answers)
         _results(profile)[:]=before_results

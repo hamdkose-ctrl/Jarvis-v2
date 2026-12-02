@@ -222,7 +222,8 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(prof.data,{})
     def test_plan_change_refreshes_existing_reminders(self):
         from modules import studyexam
-        prof=SimpleNamespace(data={'events':[{'title':'Çalışma: konu'}]},save=Mock())
+        proof={'id':1,'title':'Çalışma: konu','when':'2027-01-01T20:00'}
+        prof=SimpleNamespace(data={'events':[dict(proof)],'study':{'plan_reminders':[dict(proof)]}},save=Mock())
         with patch.object(studyexam,'plan_cfg',return_value={}),patch.object(studyexam,'plan',return_value={}),patch.object(studyexam,'set_reminders') as reminders:
             studyexam.set_plan_cfg(prof,{'time':'21:30'});reminders.assert_called_once_with(prof)
 

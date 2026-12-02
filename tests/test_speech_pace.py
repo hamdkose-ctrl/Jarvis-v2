@@ -32,9 +32,9 @@ class SpeechPace(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock
         events=Mock()
-        bridge=WebStudy(SimpleNamespace(events=events))
+        bridge=WebStudy(SimpleNamespace(events=events,current_profile=lambda:SimpleNamespace(slug='hamdi')))
         self.assertTrue(bridge.study_speak('Sakin anlatım'))
-        events.put.assert_called_once_with(('say_slow','Sakin anlatım'))
+        events.put.assert_called_once_with(('say_slow','Sakin anlatım','hamdi'))
         main = engine_source.source()
         self.assertIn('kind in ("say", "say_slow")', main)
 

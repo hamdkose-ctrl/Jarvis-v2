@@ -1026,7 +1026,7 @@ class RepoWideAuthorityGuardTests(unittest.TestCase):
         "quick_parse": set(),
         "selfctl.handle": set(),
         "_file_command": {"modules/brain_precedence.py", "modules/engine_commands.py",
-                          "modules/engine_tools.py", "modules/main_documents.py"},
+                          "modules/engine_tools.py"},  # typed file panel no longer invokes raw parser
         "windows_settings": set(),
         # Normal diagnostic requests must have a single bounded full-sentence owner.
         "diagnose.run": {"modules/engine_intents.py", "web.py"},

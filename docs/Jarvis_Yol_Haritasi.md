@@ -52,6 +52,8 @@
 
 - Faz 4 çapraz denetim: alıştırma puanı ile deneme kimliği aynı profil kaydında yayımlanır; kayıt hatasında ikisi geri alınır. Aktif denemedeki sorular normal alıştırma/yanlış tekrar/açıklama yollarından sunulmaz. Başka ders seçimine ait soru puanlanmaz. Yeni deneme kaydı mevcut cevap kilidinde yayımlanır ve kayıt hatasında önceki oturum korunur. Model konu etiketlemesi veya metin analizi sürerken kaynak/ders seçimi değişirse geç yanıt eski analizi geri getirmez. Tam havuz denemesinde kullanıcı kilitlenmesin diye mevcut deneme oturumu kimliğiyle açık bırakma eklendi; yarım yeni deneme puanlanmaz. Regresyonlar eklendi; Python/Windows kabul açık.
 
+- Windows CI 46798485663 (8300f81cba56): 8031 test, 5 failure + 3 error, 2 skip. Gerçek logdan: uzun receipt owner için özel yükleme kökü yalnız profil slug olduğunda eklenir; mevcut sıradan kök ve eski receipt fence korunur. Sınav kayıt geri alma yakalamaları tanılama ekler. Eski test sözleşmeleri gerçek yeni owner ses zarfı, tek plan snapshot, kanıtlı hatırlatıcı, daralan ham dosya kapısı ve mevcut mikrofon seam'ine bağlı typed panel ile eşleştirildi; yetki guard'ı genişletilmedi. Yeni SHA testi henüz açık; diğer PR'lar kapsam dışı.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
