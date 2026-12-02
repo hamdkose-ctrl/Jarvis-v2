@@ -167,6 +167,72 @@ class HocaExamScopeTests(unittest.TestCase):
         self.assertEqual(studyexam._results(p),[])
         self.assertEqual(len(course['exam_state']['results']),1)
 
+    def test_source_reselection_invalidates_only_that_courses_attempt(self):
+        from modules import studyexam
+        p=Profile()
+        course=hoca_workspace.add_course(p,"Biyoloji")
+        source=hoca_workspace.add_source(p,course["id"],"çıkmış_soru","book.pdf")
+        q={"n":1,"text":"Hücre?","options":{"A":"Bir","B":"İki"}}
+        parsed={"bio":{"name":"Biyoloji","code":"441","questions":[q],"answers":{1:"A"}}}
+        with patch.object(hoca_workspace,"_parse_exam_source",return_value=(parsed,"a"*64)):
+            hoca_workspace.select_exam_section(p,course["id"],0,"bio","a"*64,2025)
+            with studyexam.course_scope(p,course["id"]):
+                old=studyexam.quiz_next(p)
+            general=study._state(p)
+            general["quiz_attempt"]={"id":"general","qid":"general-q"}
+            general["results"]=[{"q":"general-q","ok":True}]
+            old_exam=source["exam"]
+            old_attempt=course["exam_state"]["quiz_attempt"]
+            with patch.object(p,"save",side_effect=OSError("disk")):
+                with self.assertRaises(OSError):
+                    hoca_workspace.select_exam_section(p,course["id"],0,"bio","a"*64,2025,period="2")
+            self.assertIs(source["exam"],old_exam)
+            self.assertIs(course["exam_state"]["quiz_attempt"],old_attempt)
+            hoca_workspace.select_exam_section(p,course["id"],0,"bio","a"*64,2025,period="2")
+            with studyexam.course_scope(p,course["id"]):
+                with self.assertRaises(ValueError):
+                    studyexam.quiz_answer(p,old["id"],"A",old["attempt_id"])
+                new=studyexam.quiz_next(p)
+                self.assertEqual(new["id"],old["id"])
+                self.assertNotEqual(new["attempt_id"],old["attempt_id"])
+                self.assertEqual(new["period"],"2")
+                self.assertTrue(studyexam.quiz_answer(p,new["id"],"A",new["attempt_id"])["ok"])
+            self.assertEqual(general["quiz_attempt"],{"id":"general","qid":"general-q"})
+            self.assertEqual(general["results"],[{"q":"general-q","ok":True}])
+
+    def test_course_scope_shares_profile_lock_and_does_not_write_general_bank(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from modules import studyexam
+        from modules.personalization import _LOCK
+        p=Profile()
+        c=hoca_workspace.add_course(p,"Biyoloji")
+        self.assertIs(studyexam._ANSWER_LOCK,_LOCK)
+        entered,release,started,finished=Event(),Event(),Event(),Event()
+        def read():
+            with studyexam.course_scope(p,c["id"]):
+                entered.set()
+                if not release.wait(timeout=5):
+                    raise RuntimeError("test timeout")
+                return studyexam.selected(p)
+        def write():
+            started.set()
+            hoca_workspace.add_assignment(p,c["id"],"Ödev")
+            finished.set()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            reader=pool.submit(read)
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                writer=pool.submit(write)
+                self.assertTrue(started.wait(timeout=5))
+                self.assertFalse(finished.wait(timeout=.1))
+            finally:
+                release.set()
+            self.assertEqual(reader.result(timeout=5),[])
+            writer.result(timeout=5)
+        self.assertNotIn("study",p.data)
+        self.assertEqual(len(c["assignments"]),1)
+
 
 if __name__ == "__main__":
     unittest.main()
