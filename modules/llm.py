@@ -569,6 +569,17 @@ def trim_for_request_limit(msgs: list[dict], keep: int = 4) -> list[dict] | None
     return system + rest[-keep:]
 
 
+def _trim_after_413(msgs: list[dict], keep: int = 4) -> list[dict] | None:
+    """413 sonrası gövdeyi küçültür: bilgi koruyan kırpma (T123).
+
+    Taban kırpma son `keep` mesajı tutup gerisini atıyordu; bu sarmalayıcı
+    `modules/context_trim.trim_preserving` ile yolu/kodu olan eski mesajı korur.
+    Sözleşme aynı: kırpma gerekmiyorsa `None` döner.
+    """
+    from modules import context_trim
+    return context_trim.trim_preserving(msgs, keep=keep)
+
+
 def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | None = None) -> str:
     """One Groq transport attempt for the router-decided model."""
     key = user_groq_key(current_user())
@@ -597,7 +608,7 @@ def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | No
         # (2) modelin **tüm TPM'i** tek istekle aşılıyor → kırpma çözüm değil.
         # Metinde TPM geçiyorsa kırpma denemesi yapılmaz; gövde sanılıp yanlış çözüm denenmez.
         if not re.search(r'\bTPM\b|tokens per minute', getattr(r, 'text', '') or '', re.I):
-            trimmed = trim_for_request_limit(msgs)
+            trimmed = _trim_after_413(msgs)
             if trimmed is not None:
                 usage_meter.record('groq', model, 0, 0, '413-trim')
                 r = requests.post(_GROQ_URL, headers=headers,
