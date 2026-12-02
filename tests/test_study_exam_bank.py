@@ -73,11 +73,17 @@ class _Profile:
     def save(self):
         pass
 
-    def add_event(self, title, when):
-        self.data["events"].append({"id": self._new_id(), "title": title, "when": when})
+    def add_event(self, title, when, *, _persist=True):
+        row={"id": self._new_id(), "title": title, "when": when, "notified": False}
+        self.data["events"].append(row)
+        if _persist:self.save()
+        return row
 
-    def delete_event(self, eid):
-        self.data["events"] = [e for e in self.data["events"] if e["id"] != eid]
+    def delete_event(self, eid, *, _persist=True):
+        previous=self.data["events"]
+        self.data["events"] = [e for e in previous if e["id"] != eid]
+        if _persist:self.save()
+        return len(previous)!=len(self.data["events"])
 
 
 class StudyFlowTests(unittest.TestCase):
