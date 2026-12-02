@@ -82,6 +82,28 @@ class LessonCourseLinkTests(unittest.TestCase):
         self.assertEqual(general['lesson_context'],{'topic':'Elektrik'})
         self.assertEqual(general['last_topic'],'Elektrik')
 
+    def test_missing_course_book_does_not_fall_back_to_general_knowledge(self):
+        course=hoca_workspace.add_course(self.p,"Biyoloji")
+        hoca_workspace.add_source(self.p,course["id"],"kitap",str(self.root/"missing.txt"))
+        with patch.object(llm,"ask") as ask:
+            with self.assertRaisesRegex(ValueError,"okunamadı"):
+                study.lesson(self.p,"Hücre",course_id=course["id"])
+        ask.assert_not_called()
+        self.assertIsNone(hoca_workspace.get_session(self.p,course["id"],"Hücre"))
+
+    def test_source_changed_during_long_lesson_cannot_write_session(self):
+        course=hoca_workspace.add_course(self.p,"Biyoloji")
+        book=self.root/"book.txt"
+        book.write_text("Hücre.",encoding="utf-8")
+        hoca_workspace.add_source(self.p,course["id"],"kitap",str(book))
+        def answer(*args,**kwargs):
+            book.write_text("Yeni kaynak içeriği.",encoding="utf-8")
+            return "Eski ders anlatımı"
+        with patch("modules.nxapi.allowed",return_value=book), patch.object(llm,"ask",side_effect=answer):
+            with self.assertRaisesRegex(ValueError,"kaynağı değişti"):
+                study.lesson(self.p,"Hücre",course_id=course["id"])
+        self.assertIsNone(hoca_workspace.get_session(self.p,course["id"],"Hücre"))
+
     def test_legacy_call_without_course_id_is_unaffected(self):
         with patch.object(llm, "ask", return_value="## Konu nedir?\nHücre.") as ask, \
              patch.object(llm, "embed", side_effect=ValueError("no embed")):
