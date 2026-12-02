@@ -211,27 +211,30 @@ def _add(profile, path, kind="book", year=None, period="", session="", *, title=
         # orphan is never silently overwritten. No new profile/GoalState store.
         with file_resource_guard.claim_paths(p, *(row[0] for row in outputs)):
             written = []
-            state = _state(profile)
-            old_analysis = state.get('exam_analysis')
-            appended = False
             try:
                 for destination, content, copy_from in outputs:
                     _publish_new_study_file(
                         destination, content=content, source=copy_from,
                     )
                     written.append(destination)
-                state.setdefault('docs', []).append(item)
-                appended = True
-                if kind == 'exam':
-                    state.pop('exam_analysis', None)
-                profile.save()
+                from modules.personalization import _LOCK
+                with _LOCK:
+                    state = _state(profile)
+                    previous=dict(state)
+                    previous['docs']=list(state.get('docs',[]))
+                    try:
+                        state.setdefault('docs', []).append(item)
+                        if kind == 'exam':
+                            state.pop('exam_analysis', None)
+                            state.pop('quiz_attempt', None)
+                        profile.save()
+                    except Exception:
+                        state.clear()
+                        state.update(previous)
+                        raise
                 return item
             except Exception:
                 _record_failure('modules/study.py:_add:publish')
-                if appended:
-                    state['docs'].remove(item)
-                    if kind == 'exam' and old_analysis is not None:
-                        state['exam_analysis'] = old_analysis
                 for target in reversed(written):
                     target.unlink(missing_ok=True)
                 raise
@@ -335,29 +338,32 @@ def remove(profile, doc_id):
                         ".exam.json", ".source.pdf")
         ]
         with file_resource_guard.claim_paths(*files):
-            s = _state(profile)
-            before_state = copy.deepcopy(s)
-            before = next(
-                (d for d in s.get("docs", [])
-                 if int(d.get("id", -1)) == doc_id), None,
-            )
-            s['docs'] = [
-                d for d in s.get('docs', [])
-                if int(d.get('id', -1)) != doc_id
-            ]
-            if before and before.get('kind') == 'exam':
-                s.pop('exam_analysis', None)
-            if s.get('active_doc') == doc_id:
-                s.pop('active_doc', None)
-            if (s.get('source_session') or {}).get('doc_id') == doc_id:
-                s.pop('source_session', None)
-            try:
-                profile.save()
-            except Exception:
-                _record_failure('modules/study.py:remove:profile_save')
-                s.clear()
-                s.update(before_state)
-                raise
+            from modules.personalization import _LOCK
+            with _LOCK:
+                s = _state(profile)
+                before_state = copy.deepcopy(s)
+                before = next(
+                    (d for d in s.get("docs", [])
+                     if int(d.get("id", -1)) == doc_id), None,
+                )
+                s['docs'] = [
+                    d for d in s.get('docs', [])
+                    if int(d.get('id', -1)) != doc_id
+                ]
+                if before and before.get('kind') == 'exam':
+                    s.pop('exam_analysis', None)
+                    s.pop('quiz_attempt', None)
+                if s.get('active_doc') == doc_id:
+                    s.pop('active_doc', None)
+                if (s.get('source_session') or {}).get('doc_id') == doc_id:
+                    s.pop('source_session', None)
+                try:
+                    profile.save()
+                except Exception:
+                    _record_failure('modules/study.py:remove:profile_save')
+                    s.clear()
+                    s.update(before_state)
+                    raise
             # Once catalog commit succeeds, cleanup is best-effort. Leftover
             # orphan bytes are safer than a catalog pointing at deleted data.
             for path in files:
@@ -370,21 +376,23 @@ def remove(profile, doc_id):
 def clear(profile):
     from modules import file_resource_guard, resource_leases
     with _jobs_lock:
-        s = _state(profile)
-        before_state = copy.deepcopy(s)
-        s['source_generation'] = s.get('source_generation', 0) + 1
-        s['docs'] = []
-        for key in ('exam_analysis', 'active_doc', 'last_topic',
-                    'lesson_context', 'quiz_attempt', 'mock_session',
-                    'topics', 'courses', 'source_session', 'math_turns'):
-            s.pop(key, None)
-        try:
-            profile.save()
-        except Exception:
-            _record_failure('modules/study.py:clear:profile_save')
-            s.clear()
-            s.update(before_state)
-            raise
+        from modules.personalization import _LOCK
+        with _LOCK:
+            s = _state(profile)
+            before_state = copy.deepcopy(s)
+            s['source_generation'] = s.get('source_generation', 0) + 1
+            s['docs'] = []
+            for key in ('exam_analysis', 'active_doc', 'last_topic',
+                        'lesson_context', 'quiz_attempt', 'mock_session',
+                        'topics', 'courses', 'source_session', 'math_turns'):
+                s.pop(key, None)
+            try:
+                profile.save()
+            except Exception:
+                _record_failure('modules/study.py:clear:profile_save')
+                s.clear()
+                s.update(before_state)
+                raise
         _LAST_TOPIC.pop(profile.slug, None)
         # The new generation is durably fenced before any destructive step.
         # A physical owner may still be using the file; leave that file
