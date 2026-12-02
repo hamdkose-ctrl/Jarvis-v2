@@ -261,7 +261,7 @@ app.whenReady().then(async()=>{
     return r;
   });
   ipcMain.handle('demo:files',async(e,args)=>{
-    if(!workspaceTrusted(e)||!args||!['list','search','preview','open','dir','do','mutate','attach','compare','inventory','excel','result','results'].includes(args.action))return {ok:false,error:'Geçersiz dosya isteği.'};
+    if(!workspaceTrusted(e)||!args||!['list','search','preview','open','dir','do','mutate','attach','compare','workbench','inventory','excel','result','results'].includes(args.action))return {ok:false,error:'Geçersiz dosya isteği.'};
     const r=await officeRPC.call('files',args);
     if(r.ok&&args.action==='attach'&&workspaceTrusted(e)&&connection.mode==='connected'){
       void openWorkspace('chat',[],null,{attachment:r.data,keepTool:true});

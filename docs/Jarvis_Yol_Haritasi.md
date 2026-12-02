@@ -26,7 +26,7 @@
 
 - Faz 1 çapraz denetim: dosya işlem formu aynı sahip/seçimde yeniden çizimde korunur; başka profile veya dosyaya taşınmaz. Biten/iptal edilen değişiklik eski içerik araması hedeflerini geçersiz kılar. Klasör aktarımında 300 dosya sınırı görünür; seçili klasör dışına yönlenen bağlantılar izlenmez. Regresyonlar eklendi, Windows/PC kabulü henüz açık.
 
-- Faz 2 belge masası ilk dilim: PDF yerel OCR ve seçili belgelerden tablo, Excel/CSV birleştirme ve tekrar temizleme mevcut dosya zarfı/kuyruk ve Workbench'e bağlanıyor. Açık birleştirme/tekrar temizleme seçimi model planı istemez; aynı hesaplama/yazıcı çalışır, kaynaklar ezilmez. Yayımlanan Workbench çıktısı ortak dosya envanterini geçersiz kılar. Arayüz ve exact-SHA test kabulü açık.
+- Faz 2 belge masası ilk dilim: PDF yerel OCR ve seçili belgelerden tablo, Excel/CSV birleştirme ve tekrar temizleme mevcut dosya zarfı/kuyruk ve Workbench'e bağlanıyor. Açık birleştirme/tekrar temizleme seçimi model planı istemez; aynı hesaplama/yazıcı çalışır, kaynaklar ezilmez. Yayımlanan Workbench çıktısı ortak dosya envanterini geçersiz kılar. Native Dosyalar ekranında uygun tür ve seçim sayısına göre OCR/Tablo oluştur/Birleştir/Tekrarları temizle düğmeleri ve aynı RID sonuç paneli bağlandı. Gruplama/toplama, sütun birleştirme, seçili belgeye soru ve çıktı biçimi sonraki dilimde; exact-SHA CI/PC/fiziksel kabul açık.
 
 ### Masaüstü maskottan günlük kullanım
 
