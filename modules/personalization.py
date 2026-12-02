@@ -351,7 +351,11 @@ class Profile:
         if repeat:                        # "daily" / "weekdays" / "weekly:N" / "monthly:N" (when.parse_repeat)
             ev["repeat"] = repeat
         self.data["events"].append(ev)
-        self.save()
+        try:
+            self.save()
+        except BaseException:
+            self.data["events"].remove(ev)
+            raise
         return ev
 
     def _delete_event(self, eid: int) -> bool:
