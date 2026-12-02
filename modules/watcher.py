@@ -133,34 +133,47 @@ _ALLOWED_EXTENSIONS = frozenset({".pdf", ".docx", ".xlsx", ".xlsm", ".csv", ".pp
                                  ".png", ".jpg", ".jpeg", ".webp"})
 
 
+def valid_proposal(proposal: dict) -> bool:
+    """Single validation authority shared by Core and explicit native controls."""
+    if not isinstance(proposal, dict):
+        return False
+    operation = proposal.get("operation")
+    if operation in ("list","run_pending"):
+        return set(proposal)=={"operation"}
+    if operation=="stop":
+        folder=proposal.get("folder")
+        return set(proposal).issubset({"operation","folder"}) and (folder is None or isinstance(folder,str) and folder in _FOLDER_KEY_WORDS)
+    if operation!="add" or set(proposal)!={"operation","folder","extensions","action","instruction"}:
+        return False
+    folder_key=proposal["folder"]
+    exts=proposal["extensions"]
+    action=proposal["action"]
+    instruction=proposal["instruction"]
+    return (isinstance(folder_key,str) and folder_key in _FOLDER_KEY_WORDS
+            and isinstance(exts,list) and all(isinstance(ext,str) and ext in _ALLOWED_EXTENSIONS for ext in exts)
+            and len(set(exts))==len(exts)
+            and isinstance(action,str) and action in {"notify","summary","workbench"}
+            and isinstance(instruction,str) and len(instruction)<=300 and "\x00" not in instruction)
+
+
 def apply(owner: str, proposal: dict) -> str:
     """Apply a Core-validated watcher operation; this adapter never interprets user text."""
-    if not isinstance(proposal, dict):
+    if not valid_proposal(proposal):
         return "Klasör izleme isteğini doğrulayamadım; işlem başlatılmadı."
-    operation = proposal.get("operation")
-    if operation == "list" and set(proposal) == {"operation"}:
-        rules = load(owner)
-        return ("İzlenen klasörler:\n" + "\n".join(f"• {describe(rule)}" for rule in rules)
+    operation=proposal["operation"]
+    if operation=="list":
+        rules=load(owner)
+        return ("İzlenen klasörler:\n"+"\n".join(f"• {describe(rule)}" for rule in rules)
                 if rules else "İzlenen klasör yok.")
-    if operation == "run_pending" and set(proposal) == {"operation"}:
+    if operation=="run_pending":
         return run_pending(owner)
-    if operation == "stop" and set(proposal).issubset({"operation", "folder"}):
-        folder = proposal.get("folder")
-        if folder is not None and (not isinstance(folder, str) or folder not in _FOLDER_KEY_WORDS):
-            return "Bu klasörün izleme kuralını doğrulayamadım; işlem başlatılmadı."
-        return stop(owner, _FOLDER_KEY_WORDS[folder] if folder else None)
-    if operation != "add" or set(proposal) != {"operation", "folder", "extensions", "action", "instruction"}:
-        return "Klasör izleme isteğini doğrulayamadım; işlem başlatılmadı."
-    folder_key = proposal.get("folder")
-    exts = proposal.get("extensions")
-    action = proposal.get("action")
-    instruction = proposal.get("instruction")
-    if (not isinstance(folder_key, str) or folder_key not in _FOLDER_KEY_WORDS
-            or not isinstance(exts, list) or any(not isinstance(ext, str) or ext not in _ALLOWED_EXTENSIONS for ext in exts)
-            or len(set(exts)) != len(exts)
-            or not isinstance(action, str) or action not in {"notify", "summary", "workbench"}
-            or not isinstance(instruction, str) or len(instruction) > 300 or "\x00" in instruction):
-        return "Klasör izleme isteğini doğrulayamadım; işlem başlatılmadı."
+    if operation=="stop":
+        folder=proposal.get("folder")
+        return stop(owner,_FOLDER_KEY_WORDS[folder] if folder else None)
+    folder_key=proposal["folder"]
+    exts=proposal["extensions"]
+    action=proposal["action"]
+    instruction=proposal["instruction"]
     folder = resolve_folder(_FOLDER_KEY_WORDS[folder_key])
     if folder is None:
         return "Bu klasörü güvenli biçimde bulamadım; izleme kuralı oluşturulmadı."

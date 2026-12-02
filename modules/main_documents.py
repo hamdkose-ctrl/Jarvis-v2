@@ -40,6 +40,11 @@ _WORKBENCH_LABELS = {'table':'Önemli yerleri tablo yap','merge':'Tabloları bir
 def file_selection(operation, raw_paths, options=None):
     """Validate a deliberately chosen UI operation and its exact file targets."""
     from modules import nxapi
+    if operation=='watcher':
+        from modules import watcher
+        if raw_paths!=[] or not watcher.valid_proposal(options):
+            raise ValueError('Klasör izleme isteği geçersiz.')
+        return {'operation':'watcher','paths':[],'options':dict(options)}
     if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare',*_WORKBENCH_LABELS}:
         raise ValueError('Bilinmeyen dosya işlemi.')
     if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\x00' not in p for p in raw_paths):
@@ -129,6 +134,10 @@ def validate_file_selection(selection):
 def file_selection_label(selection):
     from modules import nxapi
     operation=selection['operation']
+    if operation=='watcher':
+        proposal=selection['options']
+        labels={'add':'İzlemeyi başlat','stop':'İzlemeyi durdur','list':'İzlenen klasörler','run_pending':'Bekleyen dosyaları işle'}
+        return labels[proposal['operation']]+(' · '+proposal['folder'] if proposal.get('folder') else '')
     if operation in _MUTATION_LABELS:
         target=selection['paths'][0] if selection['paths'] else selection['name']
         return _MUTATION_LABELS[operation]+(' · '+target if target else '')+(' → '+(selection['folder'] or selection['name']) if selection['paths'] and (selection['folder'] or selection['name']) else '')
@@ -148,6 +157,10 @@ def execute_file_selection(runtime, selection):
         return file_ops.execute_typed(checked['operation'],owner=runtime.profile.slug,path=checked['paths'][0] if checked['paths'] else '',folder=checked['folder'],name=checked['name'],content=checked['content'])
     operation=checked['operation']
     options=checked.get('options',{})
+    if operation=='watcher':
+        from modules import watcher
+        requests_state.check()
+        return watcher.apply(runtime.profile.slug,options)
     if operation=='ask':
         path=checked['paths'][0]
         requests_state.check()

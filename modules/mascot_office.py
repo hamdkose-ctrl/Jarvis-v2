@@ -221,6 +221,8 @@ def _files(runtime, args, request_id):
                 result = {'command':runtime.bridge.file_do(checked(args['path']),args['operation'],request_id),'rid':request_id}
             elif action == 'mutate' and set(args)=={'action','owner','operation','paths','folder','name','content'}:
                 result={'command':runtime.bridge.file_mutation(args['operation'],args['paths'],args['folder'],args['name'],args['content'],request_id),'rid':request_id}
+            elif action == 'watcher' and set(args)=={'action','owner','proposal'}:
+                result={'command':runtime.bridge.file_watch(args['proposal'],request_id),'rid':request_id}
             elif action == 'workbench' and set(args) in ({'action','owner','paths','operation'},{'action','owner','paths','operation','options'}) and args['operation'] in ('table','merge','dedupe','group_sum','join_columns','ask','compare') and isinstance(args['paths'],list) and 1<=len(args['paths'])<=10:
                 paths=[checked(raw) for raw in args['paths']]
                 extra={'options':args['options']} if 'options' in args else {}

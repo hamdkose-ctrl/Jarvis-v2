@@ -119,6 +119,9 @@ class WebFiles:
             raise ValueError('İstek kuyruğa alınmadı; işlemi yeniden gönder.')
         return cmd
 
+    def file_watch(self, proposal: dict, rid: str) -> str:
+        return self.file_workbench('watcher',[],rid,options=proposal)
+
     def file_compare(self, paths: list, rid: str) -> str:
         return self.file_workbench('compare',paths,rid)
 

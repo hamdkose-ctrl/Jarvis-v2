@@ -32,6 +32,8 @@
 
 - Faz 2 çıktı kanıtı: Workbench ve belge dönüştürme yayımlanan gerçek dosyanın yol/boyut/mtime bilgilerini mevcut owner/RID istek günlüğüne ekler. Sonuçtan açma yalnız aynı isteğin mevcut ve değişmemiş çıktısını kullanır; model yanıtından yol çıkarılmaz. Native düğme bağlantısı ve test kabulü açık.
 
+- Faz 2 izleme: mevcut `watcher.apply` için tek teklif doğrulayıcı native dosya kuyruğuyla paylaşılır. Listeleme, ekleme, klasör bazlı/tüm durdurma ve bekleyen dosyaları işleme mevcut owner/RID üzerinden yürütülür; yeni izleme döngüsü/kayıt deposu yok. Arayüz ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

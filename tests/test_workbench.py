@@ -402,6 +402,16 @@ class FileCommandTests(unittest.TestCase):
                 with self.assertRaises(ValueError):main_documents.file_selection('group_sum',[str(a)])
                 with self.assertRaises(ValueError):main_documents.file_selection('table',[str(a)],{'format':'.exe'})
 
+    def test_watcher_native_selection_reuses_domain_validator_and_executor(self):
+        from modules import main_documents,watcher,requests_state
+        proposal={'operation':'add','folder':'downloads','extensions':['.pdf'],'action':'summary','instruction':''}
+        with patch.object(requests_state,'check'),patch.object(watcher,'apply',return_value='watching') as apply:
+            selected=main_documents.file_selection('watcher',[],proposal)
+            self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'watching')
+            apply.assert_called_once_with('hamdi',proposal)
+            with self.assertRaises(ValueError):main_documents.file_selection('watcher',[],{**proposal,'folder':'unknown'})
+            with self.assertRaises(ValueError):main_documents.file_selection('watcher',['anything'],proposal)
+
     def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
         from modules import nxapi, main_documents
         with tempfile.TemporaryDirectory() as folder:

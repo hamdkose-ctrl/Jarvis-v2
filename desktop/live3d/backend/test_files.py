@@ -65,6 +65,14 @@ class FilesTests(unittest.TestCase):
         result=self.call('workbench',owner='alice',operation='ask',paths=[str(self.b)],options=options)
         self.assertEqual(result['rid'],self.rid)
         self.bridge.file_workbench.assert_called_once_with('ask',[str(self.b)],self.rid,options=options)
+    def test_watcher_routes_to_existing_queue_bridge_with_owner(self):
+        self.bridge.file_watch=Mock(return_value='watch')
+        proposal={'operation':'list'}
+        result=self.call('watcher',owner='alice',proposal=proposal)
+        self.assertEqual(result['rid'],self.rid)
+        self.bridge.file_watch.assert_called_once_with(proposal,self.rid)
+        with self.assertRaises(ValueError):self.call('watcher',owner='bob',proposal=proposal)
+        self.bridge.file_watch.assert_called_once()
     def test_compare_uses_existing_chat(self):
         self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.file_compare.assert_called_once_with([str(self.a),str(self.b)],self.rid);self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])
