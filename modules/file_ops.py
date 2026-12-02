@@ -204,6 +204,7 @@ def _move_verified(source: Path, target: Path, owner: str) -> None:
     # Atomic destination creation: a noncooperating process cannot be overwritten.
     # A crash after os.link but before unlink stays as an unresolved intent.
     files._move_create_only(source, target)
+    nxapi.invalidate_file_inventory()
     _record([row], owner)
 
 
@@ -230,6 +231,7 @@ def _create_verified(target: Path, text: str, owner: str) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.link(tmp, target)
+        nxapi.invalidate_file_inventory()
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
@@ -406,6 +408,7 @@ def _undo_claimed(owner: str) -> str:
                     # Delete only if Jarvis-owned content still matches.
                     if len(entry) > 2 and _digest(Path(new)) == entry[2]:
                         os.remove(new)
+                        nxapi.invalidate_file_inventory()
                         done += 1
                     else:
                         pending.append(entry)
@@ -415,6 +418,7 @@ def _undo_claimed(owner: str) -> str:
                     pending.append(entry)
                 else:
                     files._move_create_only(Path(new), Path(old))
+                    nxapi.invalidate_file_inventory()
                     done += 1
         except (OSError, resource_leases.LeaseConflict):
             pending.append(entry)

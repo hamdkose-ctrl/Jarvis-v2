@@ -173,6 +173,45 @@ class FilesContentSearchTests(unittest.TestCase):
             self.assertEqual(brain_candidates._default_file_reader(limit=10,owner='bob')[0]['path'],str(b))
             self.assertEqual(scan.call_count,2)
 
+    def test_upload_and_folder_import_invalidate_shared_snapshot(self):
+        from io import BytesIO
+        from modules import brain_candidates
+        base = self.dir / 'Jarvis Dosyaları'
+        source = self.dir / 'project'
+        source.mkdir()
+        (source / 'readme.txt').write_text('first', encoding='utf8')
+        with patch.object(nxapi, 'FILES_DIR', base), patch.object(nxapi, '_roots', return_value=[base]), patch.object(nxapi, '_SCOPE_CACHE', {}), patch.object(nxapi, '_SCAN_TOKENS', {}):
+            self.assertEqual(nxapi.scoped_files(6, owner='alice')['files'], [])
+            self.assertEqual(nxapi.cached_file_rows('alice'), [])
+            upload = nxapi.save_upload_stream('new.txt', BytesIO(b'new'), owner='alice')
+            self.assertIsNone(nxapi.cached_file_rows('alice'))
+            self.assertEqual(brain_candidates._default_file_reader(limit=10, owner='alice')[0]['path'], str(upload))
+            first = nxapi.import_folder(str(source), owner='alice')
+            self.assertIsNone(nxapi.cached_file_rows('alice'))
+            self.assertEqual(first['ok'], 1)
+            self.assertEqual({r['name'] for r in nxapi.list_files(owner='alice')['files']}, {'new.txt', 'readme.txt'})
+            (source / 'readme.txt').write_text('second', encoding='utf8')
+            second = nxapi.import_folder(str(source), owner='alice')
+            self.assertNotEqual(first['dir'], second['dir'])
+            self.assertEqual((Path(first['dir']) / 'readme.txt').read_text(encoding='utf8'), 'first')
+            self.assertEqual((Path(second['dir']) / 'readme.txt').read_text(encoding='utf8'), 'second')
+            self.assertEqual(len(nxapi.scoped_files(6, owner='alice')['files']), 3)
+            self.assertEqual(nxapi.scoped_files(6, owner='bob')['files'], [])
+
+    def test_scan_started_before_upload_cannot_republish_stale_inventory(self):
+        from io import BytesIO
+        base = self.dir / 'Jarvis Dosyaları'
+        scan = nxapi._scan_files
+        def old_scan(*args, **kwargs):
+            rows = scan(*args, **kwargs)
+            nxapi.save_upload_stream('new.txt', BytesIO(b'new'), owner='alice')
+            return rows
+        with patch.object(nxapi, 'FILES_DIR', base), patch.object(nxapi, '_roots', return_value=[base]), patch.object(nxapi, '_SCOPE_CACHE', {}), patch.object(nxapi, '_SCAN_TOKENS', {}):
+            with patch.object(nxapi, '_scan_files', side_effect=old_scan):
+                self.assertEqual(nxapi.scoped_files(6, owner='alice')['files'], [])
+            self.assertIsNone(nxapi.cached_file_rows('alice'))
+            self.assertEqual([r['name'] for r in nxapi.scoped_files(6, owner='alice')['files']], ['new.txt'])
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

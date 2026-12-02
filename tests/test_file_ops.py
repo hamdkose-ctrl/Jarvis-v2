@@ -27,6 +27,25 @@ class FileOpsTests(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
         return path
 
+    def test_typed_mutations_and_undo_refresh_existing_inventory(self):
+        from modules import nxapi
+        base = self.documents / 'Jarvis Dosyaları'
+        roots = [base, self.desktop, self.documents, self.downloads]
+        with patch.object(nxapi, 'FILES_DIR', base), patch.object(nxapi, '_roots', return_value=roots), patch.object(nxapi, '_SCOPE_CACHE', {}), patch.object(nxapi, '_SCAN_TOKENS', {}):
+            def names():
+                return {r['name']: r['path'] for r in nxapi.scoped_files(6, owner='alice')['files']}
+            self.assertEqual(names(), {})
+            self.assertIn('oluşturdum', file_ops.execute_typed('create', owner='alice', folder='masaüstü', name='not', content='test'))
+            original = self.desktop / 'not.txt'
+            self.assertEqual(names(), {'not.txt': str(original)})
+            self.assertIn('yaptım', file_ops.execute_typed('rename', owner='alice', path=str(original), name='yeni'))
+            renamed = self.desktop / 'yeni.txt'
+            self.assertEqual(names(), {'yeni.txt': str(renamed)})
+            self.assertIn('taşıdım', file_ops.execute_typed('move', owner='alice', path=str(renamed), folder='belgeler'))
+            self.assertEqual(names(), {'yeni.txt': str(self.documents / 'yeni.txt')})
+            self.assertIn('geri aldım', file_ops.execute_typed('undo', owner='alice'))
+            self.assertEqual(names(), {'yeni.txt': str(renamed)})
+
     def test_move_by_name_without_extension_and_turkish_suffixes(self):
         for command in ('rapor dosyasını belgelere taşı', 'rapor.pdf dosyasını belgelere taşı', "rapor'u belgelere taşı",
                         'indirilenlerdeki rapor dosyasını belgeler klasörüne taşı', 'lütfen Rapor dosyasını Belgelere taşır mısın'):

@@ -169,6 +169,16 @@ _SCOPE_CACHE = {}  # key=(scope, roots, excludes); bounded shared snapshots
 _SCAN_TOKENS = {}  # per-snapshot in-flight identity; older scans cannot overwrite newer ones
 
 
+def invalidate_file_inventory():
+    """A published local file effect invalidates snapshots and older in-flight scans.
+
+    Ordinary chat still never scans; the next explicit file lookup refreshes.
+    """
+    with _FILE_CACHE_LOCK:
+        _SCOPE_CACHE.clear()
+        _SCAN_TOKENS.clear()
+
+
 def _scan_files(roots=None, *, exclude=()) -> list[dict]:
     """Ağır kısım: tüm kökleri dolaşır, dosya satırlarını üretir. Sıralama/limit yok — önbelleğe ham gider."""
     seen, items = set(), []
@@ -471,11 +481,18 @@ def import_folder(path: str, *, owner=None) -> dict:
     if not files:
         raise ValueError("Klasörde yüklenecek dosya bulunamadı.")
     destination=upload_dir(owner)
-    base = destination / root.name
-    n = 1
-    while base.exists():
-        base = destination / f"{root.name}_{n}"
-        n += 1
+    destination.mkdir(parents=True, exist_ok=True)
+    # Claim a unique directory before copying: concurrent imports must not share it.
+    label = root.name or 'klasor'
+    for n in range(10000):
+        base = destination / (label if n == 0 else f'{label}_{n}')
+        try:
+            base.mkdir()
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError('Klasör aktarımı için benzersiz ad bulunamadı.')
     ok = 0
     for p in files:
         dest = base / p.relative_to(root)
@@ -485,6 +502,8 @@ def import_folder(path: str, *, owner=None) -> dict:
             ok += 1
         except OSError:
             continue
+    if ok:
+        invalidate_file_inventory()
     return {"ok": ok, "total": len(files), "dir": str(base)}
 
 
@@ -525,6 +544,7 @@ def save_upload_stream(name: str, source, *, owner=None) -> Path:
             try:
                 with file_resource_guard.claim_paths(dest):
                     os.link(staged, dest)
+                    invalidate_file_inventory()
                     return dest
             except (FileExistsError, resource_leases.LeaseConflict):
                 # Concurrent uploads must choose another filename instead of
