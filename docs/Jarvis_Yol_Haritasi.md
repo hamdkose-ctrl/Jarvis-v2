@@ -80,6 +80,8 @@
 
 - Faz 5 aktif öğretim kayıt bütünlüğü: ders açma/sürdürme, soru oluşturma, anlatım, ilerleme, cevap değerlendirme, pas, bitirme ve tekrar sonucu mevcut profil kilidinde tek save ile kalıcılaşır. Oturum notu ve checkpoint ara save yapmaz; başarısız yazımda aktif ders, bekleyen soru, zayıf konu satırları ve ilgili oturum notları önceki nesne kimlikleriyle geri alınır. Model çağrısı kilit dışında kalır. Gerçek profil JSON'u kullanan beş kayıt/hata testi ve paralel tekrar tokenı regresyonu eklendi; yürütülmüş kabul kanıtı yok. Studyexam kayıt sınırı ve sesli çağrı zinciri denetimi açık.
 
+- Faz 5 sınav kayıt sınırı: Hoca course_scope ve sınav cevap yazımı mevcut profil kilidini paylaşır; salt bellek kitapçık anlık görüntüsü ve soru işlemi aynı kilitte, belge okuması dışında kalır. Ders seçimi Hoca bankasından türetilir, genel çalışma seçimi değiştirilmez. Kitapçık içeriği/bölümü/dönemi değişirse yalnız o dersin aktif denemesi aynı kayıtta iptal edilir, save hatasında eski kitapçık ve deneme geri yüklenir. Yanlış soru tekrarında quiz_attempt kaydı da hata geri alma korumasına alındı. İki regresyon eklendi; gerçek CI/PC kabulü henüz doğrulanmadı. Genel çalışma kaynak mutasyonlarının ve Hoca–Dosyalar sınırının denetimi açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
