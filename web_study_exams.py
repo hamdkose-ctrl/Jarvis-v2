@@ -63,7 +63,59 @@ class WebStudyExams:
             return hw.set_assignment_grade(p,course_id,fields["assignment_id"],fields["score"],fields["max_score"],fields["weight"])
         if operation=="credit":
             return hw.set_course_credit(p,course_id,fields["credit"])
+        if operation in ("task","reminder"):
+            return self._hoca_export_assignment(p,course_id,fields["assignment_id"],operation,fields.get("time",""))
         raise ValueError("Geçersiz ödev işlemi.")
+
+    def _hoca_export_assignment(self,profile,course_id,assignment_id,operation,hhmm):
+        """Explicit assignment action; reuse the task store or the existing reminder approval path."""
+        from datetime import date, datetime
+        from modules import hoca_workspace as hw, tasks, main_planner
+        from modules.personalization import _LOCK
+        def assignment_fields():
+            assignment=hw.get_assignment(profile,course_id,assignment_id)
+            if assignment.get("done"):
+                raise ValueError("Tamamlanmış ödev için yeni kayıt oluşturulmaz.")
+            due=assignment.get("due","")
+            if not due or date.fromisoformat(due).isoformat()!=due:
+                raise ValueError("Ödevin geçerli bir teslim tarihi gerekli.")
+            return assignment["title"],due
+        if operation=="task":
+            with _LOCK:
+                title,due=assignment_fields()
+                course=hw.get_course(profile,course_id)
+                label=f"{course['name']} · {title}"
+                existing=next((t for t in profile.data.get("tasks",[]) if t.get("text")==label and t.get("when")==due),None)
+                if existing is not None:
+                    return {"text":"Bu ödev için görev zaten kayıtlı.","id":existing["id"],"existing":True}
+                item=tasks.add(profile,label,due)
+                return {"text":"Ödev görev listesine eklendi.","id":item["id"],"existing":False}
+        if not re.fullmatch(r"\d{2}:\d{2}",hhmm or ""):
+            raise ValueError("Hatırlatma saati SS:DD biçiminde olmalı.")
+        engine=self._runtime.engine
+        if not engine._execution_lock.acquire(blocking=False):
+            raise ValueError("Motor başka bir komutu işliyor; hatırlatma oluşturulmadı.")
+        try:
+            if engine.pc_profile() is not profile:
+                raise ValueError("Etkin kullanıcı değişti; çalışma ekranını yenile.")
+            with engine.as_user(profile.name):
+                if engine.profile is not profile:
+                    raise ValueError("Hatırlatma sahibi doğrulanamadı.")
+                title,due=assignment_fields()
+                when=f"{due}T{hhmm}"
+                if datetime.fromisoformat(when)<=datetime.now():
+                    raise ValueError("Hatırlatma zamanı geçmişte olamaz.")
+                existing=next((e for e in profile.data.get("events",[]) if e.get("title")==title and e.get("when")==when and not e.get("repeat")),None)
+                if existing is not None:
+                    return {"text":"Bu başlık ve saatte hatırlatma zaten kayıtlı.","id":existing["id"],"existing":True,"pending":False}
+                session=engine._session()
+                if any(value for key,value in vars(session).items() if key.startswith("pending_")):
+                    raise ValueError("Önce sohbetindeki bekleyen işlemi tamamla veya iptal et.")
+                message=main_planner._hoca_assignment_reminder(engine,course_id,assignment_id,hhmm)
+                pending=bool(session.pending_event_title)
+                return {"text":message,"pending":pending,"existing":False}
+        finally:
+            engine._execution_lock.release()
 
     def study_hoca_syllabus_preview(self,course_id,path):
         from modules import hoca_workspace
