@@ -124,9 +124,12 @@ def add_source(profile, course_id: int, source_type: str, ref: str, label: str =
     course = _require_course(profile, course_id)
     if source_type not in SOURCE_TYPES:
         raise HocaWorkspaceError(f"Bilinmeyen kaynak türü: {source_type}")
-    ref = _clip(ref, 400)
-    if not ref:
-        raise HocaWorkspaceError("Kaynak boş olamaz.")
+    if not isinstance(ref,str) or not ref.strip() or len(ref)>4096 or '\x00' in ref:
+        raise HocaWorkspaceError("Kaynak geçersiz veya boş.")
+    ref = ref.strip()
+    existing=next((s for s in course["sources"] if s.get("type")==source_type and s.get("ref")==ref),None)
+    if existing:
+        return existing
     source = {"type": source_type, "ref": ref, "label": _clip(label, _LABEL_MAX) or ref, "added": int(time.time())}
     course["sources"].append(source)
     if source_type in _EXAM_SOURCE_TYPES:
@@ -389,19 +392,24 @@ def course_context(course: dict, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> d
     """Dersin kitap/pdf kaynaklarından ders anlatımı için bağlam metni üretir.
     Okunamayan tek tek kaynaklar sessizce atlanır (`warnings`'te görünür, işlemi
     durdurmaz); hiçbiri okunamazsa `None` döner — çağıran "kaynak yok" yoluna düşer."""
-    parts, warnings = [], []
+    parts, warnings, labels = [], [], []
+    remaining=max_chars
     for src in course.get("sources", []):
         if src.get("type") not in _READABLE_SOURCE_TYPES:
             continue
         label = src.get("label") or src.get("ref", "")
+        budget=remaining-len(label)-5
+        if budget<=0:
+            break
         try:
-            text = read_source_text(src["ref"], max_chars=max_chars)
+            text = read_source_text(src["ref"], max_chars=budget)
         except HocaWorkspaceError as exc:
             warnings.append(f"{label}: {exc}")
             continue
-        parts.append(f"[{label}]\n{text}")
+        part=f"[{label}]\n{text}"
+        parts.append(part)
+        labels.append(label)
+        remaining-=len(part)+2
     if not parts:
         return None
-    labels = [src.get("label") or src.get("ref", "") for src in course.get("sources", [])
-              if src.get("type") in _READABLE_SOURCE_TYPES]
     return {"text": "\n\n".join(parts)[:max_chars], "label": "; ".join(labels), "full": True, "warnings": warnings}

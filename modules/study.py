@@ -773,13 +773,16 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
             resume = hoca_workspace.get_session(profile, course_id, topic)
         except hoca_workspace.HocaWorkspaceError:
             resume = None
-    book_hits = _search_items(profile, topic + " " + course, top=5, kind="book")
-    qs = studyexam.related_questions(profile, topic, k=4, mk=mk or None, topic=topic)
+    # Hoca course sources are independent; global study books and exam bank
+    # have no course_id ownership metadata and must not leak into them.
+    book_hits = [] if course_id is not None else _search_items(profile, topic + " " + course, top=5, kind="book")
+    qs = [] if course_id is not None else studyexam.related_questions(profile, topic, k=4, mk=mk or None, topic=topic)
+    level = hoca_course.get("level","genel") if course_id is not None else "lise"
     blocks = [f"[KİTAP · {x['title']}" + (f" · Sayfa {x['page']}" if x.get("page") else "") + f"]\n{x['chunk']}" for x in book_hits]
     blocks += [f"[ÇIKMIŞ SORU · {x.get('exam_label') or x.get('year')}]\n{x['chunk']}" for x in qs]
     if course_ctx:
         blocks.append(f"[DERS KAYNAĞI · {course_ctx['label']}]\n{course_ctx['text']}")
-    no_book = not course_ctx and not any(d.get("kind") != "exam" for d in _state(profile).get("docs", []))
+    no_book = not course_ctx and (course_id is not None or not any(d.get("kind") != "exam" for d in _state(profile).get("docs", [])))
     if simpler:
         ask_txt = (f"“{topic}” konusunu ({course}) daha önce anlattın ama öğrenci tam anlamadı. Şimdi çok sade, kısa cümlelerle, "
                    "günlük hayattan bir benzetmeyle ve adım adım yeniden anlat. En sonda 3 maddelik 'Aklında kalsın' özeti ver. Soru sorma.")
@@ -791,11 +794,13 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
                    "nelere dikkat etmeli; soruların cevabını verme)\n## Aklında kalsın (5 maddelik özet)\n"
                    "Bu adımda öğrenciye soru sorma.")
     if no_book:
-        ask_txt += " Not: Kitap yüklenmedi; MEB lise müfredatına uygun genel bilgiyle anlat."
+        ask_txt += f" Not: Kitap yüklenmedi veya okunabilir ders kaynağı yok; {level} seviyesine uygun genel bilgiyle anlat."
+    if course_id is not None and not hoca_course.get("exam_enabled"):
+        ask_txt += " Bu ders için sınav takibi açık değil; sınav bölümü ve çıkmış soru iddiası üretme."
     if resume and not simpler and resume.get("unclear"):
         ask_txt += f" Not: öğrenci bu konuyu daha önce çalıştı, şurası net değildi: {resume['unclear'][-1]}. Bu noktayı ayrıca netleştir."
     prompt = (("İLGİLİ MALZEMELER:\n" + "\n\n".join(blocks) + "\n\n") if blocks else "") + "İSTEK: " + ask_txt
-    system = ("Sen sabırlı, anlaşılır anlatan bir lise öğretmenisin. Türkçe anlat. Kitap parçası verildiyse bilgiyi oradan al; "
+    system = (f"Sen sabırlı, anlaşılır anlatan bir öğretmensin. Eğitim seviyesi: {level}. Türkçe anlat. Kitap parçası verildiyse bilgiyi oradan al; "
               "kitapta olmayanı uydurma, genel bilgi kullanıyorsan doğru ve müfredata uygun olsun. Başlıkları ## ile yaz, önemli "
               "terimleri **kalın** yap. Uzunluk: tam bir ders anlatımı (yaklaşık 600-900 kelime); kısa özet DEĞİL. "
               f"AKTİF KONU KİLİDİ: ‘{topic}’. Kullanıcı açıkça ‘sonraki konuya geç’ veya ‘konuyu değiştir’ demedikçe "
@@ -826,6 +831,8 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
               "sources": [x["title"] + (f" · Sayfa {x['page']}" if x.get("page") else "") for x in book_hits]
                          + [f"{x.get('exam_label') or x.get('year')} çıkmış soru" for x in qs]
                          + ([course_ctx["label"]] if course_ctx else [])}
+    if course_id is not None:
+        result.update(course_id=course_id,level=level,source_warnings=(course_ctx or {}).get("warnings",[]))
     if resume:
         result["resume"] = resume
     return result

@@ -69,6 +69,20 @@ class StudyTests(unittest.TestCase):
 
     def test_plan_and_reminder(self):
         cfg={'exam_date':'2027-06-01','minutes':60,'time':'18:00','days':[1,3]};self.call('plan',cfg=cfg);self.bridge.study_plan_set.assert_called_once_with(cfg);self.call('reminders');self.bridge.study_plan_reminders.assert_called_once_with()
+    def test_native_hoca_course_source_and_typed_controls(self):
+        self.call('hoca_course_add',name='Motorlar',level='üniversite')
+        self.bridge.study_hoca_course_add.assert_called_once_with('Motorlar','üniversite')
+        self.call('hoca_source_add',course_id=2,source_type='pdf',path=str(self.path))
+        self.bridge.study_hoca_source_add.assert_called_once_with(2,'pdf',str(self.path))
+        self.call('hoca_start',course_id=2,topic='Motor')
+        self.bridge.study_hoca_start.assert_called_once_with('Motor',2)
+        self.call('lesson',course_id=2,topic='Motor',simpler=False)
+        self.bridge.study_lesson.assert_called_once_with('Motor','','',False,course_id=2)
+        self.call('hoca_control',operation='answer',course_id=2,step=0,question='Motor?',started=123,answer='A')
+        self.bridge.study_hoca_control.assert_called_once_with('answer',0,'Motor?',123,2,'A')
+        self.bridge.send.assert_not_called()
+        with self.assertRaises(ValueError):self.call('hoca_source_add',course_id=2,source_type='pdf',path='outside')
+
     def test_hoca_and_voice_existing_methods(self):
         self.call('hoca',text='hoca modu: hücre');self.bridge.send.assert_called_once_with('hoca modu: hücre',self.rid);self.call('speak',text='Ders');self.bridge.study_speak.assert_called_once_with('Ders');self.call('stop');self.bridge.stop_speaking.assert_called_once_with()
     def test_reject_stale_owner_path_and_selection(self):

@@ -54,6 +54,8 @@
 
 - Windows CI 46798485663 (8300f81cba56): 8031 test, 5 failure + 3 error, 2 skip. Gerçek logdan: uzun receipt owner için özel yükleme kökü yalnız profil slug olduğunda eklenir; mevcut sıradan kök ve eski receipt fence korunur. Sınav kayıt geri alma yakalamaları tanılama ekler. Eski test sözleşmeleri gerçek yeni owner ses zarfı, tek plan snapshot, kanıtlı hatırlatıcı, daralan ham dosya kapısı ve mevcut mikrofon seam'ine bağlı typed panel ile eşleştirildi; yetki guard'ı genişletilmedi. Yeni SHA testi henüz açık; diğer PR'lar kapsam dışı.
 
+- Faz 5 ilk dilim: Windows CI 46859078687 / 42d93d290634 başarılı. Mevcut hoca_courses deposu, iki mevcut öğretim motoru ve typed Hoca kontrolü native köprüye açıldı; ders kimliği/seviye, kaynak seçimi, oturum özeti korunur. İnisiyatif: per-ders öğretim eski genel kitap ve sınav havuzunu otomatik karıştırmaz (sahiplik eşleşmesi yok); ders seviyesi lise olarak sabitlenmez. Kaynak etiketleri sadece gerçekten bağlama alınan metinlerden gelir; kaynak yolu kısaltılmaz ve tekrar ekleme aynı kaydı döndürür. Native ekran bağlantısı ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

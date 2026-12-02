@@ -31,8 +31,46 @@ class WebStudyExams:
 
     def _hoca_snapshot(self, profile) -> dict:
         from config import load_settings
+        from modules import hoca,hoca_workspace
+        out=hoca.snapshot(profile, enabled=bool(load_settings().get('hoca_enabled', True)))
+        out["courses"]=[{"id":c["id"],"name":c["name"],"level":c["level"],
+                         "exam_enabled":bool(c.get("exam_enabled")),
+                         "sources":[{"type":s["type"],"label":s["label"]} for s in c.get("sources",[])],
+                         "sessions":[{"topic":topic,**{k:v for k,v in session.items() if k in ("unclear","solved","next_step","updated")}}
+                                     for topic,session in sorted(c.get("sessions",{}).items(),key=lambda kv:-kv[1].get("updated",0))[:20]]}
+                        for c in hoca_workspace.list_courses(profile)]
+        return out
+
+    def study_hoca_course_add(self,name,level):
+        from modules import hoca_workspace
+        if level not in hoca_workspace.LEVELS:
+            raise ValueError("Geçersiz eğitim seviyesi.")
+        return hoca_workspace.add_course(self._study_dependencies.current_profile(),name,level)
+
+    def study_hoca_source_add(self,course_id,source_type,path):
+        from pathlib import Path
+        from modules import hoca_workspace
+        if source_type not in ("kitap","pdf","çıkmış_soru"):
+            raise ValueError("Geçersiz dosya kaynağı türü.")
+        p=self._study_dependencies.current_profile()
+        if not hoca_workspace.get_course(p,course_id):
+            raise ValueError("Ders bulunamadı.")
+        # Existing read-only worker checks the actual file and owner namespace.
+        hoca_workspace.read_source_text(path)
+        return hoca_workspace.add_source(p,course_id,source_type,path,Path(path).name)
+
+    def study_hoca_start(self,topic,course_id=None):
         from modules import hoca
-        return hoca.snapshot(profile, enabled=bool(load_settings().get('hoca_enabled', True)))
+        p=self._study_dependencies.current_profile()
+        current=hoca.active(p)
+        if not current or current.get("course_id")!=course_id or current.get("topic")!=topic:
+            hoca.start(p,topic,course_id=course_id)
+        return {"text":hoca._lesson_text(p)}
+
+    def study_hoca_control(self,operation,step,question,started,course_id,answer=""):
+        from modules import hoca
+        return {"text":hoca.control_typed(self._study_dependencies.current_profile(),
+                operation=operation,step=step,question=question,started=started,course_id=course_id,answer=answer)}
 
     def study_quiz_next(self, mk: str='', topic: str='') -> dict | None:
         services = self._study_dependencies

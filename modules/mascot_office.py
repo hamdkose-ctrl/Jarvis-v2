@@ -340,7 +340,15 @@ def _study(runtime, args, request_id):
                 raise ValueError('Geçersiz yeni matematik sorusu.')
             result=bridge.study_math(text('question',12000,True),path() if args.get('path') else '',selection(),**({'fresh':True} if fresh else {}))
         elif action == 'math_clear':result=bridge.study_math_clear()
-        elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True)
+        elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True,**({'course_id':integer('course_id',1)} if 'course_id' in args else {}))
+        elif action == 'hoca_course_add':result=bridge.study_hoca_course_add(text('name',80),text('level',40))
+        elif action == 'hoca_source_add':result=bridge.study_hoca_source_add(integer('course_id',1),text('source_type',40),path())
+        elif action == 'hoca_start':result=bridge.study_hoca_start(text('topic',120),integer('course_id',1) if args.get('course_id') is not None else None)
+        elif action == 'hoca_control':
+            operation=text('operation',20)
+            if operation not in ('answer','next','give_up','exit'):
+                raise ValueError('Geçersiz Hoca işlemi.')
+            result=bridge.study_hoca_control(operation,integer('step',0,7),text('question',300,True),integer('started',1,4102444800),integer('course_id',1) if args.get('course_id') is not None else None,text('answer',4000,True))
         elif action == 'speak':result=bridge.study_speak(text('text',6000))
         elif action == 'stop':result=bridge.stop_speaking()
         elif action == 'courses':

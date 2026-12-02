@@ -61,6 +61,17 @@ class LessonCourseLinkTests(unittest.TestCase):
         self.assertTrue(lesson["no_book"])
         self.assertIn("Kitap yüklenmedi", ask.call_args[0][0])
 
+    def test_course_lesson_uses_its_level_without_global_books_or_exam_bank(self):
+        course=hoca_workspace.add_course(self.p,"Mühendislik","üniversite")
+        with patch.object(study,"_search_items",side_effect=AssertionError("global book search")), \
+             patch("modules.studyexam.related_questions",side_effect=AssertionError("global exam bank")), \
+             patch.object(llm,"ask",return_value="Ders anlatımı") as ask:
+            result=study.lesson(self.p,"Motor",course_id=course["id"])
+        self.assertIn("üniversite",ask.call_args.kwargs["system"])
+        self.assertIn("sınav takibi açık değil",ask.call_args.args[0])
+        self.assertEqual(result["course_id"],course["id"])
+        self.assertTrue(result["no_book"])
+
     def test_legacy_call_without_course_id_is_unaffected(self):
         with patch.object(llm, "ask", return_value="## Konu nedir?\nHücre.") as ask, \
              patch.object(llm, "embed", side_effect=ValueError("no embed")):

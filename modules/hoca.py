@@ -623,5 +623,7 @@ def snapshot(profile, enabled: bool = True, now: float | None = None) -> dict:
         pending = lesson.get("pending") or {}
         out["lesson"] = {"topic": lesson["topic"], "step": lesson["active"] + 1, "total": len(lesson["steps"]),
                          "title": step.get("title", ""), "steps": [s["title"] for s in lesson["steps"]],
+                         "started":lesson.get("started"),"course_id":lesson.get("course_id"),"level":lesson.get("level",""),
+                         "resume":lesson.get("resume"),"source_label":(lesson.get("source") or {}).get("label",""),
                          "text": pending.get("text", ""), "question": pending.get("question", "")}
     return out

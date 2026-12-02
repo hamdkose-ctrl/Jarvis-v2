@@ -80,10 +80,10 @@ class WebStudySources:
         text = services.study.ask(p, str(question), str(mode) or None)
         return {'text': text, 'topic': services.study.last_topic(p)}
 
-    def study_lesson(self, topic: str, course: str='', mk: str='', simpler: bool=False) -> dict:
+    def study_lesson(self, topic: str, course: str='', mk: str='', simpler: bool=False, *, course_id=None) -> dict:
         """Konu anlatımı (uzun, bölümlü). Sesli okuma ayrı: study_speak."""
         services = self._study_dependencies
-        return services.study.lesson(services.current_profile(), str(topic), str(course), str(mk), bool(simpler))
+        return services.study.lesson(services.current_profile(), str(topic), str(course), str(mk), bool(simpler), **({'course_id':course_id} if course_id is not None else {}))
 
     def study_speak(self, text: str) -> bool:
         """Anlatımı Jarvis'in sesiyle okur (Durdur: stop_speaking)."""
