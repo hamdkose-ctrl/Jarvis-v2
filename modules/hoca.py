@@ -275,6 +275,12 @@ def _course_source_signature(course):
     return rows
 
 
+def source_version(signature):
+    """Opaque cache identity; do not expose source paths to the renderer."""
+    import hashlib
+    return hashlib.sha256(json.dumps(signature,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()
+
+
 def source_stale(profile,lesson):
     if not lesson or "source_signature" not in lesson or lesson.get("course_id") is None:
         return False
