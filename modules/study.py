@@ -643,8 +643,11 @@ def analyze_recent_exams(profile, force=False):
     old = s.get("exam_analysis") or {}
     if not sel and studyexam.bank(profile):
         # A parsed booklet is not permission to analyze every unrelated course.
-        return {"status":"select_courses","years":years,"top_topics":[],"rising_topics":[],
-                "question_types":[],"note":"Analiz için Dersler bölümünden ders seç."}
+        result={"status":"select_courses","years":years,"top_topics":[],"rising_topics":[],
+                "question_types":[],"note":"Analiz için Dersler bölümünden ders seç.","signature":sig}
+        s["exam_analysis"]=result
+        profile.save()
+        return result
     if not force and old.get("status") == "ready" and old.get("signature") == sig:
         return old
     if sel:
