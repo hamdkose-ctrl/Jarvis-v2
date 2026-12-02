@@ -107,6 +107,16 @@ class FileSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(hoca.HocaError, 'metin çıkmadı'):
             hoca_video.file_source(str(self.root / 'bos.srt'))
 
+    def test_file_source_uses_shared_worker_policy_before_reading(self):
+        from modules import file_worker
+        path=self.root/'not.txt'
+        path.write_text('Ders',encoding='utf-8')
+        with patch.object(file_worker,'_is_within_allowed',return_value=False) as allowed, \
+             patch('modules.docs.decode_text',side_effect=AssertionError('denied source read')):
+            with self.assertRaises(hoca.HocaError):
+                hoca_video.file_source(str(path))
+        allowed.assert_called_once_with(path)
+
     def test_dotdot_escape_is_refused(self):
         sub = self.root / 'alt'
         sub.mkdir()
