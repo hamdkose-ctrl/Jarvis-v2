@@ -148,6 +148,42 @@ class StudyQualityTests(unittest.TestCase):
             self.assertEqual(exam.set_reminders(self.p),0)
         self.assertEqual([e['id'] for e in self.p.data['events']],[manual])
 
+    def test_quiz_grade_and_attempt_are_saved_once_and_rollback_together(self):
+        q=exam.quiz_next(self.p,self.mk)
+        ans=exam._find(self.p,q['id'])[1]['answer']
+        with patch.object(self.p,'save',side_effect=OSError('disk')) as save:
+            with self.assertRaises(OSError):exam.quiz_answer(self.p,q['id'],ans,q['attempt_id'])
+            save.assert_called_once()
+        self.assertEqual(exam._results(self.p),[])
+        self.assertNotIn('result',self.p.data['study']['quiz_attempt'])
+        with patch.object(self.p,'save') as save:
+            exam.quiz_answer(self.p,q['id'],ans,q['attempt_id'])
+            exam.quiz_answer(self.p,q['id'],ans,q['attempt_id'])
+            save.assert_called_once()
+        self.assertEqual(len(exam._results(self.p)),1)
+
+    def test_active_mock_questions_are_not_available_through_quiz_or_explain(self):
+        m=exam.mock_start(self.p,0)
+        q=m['current']
+        ans=self.p.data['study']['mock_session']['questions'][q['id']]['answer']
+        self.assertIsNone(exam.quiz_next(self.p,self.mk))
+        with self.assertRaisesRegex(ValueError,'devam eden denemeye'):
+            exam.quiz_answer(self.p,q['id'],ans)
+        with patch.object(llm,'ask',side_effect=AssertionError('no explanation during mock')):
+            with self.assertRaisesRegex(ValueError,'devam eden denemeye'):
+                exam.explain(self.p,q['id'])
+        self.assertEqual(exam._results(self.p),[])
+
+    def test_late_exam_tagging_cannot_restore_cleared_sources(self):
+        def late(*args,**kwargs):
+            study.clear(self.p)
+            return json.dumps({'t':{self.questions[0]['id']:'Hücre'}})
+        with patch.object(llm,'ask',side_effect=late):
+            with self.assertRaisesRegex(ValueError,'eski analiz'):
+                study.analyze_recent_exams(self.p,True)
+        self.assertNotIn('topics',self.p.data['study'])
+        self.assertNotIn('exam_analysis',self.p.data['study'])
+
     def test_old_mock_session_answer_cannot_grade_replacement_session(self):
         old=exam.mock_start(self.p,3);new=exam.mock_start(self.p,3)
         self.assertNotEqual(old['id'],new['id'])

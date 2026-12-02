@@ -275,6 +275,8 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
         return {}
     cache = s.setdefault("topics", {}).get(mk) or {}
     ids = [q["id"] for q in b["items"]]
+    source_signature=st._exam_signature(s)
+    generation=s.get("source_generation",0)
     if not force and ids and all(i in cache for i in ids):
         return cache
     lines = []
@@ -289,6 +291,8 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
     data = st._json_object(raw) or {}
     tags = data.get("t") if isinstance(data.get("t"), dict) else data
     out = {i: str(tags.get(i) or "").strip()[:40] for i in ids if isinstance(tags, dict) and str(tags.get(i) or "").strip()}
+    if s.get("source_generation",0)!=generation or st._exam_signature(s)!=source_signature:
+        raise ValueError("Sınav kaynakları veya ders seçimi değişti; eski analiz kaydedilmedi.")
     if out:
         s["topics"][mk] = out
         profile.save()
@@ -404,6 +408,15 @@ def focus(profile, limit: int = 3) -> list[dict]:
     return rows[:limit]
 
 
+def _active_mock_questions(profile):
+    sess=_study()._state(profile).get('mock_session') or {}
+    qids=sess.get('qids') or []
+    if sess.get('finished') or len(sess.get('answers') or {})>=len(qids):
+        return set()
+    questions=sess.get('questions') or {}
+    return set(qids)|{q.get('legacy_id') for q in questions.values() if q.get('legacy_id')}
+
+
 @_bank_operation
 def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict | None:
     s = _study()._state(profile)
@@ -417,12 +430,15 @@ def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict 
     st = stats(profile)
     pool, weights = [], []
     repeats, repeat_weights = [], []
+    reserved = _active_mock_questions(profile)
     for k in keys:
         if k not in b:
             continue
         tags = s.get("topics", {}).get(k) or {}
         trow = {t["name"]: t for t in (st.get(k) or {}).get("topics", [])}
         for q in b[k]["items"]:
+            if q['id'] in reserved or q.get('legacy_id') in reserved:
+                continue
             if not q.get("answer") or q["answer"] not in q["options"]:
                 continue
             t = tags.get(q["id"]) or tags.get(q.get("legacy_id")) or "Diğer"
@@ -465,13 +481,26 @@ def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
         attempt=_study()._state(profile).get('quiz_attempt') or {}
         if attempt_id and (attempt.get('id')!=attempt_id or attempt.get('qid')!=qid):
             raise ValueError('Bu soru denemesi artık aktif değil; yeni soruyu cevapla.')
+        mk,question=_find(profile,qid)
+        reserved=_active_mock_questions(profile)
+        if qid in reserved or (question and question['id'] in reserved):
+            raise ValueError('Bu soru devam eden denemeye ait; önce denemeyi tamamla.')
+        if mk not in selected(profile):
+            raise ValueError('Bu soru artık seçili derslere ait değil.')
         if attempt.get('qid')==qid and attempt.get('result'):
             return dict(attempt['result'])
-        if attempt_id and _find(profile,qid)[0] not in selected(profile):
-            raise ValueError('Bu soru artık seçili derslere ait değil.')
-        result=_grade(profile,qid,choice)
-        if attempt.get('qid')==qid:
-            attempt['result']=result;profile.save()
+        before=list(_results(profile))
+        previous=dict(attempt)
+        try:
+            result=_grade(profile,qid,choice,persist=False)
+            if attempt.get('qid')==qid:
+                attempt['result']=result
+            profile.save()
+        except Exception:
+            _results(profile)[:]=before
+            attempt.clear()
+            attempt.update(previous)
+            raise
         return result
 
 
@@ -500,6 +529,11 @@ def explain(profile, qid: str, choice: str = "") -> str:
     mk, q = _find(profile, qid)
     if not q:
         raise ValueError("Soru bulunamadı.")
+    reserved=_active_mock_questions(profile)
+    if qid in reserved or q['id'] in reserved:
+        raise ValueError("Bu soru devam eden denemeye ait; açıklama deneme sonunda açılır.")
+    if mk not in selected(profile):
+        raise ValueError("Bu soru artık seçili derslere ait değil.")
     opts = "\n".join(f"{k}) {v}" for k, v in q["options"].items())
     ask = (f"Şu sınav sorusunu açıkla. Doğru cevap (resmî cevap anahtarı): {q.get('answer') or 'bilinmiyor'}."
            + (f" Öğrencinin cevabı: {choice}." if choice else "")
@@ -601,7 +635,8 @@ def wrong_summary(profile) -> dict:
 @_bank_operation
 def wrong_next(profile) -> dict | None:
     w = wrong_summary(profile)
-    rows = w["due"]
+    reserved=_active_mock_questions(profile)
+    rows = [q for q in w["due"] if q["id"] not in reserved]
     if not rows:return None
     q=dict(rows[0]);attempt=uuid.uuid4().hex
     _study()._state(profile)['quiz_attempt']={'id':attempt,'qid':q['id']};profile.save()
@@ -633,9 +668,17 @@ def mock_start(profile, count: int = 10) -> dict:
             "requested": count, "available": len(pool), "deferred_grading": True,
             "started": _dt.now().strftime("%Y-%m-%d %H:%M"), "finished": "",
             "questions":{qid:snapshots[qid] for qid in chosen}}
-    _study()._state(profile)["mock_session"] = sess
-    profile.save()
-    return mock_status(profile)
+    with _ANSWER_LOCK:
+        state=_study()._state(profile)
+        previous=state.get("mock_session")
+        state["mock_session"]=sess
+        try:
+            profile.save()
+        except Exception:
+            if previous is None:state.pop("mock_session",None)
+            else:state["mock_session"]=previous
+            raise
+        return mock_status(profile)
 
 
 @_bank_operation

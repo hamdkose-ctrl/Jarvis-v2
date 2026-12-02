@@ -640,6 +640,10 @@ def analyze_recent_exams(profile, force=False):
     from modules import studyexam
     sel = studyexam.selected(profile)
     sig = _exam_signature(s)                       # seçili dersler imzaya dahil (selected() otomatik seçebilir)
+    generation=s.get("source_generation",0)
+    def ensure_current():
+        if generation!=s.get("source_generation",0) or sig!=_exam_signature(s):
+            raise ValueError("Sınav kaynakları veya ders seçimi değişti; eski analiz kaydedilmedi.")
     old = s.get("exam_analysis") or {}
     if not sel and studyexam.bank(profile):
         # A parsed booklet is not permission to analyze every unrelated course.
@@ -654,6 +658,7 @@ def analyze_recent_exams(profile, force=False):
         per = []
         for mk in sel:
             tags = studyexam.tag_topics(profile, mk, force=force)
+            ensure_current()
             per.append(studyexam.course_analysis(profile, mk, tags))
         total=sum(a['question_count'] for a in per)
         keyed=sum(a['with_key'] for a in per)
@@ -703,6 +708,7 @@ def analyze_recent_exams(profile, force=False):
               "görebildiğin soruları say ve confidence değerini düşür. Cevap anahtarı yoksa doğru cevabı tahmin etmeye çalışma. "
               "YALNIZ JSON döndür. Şema:\n" + schema + "\n\nİNCELENECEK METİNLER:\n" + "\n\n".join(blocks))
     data = _json_object(llm.ask(prompt, system="Sen sınav istatistiği çıkaran dikkatli bir analiz aracısın. Yalnız verilen metne dayan ve yalnız JSON üret.", max_tokens=2400))
+    ensure_current()
     result = _aggregate_exam_analysis(data, years)
     result.update({"signature": sig, "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M")})
     s["exam_analysis"] = result
