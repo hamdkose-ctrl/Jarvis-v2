@@ -346,10 +346,12 @@ class Profile:
             self.data['items'] = previous
             raise
 
-    def _add_event(self, title: str, when: str, repeat: str | None = None) -> dict:
+    def _add_event(self, title: str, when: str, repeat: str | None = None, *, hoca_assignment: dict | None = None) -> dict:
         ev = {"id": self._new_id(), "title": title.strip() or "Etkinlik", "when": when, "notified": False}
         if repeat:                        # "daily" / "weekdays" / "weekly:N" / "monthly:N" (when.parse_repeat)
             ev["repeat"] = repeat
+        if hoca_assignment is not None:
+            ev["hoca_assignment"] = dict(hoca_assignment)
         self.data["events"].append(ev)
         try:
             self.save()
