@@ -355,6 +355,10 @@ class StudyPlanCalendarTransactionTests(ProfileCase):
         self.manual=self.profile.add_event("Çalışma: Hücre 60 dk",self.day+"T12:00")
         self.state=self.profile.data.setdefault("study",{"mode":"teacher","docs":[],"progress":[]})
 
+    def disk(self):
+        import json
+        return json.loads(self.profile.path.read_text(encoding='utf-8'))
+
     def plan_at(self,time):
         return {"days":[{"date":self.day,"time":time,"blocks":[{"topic":"Hücre","minutes":60}]}]}
 
@@ -366,12 +370,12 @@ class StudyPlanCalendarTransactionTests(ProfileCase):
                 save.assert_called_once()
             self.assertNotIn("plan_reminders",self.state)
             self.assertEqual(self.profile.data["events"],[self.manual])
-            self.assertEqual(self.reload().data["events"],[self.manual])
+            self.assertEqual(self.disk()["events"],[self.manual])
             with patch.object(self.profile,"save",wraps=self.profile.save) as save:
                 self.assertEqual(self.exam.set_reminders(self.profile),1)
                 save.assert_called_once()
             self.assertEqual(self.exam.set_reminders(self.profile),1)
-        events=self.reload().data["events"]
+        events=self.disk()["events"]
         self.assertEqual(len(events),2)
         self.assertEqual(events[0],self.manual)
         self.assertEqual(self.state["plan_reminders"][0]["id"],events[1]["id"])
@@ -391,11 +395,11 @@ class StudyPlanCalendarTransactionTests(ProfileCase):
                 save.assert_called_once()
             for key in ("study","events"):
                 self.assertEqual(self.profile.data[key],before[key])
-                self.assertEqual(self.reload().data[key],before[key])
+                self.assertEqual(self.disk()[key],before[key])
             with patch.object(self.profile,"save",wraps=self.profile.save) as save:
                 self.exam.set_plan_cfg(self.profile,{"time":"13:00"})
                 save.assert_called_once()
-        saved=self.reload().data
+        saved=self.disk()
         self.assertEqual(saved["study"]["plan_cfg"]["time"],"13:00")
         self.assertEqual(len(saved["events"]),2)
         self.assertEqual(saved["events"][0],self.manual)
@@ -410,7 +414,7 @@ class StudyPlanCalendarTransactionTests(ProfileCase):
         self.profile.save()
         with patch.object(self.exam,"plan",return_value={"days":[]}):
             self.assertEqual(self.exam.set_reminders(self.profile),0)
-        self.assertEqual(self.reload().data["events"],[self.manual,managed])
+        self.assertEqual(self.disk()["events"],[self.manual,managed])
         with patch.object(self.profile,"save",side_effect=OSError("disk")):
             with self.assertRaises(OSError):
                 self.profile.delete_event(self.manual["id"])
