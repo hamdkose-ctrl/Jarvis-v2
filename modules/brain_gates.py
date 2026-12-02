@@ -392,8 +392,13 @@ def _hoca_match(reference: ContextReference, text: str, owner: str, request_id: 
         return None
     options = {
         "sonraki adım": "next", "bir sonraki adım": "next", "ilerle": "next",
-        "geç": "next", "dersi bitir": "exit", "dersten çık": "exit",
+        "sonraki adıma geç": "next", "sonraki adıma geçelim": "next",
+        "sonraki konuya geç": "next", "bir sonraki adıma geç": "next",
+        "geç": "next", "geçelim": "next", "ilerleyelim": "next",
+        "dersi bitir": "exit", "dersten çık": "exit", "konuyu değiştir": "exit",
+        "başka konuya geçelim": "exit",
         "zayıf konular": "weak", "eksik konular": "weak",
+        "zayıf konularım": "weak", "eksik konularım": "weak",
     }
     selection = options.get(text)
     if selection:
