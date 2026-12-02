@@ -83,6 +83,22 @@ class StudyTests(unittest.TestCase):
         self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('hoca_source_add',course_id=2,source_type='pdf',path='outside')
 
+    def test_import_requires_observed_mode_when_supplied(self):
+        self.bridge.study_status.return_value={'mode':'teacher'}
+        self.call('add',path=str(self.path),expected_mode='teacher')
+        self.bridge.study_add_path.assert_called_once_with(str(self.path))
+        self.bridge.study_add_path.reset_mock()
+        for mode in ('source','math','invalid'):
+            with self.assertRaises(ValueError):
+                self.call('add',path=str(self.path),expected_mode=mode)
+        self.bridge.study_add_path.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.call('math',question='Çöz',path=str(self.path),selection=None,expected_mode='math')
+        self.bridge.study_math.assert_not_called()
+        self.bridge.study_status.return_value={'mode':'math'}
+        self.call('math',question='Çöz',path=str(self.path),selection=None,expected_mode='math')
+        self.bridge.study_math.assert_called_once_with('Çöz',str(self.path),None)
+
     def test_hoca_speech_uses_existing_speech_action_with_scope(self):
         scope={'course_id':2,'source_version':'a'*64}
         self.call('speak',text='Anlatım',hoca_scope=scope)
