@@ -13,6 +13,7 @@ import uuid
 import copy
 
 from modules import llm
+from modules.hoca_workspace import _profile_locked
 from modules.diagnostics import record_failure as _record_failure
 
 MAX_STEPS = 8
@@ -38,6 +39,7 @@ def _model_failure(exc: Exception, what: str) -> HocaError:
     return HocaError(f"{what} şu an hazırlanamadı ({type(exc).__name__}). Biraz sonra tekrar dene.")
 
 
+@_profile_locked
 def _state(profile) -> dict:
     if not isinstance(getattr(profile, "data", None), dict):
         profile.data = {}
@@ -93,6 +95,23 @@ def _source_note(source: dict) -> str:
             + _SOURCE_RULE)
 
 
+def _lesson_version(lesson):
+    if not lesson:
+        return None
+    return (lesson.get("active"),lesson.get("done"),id(lesson.get("pending")))
+
+
+def _check_start_target(profile,prior,version):
+    current=_state(profile).get("lesson")
+    if current is not prior or _lesson_version(current)!=version:
+        raise HocaError("Ders değişti; eski plan kaydedilmedi.")
+
+
+def _next_started(profile):
+    previous=(_state(profile).get("lesson") or {}).get("started",0)
+    return max(int(time.time()), previous+1 if type(previous) is int else 1)
+
+
 def start(profile, topic: str, level: str = "", source: dict | None = None, course_id: int | None = None) -> dict:
     """`course_id` verilirse (Hoca çalışma alanı, bkz. `modules/hoca_workspace.py`) ve
     `level`/`source` açıkça verilmemişse, dersin seviyesi ve kitap/pdf kaynağı
@@ -102,6 +121,8 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
     if not topic:
         raise HocaError("Hangi konuyu çalışmak istediğini söyler misin?")
     prior_lesson=active(profile)
+    prior_state=_state(profile).get('lesson')
+    prior_version=_lesson_version(prior_state)
     course_signature = None
     explicit_source = source is not None
     if course_id is not None:
@@ -118,13 +139,20 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
             steps=checkpoint.get("steps")
             index=checkpoint.get("active")
             if isinstance(steps,list) and MIN_STEPS<=len(steps)<=MAX_STEPS and type(index) is int and 0<=index<len(steps) and all(isinstance(s,dict) and s.get("title") and s.get("goal") for s in steps):
-                if prior_lesson is not None:
-                    _checkpoint(profile,prior_lesson)
-                lesson=copy.deepcopy(checkpoint)
-                lesson.update(started=int(time.time()),done=False,course_id=course_id,topic=topic,resume={k:copy.deepcopy(saved.get(k)) for k in ("unclear","solved","next_step")})
-                _state(profile)["lesson"]=lesson
-                profile.save()
-                return lesson
+                from modules.personalization import _LOCK
+                with _LOCK:
+                    _check_start_target(profile,prior_state,prior_version)
+                    if (hoca_workspace.get_course(profile,course_id) is not course
+                            or _course_source_signature(course)!=course_signature
+                            or (hoca_workspace.get_session(profile,course_id,topic) or {}).get("checkpoint") is not checkpoint):
+                        raise HocaError("Ders oturumu değişti; yeniden başlat.")
+                    if prior_lesson is not None:
+                        _checkpoint(profile,prior_lesson)
+                    lesson=copy.deepcopy(checkpoint)
+                    lesson.update(started=_next_started(profile),done=False,course_id=course_id,topic=topic,resume={k:copy.deepcopy(saved.get(k)) for k in ("unclear","solved","next_step")})
+                    _state(profile)["lesson"]=lesson
+                    profile.save()
+                    return lesson
         if source is None:
             try:
                 source = hoca_workspace.course_context(course)
@@ -151,22 +179,25 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
     if source:
         lesson["source"] = {"label": _clip(source.get("label"), 120), "full": bool(source.get("full")),
                             "url": _clip(source.get("url"), 2048), "chunks": parts}
-    if active(profile) is not prior_lesson:
-        raise HocaError("Ders değişti; eski plan kaydedilmedi.")
-    if course_id is not None and not explicit_source and (hoca_workspace.get_course(profile, course_id) is not course or _course_source_signature(course) != course_signature):
-        raise HocaError("Ders kaynağı değişti; eski plan kaydedilmedi.")
-    if prior_lesson is not None:
-        _checkpoint(profile,prior_lesson)
-    if course_id is not None:
-        lesson["course_id"] = course_id
-        if not explicit_source:
-            lesson["source_signature"]=course_signature
-        prior = hoca_workspace.get_session(profile, course_id, topic)
-        if prior:
-            lesson["resume"] = {k:copy.deepcopy(prior.get(k)) for k in ("unclear","solved","next_step")}
-    _state(profile)["lesson"] = lesson
-    profile.save()
-    return lesson
+    from modules.personalization import _LOCK
+    with _LOCK:
+        _check_start_target(profile,prior_state,prior_version)
+        lesson["started"]=_next_started(profile)
+        if course_id is not None and not explicit_source and (hoca_workspace.get_course(profile, course_id) is not course or _course_source_signature(course) != course_signature):
+            raise HocaError("Ders kaynağı değişti; eski plan kaydedilmedi.")
+        if prior_lesson is not None:
+            _checkpoint(profile,prior_lesson)
+        if course_id is not None:
+            lesson["course_id"] = course_id
+            if not explicit_source:
+                lesson["source_signature"]=course_signature
+            prior = hoca_workspace.get_session(profile, course_id, topic)
+            if prior:
+                lesson["resume"] = {k:copy.deepcopy(prior.get(k)) for k in ("unclear","solved","next_step")}
+        _state(profile)["lesson"] = lesson
+        profile.save()
+        return lesson
+
 
 
 def _course_source_signature(course):
@@ -243,6 +274,7 @@ def context_for(profile) -> str:
             f"başlık: „{title}“; hedef: „{goal}“.")[:600]
 
 
+@_profile_locked
 def advance(profile) -> dict | None:
     """Sonraki adıma geçer; son adımdan sonra ders biter. Yeni adımı (bittiyse None) döndürür."""
     lesson = active(profile)
@@ -327,11 +359,21 @@ def check_question(profile) -> str:
                 "Bu adım için tek bir kısa kontrol sorusu sor. Yalnız JSON ver: "
                 "{\"question\":\"soru\",\"answer\":\"beklenen kısa cevap\"}.", 300, 'check_question', 'Kontrol sorusu')
     question, answer = _clip(data.get("question"), 300), _clip(data.get("answer"), 300)
-    if not question:
+    if not question or not answer:
         raise HocaError("Kontrol sorusu anlaşılamadı. Biraz sonra tekrar dene.")
-    lesson["pending"] = {"step": lesson["active"], "question": question, "answer": answer}
-    profile.save()
-    return question
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if active(profile) is not lesson or current_step(profile) is not step:
+            raise HocaError("Ders adımı değişti; eski soru kaydedilmedi.")
+        if lesson.get("pending") is not pending:
+            current=lesson.get("pending")
+            if current and current.get("step")==lesson["active"]:
+                return current["question"]
+            raise HocaError("Ders sorusu değişti; eski soru kaydedilmedi.")
+        lesson["pending"] = {"step": lesson["active"], "question": question, "answer": answer}
+        _checkpoint(profile,lesson)
+        profile.save()
+        return question
 
 
 def _evaluate(question, expected, reply):
@@ -349,7 +391,7 @@ def _session_note(profile,lesson,**kwargs):
         hoca_workspace.record_session(profile,lesson["course_id"],lesson["topic"],**kwargs)
 
 
-def grade(profile, reply: str, now: float | None = None) -> dict:
+def grade(profile, reply: str, now: float | None = None, *, expected=None) -> dict:
     """Bekleyen soruya verilen cevabı değerlendirir. Doğruysa sonraki adıma geçer, yanlışsa adımı zayıf konuya yazar."""
     now = time.time() if now is None else now
     lesson = active(profile)
@@ -357,36 +399,42 @@ def grade(profile, reply: str, now: float | None = None) -> dict:
     step = current_step(profile) if lesson else None
     if not isinstance(pending, dict) or not step:
         raise HocaError("Bekleyen bir kontrol sorusu yok.")
+    if expected is not None and (lesson is not expected[0] or pending is not expected[1] or step is not expected[2]):
+        raise HocaError("Ders sorusu değişti; geç cevap kaydedilmedi.")
     question = _clip(pending.get("question"), 300)
     expected = _clip(pending.get("answer"), 300)
     if not question or not expected:
         raise HocaError("Bekleyen bir kontrol sorusu yok.")
     data = _evaluate(question, expected, reply)
-    if active(profile) is not lesson or lesson.get("pending") is not pending or current_step(profile) is not step:
-        raise HocaError("Ders sorusu değişti; geç cevap kaydedilmedi.")
-    ok = data["correct"]
-    lesson["pending"] = None
-    if ok:
-        _session_note(profile,lesson,solved=question)
-        advance(profile)
-    else:
-        _mark_weak(profile, lesson.get("topic"), step, now, lesson.get("course_id"), pending)
-        course_id = lesson.get("course_id")
-        if course_id is not None:
-            from modules import hoca_workspace
-            try:
-                hoca_workspace.record_session(profile, course_id, lesson.get("topic", ""),
-                                               unclear=_clip(step.get("title"), _TITLE_MAX),
-                                               next_step=f"'{_clip(step.get('title'), _TITLE_MAX)}' adımını tekrar et.")
-            except hoca_workspace.HocaWorkspaceError:
-                pass
-    _checkpoint(profile,lesson,completed=lesson["done"])
-    profile.save()
-    return {"correct": ok, "feedback": _clip(data.get("feedback"), 300), "expected": expected}
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if active(profile) is not lesson or lesson.get("pending") is not pending or current_step(profile) is not step:
+            raise HocaError("Ders sorusu değişti; geç cevap kaydedilmedi.")
+        ok = data["correct"]
+        lesson["pending"] = None
+        if ok:
+            _session_note(profile,lesson,solved=question)
+            advance(profile)
+        else:
+            _mark_weak(profile, lesson.get("topic"), step, now, lesson.get("course_id"), pending)
+            course_id = lesson.get("course_id")
+            if course_id is not None:
+                from modules import hoca_workspace
+                try:
+                    hoca_workspace.record_session(profile, course_id, lesson.get("topic", ""),
+                                                   unclear=_clip(step.get("title"), _TITLE_MAX),
+                                                   next_step=f"'{_clip(step.get('title'), _TITLE_MAX)}' adımını tekrar et.")
+                except hoca_workspace.HocaWorkspaceError:
+                    pass
+        _checkpoint(profile,lesson,completed=lesson["done"])
+        profile.save()
+        return {"correct": ok, "feedback": _clip(data.get("feedback"), 300), "expected": expected}
+
 
 
 # --- Zayıf konular ve aralıklı tekrar (1/3/7 gün, iki doğru tekrar = öğrenildi; studyexam ile aynı kural) ---
 
+@_profile_locked
 def _weak(profile) -> list:
     s = _state(profile)
     if not isinstance(s.get("weak"), list):
@@ -434,6 +482,7 @@ def due_reviews(profile, now: float | None = None) -> list[dict]:
     return rows
 
 
+@_profile_locked
 def review_result(profile, wid: str, correct: bool, now: float | None = None) -> None:
     now = time.time() if now is None else now
     weak = _weak(profile)
@@ -472,20 +521,35 @@ def _review_row(profile,wid,course_id,now):
 def review_start(profile,wid,course_id=None,now=None):
     now=time.time() if now is None else now
     row=_review_row(profile,wid,course_id,now)
+    before=dict(row)
+    generated=None
     if not row.get("question") or not row.get("answer"):
         data=_ask(f"Konu: {row['topic']}\nAdım: {row['title']} ({row['goal']})",
                   "Tek kısa kontrol sorusu üret; yalnız JSON: {\"question\":\"soru\",\"answer\":\"beklenen cevap\"}.",
                   300,'review','Tekrar sorusu')
-        if _review_row(profile,wid,course_id,now) is not row:
-            raise HocaError("Tekrar değişti.")
         question,answer=_clip(data.get("question"),300),_clip(data.get("answer"),300)
         if not question or not answer:
             raise HocaError("Tekrar sorusu eksik geldi.")
-        row.update(question=question,answer=answer)
-    if not row.get("review_token"):
-        row["review_token"]=uuid.uuid4().hex
-        profile.save()
-    return {"id":wid,"course_id":course_id,"token":row["review_token"],"question":row["question"]}
+        generated=(question,answer)
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if _review_row(profile,wid,course_id,now) is not row:
+            raise HocaError("Tekrar değişti.")
+        if row!=before:
+            if row.get("review_token") and row.get("question") and row.get("answer"):
+                return {"id":wid,"course_id":course_id,"token":row["review_token"],"question":row["question"]}
+            raise HocaError("Tekrar değişti.")
+        if generated:
+            row.update(question=generated[0],answer=generated[1])
+        if not row.get("review_token") or generated:
+            row["review_token"]=uuid.uuid4().hex
+            try:
+                profile.save()
+            except Exception:
+                row.clear()
+                row.update(before)
+                raise
+        return {"id":wid,"course_id":course_id,"token":row["review_token"],"question":row["question"]}
 
 
 def review_answer(profile,wid,course_id,token,reply,now=None):
@@ -494,12 +558,15 @@ def review_answer(profile,wid,course_id,token,reply,now=None):
     if not token or row.get("review_token")!=token:
         raise HocaError("Tekrar sorusu değişti.")
     data=_evaluate(row["question"],row["answer"],reply)
-    if _review_row(profile,wid,course_id,now) is not row or row.get("review_token")!=token:
-        raise HocaError("Tekrar sorusu değişti; geç cevap kaydedilmedi.")
-    expected=row["answer"]
-    review_result(profile,wid,data["correct"],now)
-    _session_note(profile,row,**({"solved":row["question"]} if data["correct"] else {"unclear":row["title"]}))
-    return {"correct":data["correct"],"feedback":_clip(data.get("feedback"),300),"expected":expected}
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if _review_row(profile,wid,course_id,now) is not row or row.get("review_token")!=token:
+            raise HocaError("Tekrar sorusu değişti; geç cevap kaydedilmedi.")
+        expected=row["answer"]
+        review_result(profile,wid,data["correct"],now)
+        _session_note(profile,row,**({"solved":row["question"]} if data["correct"] else {"unclear":row["title"]}))
+        return {"correct":data["correct"],"feedback":_clip(data.get("feedback"),300),"expected":expected}
+
 
 
 # --- Adım anlatımı (açıklama + kontrol sorusu tek model çağrısında) ---
@@ -524,12 +591,20 @@ def teach(profile) -> dict:
     text, question, answer = _clip(data.get("text"), 1500), _clip(data.get("question"), 300), _clip(data.get("answer"), 300)
     if not text or not question or not answer:
         raise HocaError("Adım anlatımı eksik geldi. Biraz sonra tekrar dene.")
-    if active(profile) is not lesson or current_step(profile) is not step:
-        raise HocaError("Ders adımı değişti; eski anlatım kaydedilmedi.")
-    lesson["pending"] = {"step": lesson["active"], "text": text, "question": question, "answer": answer}
-    _checkpoint(profile,lesson)
-    profile.save()
-    return {"text": text, "question": question}
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if active(profile) is not lesson or current_step(profile) is not step:
+            raise HocaError("Ders adımı değişti; eski anlatım kaydedilmedi.")
+        if lesson.get("pending") is not pending:
+            current=lesson.get("pending")
+            if current and current.get("step")==lesson["active"] and current.get("text"):
+                return {"text":current["text"],"question":current["question"]}
+            raise HocaError("Ders sorusu değişti; eski anlatım kaydedilmedi.")
+        lesson["pending"] = {"step": lesson["active"], "text": text, "question": question, "answer": answer}
+        _checkpoint(profile,lesson)
+        profile.save()
+        return {"text": text, "question": question}
+
 
 
 def _step_slice(lesson: dict) -> str:
@@ -540,6 +615,7 @@ def _step_slice(lesson: dict) -> str:
     return "\n".join(chunks[a:b])[:6000]
 
 
+@_profile_locked
 def give_up(profile, now: float | None = None) -> str:
     """'Bilmiyorum': model çağrılmadan adım zayıf konuya yazılır; beklenen cevap döner."""
     now = time.time() if now is None else now
@@ -559,6 +635,7 @@ def give_up(profile, now: float | None = None) -> str:
     return answer
 
 
+@_profile_locked
 def stop(profile) -> None:
     lesson = active(profile)
     if lesson:
@@ -748,6 +825,7 @@ def handle(profile, text: str, enabled: bool = True) -> str | None:
         return str(exc)
 
 
+@_profile_locked
 def snapshot(profile, enabled: bool = True, now: float | None = None) -> dict:
     """Arayüz için salt okunur özet; model çağırmaz."""
     now = time.time() if now is None else now
