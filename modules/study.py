@@ -765,10 +765,12 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
             raise ValueError("Böyle bir ders bulunamadı.")
         if not course:
             course = hoca_course["name"]
+        from modules import hoca
+        source_signature=hoca._course_source_signature(hoca_course)
         try:
             course_ctx = hoca_workspace.course_context(hoca_course)
-        except hoca_workspace.HocaWorkspaceError:
-            course_ctx = None
+        except hoca_workspace.HocaWorkspaceError as exc:
+            raise ValueError(str(exc)) from exc
         try:
             resume = hoca_workspace.get_session(profile, course_id, topic)
         except hoca_workspace.HocaWorkspaceError:
@@ -819,15 +821,17 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
         profile.save()
         _LAST_TOPIC[profile.slug] = topic
     if course_id is not None:
-        try:
+        from modules.personalization import _LOCK
+        with _LOCK:
+            if (hoca_workspace.get_course(profile,course_id) is not hoca_course
+                    or hoca._course_source_signature(hoca_course)!=source_signature):
+                raise ValueError("Ders kaynağı değişti; eski anlatım kaydedilmedi.")
             if simpler:
                 hoca_workspace.record_session(profile, course_id, topic, unclear=topic,
                                                next_step=f"'{topic}' sadeleştirilerek yeniden anlatıldı.")
             else:
                 hoca_workspace.record_session(profile, course_id, topic,
                                                next_step=f"'{topic}' konusu anlatıldı.")
-        except hoca_workspace.HocaWorkspaceError:
-            pass
     result = {"text": text, "topic": topic, "no_book": no_book, "topic_locked": True,
               "sources": [x["title"] + (f" · Sayfa {x['page']}" if x.get("page") else "") for x in book_hits]
                          + [f"{x.get('exam_label') or x.get('year')} çıkmış soru" for x in qs]
