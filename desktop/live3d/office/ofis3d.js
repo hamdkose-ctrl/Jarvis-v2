@@ -2173,6 +2173,7 @@ export class OfisSahnesi {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'ofis3d-etiket';
+      b.dataset.id = m.id;
       b.dataset.durum = 'bosta';
       b.title = `${m.c.rol}: görev vermek için tıkla`;
       b.innerHTML = '<b></b><span hidden></span><i class="duygu" aria-hidden="true"></i>';
@@ -3036,8 +3037,8 @@ export class OfisSahnesi {
     const aksam = s < 7 || s >= 19;
     if (aksam === this.aksam) return;
     this.aksam = aksam;
-    this.hemi.intensity = aksam ? 0.35 : 1.05;
-    this.ortam.intensity = aksam ? 0.2 : 0.35;
+    this.hemi.intensity = aksam ? 0.55 : 1.05;
+    this.ortam.intensity = aksam ? 0.3 : 0.35;
     this.gunes.intensity = aksam ? 0.35 : 2.0;
     this.gunes.color.set(aksam ? '#8fa3d9' : '#fff4e6');
     this.pencereM.emissive.set(aksam ? '#1d2a4a' : '#bfe3fa');

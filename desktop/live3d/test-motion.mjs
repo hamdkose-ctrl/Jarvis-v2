@@ -18,3 +18,5 @@ assert.equal(m.receive('connected','idle'),'idle');assert.deepEqual(step(601),['
 assert.equal(m.receive('connected','working'),'work');assert.equal(m.finished('wave'),null);assert.equal(m.receive('demo','idle'),'idle');assert.deepEqual(step(2000),[]);
 for(const state of ['idle','listening','thinking','working','speaking','greeting']){m.receive('offline','idle');assert(Object.hasOwn(names,m.receive('connected',state)));}
 console.log('PASS: state priority, idle variation, stable PCM frames, talk alternation, greeting, disconnect, demo isolation');
+
+const periodic=new LiveMotion(()=>0);periodic.receive('connected','idle');let greeted=false;for(let i=0;i<2500;i++){const next=periodic.tick(.05);if(next==='wave_alt'){greeted=true;break;}}assert(greeted);assert.equal(periodic.finished('wave_alt'),'idle');periodic.receive('connected','working');for(let i=0;i<3000;i++)assert.equal(periodic.tick(.05),null);console.log('PASS: occasional greeting is idle-only and returns after the clip');

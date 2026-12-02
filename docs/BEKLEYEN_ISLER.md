@@ -201,3 +201,7 @@ Açık işler:
 - **Canlı doğrulama bekliyor:** canlı gecikme sayısı henüz ölçülmedi. Ölçüm planı: kullanıcı "saat kaç" dediğinde log'da `hızlı yol: intent=fast_time süre=...` satırı; süre <10 ms ise model gerçekten atlanmış demektir.
 - **`instant_read_while_busy` sesli kabul testi:** açıldıktan sonra uzun iş sürerken "saat kaç" → anında yanıt ve uzun cevabın sesinin kesilmemesi doğrulanacak. Kesilme varsa ses kuyruğuna "arka plan" türü verilmeden açılmamalı.
 - **Kapsam genişletme (ölçülerek):** hatırlatma, dosya bulma/açma, hesap genişletmeleri hızlı yola ancak argüman sözleşmesi deterministik çıkarılabiliyorsa eklenecek; tahmin eden kalıp eklenmeyecek.
+
+## Masaüstü hibrit tasarımın fiziksel kabulü — 2 Aralık 2026
+
+`desktop/live3d` ortak beş renk/marka/kart sistemi ve sade kullanıcı akışları kaynakta bağlı; klasör gezgini renderer'ı emekli. İzole masaüstü/mascot testleri ve 31 taşıyıcı-taklitli tarayıcı kontrolü yerel kanıttır. Aynı SHA Windows CI/PC watcher, gerçek GPU'da göz/baş/klip görünümü, gerçek ek/PDF/çıkmış soru, telefon QR ve kamera, mikrofon/ses bayrakları ve insan görsel kabulü henüz açık. Açık #995'in çalışma/dosya domain değişiklikleri bu tasarım işinin dışında; ortak dosyaların entegrasyonu merge öncesinde kontrol edilir. Sözleşme: `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`.

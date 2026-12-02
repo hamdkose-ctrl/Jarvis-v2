@@ -538,3 +538,7 @@ Hamdi'nin tek PR talimatıyla, main `1cc32a858b42fc90001f01d1638c5e55691572b1` �
 
 **VOICE #625 aynı PR son kod incelemesi (14 Kasım 2026):** Main `62988cd` (#626/#627) normal merge ile alındı; ortak Scheduler cleanup testi ve Brain/B08 sınırları korundu. İki tanı NameError'ı/ölü barge slotu, iptal sonrasında canlı orta konuşmanın gözlemden düşmesi, geç wake'in sonraki konuşmayı kesmesi, başka owner kuyruğunun etkilenmesi, shutdown ikinci-capture ve kayıt sürerken yeni output başlaması aynı mevcut ses sahibinde kapatıldı. Yeni output capture lock'ını sadece başlangıç bariyeri olarak bekler; playback sırasında tutmaz, owner/TTL/cancel sonrasında yeniden doğrulanır. 11 yeni regresyon + ilgili 192 test PASS; yeni kaynak için full validation, exact-head Windows CI ve gerçek PC watcher kabulü ayrıca alınır. Belge: `docs/architecture/VOICE_625_REVIEW_2026-11-14.md`. Bu kod kapsamı fiziksel ses/duyma/p95-p99 veya genel effectful background DAG kapanışı değildir.
 
+
+### 2 Aralık 2026 — Native masaüstü hibrit tasarım adayı
+
+Ortak palet/başlık/marka/kart sözleşmesi yazıldı; beş renk gerçek native pencerelere bağlandı. Sohbet ekleri ve iki alanlı çalışma mevcut owner-bound servislere bağlı; günlük/ayar/telefon/uzman sunumu sadeleşti; eski dosya gezgini renderer ve ayrı sekmesi kaldırıldı. Kaynak/test kapsamı `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`; gerçek Windows/cihaz/model ve Hamdi görsel kabulü bekliyor, ürün maddesi tamamlandı işaretlenmedi.

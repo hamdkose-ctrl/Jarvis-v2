@@ -9,7 +9,7 @@ class Live3DStateTests(unittest.TestCase):
         rt = SimpleNamespace(hub=SimpleNamespace(state="speaking", secret="hidden"),
             engine=SimpleNamespace(flags={"sleep": False, "mic": True}))
         self.assertEqual(json.loads(mascot_live3d.frame(rt)),
-            {"v": 1, "kind": "state", "state": "speaking", "mouthLevel": 0.0})
+            {"v": 1, "kind": "state", "state": "speaking", "mouthLevel": 0.0, "micEnabled": True, "soundEnabled": True})
         for state in ("idle", "listening", "thinking", "working", "greeting"):
             rt.hub.state = state
             self.assertEqual(json.loads(mascot_live3d.frame(rt))["state"], state)
@@ -19,6 +19,14 @@ class Live3DStateTests(unittest.TestCase):
         rt.engine.flags["sleep"] = True
         self.assertEqual(json.loads(mascot_live3d.frame(rt))["state"], "idle")
 
+
+    def test_actual_audio_flags_are_presentational(self):
+        rt = SimpleNamespace(hub=SimpleNamespace(state="idle"),
+            engine=SimpleNamespace(flags={"mic": False, "speak": False}))
+        value = json.loads(mascot_live3d.frame(rt))
+        self.assertFalse(value["micEnabled"])
+        self.assertFalse(value["soundEnabled"])
+        self.assertEqual(rt.engine.flags, {"mic": False, "speak": False})
 
     def test_visibility_and_existing_voice_path(self):
         from unittest.mock import Mock
