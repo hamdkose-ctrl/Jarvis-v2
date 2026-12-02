@@ -76,6 +76,8 @@
 
 - Faz 5 eşzamanlı çalışma alanı yazımları: ders/kaynak/ödev oluşturma, not/kredi, syllabus uygulama ve oturum notu mevcut `personalization._LOCK` altında doğrulama → değişiklik → save/rollback yapar. Model ve kitapçık okuma kilit dışında; parçalama, syllabus önerisi ve kitapçık seçimi kilit altında güncel kimlik/durum kontrolüyle yazılır. Aynı ödevin paralel parçalanması tek alt görev seti bırakır, tamamlanmış ödevin geç modeli yazılmaz. Thread/Barrier regresyonları eklendi; çalıştırılmış kabul kanıtı yok. Aktif Hoca ders adımı/soru/tekrar ve studyexam ile ortak yazım kilidi denetimi ayrı kalan iştir.
 
+- Faz 5 aktif öğretim eşzamanlılığı: Hoca ders planı, kontrol sorusu, anlatım ve değerlendirme model çağrısı dışında mevcut profil kilidinde hedefi yeniden doğrular. Aynı sorunun iki paralel değerlendirmesi tek adım ilerletir; paralel anlatımlar ilk kaydedilmiş soruyu kullanır. Typed işlem gözlemi ile kısa mutasyon aynı kilitte; model beklerken kilit tutulmaz. Aynı saniyedeki yeniden başlatmada ders kimliği monoton artar. Tekrar sorusu oluşturma ve cevap tüketimi de kilit altında; dört regresyon eklendi, çalıştırılmış kabul kanıtı yok. Aktif ders mutasyonlarının bütünleşik save/rollback, tekrar yarış regresyonu, studyexam ortak kayıt kilidi ve sesli çağrı zinciri denetimi açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
