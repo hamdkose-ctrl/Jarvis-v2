@@ -42,9 +42,15 @@ def add(profile, text: str, when: str = "", *, hoca_assignment: dict | None = No
 def toggle(profile, tid: int) -> None:
     for t in _tasks(profile):
         if t["id"] == tid:
+            previous=dict(t)
             t["done"] = not t["done"]
             t["done_ts"] = datetime.now().strftime("%Y-%m-%d %H:%M") if t["done"] else ""
-            profile.save()
+            try:
+                profile.save()
+            except BaseException:
+                t.clear()
+                t.update(previous)
+                raise
             return
     raise ValueError('Bu kullanıcıda seçilen görev bulunamadı.')
 
@@ -82,8 +88,13 @@ def complete_exact(profile, text: str) -> str | None:
 def delete(profile, tid: int) -> None:
     if not any(t['id'] == tid for t in _tasks(profile)):
         raise ValueError('Bu kullanıcıda seçilen görev bulunamadı.')
-    profile.data["tasks"] = [t for t in _tasks(profile) if t["id"] != tid]
-    profile.save()
+    previous=_tasks(profile)
+    profile.data["tasks"] = [t for t in previous if t["id"] != tid]
+    try:
+        profile.save()
+    except BaseException:
+        profile.data["tasks"]=previous
+        raise
 
 
 def clear_done(profile) -> int:
