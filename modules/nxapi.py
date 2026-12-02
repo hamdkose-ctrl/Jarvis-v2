@@ -202,7 +202,7 @@ def _scan_files(roots=None, *, exclude=()) -> list[dict]:
                     if not (root.resolve() in resolved.parents) or any(x == resolved or x in resolved.parents for x in exclude):
                         continue
                     key = str(resolved).lower()
-                except OSError:
+                except (OSError, RuntimeError):
                     continue
                 if key in seen:
                     continue
@@ -456,12 +456,18 @@ def folder_files(path: str, limit: int = 300) -> list[Path]:
     if not root.is_dir():
         return []
     out: list[Path] = []
+    boundary = root.resolve()
+    def inside(p):
+        try:
+            return not p.is_symlink() and boundary in p.resolve().parents
+        except (OSError, RuntimeError):
+            return False
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith((".", "$", "__pycache__", "node_modules"))]
+        dirnames[:] = [d for d in dirnames if not d.startswith((".", "$", "__pycache__", "node_modules")) and inside(Path(dirpath)/d)]
         for fn in filenames:
             p = Path(dirpath) / fn
             try:
-                if fn.startswith(("~$", ".")) or not (0 < p.stat().st_size < 200_000_000):
+                if fn.startswith(("~$", ".")) or not inside(p) or not p.is_file() or not (0 < p.stat().st_size <= 200_000_000):
                     continue
             except OSError:
                 continue
@@ -477,7 +483,9 @@ def import_folder(path: str, *, owner=None) -> dict:
     root = Path(path)
     if not profile_upload_allowed(root,owner):
         raise ValueError('Başka profilin yükleme klasörü seçilemez.')
-    files = [p for p in folder_files(path) if profile_upload_allowed(p,owner)]
+    candidates = folder_files(path,limit=301)
+    limited = len(candidates)>300
+    files = [p for p in candidates[:300] if profile_upload_allowed(p,owner)]
     if not files:
         raise ValueError("Klasörde yüklenecek dosya bulunamadı.")
     destination=upload_dir(owner)
@@ -504,7 +512,7 @@ def import_folder(path: str, *, owner=None) -> dict:
             continue
     if ok:
         invalidate_file_inventory()
-    return {"ok": ok, "total": len(files), "dir": str(base)}
+    return {"ok": ok, "total": len(files), "dir": str(base), "limited": limited}
 
 
 def save_upload(name: str, data: bytes) -> Path:

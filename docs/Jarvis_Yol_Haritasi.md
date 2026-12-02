@@ -24,6 +24,8 @@
 
 - Faz 1 devamı: native dosya değişikliği için kapalı işlem zarfı, mevcut motor kuyruğu/RID ve `file_ops.execute_typed` bağlantısı eklendi. Native ekranda oluşturma, taşıma, yeniden adlandırma ve geri alma kontrolleri aynı sonuç paneline bağlandı. Model yeniden yorumlamaz; tek seçili yol ve mevcut kök/izin/geri alma sınırları korunur. Kuyruk kabulü sonuç değildir. Regresyonlar eklendi; exact SHA CI/PC/fiziksel kabul açık.
 
+- Faz 1 çapraz denetim: dosya işlem formu aynı sahip/seçimde yeniden çizimde korunur; başka profile veya dosyaya taşınmaz. Biten/iptal edilen değişiklik eski içerik araması hedeflerini geçersiz kılar. Klasör aktarımında 300 dosya sınırı görünür; seçili klasör dışına yönlenen bağlantılar izlenmez. Regresyonlar eklendi, Windows/PC kabulü henüz açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

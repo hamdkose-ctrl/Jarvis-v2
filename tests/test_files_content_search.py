@@ -212,6 +212,28 @@ class FilesContentSearchTests(unittest.TestCase):
             self.assertIsNone(nxapi.cached_file_rows('alice'))
             self.assertEqual([r['name'] for r in nxapi.scoped_files(6, owner='alice')['files']], ['new.txt'])
 
+    def test_folder_import_reports_limit_without_overwriting_originals(self):
+        base=self.dir/'Jarvis Dosyaları'
+        source=self.dir/'project';source.mkdir()
+        for i in range(301):
+            (source/f'{i:03}.txt').write_text('x',encoding='utf8')
+        with patch.object(nxapi,'FILES_DIR',base),patch.object(nxapi,'_SCOPE_CACHE',{}),patch.object(nxapi,'_SCAN_TOKENS',{}):
+            result=nxapi.import_folder(str(source),owner='alice')
+            self.assertTrue(result['limited'])
+            self.assertEqual((result['ok'],result['total']),(300,300))
+            self.assertEqual(len(list(Path(result['dir']).glob('*.txt'))),300)
+            self.assertEqual(len(list(source.glob('*.txt'))),301)
+
+    def test_folder_import_does_not_follow_links_outside_selected_folder(self):
+        source=self.dir/'project';source.mkdir()
+        safe=source/'safe.txt';safe.write_text('safe',encoding='utf8')
+        outside=self.file('outside.txt','outside')
+        try:
+            (source/'alias.txt').symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest('Sembolik bağ oluşturulamıyor.')
+        self.assertEqual(nxapi.folder_files(str(source)),[safe])
+
     def test_describe_file_matches_list_row_shape(self):
         path = self.file('not.txt', 'merhaba')
         row = nxapi.describe_file(path)

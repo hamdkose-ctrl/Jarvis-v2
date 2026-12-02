@@ -39,7 +39,7 @@ def file_selection(operation, raw_paths):
     from modules import nxapi
     if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare'}:
         raise ValueError('Bilinmeyen dosya işlemi.')
-    if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\\x00' not in p for p in raw_paths):
+    if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\x00' not in p for p in raw_paths):
         raise ValueError('Geçersiz dosya seçimi.')
     if not (2<=len(raw_paths)<=10 if operation=='compare' else len(raw_paths)==1):
         raise ValueError('İşleme uygun sayıda dosya seç.')
