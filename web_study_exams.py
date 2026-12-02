@@ -150,9 +150,14 @@ class WebStudyExams:
         from modules import hoca
         p=self._study_dependencies.current_profile()
         current=hoca.active(p)
-        if not current or current.get("course_id")!=course_id or current.get("topic")!=topic:
-            hoca.start(p,topic,course_id=course_id)
-        return {"text":hoca._lesson_text(p)}
+        if not current or current.get("course_id")!=course_id or current.get("topic")!=topic or hoca.source_stale(p,current):
+            current=hoca.start(p,topic,course_id=course_id)
+        from modules.personalization import _LOCK
+        with _LOCK:
+            if hoca.active(p) is not current:
+                raise hoca.HocaError("Ders değişti; eski anlatım gösterilmedi.")
+            target=(current,hoca.current_step(p))
+        return {"text":hoca._lesson_text(p,target)}
 
     def study_hoca_control(self,operation,step,question,started,course_id,answer=""):
         from modules import hoca
