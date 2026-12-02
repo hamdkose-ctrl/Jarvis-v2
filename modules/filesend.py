@@ -249,11 +249,6 @@ def _screenshot() -> Path:
         raise
 
 
-def _ago(p: Path) -> str:
-    d = time.time() - p.stat().st_mtime
-    return "bugün" if d < 86400 else f"{int(d // 86400)} gün önce"
-
-
 # ------------------------------------------------------------------ komutlar
 # A trailing \w* turned "gönderme" (do NOT send) into "gönder".
 # Only affirmative exact transfer verbs remain in the legacy fallback.
