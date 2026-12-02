@@ -96,14 +96,23 @@ class FilesTests(unittest.TestCase):
         modules.requests_state.request_state.return_value=None
         self.assertEqual(self.call('result',owner='alice',rid=self.rid)['replies'],[])
     def test_open_result_requires_actual_owner_rid_output_and_current_identity(self):
+        import hashlib, os
+        def proof_for(path):
+            path=Path(path)
+            stat=path.stat()
+            return {'path':str(path),'size':stat.st_size,'mtime_ns':stat.st_mtime_ns,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
         stat=self.a.stat()
-        proof={'path':str(self.a),'size':stat.st_size,'mtime_ns':stat.st_mtime_ns}
+        proof=proof_for(self.a)
+        modules.requests_state.panel_output_proof=Mock(side_effect=proof_for)
         modules.requests_state.panel_outputs.side_effect=lambda owner,rid:[proof] if (owner,rid)==('alice',self.rid) else []
         self.call('open_result',owner='alice',rid=self.rid,path=str(self.a),reveal=False)
         self.bridge.file_open.assert_called_once_with(str(self.a),False)
         for args in (dict(owner='bob',rid=self.rid,path=str(self.a)),dict(owner='alice',rid='b'*32,path=str(self.a)),dict(owner='alice',rid=self.rid,path=str(self.b))):
             with self.assertRaises(ValueError):self.call('open_result',reveal=False,**args)
-        self.a.write_bytes(b'changed')
+        self.a.write_bytes(b'new')
+        os.utime(self.a,ns=(stat.st_atime_ns,stat.st_mtime_ns))
+        with self.assertRaises(ValueError):self.call('open_result',owner='alice',rid=self.rid,path=str(self.a),reveal=False)
+        proof.pop('sha256')
         with self.assertRaises(ValueError):self.call('open_result',owner='alice',rid=self.rid,path=str(self.a),reveal=False)
         self.bridge.file_open.assert_called_once()
 
