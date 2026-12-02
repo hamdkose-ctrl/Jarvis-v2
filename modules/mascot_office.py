@@ -381,7 +381,25 @@ def _study(runtime, args, request_id):
         elif action == 'hoca_quiz_answer':result=bridge.study_hoca_quiz_answer(integer('course_id',1),text('qid',200),text('choice',20),text('attempt',32))
         elif action == 'hoca_review_start':result=bridge.study_hoca_review_start(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None)
         elif action == 'hoca_review_answer':result=bridge.study_hoca_review_answer(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None,text('token',32),text('answer',4000))
-        elif action == 'speak':result=bridge.study_speak(text('text',6000))
+        elif action == 'speak':
+            if args.get('hoca_scope') is not None:
+                scope=args['hoca_scope']
+                if not isinstance(scope,dict) or set(scope) not in ({'course_id','source_version'},{'course_id','started','step','question'}):
+                    raise ValueError('Geçersiz Hoca seslendirme kapsamı.')
+                cid=scope['course_id']
+                if cid is not None and (type(cid) is not int or not 1<=cid<=1000000):
+                    raise ValueError('Geçersiz ders kimliği.')
+                if 'source_version' in scope:
+                    version=scope['source_version']
+                    if cid is None or not isinstance(version,str) or len(version)!=64 or any(c not in '0123456789abcdef' for c in version):
+                        raise ValueError('Geçersiz kaynak sürümü.')
+                elif (type(scope['started']) is not int or not 1<=scope['started']<=4102444800
+                      or type(scope['step']) is not int or not 0<=scope['step']<=7
+                      or not isinstance(scope['question'],str) or not 1<=len(scope['question'])<=300):
+                    raise ValueError('Geçersiz ders adımı.')
+                result=bridge.study_hoca_speak(text('text',6000),**scope)
+            else:
+                result=bridge.study_speak(text('text',6000))
         elif action == 'stop':result=bridge.stop_speaking()
         elif action == 'courses':
             keys=args.get('keys')
