@@ -850,7 +850,8 @@ def control_typed(profile, *, operation: str, step: int, question: str,
                                   or pending.get("step") != step
                                   or pending.get("question") != question))
                 or (not question and isinstance(pending, dict)
-                    and pending.get("step") == step and pending.get("question"))):
+                    and pending.get("step") == step and pending.get("question")
+                    and not (operation=="exit" and source_stale(profile,lesson)))):
             return "Ders sorusu değişti; bu cevapla işlem yapmadım."
         if operation == "weak":
             weak = weak_topics(profile)
