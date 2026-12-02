@@ -41,6 +41,14 @@ class FilesTests(unittest.TestCase):
         self.call('preview',owner='alice',path=str(self.a));self.bridge.file_preview.assert_called_once_with(str(self.a),'alice');self.call('open',owner='alice',path=str(self.a),reveal=True);self.bridge.file_open.assert_called_once_with(str(self.a),True)
     def test_action_and_attach(self):
         self.call('do',owner='alice',path=str(self.a),operation='analiz');self.bridge.file_do.assert_called_once_with(str(self.a),'analiz',self.rid);d=self.call('attach',owner='alice',paths=[str(self.a),str(self.b)]);self.assertEqual([x['name'] for x in d['files']],['a.pdf','b.txt']);self.bridge.send.assert_not_called()
+    def test_mutation_delegates_to_existing_queue_bridge(self):
+        self.bridge.file_mutation=Mock(return_value='rename')
+        payload=dict(operation='rename',paths=[str(self.a)],folder='',name='new.pdf',content='')
+        result=self.call('mutate',owner='alice',**payload)
+        self.assertEqual(result['rid'],self.rid)
+        self.bridge.file_mutation.assert_called_once_with('rename',[str(self.a)],'','new.pdf','',self.rid)
+        with self.assertRaises(ValueError):self.call('mutate',owner='bob',**payload)
+        self.bridge.file_mutation.assert_called_once()
     def test_compare_uses_existing_chat(self):
         self.call('compare',owner='alice',paths=[str(self.a),str(self.b)]);self.bridge.file_compare.assert_called_once_with([str(self.a),str(self.b)],self.rid);self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('compare',owner='alice',paths=[str(self.a),str(self.a)])

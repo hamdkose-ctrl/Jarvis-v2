@@ -316,6 +316,22 @@ class FileCommandTests(unittest.TestCase):
                 with self.assertRaises(ValueError):main_documents.execute_file_selection(runtime,selected)
                 self.assertEqual(handle.call_count,1)
 
+    def test_file_panel_mutation_executes_only_existing_typed_executor(self):
+        from modules import main_documents, nxapi, requests_state, file_ops
+        runtime=self.runtime()
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'a.txt';path.write_text('test',encoding='utf8')
+            with patch.object(nxapi,'allowed',return_value=path),patch.object(requests_state,'check'),patch.object(file_ops,'execute_typed',return_value='executor result') as execute:
+                selection=main_documents.file_mutation('rename',[str(path)],name='new.txt')
+                self.assertEqual(main_documents.execute_file_selection(runtime,selection),'executor result')
+                execute.assert_called_once_with('rename',owner=runtime.profile.slug,path=str(path),folder='',name='new.txt',content='')
+                with self.assertRaises(ValueError):main_documents.file_mutation('rename',[str(path),str(path)],name='x')
+                with self.assertRaises(ValueError):main_documents.file_mutation('create',[],folder='resimler',name='x')
+                with self.assertRaises(ValueError):main_documents.file_mutation('undo',[],content='unexpected')
+                path.unlink()
+                with self.assertRaises(ValueError):main_documents.execute_file_selection(runtime,selection)
+                execute.assert_called_once()
+
     def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
         from modules import nxapi, main_documents
         with tempfile.TemporaryDirectory() as folder:

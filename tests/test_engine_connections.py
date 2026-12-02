@@ -63,6 +63,25 @@ class EngineConnectionTests(unittest.TestCase):
             self.assertEqual(event[5],{'operation':'ozet','paths':[str(file)]})
             self.assertEqual(context.requests_state.register.call_args.kwargs['panel'],{'operation':'ozet','name':'report.txt'})
 
+    def test_native_file_mutations_use_existing_owner_queue(self):
+        from tempfile import TemporaryDirectory
+        context=self.context()
+        context.requests_state=SimpleNamespace(register=Mock(return_value=True))
+        bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:context.pc_profile())
+        rid='b'*32
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'report.txt';path.write_text('test',encoding='utf8')
+            with patch('modules.nxapi.allowed',return_value=path):
+                bridge.file_mutation('rename',[str(path)],'','new.txt','',rid)
+            event=context.events.get_nowait()
+            self.assertEqual(event[2],'dosyalar')
+            self.assertEqual(event[4],rid)
+            self.assertEqual(event[5],{'operation':'rename','paths':[str(path)],'folder':'','name':'new.txt','content':''})
+            self.assertEqual(context.requests_state.register.call_args.kwargs['panel'],{'operation':'rename','name':'report.txt'})
+        bridge.file_mutation('undo',[],'','','','c'*32)
+        self.assertEqual(context.events.get_nowait()[5]['operation'],'undo')
+        self.assertEqual(context.requests_state.register.call_args.kwargs['panel']['name'],'Son dosya işlemi')
+
     def test_file_action_rejection_is_not_reported_as_success(self):
         context=self.context()
         context.requests_state=SimpleNamespace(register=Mock(return_value=False))

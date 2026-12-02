@@ -92,14 +92,17 @@ def submit(runtime, text: str, source: str = "yazı", user: str | None = None, r
     Kuyruğa alındıysa True, doğrudan durdurulduysa veya reddedildiyse False döner."""
     if file_selection is not None or source == 'dosyalar':
         from modules import main_documents
-        if source!='dosyalar' or not isinstance(file_selection,dict) or set(file_selection)!={'operation','paths'}:
+        if source!='dosyalar':
             return False
-        selected=main_documents.file_selection(file_selection['operation'],file_selection['paths'])
+        try:
+            selected=main_documents.validate_file_selection(file_selection)
+        except ValueError:
+            return False
         user=user or runtime.pc_profile().name
         owner=runtime.slugify(user)
         rid=rid or runtime.secrets.token_hex(16)
         from pathlib import Path
-        panel={'operation':selected['operation'],'name':', '.join(Path(p).name for p in selected['paths'])[:600]}
+        panel={'operation':selected['operation'],'name':(', '.join(Path(p).name for p in selected['paths']) or selected.get('name') or 'Son dosya işlemi')[:600]}
         if not runtime.requests_state.register(owner,rid,seconds=300,execution_seconds=90,panel=panel):
             return False
         runtime.events.put(('command',main_documents.file_selection_label(selected),source,user,rid,selected))

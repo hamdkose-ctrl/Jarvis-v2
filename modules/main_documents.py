@@ -49,9 +49,59 @@ def file_selection(operation, raw_paths):
     return {'operation':operation,'paths':[str(p) for p in paths]}
 
 
+_MUTATION_LABELS = {'create':'Metin dosyası oluştur','move':'Taşı','rename':'Yeniden adlandır','undo':'Son dosya işlemini geri al'}
+_MUTATION_FOLDERS = {'masaüstü','belgeler','indirilenler','resimler'}
+
+
+def file_mutation(operation, raw_paths, *, folder='', name='', content=''):
+    """Closed native selection protocol; file_ops retains physical effect ownership."""
+    from pathlib import Path
+    from modules import nxapi
+    if not isinstance(operation,str) or operation not in _MUTATION_LABELS:
+        raise ValueError('Bilinmeyen dosya işlemi.')
+    if not isinstance(raw_paths,list) or len(raw_paths)!=(1 if operation in ('move','rename') else 0):
+        raise ValueError('İşleme uygun sayıda dosya seç.')
+    if not all(isinstance(x,str) and '\x00' not in x for x in (folder,name,content)):
+        raise ValueError('Dosya işlem bilgisi geçersiz.')
+    if operation in ('move','create'):
+        if folder not in (_MUTATION_FOLDERS-{'resimler'} if operation=='create' else _MUTATION_FOLDERS):
+            raise ValueError('Hedef klasör geçersiz.')
+    elif folder:
+        raise ValueError('Bu işlem hedef klasör almaz.')
+    if operation in ('rename','create'):
+        if not name.strip() or len(name)>120:
+            raise ValueError('Dosya adı geçersiz.')
+    elif name:
+        raise ValueError('Bu işlem dosya adı almaz.')
+    if len(content)>16000 or (content and operation!='create'):
+        raise ValueError('Dosya içeriği geçersiz.')
+    paths=[]
+    for raw in raw_paths:
+        if not isinstance(raw,str) or not 0<len(raw)<=4096 or '\x00' in raw or not Path(raw).is_absolute() or Path(raw).is_symlink():
+            raise ValueError('Geçersiz dosya yolu.')
+        path=nxapi.allowed(raw)
+        if path is None or not path.is_file():
+            raise ValueError('Seçili dosya erişilebilir değil.')
+        paths.append(str(path))
+    return {'operation':operation,'paths':paths,'folder':folder,'name':name,'content':content}
+
+
+def validate_file_selection(selection):
+    if not isinstance(selection,dict):
+        raise ValueError('Dosya işlemi doğrulanamadı.')
+    if set(selection)=={'operation','paths'}:
+        return file_selection(selection['operation'],selection['paths'])
+    if set(selection)=={'operation','paths','folder','name','content'}:
+        return file_mutation(selection['operation'],selection['paths'],folder=selection['folder'],name=selection['name'],content=selection['content'])
+    raise ValueError('Dosya işlemi doğrulanamadı.')
+
+
 def file_selection_label(selection):
     from modules import nxapi
     operation=selection['operation']
+    if operation in _MUTATION_LABELS:
+        target=selection['paths'][0] if selection['paths'] else selection['name']
+        return _MUTATION_LABELS[operation]+(' · '+target if target else '')+(' → '+(selection['folder'] or selection['name']) if selection['paths'] and (selection['folder'] or selection['name']) else '')
     action='dosyalarını karşılaştır' if operation=='compare' else nxapi.ACTIONS[operation]
     return ' '.join('"'+p+'"' for p in selection['paths'])+' '+action
 
@@ -59,9 +109,11 @@ def file_selection_label(selection):
 def execute_file_selection(runtime, selection):
     """Revalidate exact targets at execution; never parse a display label."""
     from modules import nxapi, requests_state
-    if not isinstance(selection,dict) or set(selection)!={'operation','paths'}:
-        raise ValueError('Dosya işlemi doğrulanamadı.')
-    checked=file_selection(selection['operation'],selection['paths'])
+    checked=validate_file_selection(selection)
+    if checked['operation'] in _MUTATION_LABELS:
+        from modules import file_ops
+        requests_state.check()
+        return file_ops.execute_typed(checked['operation'],owner=runtime.profile.slug,path=checked['paths'][0] if checked['paths'] else '',folder=checked['folder'],name=checked['name'],content=checked['content'])
     action='dosyalarını karşılaştır' if checked['operation']=='compare' else nxapi.ACTIONS[checked['operation']]
     requests_state.check()
     return _execute_file_paths(runtime,checked['paths'],action)

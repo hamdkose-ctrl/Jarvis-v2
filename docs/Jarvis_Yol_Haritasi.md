@@ -22,6 +22,8 @@
 
 - Faz 1 dosya yönetimi: yükleme, klasör aktarımı, tek dosya oluşturma/taşıma/yeniden adlandırma ve geri alma sonrası ortak envanter anlık görüntüleri geçersiz kılınır. Devam eden eski tarama önbelleği tekrar dolduramaz; normal sohbet tarama başlatmaz. Klasör aktarımı kopyadan önce benzersiz hedef dizini atomik olarak ayırır. Yerel dosya regresyonları eklendi; exact-SHA Windows CI/PC ve fiziksel kabul bekleniyor. Diğer açık PR'ların entegrasyonu bu dilimin dışında.
 
+- Faz 1 devamı: native dosya değişikliği için kapalı işlem zarfı, mevcut motor kuyruğu/RID ve `file_ops.execute_typed` bağlantısı eklendi. Arayüz bağlama ve exact SHA CI/PC/fiziksel kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

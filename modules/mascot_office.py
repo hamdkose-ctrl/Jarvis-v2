@@ -197,6 +197,8 @@ def _files(runtime, args, request_id):
                 result = {'opened':True}
             elif action == 'do' and set(args) == {'action','owner','path','operation'} and isinstance(args['operation'],str) and args['operation'] in nxapi.ACTIONS:
                 result = {'command':runtime.bridge.file_do(checked(args['path']),args['operation'],request_id),'rid':request_id}
+            elif action == 'mutate' and set(args)=={'action','owner','operation','paths','folder','name','content'}:
+                result={'command':runtime.bridge.file_mutation(args['operation'],args['paths'],args['folder'],args['name'],args['content'],request_id),'rid':request_id}
             elif action in ('attach','compare') and set(args) == {'action','owner','paths'} and isinstance(args['paths'],list) and 1 <= len(args['paths']) <= 10:
                 paths = list(dict.fromkeys(checked(raw) for raw in args['paths']))
                 if action == 'compare':
