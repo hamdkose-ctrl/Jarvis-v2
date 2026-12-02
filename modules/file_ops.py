@@ -460,9 +460,17 @@ def execute_typed(operation: str, *, owner: str = "", path: str = "",
         try:
             with llm.owner_context(owner or llm.current_user()):
                 roots = [root.resolve() for root in _roots()]
-            if not nxapi.profile_upload_allowed(source,owner or None) or source.is_symlink() or not source.is_file() or source.parent.resolve() not in roots:
+            def allowed_source():
+                try:
+                    parent=source.parent.resolve()
+                    return (source.is_absolute() and not source.is_symlink() and source.is_file()
+                            and nxapi.profile_upload_allowed(source,owner or None)
+                            and any(parent==root or root in parent.parents for root in roots))
+                except (OSError,ValueError,RuntimeError):
+                    return False
+            if not allowed_source():
                 return "Dosya artık izinli konumda değil; işlem başlatılmadı."
-        except OSError:
+        except (OSError,ValueError,RuntimeError):
             return "Dosya konumu doğrulanamadı; işlem başlatılmadı."
         if operation == "move":
             hit = files.match_folder(_fold(folder))
@@ -472,7 +480,7 @@ def execute_typed(operation: str, *, owner: str = "", path: str = "",
             if source.parent.resolve() == destination.resolve():
                 return f"{source.name} zaten {label} klasöründe."
             def apply_move():
-                if not source.is_file() or source.is_symlink():
+                if not allowed_source():
                     return "Dosya değişti; taşıma yapılmadı."
                 if reason := _permission_decision(owner, "Taşı", str(source)):
                     return reason
@@ -490,7 +498,7 @@ def execute_typed(operation: str, *, owner: str = "", path: str = "",
             return problem
         target = source.with_name(new)
         def apply_rename():
-            if not source.is_file() or source.is_symlink():
+            if not allowed_source():
                 return "Dosya değişti; yeniden adlandırma yapılmadı."
             if target.exists() and target.resolve() != source.resolve():
                 return f"{new} adında bir dosya zaten var; üzerine yazmadım."
