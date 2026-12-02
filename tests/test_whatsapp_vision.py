@@ -92,6 +92,19 @@ class LastMessage(unittest.TestCase):
         self.assertEqual(result["status"], "no_window")
         self.assertIn("bulamadım", result["detail"])
 
+    def test_text_opens_the_recent_chat_when_none_is_open(self):
+        results = iter((
+            {"status": "no_chat", "text": "", "detail": ""},
+            {"status": "done", "text": "Ok", "direction": "incoming", "detail": ""},
+        ))
+        with mock.patch.object(whatsapp_vision, "read_last_message", side_effect=lambda: next(results)), \
+             mock.patch("modules.whatsapp_ui.open_last_chat",
+                        return_value={"status": "done", "text": "açtım", "name": "Bi Tanem"}) as opened:
+            text = whatsapp_vision.read_last_text()
+        opened.assert_called_once_with()
+        self.assertIn("Bi Tanem", text)
+        self.assertIn("Ok", text)
+
     def test_text_never_falls_back_to_mail(self):
         with mock.patch.object(whatsapp_vision, "read_last_message", return_value={"status": "empty", "text": ""}):
             text = whatsapp_vision.read_last_text()

@@ -22,6 +22,17 @@ class MessageReadContract(unittest.TestCase):
         ):
             self.assertIsNone(brain_core_map.core_plan("message.read", arguments), arguments)
 
+    def test_empty_read_arguments_are_completed_from_the_fixed_contract(self):
+        payload, refs = brain_model_understanding._action_arguments(
+            capability_id="message.read", supplied={}, text="WhatsApp’ta son mesajı oku",
+            deterministic_arguments={}, slots=(), by_slot={}, slot_labels={},
+            current=None, resolving_file_ambiguity=False, file_operation_hint=None,
+            file_refs=[], owner="hamdi")
+        self.assertEqual(payload["channel"], "whatsapp")
+        self.assertEqual(payload["scope"], "last")
+        self.assertEqual(refs, ())
+        self.assertIsNotNone(brain_core_map.core_plan("message.read", payload))
+
     def test_model_purpose_is_read_only_and_not_mail(self):
         purpose, boundary = brain_model_understanding._CAPABILITY_PURPOSES["message.read"]
         self.assertIn("WhatsApp", purpose)

@@ -33,7 +33,13 @@ _PAUSE = 0.35
 
 
 def window() -> dict | None:
-    """WhatsApp penceresini bulur (kapalıysa tepside saklı olabilir; görünürlük şart değil)."""
+    """WhatsApp ana penceresini bulur (tepside saklı olabilir; görünürlük şart değil).
+
+    WhatsApp GDI+ yardımcı penceresi "GDI+ Window (WhatsApp.Root.exe)" başlığıyla
+    görünür ve sohbet penceresi değildir. Onu seçmek `_window_rect` hatasına ve
+    tıklamaların boşa gitmesine yol açıyordu; yalnız bilinen ana sınıf ya da tam
+    başlık kabul edilir. Birden çok eşleşmede en büyük pencere kazanır.
+    """
     try:
         import win32gui
     except Exception:
@@ -48,12 +54,23 @@ def window() -> dict | None:
         except Exception:
             _record_failure("modules/whatsapp_ui.py:window:class")
             klass = ""
-        if TITLE in title or (klass == WINDOW_CLASS and title.strip() in ("", TITLE)):
-            found.append({"handle": handle, "title": title})
+        main = klass == WINDOW_CLASS or title.strip() == TITLE
+        if not main or "GDI+" in title:
+            return True
+        try:
+            area = win32gui.IsWindowVisible(handle) and 1 or 0
+            left, top, right, bottom = win32gui.GetWindowRect(handle)
+            area = max(area, (right - left) * (bottom - top))
+        except Exception:
+            area = 0
+        found.append({"handle": handle, "title": title, "_area": area})
         return True
 
     win32gui.EnumWindows(visit, None)
-    return found[0] if found else None
+    if not found:
+        return None
+    best = max(found, key=lambda item: item.get("_area", 0))
+    return {"handle": best["handle"], "title": best["title"]}
 
 
 def _foreground() -> int:
@@ -73,6 +90,31 @@ def _beklenen_ret(hata: BaseException) -> bool:
     return len(args) >= 2 and args[0] == 0 and args[1] == "SetForegroundWindow"
 
 
+def _ensure_visible(handle: int) -> None:
+    """Restore a tray/minimized window that still reports a tiny off-screen rect.
+
+    Live 2 Aralık: WhatsApp was restored by name but its main window stayed at
+    (-25600,-25600) with a 159x27 rect. Every OCR crop and click was therefore
+    empty. A real restore is part of raising the window, not a separate caller.
+    """
+    import win32gui
+    import win32con
+    try:
+        left, top, right, bottom = win32gui.GetWindowRect(handle)
+        if right - left >= 300 and bottom - top >= 300:
+            return
+        win32gui.ShowWindow(handle, win32con.SW_RESTORE)
+        time.sleep(0.15)
+        left, top, right, bottom = win32gui.GetWindowRect(handle)
+        if right - left >= 300 and bottom - top >= 300:
+            return
+        width = min(1000, int(win32gui.GetSystemMetrics(0) * 0.7))
+        height = min(800, int(win32gui.GetSystemMetrics(1) * 0.8))
+        win32gui.MoveWindow(handle, 80, 80, max(300, width), max(300, height), True)
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:_ensure_visible")
+
+
 def _raise_window(handle: int) -> bool:
     """Pencereyi öne almayı dener; **gerçekten** öne geldiyse True.
 
@@ -86,6 +128,7 @@ def _raise_window(handle: int) -> bool:
         win32gui.ShowWindow(handle, win32con.SW_RESTORE)
     except Exception:
         _record_failure("modules/whatsapp_ui.py:_raise_window:show")
+    _ensure_visible(handle)
     for attempt in range(2):
         try:
             win32gui.SetForegroundWindow(handle)
@@ -327,6 +370,142 @@ def open_search(name: str) -> dict:
             "next": "Ekrandaki sonuçlardan hangisi doğru kişi? Onaylamadan mesaj yazmam."}
 
 
+# Left-pane labels are WhatsApp chrome, not contact names. They are only used
+# to skip non-chat rows when opening the most recent conversation.
+_LEFT_CHROME = {"sohbetler", "tümü", "tumü", "okunmamış", "okunmamis", "durum",
+                "kanallar", "topluluklar", "ayarlar", "profil", "ortak gruplar",
+                "kişisel mesajlarınız", "kisisel mesajlariniz", "belgeyi", "app"}
+
+
+def _same_name(left: str, right: str) -> bool:
+    from modules.contact_resolution import normalize
+    a, b = normalize(left), normalize(right)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    # A very short OCR fragment ("Bi") is not proof that the full chat is open.
+    return min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))
+
+
+def _row_for(name: str, rows: list[dict], top: int) -> dict | None:
+    """First visible chat row whose leading words are exactly this name."""
+    from modules.contact_resolution import normalize
+    key = normalize(name)
+    if not key:
+        return None
+    for row in sorted(rows, key=lambda item: int(item.get("y", 0))):
+        if int(row.get("y", 0)) < top + 110:
+            continue
+        words = [w for w in str(row.get("text") or "").split() if w]
+        for count in range(1, min(6, len(words)) + 1):
+            if normalize(" ".join(words[:count])) == key:
+                return row
+    return None
+
+
+def _target_name(name: str, visible: list[str]) -> str | None:
+    """Resolve a mention against the names actually on screen, failing closed."""
+    from modules import contact_resolution
+    found = contact_resolution.resolve(name, visible)
+    if found.get("status") == "unique":
+        return str(found.get("match") or "")
+    return None
+
+
+def open_chat(name: str) -> dict:
+    """Open one exact chat from WhatsApp search; never writes or sends.
+
+    The search result is selected only when its leading name matches the
+    resolved contact and the chat header confirms that chat afterwards.
+    """
+    from modules import whatsapp_vision
+    variants = search_variants(name)
+    if not variants:
+        return {"status": "empty", "text": "Kimi açacağımı anlayamadım; adı söyler misin?"}
+    opened = show()
+    if opened["status"] != "done":
+        return opened
+    header = whatsapp_vision.chat_header()
+    if header and _same_name(header, name):
+        return {"status": "done", "text": f"WhatsApp sohbeti zaten açık: “{header}”.", "name": header}
+    searched = open_search(name)
+    if searched.get("status") != "done":
+        return searched
+    rows = whatsapp_vision.visible_contact_rows()
+    visible = whatsapp_vision.visible_contact_names()
+    target_name = _target_name(name, visible)
+    if target_name is None:
+        return {"status": "needs_user",
+                "text": "Aradığın kişiyi ekranda tek ve net eşleşmeyle bulamadım; sohbeti açmadım."}
+    rect = _window_rect()
+    if not rect:
+        return {"status": "no_window", "text": "WhatsApp penceresini ölçemedim; sohbeti açmadım."}
+    target = _row_for(target_name, rows, rect[1])
+    if target is None:
+        return {"status": "needs_user",
+                "text": f"WhatsApp’ta “{target_name}” sonucunu göremedim; sohbeti açmadım."}
+    try:
+        import pyautogui
+        pyautogui.click(int(target["x"]), int(target["y"]))
+        time.sleep(0.8)
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:open_chat")
+        return {"status": "failed", "text": "Sohbeti açamadım; hiçbir şey yazmadım."}
+    header = whatsapp_vision.chat_header()
+    if header and _same_name(header, target_name):
+        return {"status": "done", "text": f"WhatsApp’ta “{header}” sohbetini açtım.", "name": header}
+    return {"status": "failed",
+            "text": f"“{target_name}” sohbetini açtığımı ekrandan doğrulayamadım; mesaj yazmadım."}
+
+
+def open_last_chat() -> dict:
+    """Open the most recent visible conversation; read-only, never sends."""
+    from modules import whatsapp_vision
+    opened = show()
+    if opened["status"] != "done":
+        return opened
+    header = whatsapp_vision.chat_header()
+    if header:
+        return {"status": "done", "text": f"Açık sohbet: “{header}”.", "name": header}
+    screen = _screen_text()
+    if not screen or not any(word in screen.casefold() for word in ("whatsapp", "sohbetler", "aratın")):
+        return {"status": "unreadable", "text": "WhatsApp ekranı görünmüyor; başka bir pencereyi okumuyorum."}
+    try:
+        import pyautogui
+        pyautogui.press("esc")
+        time.sleep(0.4)
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:open_last_chat:esc")
+        return {"status": "failed", "text": "WhatsApp aramasını kapatamadım; sohbeti açmadım."}
+    rect = _window_rect()
+    if not rect:
+        return {"status": "no_window", "text": "WhatsApp penceresini ölçemedim; sohbeti açmadım."}
+    rows = whatsapp_vision.visible_contact_rows()
+    target = None
+    for row in sorted(rows, key=lambda item: int(item.get("y", 0))):
+        if int(row.get("y", 0)) < rect[1] + 150:
+            continue
+        words = {w.casefold().strip(" .,:;|-()[]") for w in str(row.get("text") or "").split()}
+        if words & _LEFT_CHROME or len(" ".join(words)) < 2:
+            continue
+        target = row
+        break
+    if target is None:
+        return {"status": "needs_user", "text": "Açık bir sohbet göremedim; sohbeti elle aç."}
+    try:
+        import pyautogui
+        pyautogui.click(int(target["x"]), int(target["y"]))
+        time.sleep(0.8)
+    except Exception:
+        _record_failure("modules/whatsapp_ui.py:open_last_chat:click")
+        return {"status": "failed", "text": "Sohbeti açamadım."}
+    header = whatsapp_vision.chat_header()
+    if not header:
+        return {"status": "failed", "text": "Açtığım sohbeti ekrandan doğrulayamadım."}
+    return {"status": "done", "text": f"WhatsApp’ta “{header}” sohbetini açtım.", "name": header}
+
+
 PENDING_FILE = DATA_DIR / "bellek" / "whatsapp-bekleyen.json"
 
 
@@ -372,6 +551,12 @@ def send_pending(*, confirm: bool = False) -> dict:
     if not confirm:
         return {"status": "needs_confirm",
                 "text": f"“{data['name']}” için “{data['text']}” mesajını göndereyim mi?"}
+    # The earlier search only showed results; on confirmation the exact chat
+    # is opened and verified before any paste. If it cannot be verified, no
+    # text is written and the pending message stays intact.
+    opened = open_chat(str(data["name"]))
+    if opened.get("status") != "done":
+        return opened
     result = send_text(str(data["text"]), confirm=True)
     if result["status"] == "done":
         clear_pending()

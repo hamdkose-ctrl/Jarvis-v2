@@ -94,6 +94,44 @@ class Wiring(unittest.TestCase):
         self.assertIsNone(whatsapp_ui.pending())
 
 
+class OpenChat(unittest.TestCase):
+    """The resolved chat is opened and verified before confirmation/send."""
+
+    def test_exact_row_is_clicked_and_the_header_verified(self):
+        gui = mock.MagicMock()
+        gui.click = mock.MagicMock()
+        headers = iter(("", "Bi Tanem"))
+        with mock.patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
+             mock.patch.object(whatsapp_ui, "open_search", return_value={"status": "done", "text": ""}), \
+             mock.patch("modules.whatsapp_vision.chat_header", side_effect=lambda: next(headers)), \
+             mock.patch("modules.whatsapp_vision.visible_contact_rows",
+                        return_value=[{"text": "Bi Tanem 02:40", "x": 120, "y": 240}]), \
+             mock.patch("modules.whatsapp_vision.visible_contact_names",
+                        return_value=["Bi Tanem", "Bi Tanem 02:40"]), \
+             mock.patch.object(whatsapp_ui, "_window_rect", return_value=(0, 0, 900, 800)), \
+             mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
+             mock.patch.dict(sys.modules, {"pyautogui": gui}):
+            result = whatsapp_ui.open_chat("bitanem")
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(result["name"], "Bi Tanem")
+        gui.click.assert_called_once_with(120, 240)
+
+    def test_no_exact_row_is_not_clicked(self):
+        gui = mock.MagicMock()
+        with mock.patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
+             mock.patch.object(whatsapp_ui, "open_search", return_value={"status": "done", "text": ""}), \
+             mock.patch("modules.whatsapp_vision.chat_header", return_value=""), \
+             mock.patch("modules.whatsapp_vision.visible_contact_rows",
+                        return_value=[{"text": "Başka Kişi", "x": 120, "y": 240}]), \
+             mock.patch("modules.whatsapp_vision.visible_contact_names", return_value=["Başka Kişi"]), \
+             mock.patch.object(whatsapp_ui, "_window_rect", return_value=(0, 0, 900, 800)), \
+             mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
+             mock.patch.dict(sys.modules, {"pyautogui": gui}):
+            result = whatsapp_ui.open_chat("bitanem")
+        self.assertNotEqual(result["status"], "done")
+        gui.click.assert_not_called()
+
+
 class SearchQuery(unittest.TestCase):
     """Yeni sözleşme (T1): tam ad korunur; ek atması aday doğrulamasıyla yapılır."""
 
@@ -123,6 +161,7 @@ class Raising(unittest.TestCase):
         fake.GetWindowText = lambda h: "WhatsApp"
         fake.GetClassName = lambda h: "WinUIDesktopWin32WindowClass"
         fake.IsWindowVisible = lambda h: True
+        fake.GetWindowRect = lambda h: (0, 0, 900, 800)
         fake.EnumWindows = lambda visit, param: (visit(11, None), True)[1]
         fake.ShowWindow = lambda h, how: state["calls"].append("show")
         fake.BringWindowToTop = lambda h: state["calls"].append("bring")
@@ -156,6 +195,38 @@ class Raising(unittest.TestCase):
             self.assertEqual(whatsapp_ui.show()["status"], "done")
 
 
+class MainWindowSelection(unittest.TestCase):
+    """The GDI+ helper is a separate window and must never be clicked through."""
+
+    def test_gdi_helper_is_not_selected(self):
+        fake = types.SimpleNamespace()
+        handles = {21: ("GDI+ Window (WhatsApp.Root.exe)", "GDI+ Hook Window Class", (0, 0, 1, 1)),
+                   31: ("WhatsApp", "WinUIDesktopWin32WindowClass", (10, 20, 900, 800))}
+        fake.GetWindowText = lambda h: handles[h][0]
+        fake.GetClassName = lambda h: handles[h][1]
+        fake.GetWindowRect = lambda h: handles[h][2]
+        fake.IsWindowVisible = lambda h: True
+        fake.EnumWindows = lambda visit, param: (visit(21, None), visit(31, None), True)[2]
+        with mock.patch.dict(sys.modules, {"win32gui": fake}):
+            self.assertEqual(31, whatsapp_ui.window()["handle"])
+
+    def test_tiny_offscreen_rect_is_restored_before_use(self):
+        state = {"rect": (-25600, -25600, -25441, -25573), "moved": 0}
+        fake = types.SimpleNamespace()
+        fake.GetWindowRect = lambda h: state["rect"]
+        fake.ShowWindow = lambda h, how: state.__setitem__("rect", (-25600, -25600, -25441, -25573))
+        fake.GetSystemMetrics = lambda index: 1920 if index == 0 else 1080
+        def move(handle, x, y, width, height, repaint):
+            state["moved"] += 1
+            state["rect"] = (x, y, x + width, y + height)
+        fake.MoveWindow = move
+        with mock.patch.dict(sys.modules, {"win32gui": fake, "win32con": types.SimpleNamespace(SW_RESTORE=9)}), \
+             mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None):
+            whatsapp_ui._ensure_visible(31)
+        self.assertEqual(1, state["moved"])
+        self.assertGreaterEqual(state["rect"][2] - state["rect"][0], 300)
+
+
 class SendVerification(unittest.TestCase):
     """Canlı bulgu (1 Aralık 00:30): odak arama kutusundayken yapıştırma hiçbir yere düşmedi,
     Jarvis yine de "gönderme komutunu uyguladım" dedi. Artık Enter, metin ekranda görülmeden
@@ -172,6 +243,7 @@ class SendVerification(unittest.TestCase):
     def _run(self, screen, text="merhaba"):
         gui, pressed = self._gui()
         with mock.patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
+             mock.patch.object(whatsapp_ui, "_window_rect", return_value=None), \
              mock.patch.dict(sys.modules, {"pyautogui": gui}), \
              mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
              mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
@@ -205,7 +277,10 @@ class SendVerification(unittest.TestCase):
             path = Path(folder) / "bekleyen.json"
             gui, pressed = self._gui()
             with mock.patch.object(whatsapp_ui, "_pending_path", return_value=path), \
+                 mock.patch.object(whatsapp_ui, "open_chat",
+                                   return_value={"status": "done", "text": "açtım", "name": "bitanem"}), \
                  mock.patch.object(whatsapp_ui, "show", return_value={"status": "done", "text": ""}), \
+                 mock.patch.object(whatsapp_ui, "_window_rect", return_value=None), \
                  mock.patch.dict(sys.modules, {"pyautogui": gui}), \
                  mock.patch("modules.pc_hands.write_clipboard", lambda value: True), \
                  mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \
@@ -216,11 +291,43 @@ class SendVerification(unittest.TestCase):
                 self.assertEqual("merhaba", whatsapp_ui.pending()["text"])
         self.assertNotIn(("enter",), pressed)
 
+    def test_pending_send_opens_the_verified_chat_before_typing(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bekleyen.json"
+            with mock.patch.object(whatsapp_ui, "_pending_path", return_value=path), \
+                 mock.patch.object(whatsapp_ui, "open_chat",
+                                   return_value={"status": "done", "text": "açtım", "name": "bitanem"}) as opened, \
+                 mock.patch.object(whatsapp_ui, "send_text",
+                                   return_value={"status": "done", "text": "gönderdim"}) as sent:
+                whatsapp_ui.remember_pending("bitanem", "merhaba")
+                result = whatsapp_ui.send_pending(confirm=True)
+        opened.assert_called_once_with("bitanem")
+        sent.assert_called_once_with("merhaba", confirm=True)
+        self.assertEqual("done", result["status"])
+
+    def test_pending_send_does_not_type_if_the_chat_cannot_open(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bekleyen.json"
+            with mock.patch.object(whatsapp_ui, "_pending_path", return_value=path), \
+                 mock.patch.object(whatsapp_ui, "open_chat",
+                                   return_value={"status": "needs_user", "text": "açamadım"}), \
+                 mock.patch.object(whatsapp_ui, "send_text") as sent:
+                whatsapp_ui.remember_pending("bitanem", "merhaba")
+                result = whatsapp_ui.send_pending(confirm=True)
+                self.assertEqual("merhaba", whatsapp_ui.pending()["text"])
+        self.assertEqual("needs_user", result["status"])
+        sent.assert_not_called()
+
     def test_the_whatsapp_window_is_raised_before_typing(self):
         gui, pressed = self._gui()
         order = []
         with mock.patch.object(whatsapp_ui, "show",
                                side_effect=lambda: order.append("show") or {"status": "done", "text": ""}), \
+             mock.patch.object(whatsapp_ui, "_window_rect", return_value=None), \
              mock.patch.dict(sys.modules, {"pyautogui": gui}), \
              mock.patch("modules.pc_hands.write_clipboard", lambda value: order.append("clip") or True), \
              mock.patch.object(whatsapp_ui.time, "sleep", lambda *_: None), \

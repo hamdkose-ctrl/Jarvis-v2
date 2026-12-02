@@ -97,6 +97,41 @@ def _looks_like_whatsapp(lines: list[dict]) -> bool:
     return any(marker in text for marker in ("whatsapp", "sohbetler", "aratın"))
 
 
+def visible_contact_rows() -> list[dict]:
+    """Visible left-pane rows with **absolute** screen coordinates.
+
+    ``_left_lines`` keeps coordinates relative to the OCR crop; a caller that
+    clicks needs screen coordinates. This is read-only observation.
+    """
+    rect = _window()
+    if not rect:
+        return []
+    left, top, right, bottom = rect
+    words = _read((left, top, left + int((right - left) * 0.48), bottom - 70))
+    rows = _lines_from_words(words)
+    for row in rows:
+        row["x"] = int(row.get("x", 0)) + left
+        row["y"] = int(row.get("y", 0)) + top
+    return rows
+
+
+def chat_header() -> str:
+    """Read the open chat title band; empty when no chat (or OCR fails)."""
+    rect = _window()
+    if not rect:
+        return ""
+    left, top, right, bottom = rect
+    words = _read((left + int((right - left) * 0.32), top + 8, right, min(bottom, top + 140)))
+    for line in _lines_from_words(words):
+        # The close/menu icons sit in the title row; the chat name is below it.
+        if int(line.get("y", 0)) < 60:
+            continue
+        text = str(line.get("text") or "").strip(" .,:;|-")
+        if text and text.casefold() not in _CHROME_WORDS:
+            return text[:120]
+    return ""
+
+
 def _chat_lines() -> list[dict]:
     rect = _window()
     if not rect:
@@ -166,9 +201,20 @@ def read_last_message() -> dict:
 def read_last_text() -> str:
     """Human-readable result; never invents a message when OCR fails."""
     result = read_last_message()
+    chat_name = ""
+    if result.get("status") == "no_chat":
+        # Reading is read-only: opening the most recent conversation is enough
+        # to observe it. If that exact chat cannot be opened/verified, the
+        # honest no_chat result below is kept (never a mail fallback).
+        from modules import whatsapp_ui
+        opened = whatsapp_ui.open_last_chat()
+        if opened.get("status") == "done":
+            chat_name = str(opened.get("name") or "")
+            result = read_last_message()
     if result.get("status") == "done":
         yon = "gelen" if result.get("direction") == "incoming" else "giden"
-        return "WhatsApp son " + yon + " mesaj: " + str(result["text"])
+        where = f" ({chat_name})" if chat_name else ""
+        return "WhatsApp son " + yon + " mesaj" + where + ": " + str(result["text"])
     if result.get("status") == "no_chat":
         return "WhatsApp ekranında açık bir sohbet göremedim; önce sohbeti aç."
     if result.get("status") == "empty":

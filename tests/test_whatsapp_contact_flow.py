@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from modules import engine_tools
+from modules import engine_intents, engine_tools
 
 
 class ContactFlow(unittest.TestCase):
@@ -25,10 +25,34 @@ class ContactFlow(unittest.TestCase):
              mock.patch("modules.whatsapp_ui.remember_pending") as remember:
             reply = engine_tools._message_step(runtime, None, "")
         self.assertIn("Bi Tanem", reply)
-        self.assertIn("sen aç", reply)
+        self.assertIn("gönder", reply)
+        self.assertIn("açıp", reply)
         search.assert_called_once_with("Bi Tanem")
         remember.assert_called_once_with("Bi Tanem", "M2 testi")
         self.assertEqual(runtime._session().pending_msg["to"], "Bi Tanem")
+        self.assertEqual(runtime._session().pending_msg["stage"], "confirm")
+
+    def test_confirmation_sends_the_matching_pending_preview(self):
+        runtime = self._runtime(to="Bi Tanem", contacts={})
+        runtime._session().pending_msg["text"] = "M2 testi"
+        with mock.patch("modules.whatsapp_ui.pending",
+                        return_value={"name": "Bi Tanem", "text": "M2 testi"}), \
+             mock.patch("modules.whatsapp_ui.send_pending",
+                        return_value={"status": "done", "text": "gönderdim"}) as send:
+            reply = engine_tools._message_step(runtime, "evet gönder", "evet gönder")
+        self.assertEqual(reply, "gönderdim")
+        send.assert_called_once_with(confirm=True)
+        self.assertIsNone(runtime._session().pending_msg)
+
+    def test_fast_send_clears_the_session_draft_after_success(self):
+        session = SimpleNamespace(pending_msg={"stage": "confirm", "to": "Bi Tanem", "text": "M2 testi"})
+        runtime = SimpleNamespace(_session=lambda: session)
+        with mock.patch("modules.whatsapp_ui.send_pending",
+                        return_value={"status": "done", "text": "gönderdim"}) as send:
+            reply = engine_intents.dispatch(runtime, "whatsapp_send", {}, "gönder", "gönder")
+        self.assertEqual("gönderdim", reply)
+        send.assert_called_once_with(confirm=True)
+        self.assertIsNone(session.pending_msg)
 
     def test_two_matching_people_are_asked_not_auto_selected(self):
         runtime = self._runtime(to="Ayşe")
