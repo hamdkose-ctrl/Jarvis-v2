@@ -420,10 +420,10 @@ def _study(runtime, args, request_id):
         elif action == 'analysis':result=bridge.study_exam_analysis(True)
         elif action == 'quiz':result=bridge.study_quiz_next(text('mk',200,True),text('topic',200,True))
         elif action == 'wrong':result=bridge.study_wrong_next()
-        elif action == 'answer':result=bridge.study_quiz_answer(text('qid',200),text('choice',20),text('attempt',200,True))
+        elif action == 'answer':result=bridge.study_quiz_answer(text('qid',200),text('choice',20),text('attempt',200))
         elif action == 'explain':result=bridge.study_explain(text('qid',200),text('choice',20,True))
         elif action == 'mock_start':result=bridge.study_mock_start(integer('count',0,100))
-        elif action == 'mock_answer':result=bridge.study_mock_answer(text('qid',200),text('choice',20),text('session',200,True))
+        elif action == 'mock_answer':result=bridge.study_mock_answer(text('qid',200),text('choice',20),text('session',200))
         elif action == 'mock_abandon':result=bridge.study_mock_abandon(text('session',200))
         elif action == 'plan':
             cfg=args.get('cfg')
