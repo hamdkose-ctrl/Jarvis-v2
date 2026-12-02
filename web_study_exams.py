@@ -101,7 +101,10 @@ class WebStudyExams:
             with engine.as_user(profile.name):
                 if engine.profile is not profile:
                     raise ValueError("Hatırlatma sahibi doğrulanamadı.")
-                title,when=main_planner._hoca_reminder_target(profile,course_id,assignment_id,hhmm)
+                try:
+                    title,when=main_planner._hoca_reminder_target(profile,course_id,assignment_id,hhmm)
+                except hw.HocaWorkspaceError as exc:
+                    raise ValueError(str(exc)) from exc
                 if datetime.fromisoformat(when)<=datetime.now():
                     raise ValueError("Hatırlatma zamanı geçmişte olamaz.")
                 existing=main_planner._hoca_reminder_exists(profile,title,when)
