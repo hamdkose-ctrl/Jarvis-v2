@@ -30,6 +30,7 @@ import time
 import hashlib
 import math
 import uuid
+from functools import wraps
 from datetime import date
 
 from modules.diagnostics import record_failure as _record_failure
@@ -49,10 +50,21 @@ class HocaWorkspaceError(Exception):
     """Kullanıcıya olduğu gibi gösterilebilen Türkçe hata."""
 
 
+def _profile_locked(fn):
+    """Use the same lock as Profile.save, tasks and calendar writes."""
+    @wraps(fn)
+    def run(*args, **kwargs):
+        from modules.personalization import _LOCK
+        with _LOCK:
+            return fn(*args, **kwargs)
+    return run
+
+
 def _clip(value, limit) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
 
 
+@_profile_locked
 def _state(profile) -> list:
     if not isinstance(getattr(profile, "data", None), dict):
         profile.data = {}
@@ -67,6 +79,7 @@ def _next_id(courses: list) -> int:
     return 1 + max((int(c.get("id", 0)) for c in courses), default=0)
 
 
+@_profile_locked
 def add_course(profile, name: str, level: str = "genel") -> dict:
     name = _clip(name, _NAME_MAX)
     if not name:
@@ -99,6 +112,7 @@ def list_courses(profile) -> list:
     return list(_state(profile))
 
 
+@_profile_locked
 def set_course_credit(profile, course_id: int, credit: float) -> dict:
     """Dersin kredisini/AKTS'sini kaydeder (4c-2, genel ortalama için). 0 veya
     pozitif olmalı; 0 "kredisiz/henüz girilmedi" anlamına gelir ve genel
@@ -139,6 +153,7 @@ def _require_course(profile, course_id: int) -> dict:
     return course
 
 
+@_profile_locked
 def add_source(profile, course_id: int, source_type: str, ref: str, label: str = "") -> dict:
     course = _require_course(profile, course_id)
     if source_type not in SOURCE_TYPES:
@@ -167,6 +182,7 @@ def add_source(profile, course_id: int, source_type: str, ref: str, label: str =
 _ASSIGNMENT_ORIGINS = ("manual", "syllabus", "decomposed")
 
 
+@_profile_locked
 def add_assignment(profile, course_id: int, title: str, due: str = "", origin: str = "manual",
                     parent_id: int | None = None) -> dict:
     course = _require_course(profile, course_id)
@@ -211,6 +227,7 @@ def decompose_assignment(profile, course_id: int, title: str, due: str = "", con
     if existing:
         return {"parent":parent,"subtasks":existing}
     due=parent.get("due","")
+    parent_title=parent["title"]
     prompt = f"Ödev/proje: {parent['title']}\nDers: {course['name']}\nTeslim: {due or 'belirtilmedi'}"
     if context:
         prompt += f"\nEk bilgi: {_clip(context, 1000)}"
@@ -252,23 +269,26 @@ def decompose_assignment(profile, course_id: int, title: str, due: str = "", con
         # Asıl ödev zaten eklendi (kullanıcı elle alt görev ekleyebilir); yarım-kayıt
         # bırakmamak için hiçbir alt görev yazılmadan açık hata verilir.
         raise HocaWorkspaceError("Ödev planı eksik geldi (en az 2 alt görev gerekir). Biraz sonra tekrar dene.")
-    if parent not in course["assignments"] or parent.get("done"):
-        raise HocaWorkspaceError("Ödev değişti; eski plan kaydedilmedi.")
-    existing=[a for a in course["assignments"] if a.get("parent_id")==parent["id"]]
-    if existing:
-        return {"parent":parent,"subtasks":existing}
-    first=_next_id(course["assignments"])
-    subtasks=[{"id":first+i,"title":title,"due":sub_due,"origin":"decomposed","done":False,
-               "created":int(time.time()),"parent_id":parent["id"]} for i,(title,sub_due) in enumerate(planned)]
-    course["assignments"].extend(subtasks)
-    try:
-        profile.save()
-    except Exception:
-        _record_failure("modules/hoca_workspace.py:decompose_save")
-        for row in subtasks:
-            course["assignments"].remove(row)
-        raise
-    return {"parent": parent, "subtasks": subtasks}
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if _require_course(profile,course_id) is not course or not any(a is parent for a in course["assignments"]) or parent.get("done") or parent.get("due","") != due or parent.get("title") != parent_title:
+            raise HocaWorkspaceError("Ödev değişti; eski plan kaydedilmedi.")
+        existing=[a for a in course["assignments"] if a.get("parent_id")==parent["id"]]
+        if existing:
+            return {"parent":parent,"subtasks":existing}
+        first=_next_id(course["assignments"])
+        subtasks=[{"id":first+i,"title":title,"due":sub_due,"origin":"decomposed","done":False,
+                   "created":int(time.time()),"parent_id":parent["id"]} for i,(title,sub_due) in enumerate(planned)]
+        course["assignments"].extend(subtasks)
+        try:
+            profile.save()
+        except Exception:
+            _record_failure("modules/hoca_workspace.py:decompose_save")
+            for row in subtasks:
+                course["assignments"].remove(row)
+            raise
+        return {"parent": parent, "subtasks": subtasks}
+
 
 
 def _find_assignment(course: dict, assignment_id: int) -> dict:
@@ -278,6 +298,7 @@ def _find_assignment(course: dict, assignment_id: int) -> dict:
     raise HocaWorkspaceError("Böyle bir ödev/deadline bulunamadı.")
 
 
+@_profile_locked
 def set_assignment_grade(profile, course_id: int, assignment_id: int, score: float,
                           max_score: float = 100.0, weight: float = 1.0) -> dict:
     """Bir ödeve/sınava not girer (4c-1). Var olan notun üzerine yazar — tek güncel
@@ -400,20 +421,24 @@ def syllabus_preview(profile,course_id,path):
                 due=""
         if any((x["title"].casefold(),x["due"])==(title.casefold(),due) for x in rows):continue
         rows.append({"id":len(rows)+1,"title":title,"due":due,"evidence":evidence})
-    if _require_course(profile,course_id) is not course or course.get("syllabus_proposal") is not prior:
-        raise HocaWorkspaceError("Ders programı değişti; yeniden oku.")
-    proposal={"token":uuid.uuid4().hex,"label":Path(path).name,"items":rows,
-              "created":int(time.time()),"course_id":course_id}
-    course["syllabus_proposal"]=proposal
-    try:profile.save()
-    except Exception:
-        _record_failure("modules/hoca_workspace.py:syllabus_preview")
-        if prior is None:course.pop("syllabus_proposal",None)
-        else:course["syllabus_proposal"]=prior
-        raise
-    return proposal
+    from modules.personalization import _LOCK
+    with _LOCK:
+        if _require_course(profile,course_id) is not course or course.get("syllabus_proposal") is not prior:
+            raise HocaWorkspaceError("Ders programı değişti; yeniden oku.")
+        proposal={"token":uuid.uuid4().hex,"label":Path(path).name,"items":rows,
+                  "created":int(time.time()),"course_id":course_id}
+        course["syllabus_proposal"]=proposal
+        try:profile.save()
+        except Exception:
+            _record_failure("modules/hoca_workspace.py:syllabus_preview")
+            if prior is None:course.pop("syllabus_proposal",None)
+            else:course["syllabus_proposal"]=prior
+            raise
+        return proposal
 
 
+
+@_profile_locked
 def syllabus_apply(profile,course_id,token,ids):
     course=_require_course(profile,course_id)
     proposal=course.get("syllabus_proposal") or {}
@@ -503,6 +528,7 @@ def term_overview(profile, include_done: bool = False) -> list[dict]:
     return out
 
 
+@_profile_locked
 def record_session(profile, course_id: int, topic: str, *, unclear: str | None = None,
                     solved: str | None = None, next_step: str | None = None) -> dict:
     """Oturum hafızası: konu başına anlaşılmayan nokta + çözülen soru + sonraki adım.
@@ -645,19 +671,25 @@ def select_exam_section(profile,course_id,index,key,digest,year,period="",sessio
     questions=[{**q,"answer":row["answers"].get(q["n"])} for q in row["questions"]]
     if not any(q["answer"] in q["options"] for q in questions):
         raise HocaWorkspaceError("Seçili bölümde geçerli cevap anahtarı bulunamadı.")
-    before=source.get("exam")
-    snapshot={"digest":digest,"key":key,"label":studyexam.course_label(row),"year":year,
-              "period":_clip(period,40),"session":_clip(session,40),"questions":questions}
-    if sum(len(s.get("exam",{}).get("questions",[])) for s in course["sources"] if s is not source)+len(questions)>2000:
-        raise HocaWorkspaceError("Dersin 2000 soru sınırı doldu.")
-    source["exam"]=snapshot
-    try:profile.save()
-    except Exception:
-        _record_failure('modules/hoca_workspace.py:select_exam_section')
-        if before is None:source.pop("exam",None)
-        else:source["exam"]=before
-        raise
-    return {"label":snapshot["label"],"count":len(questions),"with_key":len(row["answers"])}
+    from modules.personalization import _LOCK
+    with _LOCK:
+        current_course,current_source=_exam_source(profile,course_id,index)
+        if current_course is not course or current_source is not source:
+            raise HocaWorkspaceError("Kitapçık kaynağı değişti; yeniden seç.")
+        before=source.get("exam")
+        snapshot={"digest":digest,"key":key,"label":studyexam.course_label(row),"year":year,
+                  "period":_clip(period,40),"session":_clip(session,40),"questions":questions}
+        if sum(len(s.get("exam",{}).get("questions",[])) for s in course["sources"] if s is not source)+len(questions)>2000:
+            raise HocaWorkspaceError("Dersin 2000 soru sınırı doldu.")
+        source["exam"]=snapshot
+        try:profile.save()
+        except Exception:
+            _record_failure('modules/hoca_workspace.py:select_exam_section')
+            if before is None:source.pop("exam",None)
+            else:source["exam"]=before
+            raise
+        return {"label":snapshot["label"],"count":len(questions),"with_key":len(row["answers"])}
+
 
 
 def exam_bank(course):
