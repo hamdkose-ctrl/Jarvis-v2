@@ -243,13 +243,15 @@ def bank(profile) -> dict:
 @_bank_operation
 def courses(profile) -> list[dict]:
     """Kitapçıklarda bulunan dersler (seçim listesi için)."""
-    sel = set(_study()._state(profile).get("courses") or [])
+    sel = set(selected(profile)) if _course_exam.get() is not None and _course_exam.get()[0] is profile else set(_exam_state(profile).get("courses") or [])
     rows = [{"key": k, "label": v["label"], "count": len(v["items"]), "years": sorted({q["year"] for q in v["items"]}, reverse=True),
              "selected": k in sel} for k, v in bank(profile).items()]
     return sorted(rows, key=lambda r: (not r["selected"], r["label"]))
 
 
 def set_courses(profile, keys) -> list[dict]:
+    if _course_exam.get() is not None and _course_exam.get()[0] is profile:
+        raise ValueError('Hoca dersinin soru havuzu kaynak seçiminden belirlenir.')
     st = _study()
     valid = set(bank(profile))
     state = st._state(profile)
@@ -297,6 +299,8 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
     """Bir dersin bütün çıkmış sorularını tek yapay zekâ isteğiyle konulara ayırır (önbellekli)."""
     from modules import llm
     st = _study()
+    if _course_exam.get() is not None and _course_exam.get()[0] is profile:
+        raise ValueError('Genel sınav konu etiketleme işlemi Hoca dersinde kullanılamaz.')
     s = st._state(profile)
     b = bank(profile).get(mk)
     if not b:
@@ -369,8 +373,10 @@ def stats(profile) -> dict:
         an = course_analysis(profile, mk)
         tags = s.get("topics", {}).get(mk) or {}
         rows = {t["name"]: {"name": t["name"], "weight": t["pct"], "asked": 0, "correct": 0} for t in an["top_topics"]}
+        scoped=_course_exam.get()
+        valid_ids={q['id'] for q in bank(profile).get(mk,{}).get('items',[])} if scoped is not None and scoped[0] is profile else None
         for r in res:
-            if r.get("mk") != mk:
+            if r.get("mk") != mk or (valid_ids is not None and r.get('q') not in valid_ids):
                 continue
             t = r.get("topic") or tags.get(r.get("q")) or "Diğer"
             row = rows.setdefault(t, {"name": t, "weight": 0, "asked": 0, "correct": 0})
@@ -394,12 +400,15 @@ def related_questions(profile, text: str, k: int = 5, mk: str | None = None, top
     s = _exam_state(profile)
     words = {w[:6] for w in re.findall(r"\w{3,}", (text or "").replace("I", "ı").replace("İ", "i").lower())}
     out = []
+    reserved=_active_mock_questions(profile)
     for key in ([mk] if mk else selected(profile)):
         b = bank(profile).get(key)
         if not b:
             continue
         tags = s.get("topics", {}).get(key) or {}
         for q in b["items"]:
+            if q['id'] in reserved or q.get('legacy_id') in reserved:
+                continue
             body = q["text"] + " " + " ".join(q["options"].values())
             qw = {w[:6] for w in re.findall(r"\w{3,}", body.replace("I", "ı").replace("İ", "i").lower())}
             qtopic = tags.get(q["id"]) or tags.get(q.get("legacy_id"))
@@ -708,7 +717,7 @@ def mock_start(profile, count: int = 10) -> dict:
         for q in (b.get(mk) or {}).get("items", []):
             if q.get("answer") and q["answer"] in q["options"]:
                 pool.append(q["id"])
-                tags = _study()._state(profile).get('topics', {}).get(mk) or {}
+                tags = _exam_state(profile).get('topics', {}).get(mk) or {}
                 topic = tags.get(q['id']) or tags.get(q.get('legacy_id')) or 'Diğer'
                 snapshots[q['id']] = {**q, 'mk': mk, 'course': b[mk]['label'], 'topic': topic}
     if not pool:
@@ -724,7 +733,7 @@ def mock_start(profile, count: int = 10) -> dict:
             "started": _dt.now().strftime("%Y-%m-%d %H:%M"), "finished": "",
             "questions":{qid:snapshots[qid] for qid in chosen}}
     with _ANSWER_LOCK:
-        state=_study()._state(profile)
+        state=_exam_state(profile)
         previous=state.get("mock_session")
         state["mock_session"]=sess
         try:
@@ -739,7 +748,7 @@ def mock_start(profile, count: int = 10) -> dict:
 
 @_bank_operation
 def mock_status(profile) -> dict:
-    sess = _study()._state(profile).get("mock_session") or {}
+    sess = _exam_state(profile).get("mock_session") or {}
     qids = list(sess.get("qids") or [])
     ans = dict(sess.get("answers") or {})
     if not qids:
@@ -783,7 +792,7 @@ def mock_status(profile) -> dict:
 def mock_abandon(profile, session_id: str) -> dict:
     """Explicitly discard an unfinished attempt without grading it."""
     with _ANSWER_LOCK:
-        state=_study()._state(profile)
+        state=_exam_state(profile)
         sess=state.get("mock_session")
         if not sess or not session_id or sess.get("id")!=session_id or sess.get("finished"):
             raise ValueError("Bırakılacak aktif deneme bulunamadı.")
@@ -804,7 +813,7 @@ def mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
 
 
 def _mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
-    sess = _study()._state(profile).get("mock_session") or {}
+    sess = _exam_state(profile).get("mock_session") or {}
     if session_id and session_id!=sess.get('id'):
         raise ValueError('Bu deneme artık aktif değil; güncel denemeyi cevapla.')
     if qid not in (sess.get("qids") or []):
