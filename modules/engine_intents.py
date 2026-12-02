@@ -370,8 +370,13 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                                     level=a.get("level", ""), source=source)
                 requests_state.check()
                 source_line = f" Kaynak: {source['url']}" if source else ""
+                from modules.personalization import _LOCK
+                with _LOCK:
+                    if hoca.active(runtime.profile) is not lesson:
+                        raise hoca.HocaError("Ders değişti; eski anlatım gösterilmedi.")
+                    target=(lesson,hoca.current_step(runtime.profile))
                 message = (f"Hoca modu: {lesson['topic']}, {len(lesson['steps'])} adım."
-                           + source_line + "\n\n" + hoca._lesson_text(runtime.profile))
+                           + source_line + "\n\n" + hoca._lesson_text(runtime.profile,target))
                 # Preserve the existing Hoca full-speech preference after the
                 # semantic start parser was retired. The same Voice Front still
                 # owns the actual playback and selected voice identity.
