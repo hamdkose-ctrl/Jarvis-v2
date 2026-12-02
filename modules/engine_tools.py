@@ -208,8 +208,25 @@ def _message_step(runtime, command: str | None, cmd_lower: str) -> str | None:
         if brain_entry.matched_protocol("session.pending_msg.cancel") \
                 or cmd_lower.strip(" .!?") in ("iptal", "iptal et", "vazgeç", "vazgeçtim", "boşver"):
             runtime._session().pending_msg = None
+            from modules import whatsapp_ui
+            whatsapp_ui.clear_pending()
             return "Tamam, mesajı göndermedim."
         stage = p["stage"]
+        if stage == "confirm":
+            # A WhatsApp-only contact has no phone/address-book effect. Its
+            # preview lives in the pending file; on the owner's confirmation
+            # send_pending opens the verified chat and types there. If the
+            # stored preview no longer matches this pending slot, fall through
+            # to the normal resolution path instead of sending stale text.
+            from modules import whatsapp_ui
+            stored = whatsapp_ui.pending()
+            from modules.contact_resolution import normalize
+            if (stored and normalize(stored.get("name")) == normalize(p.get("to"))
+                    and str(stored.get("text") or "") == str(p.get("text") or "")):
+                result = whatsapp_ui.send_pending(confirm=True)
+                if result.get("status") == "done":
+                    runtime._session().pending_msg = None
+                return result.get("text")
         if stage == "to":
             # When the exact State Gate selected an existing contact, use its
             # owner-scoped candidate rather than parsing the sentence again.
@@ -244,10 +261,10 @@ def _message_step(runtime, command: str | None, cmd_lower: str) -> str | None:
                 match = str(resolution.get("match") or "")
                 arama = whatsapp_ui.open_search(match)
                 if arama.get("status") == "done":
-                    p["to"] = match
+                    p["to"], p["stage"] = match, "confirm"
                     whatsapp_ui.remember_pending(match, text)
-                    return (f"WhatsApp’ta “{match}” kişisini buldum; sohbeti sen aç, sonra “gönder” de: "
-                            f"“{text}” mesajını yazıp gönderelim mi?")
+                    return (f"WhatsApp’ta “{match}” kişisini buldum. “gönder” dediğinde sohbeti "
+                            f"açıp “{text}” mesajını yazacağım; onaylıyor musun?")
                 return (f"WhatsApp’ta “{match}” kişisini gördüm ama arama kutusunda bulamadım "
                         f"({arama.get('text', 'pencere yok')}). Sohbeti elle açıp “gönder” de.")
             if resolution.get("status") == "ambiguous":

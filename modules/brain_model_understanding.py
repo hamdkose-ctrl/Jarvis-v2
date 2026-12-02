@@ -1230,6 +1230,28 @@ def _arguments_are_grounded(*, capability_id: str, supplied: Mapping[str, Any],
     return True
 
 
+def _fixed_contract_arguments(capability_id: str) -> dict[str, Any] | None:
+    """Fixed read-only fields when the offered contract has exactly one value.
+
+    This is derived from the closed argument-shape table rather than naming a
+    capability here. Only the channel/scope pair qualifies; user-owned fields
+    are never defaulted.
+    """
+    shape = _BASE_ARGUMENT_SHAPES.get(capability_id)
+    if not isinstance(shape, Mapping):
+        return None
+    fields = {key: value for key, value in shape.items() if key != "constraint"}
+    if set(fields) != {"channel", "scope"}:
+        return None
+    fixed: dict[str, Any] = {}
+    for key in ("channel", "scope"):
+        allowed = fields[key]
+        if not isinstance(allowed, (list, tuple)) or len(allowed) != 1:
+            return None
+        fixed[key] = allowed[0]
+    return fixed
+
+
 def _action_arguments(*, capability_id: str, supplied: Mapping[str, Any], text: str,
                       deterministic_arguments: Mapping[str, Any], slots: tuple[str, ...],
                       by_slot: Mapping[str, Any], slot_labels: Mapping[str, tuple[str, str]],
@@ -1340,6 +1362,17 @@ def _action_arguments(*, capability_id: str, supplied: Mapping[str, Any], text: 
             row["path"] = selected.provenance.get("path")
             return {"original_text": text, "mutation": row}, (selected,)
         return ({"original_text": text, "mutation": row}, ()) if not slots else None
+    fixed = _fixed_contract_arguments(capability_id)
+    if fixed is not None:
+        # A capability whose contract offers exactly one allowed value for
+        # every field (the read-only channel/scope pair) may omit those fixed
+        # fields. They are not user slots and grant no effect; Core validates
+        # the completed shape. A supplied wrong value is kept so Core rejects
+        # it instead of this function silently replacing it.
+        if slots:
+            return None
+        fixed.update(dict(supplied))
+        return {"original_text": text, **fixed}, ()
     if slots:
         return None
     # Model alone decides free-language arguments. An empty model payload
@@ -1448,8 +1481,11 @@ def _build(row: dict[str, Any], *, owner: str, text: str, current: Any,
         action_id = item.get("action_id")
         capability_id = item.get("capability_id")
         supplied = item.get("arguments")
-        slots = _text_list("reference_slots", item.get("reference_slots"))
-        depends_on = _text_list("depends_on", item.get("depends_on"))
+        # Optional relation arrays: a provider that emits null means "none".
+        # This is structure, not authority; Core still validates every entry.
+        raw_slots, raw_depends = item.get("reference_slots"), item.get("depends_on")
+        slots = _text_list("reference_slots", [] if raw_slots is None else raw_slots)
+        depends_on = _text_list("depends_on", [] if raw_depends is None else raw_depends)
         if (not isinstance(action_id, str) or action_id != f"a{index + 1}" or action_id in seen_ids
                 or not isinstance(capability_id, str)
                 or slots is None or depends_on is None or not set(slots) <= set(by_slot)

@@ -163,9 +163,14 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 memory_gate.record_action("pc_save", args_, sonuc)
             return sonuc["text"]
         case "whatsapp_send":
-            # Onay ucu: bekleyen WhatsApp mesajı onayla gönderilir.
+            # Onay ucu: bekleyen WhatsApp mesajı onayla gönderilir. Başarılı
+            # gönderimden sonra oturumdaki taslak da temizlenir; aksi hâlde
+            # sonraki "gönder" eski metni yeniden göndermeye çalışırdı.
             from modules import whatsapp_ui
-            return whatsapp_ui.send_pending(confirm=True)["text"]
+            result = whatsapp_ui.send_pending(confirm=True)
+            if result.get("status") == "done":
+                runtime._session().pending_msg = None
+            return result["text"]
         case "pc_search":
             from modules import pc_hands
             return pc_hands.press_enter(str(a.get("window") or ""))["text"]
