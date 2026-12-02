@@ -235,7 +235,8 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
               "started": int(time.time())}
     if source:
         lesson["source"] = {"label": _clip(source.get("label"), 120), "full": bool(source.get("full")),
-                            "url": _clip(source.get("url"), 2048), "chunks": parts}
+                            "url": _clip(source.get("url"), 2048), "chunks": parts,
+                            "warnings": list(source.get("warnings") or [])}
     from modules.personalization import _LOCK
     with _LOCK:
         _check_start_target(profile,prior_state,prior_version)
@@ -260,18 +261,34 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
 def _course_source_signature(course):
     # Check source identities and file metadata, never restore stale source text.
     from pathlib import Path
-    from modules import nxapi
+    from modules import file_worker
     rows=[]
     for src in course.get("sources",[]):
         if src.get("type") not in ("kitap","pdf"):
             continue
-        p=nxapi.allowed(src.get("ref",""))
+        p=Path(src.get("ref",""))
         try:
-            meta=p.stat() if p is not None else None
-        except OSError:
+            meta=p.stat() if p.is_file() and file_worker._is_within_allowed(p) else None
+        except (OSError,ValueError):
             meta=None
         rows.append([src.get("type"),src.get("ref"),src.get("label"),meta.st_size if meta else None,meta.st_mtime_ns if meta else None])
     return rows
+
+
+def source_stale(profile,lesson):
+    if not lesson or "source_signature" not in lesson or lesson.get("course_id") is None:
+        return False
+    from modules import hoca_workspace
+    course=hoca_workspace.get_course(profile,lesson["course_id"])
+    return course is None or _course_source_signature(course)!=lesson["source_signature"]
+
+
+_SOURCE_CHANGED="Ders kaynağı değişti veya erişilemiyor. Kaynağı kontrol edip dersi yeniden başlat."
+
+
+def _check_source(profile,lesson):
+    if source_stale(profile,lesson):
+        raise HocaError(_SOURCE_CHANGED)
 
 
 def _checkpoint(profile,lesson,completed=False):
@@ -313,7 +330,7 @@ def context_for(profile) -> str:
     data_ = getattr(profile, "data", None)
     hoca = data_.get("hoca") if isinstance(data_, dict) else None
     lesson = hoca.get("lesson") if isinstance(hoca, dict) else None
-    if not isinstance(lesson, dict) or lesson.get("done"):
+    if not isinstance(lesson, dict) or lesson.get("done") or source_stale(profile,lesson):
         return ""
     step = current_step(profile)
     if not step:
@@ -337,6 +354,7 @@ def advance(profile) -> dict | None:
     lesson=active(profile)
     if not lesson:
         return None
+    _check_source(profile,lesson)
     with _lesson_commit(profile,lesson):
         return _advance(profile,lesson)
 
@@ -413,6 +431,7 @@ def check_question(profile) -> str:
     step = current_step(profile)
     if not lesson or not step:
         raise HocaError("Şu an aktif bir ders yok.")
+    _check_source(profile,lesson)
     pending = lesson.get("pending")
     if pending and pending.get("step") == lesson["active"]:
         return pending["question"]
@@ -424,6 +443,7 @@ def check_question(profile) -> str:
         raise HocaError("Kontrol sorusu anlaşılamadı. Biraz sonra tekrar dene.")
     from modules.personalization import _LOCK
     with _LOCK:
+        _check_source(profile,lesson)
         if active(profile) is not lesson or current_step(profile) is not step:
             raise HocaError("Ders adımı değişti; eski soru kaydedilmedi.")
         if lesson.get("pending") is not pending:
@@ -461,6 +481,7 @@ def grade(profile, reply: str, now: float | None = None, *, expected=None) -> di
     step = current_step(profile) if lesson else None
     if not isinstance(pending, dict) or not step:
         raise HocaError("Bekleyen bir kontrol sorusu yok.")
+    _check_source(profile,lesson)
     if expected is not None and (lesson is not expected[0] or pending is not expected[1] or step is not expected[2]):
         raise HocaError("Ders sorusu değişti; geç cevap kaydedilmedi.")
     question = _clip(pending.get("question"), 300)
@@ -470,6 +491,7 @@ def grade(profile, reply: str, now: float | None = None, *, expected=None) -> di
     data = _evaluate(question, expected, reply)
     from modules.personalization import _LOCK
     with _LOCK:
+        _check_source(profile,lesson)
         if active(profile) is not lesson or lesson.get("pending") is not pending or current_step(profile) is not step:
             raise HocaError("Ders sorusu değişti; geç cevap kaydedilmedi.")
         with _lesson_commit(profile, lesson):
@@ -646,6 +668,7 @@ def teach(profile, *, expected=None) -> dict:
     step = current_step(profile)
     if not lesson or not step:
         raise HocaError("Şu an aktif bir ders yok.")
+    _check_source(profile,lesson)
     pending = lesson.get("pending")
     if expected is not None and (lesson is not expected[0] or step is not expected[1]):
         raise HocaError("Ders adımı değişti; eski anlatım hazırlanmadı.")
@@ -664,6 +687,7 @@ def teach(profile, *, expected=None) -> dict:
         raise HocaError("Adım anlatımı eksik geldi. Biraz sonra tekrar dene.")
     from modules.personalization import _LOCK
     with _LOCK:
+        _check_source(profile,lesson)
         if active(profile) is not lesson or current_step(profile) is not step:
             raise HocaError("Ders adımı değişti; eski anlatım kaydedilmedi.")
         if lesson.get("pending") is not pending:
@@ -695,6 +719,7 @@ def give_up(profile, now: float | None = None) -> str:
     step = current_step(profile) if lesson else None
     if not isinstance(pending, dict) or not step:
         raise HocaError("Bekleyen bir kontrol sorusu yok.")
+    _check_source(profile,lesson)
     answer = _clip(pending.get("answer"), 300)
     if not answer:
         raise HocaError("Bekleyen bir kontrol sorusu yok.")
@@ -791,9 +816,11 @@ def _lesson_text(profile, expected=None) -> str:
         title=step["title"]
     t = teach(profile,expected=(lesson,step))
     with _LOCK:
+        _check_source(profile,lesson)
         if active(profile) is not lesson or current_step(profile) is not step or (lesson.get("pending") or {}).get("question")!=t["question"]:
             raise HocaError("Ders sorusu değişti; eski anlatım gösterilmedi.")
-        return f"Adım {index + 1}/{n}: {title}\n{t['text']}\n\nKontrol sorusu: {t['question']}\n{_HINT}"
+        warning="\nKaynak uyarısı: "+"; ".join((lesson.get("source") or {}).get("warnings",[])) if (lesson.get("source") or {}).get("warnings") else ""
+        return f"Adım {index + 1}/{n}: {title}\n{t['text']}{warning}\n\nKontrol sorusu: {t['question']}\n{_HINT}"
 
 
 def _finished(profile) -> str:
@@ -926,10 +953,12 @@ def snapshot(profile, enabled: bool = True, now: float | None = None) -> dict:
                     for w in weak_topics(profile)]}
     if lesson:
         step = current_step(profile) or {}
+        stale=source_stale(profile,lesson)
         pending = lesson.get("pending") or {}
         out["lesson"] = {"topic": lesson["topic"], "step": lesson["active"] + 1, "total": len(lesson["steps"]),
                          "title": step.get("title", ""), "steps": [s["title"] for s in lesson["steps"]],
                          "started":lesson.get("started"),"course_id":lesson.get("course_id"),"level":lesson.get("level",""),
                          "resume":lesson.get("resume"),"source_label":(lesson.get("source") or {}).get("label",""),
-                         "text": pending.get("text", ""), "question": pending.get("question", "")}
+                         "source_stale":stale,"source_warnings":(lesson.get("source") or {}).get("warnings",[]),
+                         "text": _SOURCE_CHANGED if stale else pending.get("text", ""), "question": "" if stale else pending.get("question", "")}
     return out
