@@ -550,6 +550,30 @@ class HocaWorkspaceIntegrationTests(unittest.TestCase):
             lesson = hoca.start(self.p, 'Hücre', course_id=course['id'])
         self.assertNotIn('source', lesson)  # kaynak yok: anlatım modelin kendi bilgisiyle gider
 
+    def test_source_changed_during_plan_is_not_saved(self):
+        course = hoca_workspace.add_course(self.p, 'Biyoloji')
+        book = self.root / 'kitap.txt'
+        book.write_text('İlk kaynak.', encoding='utf-8')
+        hoca_workspace.add_source(self.p, course['id'], 'kitap', str(book))
+        def changed(*args, **kwargs):
+            book.write_text('Değişen kaynak metni.', encoding='utf-8')
+            return PLAN
+        with patch.object(hoca.llm, 'ask', side_effect=changed):
+            with self.assertRaisesRegex(hoca.HocaError, 'Ders kaynağı değişti'):
+                hoca.start(self.p, 'Hücre', course_id=course['id'])
+        self.assertIsNone(hoca.active(self.p))
+
+    def test_explicit_source_checkpoint_is_not_reused_as_course_book(self):
+        course = hoca_workspace.add_course(self.p, 'Biyoloji')
+        manual = {'text': 'Özel video dökümü.', 'label': 'Video', 'full': True}
+        with patch.object(hoca.llm, 'ask', return_value=PLAN):
+            hoca.start(self.p, 'Hücre', source=manual, course_id=course['id'])
+        hoca.stop(self.p)
+        with patch.object(hoca.llm, 'ask', return_value=PLAN) as ask:
+            lesson = hoca.start(self.p, 'Hücre', course_id=course['id'])
+        ask.assert_called_once()
+        self.assertNotIn('source', lesson)
+
     def test_explicit_source_overrides_course_source(self):
         course = hoca_workspace.add_course(self.p, 'Biyoloji')
         book = self.root / 'kitap.txt'
