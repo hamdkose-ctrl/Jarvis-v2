@@ -92,6 +92,8 @@
 
 - Faz 5 ekranlar arası kaynak seçimi: native kaynak aktarımı ilk durum okumasında sahibi ve modu doğrulanarak uygulanır; tek kaynak gerçek kayıt kimliği ve varsa içerik özetiyle seçilir. Çoklu aktarımda ilk belge otomatik seçilmez, açık kaynak seçimi veya bağımsız yeni soru gerekir. Önceki genel ders yanıtı yalnız ilk profil okumasında (aktarım yoksa) geri yüklenir; kaynak temizleme, başarısız aktarım veya yeni belge eski yanıtı geri getirmez. Bağlantısız yerel çalışma drop'u eski motor bağlamını kullanmaz; işlevsiz yerel önizleme değişkenleri kaldırıldı. Renderer regresyonu ve manifest güncellemesi eklendi. Brain sesli çağrı zinciri ve gerçek Windows/PC kabulü açık.
 
+- Faz 5 sesli Hoca zinciri: Brain State kapısı `hoca.lesson.control` → mevcut typed Core `hoca_control` → Hoca değerlendirme/anlatım → oturum `speech_override` → mevcut Voice Front. Noktalamasız açık `cevabım ATP` STT biçimi tanınır; cevap metninin harfleri ve işaretleri korunur, serbest cümleler otomatik cevap sayılmaz. Typed Hoca başlangıcında seslendirilecek ders/adım, yeni kaydedilen ders kimliğine bağlanır. Mevcut prepare/handoff gerçek çağrı zincirini kullanan ses kaynaklı regresyon eklendi (model taklit, fiziksel STT/TTS değil). Eski Hoca metin girişlerinin kalan referansları, sesle kayıtlı ders seçimi ve genel kabul ayrıca denetlenmelidir. Windows CI ve aynı SHA PC kabulü doğrulanmadı.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
