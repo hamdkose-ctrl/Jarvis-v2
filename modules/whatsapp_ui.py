@@ -62,6 +62,7 @@ def window() -> dict | None:
             left, top, right, bottom = win32gui.GetWindowRect(handle)
             area = max(area, (right - left) * (bottom - top))
         except Exception:
+            _record_failure("modules/whatsapp_ui.py:window:rect")
             area = 0
         found.append({"handle": handle, "title": title, "_area": area})
         return True
