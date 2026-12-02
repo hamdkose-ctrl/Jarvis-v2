@@ -30,8 +30,20 @@ log = logging.getLogger("jarvis.pc_vision")
 
 
 def _winsdk_missing() -> bool:
-    """Respect an explicit missing-module sentinel, even if a submodule is cached."""
-    return sys.modules.get("winsdk") is None
+    """Respect an explicit missing-module sentinel, even if a submodule is cached.
+
+    A module that was never imported is not the same as an explicitly missing
+    module. The old check treated the former as an OCR failure too, so the
+    first live read returned no words until some other code happened to import
+    winsdk. Import lazily once; an explicit None sentinel still wins.
+    """
+    if "winsdk" in sys.modules:
+        return sys.modules["winsdk"] is None
+    try:
+        import winsdk  # noqa: F401
+    except ImportError:
+        return True
+    return False
 
 
 def available() -> bool:
