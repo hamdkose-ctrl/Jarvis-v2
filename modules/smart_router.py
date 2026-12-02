@@ -731,6 +731,19 @@ def _call_with_attempt_timeout(request: ModelRequest, adapter: ProviderAdapter, 
         raise
 
 
+def _remember_route_model(spec) -> None:
+    """Basarili denemeden sonra "su anki model" kaydini gunceller (T131).
+
+    Yedek durum zaten yalniz yonlendiricinin sectigi modeli gosterdigi icin
+    kullanicinin listesindeki indeks tekrar hesaplanir; hata hicbir zaman istegi bozmaz."""
+    from modules import llm
+    owner = getattr(getattr(spec, 'request', None), 'owner', None)
+    try:
+        names = llm.model_names(owner)
+        idx = names.index(spec.model)
+        llm._remember_fallback((owner, tuple(names)), idx)
+    except (ValueError, TypeError):
+        return
 def _run_request(request: ModelRequest, adapter: ProviderAdapter,
                 *, validator: Callable[[str], Any] | None = None, attempts=None, record=None) -> RouteResult:
     """Execute a plan with one authority for retry, repair and fallback.
@@ -847,6 +860,7 @@ def _run_request(request: ModelRequest, adapter: ProviderAdapter,
                                     type(exc).__name__, str(exc)[:240])
                         raise ResponseValidationError('Model yanıtı istenen sözleşmeyi karşılamadı.') from exc
                 _check_request(request)
+                _remember_route_model(spec)
                 attempt.update(ok=True,state='completed',seconds=round(time.monotonic()-started,2))
                 with _LOCK:
                     _HEALTH.pop(_health_key(request.owner,spec.provider,spec.model,connection_id=spec.connection_id,revision=spec.connection_revision),None)

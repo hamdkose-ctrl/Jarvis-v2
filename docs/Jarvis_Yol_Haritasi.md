@@ -53,6 +53,13 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T131: Yedek geçiş kaydı yönlendiriciye bağlandı
+
+- **Sorun:** T130 yazma yolunu ekledi ama çağıran yoktu; `active_model()` hep ilk modeli dönüyordu
+- **Ekleme:** `smart_router._remember_route_model(spec)` — yalnız başarılı denemeden sonra,
+  hata yutularak `llm._remember_fallback` çağrılır
+- **Kanıt:** kırmızı-before `0 != 1`; sonra 3/3 OK; komşular 11/11 + 14/14 + 20/20 + 3/3 + 10/10
+- **Açık:** testler yapıyı ölçer, uçtan uca davranışı değil; "aktif" yalnız son başarılı model
 ### 2026-12-02 — T130: Yedek geçiş kaydı kalıcı ve tek kayıt
 
 - **Sorun:** `_fallback_states` anahtarını okuyan var, **yazan** yoktu; ilk yazan kod da kullanıcı
