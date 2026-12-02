@@ -286,6 +286,66 @@ class ReminderCommandTests(ProfileCase):
             title="toplantı", when="2026-10-18T09:00"))
 
 
+class HocaRealReminderTests(ProfileCase):
+    """The actual EngineContext facade and canonical approval, not a mock writer."""
+
+    def setup_export(self, conflict=False):
+        from modules import hoca_workspace
+        from web_study_exams import WebStudyExams
+        due=(datetime.now()+timedelta(days=2)).date().isoformat()
+        course=hoca_workspace.add_course(self.profile,"Biyoloji")
+        assignment=hoca_workspace.add_assignment(self.profile,course["id"],"Proje",due=due)
+        if conflict:
+            self.profile.add_event("Toplantı",due+"T14:00")
+        rt=_runtime(self,self.profile,datetime.now())
+        bridge=WebStudyExams()
+        bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.profile)
+        bridge._runtime=SimpleNamespace(engine=rt)
+        def export():
+            return bridge.study_hoca_assignment(course["id"],"reminder",
+                                                 assignment_id=assignment["id"],time="14:00")
+        return rt,course,assignment,export
+
+    def test_no_conflict_reaches_actual_calendar_writer(self):
+        rt,course,assignment,export=self.setup_export()
+        result=export()
+        self.assertFalse(result["pending"])
+        self.assertIn("Takvime ekledim",result["text"])
+        self.assertTrue(export()["existing"])
+        events=self.reload().data["events"]
+        self.assertEqual(len(events),1)
+        self.assertEqual(events[0]["hoca_assignment"],
+                         {"course_id":course["id"],"assignment_id":assignment["id"]})
+
+    def test_conflict_approval_uses_real_brain_core_and_calendar_writer(self):
+        rt,course,assignment,export=self.setup_export(conflict=True)
+        self.assertTrue(export()["pending"])
+        self.assertEqual(len(self.reload().data["events"]),1)
+        self.assertIn("Takvime ekledim",bounded_reminder_answer(rt,"evet"))
+        self.assertIsNone(rt._session().pending_event_title)
+        events=self.reload().data["events"]
+        self.assertEqual(len(events),2)
+        self.assertEqual(events[1]["hoca_assignment"],
+                         {"course_id":course["id"],"assignment_id":assignment["id"]})
+        self.assertTrue(export()["existing"])
+
+    def test_conflict_rejects_completed_assignment_through_real_brain(self):
+        from modules import hoca_workspace
+        rt,course,assignment,export=self.setup_export(conflict=True)
+        self.assertTrue(export()["pending"])
+        hoca_workspace.set_assignment_done(self.profile,course["id"],assignment["id"],True)
+        self.assertIn("eklemedim",bounded_reminder_answer(rt,"evet"))
+        self.assertIsNone(rt._session().pending_event_title)
+        self.assertEqual(len(self.reload().data["events"]),1)
+
+    def test_conflict_decline_leaves_calendar_unchanged(self):
+        rt,course,assignment,export=self.setup_export(conflict=True)
+        self.assertTrue(export()["pending"])
+        self.assertIn("eklemedim",bounded_reminder_answer(rt,"hayır"))
+        self.assertEqual(len(self.reload().data["events"]),1)
+        self.assertIsNone(rt._session().pending_event_title)
+
+
 class RepeatingDueTests(ProfileCase):
     def test_failed_event_creation_leaves_no_phantom_event(self):
         self.profile.add_event('Var olan', '2026-10-18T09:00')
