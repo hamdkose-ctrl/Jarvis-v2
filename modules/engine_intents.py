@@ -365,11 +365,26 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             try:
                 source = (hoca._research_source(a["topic"])
                           if a.get("research") is True else None)
+                topic=a["topic"]
+                kind=a.get("source_kind")
+                if kind is not None:
+                    from modules import hoca_video
+                    if kind=="video":
+                        if blocked:=runtime.privacy.blocked("web"):
+                            return blocked
+                        source=hoca_video.video_source(a["source_ref"])
+                    elif kind=="file":
+                        source=hoca_video.file_source(a["source_ref"])
+                    else:
+                        return "Ders kaynağı doğrulanamadı."
+                    topic=source["label"]
                 requests_state.check()
-                lesson = hoca.start(runtime.profile, a["topic"],
+                lesson = hoca.start(runtime.profile, topic,
                                     level=a.get("level", ""), source=source)
                 requests_state.check()
-                source_line = f" Kaynak: {source['url']}" if source else ""
+                source_line = f" Kaynak: {source['url']}" if source and source.get("url") else ""
+                if kind=="video" and source and not source.get("full"):
+                    source_line += " Kaynak yalnız videonun başlığı ve açıklaması; konuşmasını bilmiyorum."
                 from modules.personalization import _LOCK
                 with _LOCK:
                     if hoca.active(runtime.profile) is not lesson:
