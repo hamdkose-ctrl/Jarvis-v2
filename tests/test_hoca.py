@@ -706,6 +706,77 @@ class ExactResumeTests(unittest.TestCase):
             self.assertEqual(hoca.start(p,'Hücre',course_id=c['id'])['pending'],expected)
 
 
+class HocaAssignmentExportTests(unittest.TestCase):
+    def setUp(self):
+        from contextlib import nullcontext
+        from threading import RLock
+        from types import SimpleNamespace
+        from modules import main_planner, when
+        from modules.session_state import SessionState
+        from web_study_exams import WebStudyExams
+        self.p=Profile()
+        self.p.name="Alice"
+        self.p.data["events"]=[]
+        self.p._new_id=lambda: len(self.p.data.get("tasks",[]))+1
+        self.course=hoca_workspace.add_course(self.p,"Biyoloji")
+        self.assignment=hoca_workspace.add_assignment(self.p,self.course["id"],"Proje",due="2099-01-02")
+        self.session=SessionState()
+        self.engine=SimpleNamespace(profile=self.p,pc_profile=lambda:self.p,
+                                    _execution_lock=RLock(),as_user=lambda name:nullcontext(),
+                                    _session=lambda:self.session,whenmod=when)
+        def save_event(title,when):
+            self.p.data["events"].append({"id":1,"title":title,"when":when})
+            return "Takvime ekledim."
+        self.engine._add_event=save_event
+        self.bridge=WebStudyExams()
+        self.bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.p)
+        self.bridge._runtime=SimpleNamespace(engine=self.engine)
+        self.planner=main_planner
+
+    def export(self,op,**fields):
+        return self.bridge.study_hoca_assignment(self.course["id"],op,assignment_id=self.assignment["id"],**fields)
+
+    def test_task_export_uses_existing_store_and_deduplicates(self):
+        first=self.export("task")
+        second=self.export("task")
+        self.assertEqual(first["id"],second["id"])
+        self.assertTrue(second["existing"])
+        self.assertEqual(len(self.p.data["tasks"]),1)
+        self.assertEqual(self.p.data["tasks"][0]["text"],"Biyoloji · Proje")
+        self.assertEqual(self.p.data["tasks"][0]["when"],"2099-01-02")
+        self.assertFalse(self.assignment["done"])
+
+    def test_reminder_conflict_uses_existing_pending_confirmation(self):
+        with patch.object(self.planner,"_conflicts",return_value=["14:00 Toplantı"]):
+            result=self.export("reminder",time="14:00")
+        self.assertTrue(result["pending"])
+        self.assertEqual(self.session.pending_event_title,{"confirm":("Proje","2099-01-02T14:00",None)})
+        self.assertEqual(self.p.data["events"],[])
+        with self.assertRaises(ValueError):
+            self.export("reminder",time="15:00")
+        self.assertEqual(self.session.pending_event_title["confirm"][1],"2099-01-02T14:00")
+
+    def test_reminder_no_conflict_deduplicates_and_refuses_other_owner(self):
+        with patch.object(self.planner,"_conflicts",return_value=[]):
+            self.assertFalse(self.export("reminder",time="14:00")["pending"])
+            self.assertTrue(self.export("reminder",time="14:00")["existing"])
+        self.assertEqual(len(self.p.data["events"]),1)
+        self.engine.pc_profile=lambda: Profile()
+        with self.assertRaises(ValueError):
+            self.export("reminder",time="15:00")
+        self.assertEqual(len(self.p.data["events"]),1)
+
+    def test_completed_or_undated_assignment_not_exported(self):
+        self.assignment["done"]=True
+        with self.assertRaises(ValueError):
+            self.export("task")
+        self.assignment.update(done=False,due="")
+        with self.assertRaises(ValueError):
+            self.export("reminder",time="14:00")
+        self.assertEqual(self.p.data.get("tasks",[]),[])
+        self.assertEqual(self.p.data["events"],[])
+
+
 class HocaAssignmentReminderTests(unittest.TestCase):
     """5. adım: bir ödevi hatırlatmaya çevirme, mevcut çakışma-sorma hattı (_reminder_or_confirm) üzerinden."""
 
