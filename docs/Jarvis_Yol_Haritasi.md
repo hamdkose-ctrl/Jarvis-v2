@@ -53,6 +53,16 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T119: Token verimliliği (Faz 5)
+
+- **Sorun:** “tur kaç token harcadı” vardı, “eylem başına kaç token” yoktu; token kaydı
+  olmayan eylemli turlar sessiz boşluktu
+- **Ekleme:** `turn_metrics.efficiency()` (eylem başına + eylemsiz tur başına token,
+  kapsama boşluğu alanı), `summary()` içinde “Token verimliliği” satırı
+- **Ölçüm:** 1 Aralık 13.180 token/eylem (2 eylem), 13.080/tur (10 tur), 1 kapsama boşluğu;
+  2 Aralık 13.254/eylem, 19.364/tur, 1 boşluk
+- **Kanıt:** kırmızı-before `AttributeError ... efficiency`, sonra 4/4 OK; komşular 9/9+5/5+2/2+5/5+7/7+10/10
+- **Açık:** eylem sayısı yalnız `note_action` çağıran yollarda; örnek küçük (2 eylemli tur); para yok
 ### 2026-12-02 — T118: Tekrar koşu değerlendirmesi (Faz 5)
 
 - **Sorun:** “Repeated-run evaluation: YOK”; tek koşu “geçti” demek yeterli değil
