@@ -130,5 +130,35 @@ class LessonSessionMemoryTests(unittest.TestCase):
         self.assertEqual(self.p.data.get("hoca_courses", []), [])
 
 
+class HocaExamScopeTests(unittest.TestCase):
+    def test_explicit_booklet_section_uses_same_engine_and_separate_records(self):
+        from modules import studyexam
+        p=Profile()
+        course=hoca_workspace.add_course(p,'Biyoloji')
+        other=hoca_workspace.add_course(p,'Kimya')
+        source=hoca_workspace.add_source(p,course['id'],'çıkmış_soru','kitapcik.pdf')
+        q={'n':1,'text':'Hücre nedir?','options':{'A':'Bir','B':'İki','C':'Üç'}}
+        parsed={'bio':{'name':'Biyoloji','code':'441','questions':[q],'answers':{1:'A'}},
+                'chem':{'name':'Kimya','code':'442','questions':[dict(q,text='Atom nedir?')],'answers':{1:'B'}}}
+        with patch.object(hoca_workspace,'_parse_exam_source',return_value=(parsed,'a'*64)):
+            sections=hoca_workspace.exam_sections(p,course['id'],0)
+            self.assertEqual(len(sections['sections']),2)
+            with self.assertRaises(hoca_workspace.HocaWorkspaceError):
+                hoca_workspace.select_exam_section(p,course['id'],0,'bio','b'*64,2025)
+            hoca_workspace.select_exam_section(p,course['id'],0,'bio','a'*64,2025)
+        with studyexam.course_scope(p,course['id']):
+            question=studyexam.quiz_next(p)
+            self.assertEqual(question['text'],'Hücre nedir?')
+            self.assertNotIn('answer',question)
+        with studyexam.course_scope(p,other['id']):
+            self.assertIsNone(studyexam.quiz_next(p))
+            with self.assertRaises(ValueError):studyexam.quiz_answer(p,question['id'],'A',question['attempt_id'])
+        with studyexam.course_scope(p,course['id']):
+            self.assertTrue(studyexam.quiz_answer(p,question['id'],'A',question['attempt_id'])['ok'])
+            self.assertEqual(len(studyexam._results(p)),1)
+        self.assertEqual(studyexam._results(p),[])
+        self.assertEqual(len(course['exam_state']['results']),1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,8 @@ from __future__ import annotations
 import json
 import re
 import time
+import hashlib
+from datetime import date
 
 from modules.diagnostics import record_failure as _record_failure
 
@@ -413,3 +415,79 @@ def course_context(course: dict, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> d
     if not parts:
         return None
     return {"text": "\n\n".join(parts)[:max_chars], "label": "; ".join(labels), "full": True, "warnings": warnings}
+
+
+# Course exam snapshots live in the existing Hoca source records, not global study.docs.
+# The same studyexam parser/quiz engine is used; no model-generated answer keys.
+def _exam_source(profile,course_id,index):
+    course=_require_course(profile,course_id)
+    sources=course.get("sources",[])
+    if type(index) is not int or not 0<=index<len(sources) or sources[index].get("type")!="çıkmış_soru":
+        raise HocaWorkspaceError("Çıkmış soru kaynağı bulunamadı.")
+    return course,sources[index]
+
+
+def _parse_exam_source(source):
+    from modules import nxapi,docs,studyexam
+    path=nxapi.allowed(source["ref"])
+    if path is None or not path.is_file() or path.suffix.lower() not in (".pdf",".txt"):
+        raise HocaWorkspaceError("Erişilebilir PDF veya TXT kitapçığı gerekli.")
+    if path.stat().st_size>30_000_000:
+        raise HocaWorkspaceError("Kitapçık 30 MB sınırını aşıyor.")
+    raw=docs.read_document(str(path),keep_pages=False)
+    if not raw or len(raw)>2_000_000:
+        raise HocaWorkspaceError("Kitapçık okunamadı veya metin sınırını aşıyor.")
+    parsed=studyexam.parse(raw)
+    digest=hashlib.sha256(raw.encode("utf8")).hexdigest()
+    return parsed,digest
+
+
+def exam_sections(profile,course_id,index):
+    from modules import studyexam
+    _,source=_exam_source(profile,course_id,index)
+    parsed,digest=_parse_exam_source(source)
+    return {"digest":digest,"sections":[{"key":key,"label":studyexam.course_label(row),
+             "count":len(row["questions"]),"with_key":len(row["answers"])} for key,row in parsed.items()]}
+
+
+def select_exam_section(profile,course_id,index,key,digest,year,period="",session=""):
+    from modules import studyexam
+    course,source=_exam_source(profile,course_id,index)
+    if type(year) is not int or not 2000<=year<=date.today().year+1:
+        raise HocaWorkspaceError("Geçerli sınav yılı gerekli.")
+    parsed,current_digest=_parse_exam_source(source)
+    if current_digest!=digest or key not in parsed:
+        raise HocaWorkspaceError("Kitapçık değişti; bölümleri yeniden oku.")
+    row=parsed[key]
+    if len(row["questions"])>300:
+        raise HocaWorkspaceError("Seçili bölüm 300 soru sınırını aşıyor.")
+    questions=[{**q,"answer":row["answers"].get(q["n"])} for q in row["questions"]]
+    if not any(q["answer"] in q["options"] for q in questions):
+        raise HocaWorkspaceError("Seçili bölümde geçerli cevap anahtarı bulunamadı.")
+    before=source.get("exam")
+    snapshot={"digest":digest,"key":key,"label":studyexam.course_label(row),"year":year,
+              "period":_clip(period,40),"session":_clip(session,40),"questions":questions}
+    if sum(len(s.get("exam",{}).get("questions",[])) for s in course["sources"] if s is not source)+len(questions)>2000:
+        raise HocaWorkspaceError("Dersin 2000 soru sınırı doldu.")
+    source["exam"]=snapshot
+    try:profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:select_exam_section')
+        if before is None:source.pop("exam",None)
+        else:source["exam"]=before
+        raise
+    return {"label":snapshot["label"],"count":len(questions),"with_key":len(row["answers"])}
+
+
+def exam_bank(course):
+    from modules import studyexam
+    exams=[s["exam"] for s in course.get("sources",[]) if isinstance(s.get("exam"),dict)]
+    years=set(sorted({x["year"] for x in exams},reverse=True)[:3])
+    mk=f"hoca:{course['id']}"
+    items={}
+    for e in exams:
+        if e["year"] not in years:continue
+        for q in e["questions"]:
+            qid=f"{mk}#{e['digest'][:24]}#{e['key']}#{e['year']}#{q['n']}"
+            items[qid]={**q,"id":qid,"year":e["year"],"period":e["period"],"session":e["session"]}
+    return {mk:{"label":course["name"],"name":course["name"],"code":str(course["id"]),"items":list(items.values())}} if items else {}

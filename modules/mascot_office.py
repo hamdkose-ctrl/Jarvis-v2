@@ -349,6 +349,10 @@ def _study(runtime, args, request_id):
             if operation not in ('answer','next','give_up','exit'):
                 raise ValueError('Geçersiz Hoca işlemi.')
             result=bridge.study_hoca_control(operation,integer('step',0,7),text('question',300,True),integer('started',1,4102444800),integer('course_id',1) if args.get('course_id') is not None else None,text('answer',4000,True))
+        elif action == 'hoca_exam_sections':result=bridge.study_hoca_exam_sections(integer('course_id',1),integer('index'))
+        elif action == 'hoca_exam_select':result=bridge.study_hoca_exam_select(integer('course_id',1),integer('index'),text('key',200),text('digest',64),integer('year',2000,2100),text('period',40,True),text('session',40,True))
+        elif action == 'hoca_quiz_next':result=bridge.study_hoca_quiz_next(integer('course_id',1))
+        elif action == 'hoca_quiz_answer':result=bridge.study_hoca_quiz_answer(integer('course_id',1),text('qid',200),text('choice',20),text('attempt',32))
         elif action == 'hoca_review_start':result=bridge.study_hoca_review_start(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None)
         elif action == 'hoca_review_answer':result=bridge.study_hoca_review_answer(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None,text('token',32),text('answer',4000))
         elif action == 'speak':result=bridge.study_speak(text('text',6000))

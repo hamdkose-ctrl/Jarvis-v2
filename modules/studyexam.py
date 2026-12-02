@@ -140,8 +140,33 @@ from datetime import date as _date, datetime as _dt, timedelta as _td
 
 _BANK_V = 2
 from contextvars import ContextVar
+from contextlib import contextmanager
 from functools import wraps
 _bank_snapshot = ContextVar('jarvis_exam_snapshot', default=None)
+_course_exam = ContextVar('jarvis_course_exam', default=None)
+
+
+def _exam_state(profile):
+    scoped=_course_exam.get()
+    return scoped[1] if scoped is not None and scoped[0] is profile else _study()._state(profile)
+
+
+@contextmanager
+def course_scope(profile, course_id):
+    from modules import hoca_workspace
+    course=hoca_workspace.get_course(profile,course_id)
+    if not course:raise ValueError('Ders bulunamadı.')
+    snapshot=hoca_workspace.exam_bank(course)
+    state=course.setdefault('exam_state',{})
+    state['courses']=list(snapshot)
+    state['courses_explicit']=True
+    token=_course_exam.set((profile,state))
+    bank_token=_bank_snapshot.set((profile,snapshot))
+    try:
+        yield
+    finally:
+        _bank_snapshot.reset(bank_token)
+        _course_exam.reset(token)
 
 
 def _bank_operation(fn):
@@ -255,7 +280,7 @@ def suggest_courses(profile) -> list[str]:
 @_bank_operation
 def selected(profile) -> list[str]:
     st = _study()
-    s = st._state(profile)
+    s = _exam_state(profile)
     b = bank(profile)
     sel = [k for k in (s.get("courses") or []) if k in b]
     if not sel and not s.get("courses_explicit"):
@@ -304,7 +329,7 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
 def course_analysis(profile, mk: str, tags: dict | None = None) -> dict:
     """Konu ağırlıkları (yüzde), yıl yıl sayılar ve yükselen konular — yapay zekâsız, etiketlerden hesaplanır."""
     b = bank(profile).get(mk) or {"items": [], "label": mk}
-    tags = tags if tags is not None else (_study()._state(profile).get("topics", {}).get(mk) or {})
+    tags = tags if tags is not None else (_exam_state(profile).get("topics", {}).get(mk) or {})
     years = sorted({q["year"] for q in b["items"]}, reverse=True)
     total, per_year = {}, {y: {} for y in years}
     for q in b["items"]:
@@ -328,14 +353,14 @@ def course_analysis(profile, mk: str, tags: dict | None = None) -> dict:
 
 # ============================================================ soru çözme ve başarı
 def _results(profile) -> list:
-    return _study()._state(profile).setdefault("results", [])
+    return _exam_state(profile).setdefault("results", [])
 
 
 @_bank_operation
 def stats(profile) -> dict:
     """Ders ve konu bazında başarı: {ders: {"label", "topics":[{name, weight, asked, correct, pct}], "asked","correct"}}"""
     st = _study()
-    s = st._state(profile)
+    s = _exam_state(profile)
     res = _results(profile)
     out = {}
     for mk in selected(profile):
@@ -364,7 +389,7 @@ def stats(profile) -> dict:
 def related_questions(profile, text: str, k: int = 5, mk: str | None = None, topic: str | None = None) -> list[dict]:
     """Seçili derslerin çıkmış sorularından metne en yakın olanlar (kelime eşleşmesi; yapay zekâ/kota kullanmaz).
     topic verilirse önce o konuya etiketlenmiş sorular gelir."""
-    s = _study()._state(profile)
+    s = _exam_state(profile)
     words = {w[:6] for w in re.findall(r"\w{3,}", (text or "").replace("I", "ı").replace("İ", "i").lower())}
     out = []
     for key in ([mk] if mk else selected(profile)):
@@ -410,7 +435,7 @@ def focus(profile, limit: int = 3) -> list[dict]:
 
 
 def _active_mock_questions(profile):
-    sess=_study()._state(profile).get('mock_session') or {}
+    sess=_exam_state(profile).get('mock_session') or {}
     qids=sess.get('qids') or []
     if sess.get('finished') or len(sess.get('answers') or {})>=len(qids):
         return set()
@@ -420,7 +445,7 @@ def _active_mock_questions(profile):
 
 @_bank_operation
 def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict | None:
-    s = _study()._state(profile)
+    s = _exam_state(profile)
     selected_keys = selected(profile)
     keys = [mk] if mk and mk in selected_keys else [] if mk else selected_keys
     b = bank(profile)
@@ -479,7 +504,7 @@ def _find(profile, qid: str):
 @_bank_operation
 def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
     with _ANSWER_LOCK:
-        attempt=_study()._state(profile).get('quiz_attempt') or {}
+        attempt=_exam_state(profile).get('quiz_attempt') or {}
         if attempt_id and (attempt.get('id')!=attempt_id or attempt.get('qid')!=qid):
             raise ValueError('Bu soru denemesi artık aktif değil; yeni soruyu cevapla.')
         mk,question=_find(profile,qid)
@@ -514,7 +539,7 @@ def _grade(profile, qid: str, choice: str, question=None, *, persist=True) -> di
     if choice not in q["options"]:
         raise ValueError("Soruda bulunan şıklardan birini seç.")
     ok = choice == q["answer"]
-    tags = _study()._state(profile).get("topics", {}).get(mk) or {}
+    tags = _exam_state(profile).get("topics", {}).get(mk) or {}
     topic = q.get("topic") or tags.get(qid) or tags.get(q.get("legacy_id")) or "Diğer"
     res = _results(profile)
     res.append({"q": qid, "mk": mk, "topic": topic, "ok": ok, "choice": choice,
@@ -579,7 +604,7 @@ def _public_question(profile, qid: str) -> dict | None:
     if not q:
         return None
     b = bank(profile).get(mk) or {}
-    tags = _study()._state(profile).get("topics", {}).get(mk) or {}
+    tags = _exam_state(profile).get("topics", {}).get(mk) or {}
     topic = q.get("topic") or tags.get(qid) or tags.get(q.get("legacy_id")) or "Diğer"
     return {"id": q["id"], "course": b.get("label", mk), "mk": mk, "year": q["year"],
             "period": q.get("period", ""), "session": q.get("session", ""), "n": q["n"],

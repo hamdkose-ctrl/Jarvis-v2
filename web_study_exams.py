@@ -35,7 +35,7 @@ class WebStudyExams:
         out=hoca.snapshot(profile, enabled=bool(load_settings().get('hoca_enabled', True)))
         out["courses"]=[{"id":c["id"],"name":c["name"],"level":c["level"],
                          "exam_enabled":bool(c.get("exam_enabled")),
-                         "sources":[{"type":s["type"],"label":s["label"]} for s in c.get("sources",[])],
+                         "sources":[{"type":s["type"],"label":s["label"],"index":i,"exam":{k:s["exam"][k] for k in ("label","year","period","session")} if s.get("exam") else None} for i,s in enumerate(c.get("sources",[]))],
                          "sessions":[{"topic":topic,**{k:v for k,v in session.items() if k in ("unclear","solved","next_step","updated")}}
                                      for topic,session in sorted(c.get("sessions",{}).items(),key=lambda kv:-kv[1].get("updated",0))[:20]]}
                         for c in hoca_workspace.list_courses(profile)]
@@ -79,6 +79,26 @@ class WebStudyExams:
     def study_hoca_review_answer(self,wid,course_id,token,answer):
         from modules import hoca
         return hoca.review_answer(self._study_dependencies.current_profile(),wid,course_id,token,answer)
+
+    def study_hoca_exam_sections(self,course_id,index):
+        from modules import hoca_workspace
+        return hoca_workspace.exam_sections(self._study_dependencies.current_profile(),course_id,index)
+
+    def study_hoca_exam_select(self,course_id,index,key,digest,year,period,session):
+        from modules import hoca_workspace
+        return hoca_workspace.select_exam_section(self._study_dependencies.current_profile(),course_id,index,key,digest,year,period,session)
+
+    def study_hoca_quiz_next(self,course_id):
+        from modules import studyexam
+        p=self._study_dependencies.current_profile()
+        with studyexam.course_scope(p,course_id):
+            return studyexam.quiz_next(p)
+
+    def study_hoca_quiz_answer(self,course_id,qid,choice,attempt):
+        from modules import studyexam
+        p=self._study_dependencies.current_profile()
+        with studyexam.course_scope(p,course_id):
+            return studyexam.quiz_answer(p,qid,choice,attempt)
 
     def study_quiz_next(self, mk: str='', topic: str='') -> dict | None:
         services = self._study_dependencies

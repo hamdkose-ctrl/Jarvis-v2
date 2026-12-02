@@ -60,6 +60,8 @@
 
 - Faz 5 kaldığı adım: mevcut ders oturumundaki adım planı, aktif adım ve bekleyen soru aynı konu kaydında saklanır; kaynak kimliği/metadata ve seviye değişmediyse yeniden plan veya soru üretmeden geri dönülür. Biten dersin checkpoint'i silinir; genel çalışma konu kilidine Hoca uzun dersinden yazılmaz. Sınav sorusu kanıtı yoksa sınav vurgusu üretilmez. Python/Windows kabul açık.
 
+- Faz 5 derse özel sınav: mevcut studyexam kitapçık ayrıştırıcısı ve quiz_next/quiz_answer motoru kullanılır. Kullanıcı gerçek kitapçık bölümünü ve yılı açık seçer; dosya metin özeti değil tam ayrıştırılan bölümün cevap anahtarlı soru snapshot'ı mevcut Hoca kaynak kaydında saklanır. Son üç kaynak yılı, aynı motorun mevcut puan/attempt yapısı ders bazında kullanılır; genel study.docs/results değişmez. Destek AÖL/MEB ayrıştırıcısının tanıdığı PDF/TXT ile sınırlı, 30 MB/2M karakter/300 bölüm sorusu/2000 ders sorusu sınırları açık. Native bağlantı ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
