@@ -151,40 +151,64 @@ class SourcedLessonTests(unittest.TestCase):
             hoca.start(self.p, 'V', source=src)
         self.assertIn('konuşmasını bilmiyorsun', ask.call_args.args[0])
 
-    def test_chat_commands_use_original_case_and_explain_video_limit(self):
-        url = 'https://youtu.be/dQw4w9WgXcQ'
-        src = {"label": "Hücre", "text": "Video: Hücre\nAçıklama:\nx", "full": False}
-        with patch('modules.hoca_video.video_source', return_value=src) as vs, \
-                patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-            out = hoca.handle(self.p, f'Hoca modu: video {url}')
-        vs.assert_called_once_with(url)
-        self.assertIn('konuşmasını bilmiyorum', out)
-        self.assertIn('Soru?', out)
-        p2 = Profile()
-        with patch('modules.hoca_video.file_source', return_value=self.src) as fs, \
-                patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-            out = hoca.handle(p2, 'hoca modu: kaynak "C:\\Users\\Ali\\Belgeler\\Ders Notu.SRT"')
-        fs.assert_called_once_with('C:\\Users\\Ali\\Belgeler\\Ders Notu.SRT')
-        self.assertNotIn('bilmiyorum.', out)
+    def typed_source(self, profile, original, topic, kind):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from modules import brain_core_map, engine_intents, richtext
+        arguments={"original_text":original,"topic":topic}
+        if kind is not None:
+            arguments["source_kind"]=kind
+        plan=brain_core_map.core_plan("hoca.lesson.start",arguments)
+        self.assertIsNotNone(plan)
+        session=SimpleNamespace(speech_override=None)
+        runtime=SimpleNamespace(profile=profile,privacy=SimpleNamespace(blocked=Mock(return_value=None)),richtext=richtext,_session=lambda:session,_record_failure=Mock())
+        with patch("config.load_settings",return_value={"hoca_enabled":True}), patch("modules.requests_state.check"):
+            return engine_intents.dispatch(runtime,*plan,original,original)
 
-    def test_ordinary_topics_starting_with_these_words_are_not_sources(self):
-        for t in ('hoca modu: video oyunları', 'hoca modu: kaynak enerjisi', 'hoca modu: altyazı çevirisi'):
-            p = Profile()
-            with patch('modules.hoca_video.video_source') as vs, patch('modules.hoca_video.file_source') as fs, \
-                    patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
-                hoca.handle(p, t)
+    def test_typed_sources_keep_original_case_and_video_limit(self):
+        url="https://youtu.be/dQw4w9WgXcQ"
+        src={"label":"Hücre","text":"Video açıklaması","full":False}
+        with patch("modules.hoca_video.video_source",return_value=src) as vs, patch.object(hoca.llm,"ask",side_effect=[PLAN,TEACH]):
+            out=self.typed_source(self.p,"Hoca modu: video "+url,"video","video")
+        vs.assert_called_once_with(url)
+        self.assertIn("konuşmasını bilmiyorum",out)
+        self.assertIn("Soru?",out)
+        path=r"C:\Users\Ali\Belgeler\Ders Notu.SRT"
+        with patch("modules.hoca_video.file_source",return_value=self.src) as fs, patch.object(hoca.llm,"ask",side_effect=[PLAN,TEACH]):
+            out=self.typed_source(Profile(),'hoca modu: kaynak "'+path+'"',"kaynak","file")
+        fs.assert_called_once_with(path)
+        self.assertIn("Soru?",out)
+        self.assertNotIn("konuşmasını bilmiyorum",out)
+
+    def test_ordinary_topics_are_not_sources(self):
+        for topic in ("video oyunları","kaynak enerjisi","altyazı çevirisi"):
+            p=Profile()
+            with patch("modules.hoca_video.video_source") as vs, patch("modules.hoca_video.file_source") as fs, patch.object(hoca.llm,"ask",side_effect=[PLAN,TEACH]):
+                self.typed_source(p,"hoca modu: "+topic,topic,None)
             vs.assert_not_called()
             fs.assert_not_called()
-            self.assertEqual(hoca.active(p)['topic'], t[len('hoca modu: '):])
+            self.assertEqual(hoca.active(p)["topic"],topic)
 
-    def test_missing_link_or_path_and_source_errors_are_shown(self):
-        with patch.object(hoca.llm, 'ask') as ask:
-            self.assertIn('bağlantısı anlaşılamadı', hoca.handle(Profile(), 'hoca modu: video https://example.com/x'))
+    def test_unreadable_source_stops_before_model(self):
+        with patch("modules.hoca_video.file_source",side_effect=hoca.HocaError("Dosya bulunamadı")) as fs, patch.object(hoca.llm,"ask") as ask:
+            out=self.typed_source(self.p,r'hoca modu: kaynak "C:\Users\Ali\x.srt"',"kaynak","file")
+        self.assertIn("bulunamadı",out)
+        fs.assert_called_once()
         ask.assert_not_called()
-        with patch('modules.hoca_video.file_source', side_effect=hoca.HocaError('Dosya bulunamadı: x')), \
-                patch.object(hoca.llm, 'ask') as ask:
-            self.assertIn('bulunamadı', hoca.handle(Profile(), 'hoca modu: kaynak "x.srt"'))
-        ask.assert_not_called()
+        self.assertIsNone(hoca.active(self.p))
+
+    def test_source_modes_reject_invented_references_and_ambiguous_commands(self):
+        from modules import brain_core_map
+        def plan(original,topic="video",kind="video",**extra):
+            return brain_core_map.core_plan("hoca.lesson.start",{"original_text":original,"topic":topic,"source_kind":kind,**extra})
+        url="https://youtu.be/dQw4w9WgXcQ"
+        self.assertEqual(plan("hoca modu: video "+url),("hoca_start",{"topic":"video","source_kind":"video","source_ref":url}))
+        for original in ("merhaba","hoca modu: video https://example.com/x","hoca modu: video "+url+" deme"):
+            self.assertIsNone(plan(original))
+        self.assertIsNone(plan("hoca modu: video "+url,source_ref="https://example.com"))
+        self.assertIsNone(plan("hoca modu: video "+url,kind=None))
+        self.assertIsNone(plan('hoca modu: kaynak "x.srt"',topic="kaynak",kind="file"))
+        self.assertIsNone(plan("hoca modu: video "+url,research=True))
 
 
 if __name__ == '__main__':
