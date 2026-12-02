@@ -86,6 +86,8 @@
 
 - Faz 5 taşınan/silinen kitaplar: aktif Hoca dersinin kaynak imzası mevcut file_worker izin sınırıyla karşılaştırılır. Kaynak değişmişse eski soru/anlatım snapshot'ta gizlenir, sohbet konu bağlamı verilmez, cevap/ilerleme ve yeni model sonucu kaydedilmez; dersi bırakma mümkün kalır. Aynı konu yeniden başlatılırken eski imza kullanılamaz. Önceki oturum notu ve kaynak kaydı silinmez. İnisiyatif: dosya adı/yolu üzerinden otomatik yeniden bağlama yapılmaz; bağımsız sınav kitapçığı snapshot'ı bu değişiklikten etkilenmez. İki regresyon eklendi; native kaynak durumu/yeniden bağlama arayüzü ve Windows kabulü açık.
 
+- Faz 5 kaynak yönetimi: Hoca kitap/PDF kaynak satırı erişim durumunu gösterir; explicit `hoca_source_rebind` seçili ders ve kaynak tokenı ile aynı kaydı yeni okunabilir yola bağlar. Mevcut file_worker, native picker, owner-pinned köprü ve güvenilir Electron IPC kullanılır. Dosya taşınmaz/kopyalanmaz, ders notları ve diğer kaynaklar korunur, save hatasında eski kaynak döner. Sınav kitapçığına yeniden bağlama uygulanmaz; kayıtlı soru snapshot'ı özgün dosya olmadan da korunur. Geçersiz aktif dersin sonraki adım/ses kontrolü kapanır; kaynak uyarıları gösterilir. İki domain testi, bir native bridge testi ve renderer/IPC regresyonu eklendi; paket manifest hash'leri yenilendi. Uzun anlatımın dış dosya değişikliğinde önbellekten temizlenmesi, ekranlar arası seçim, sesli zincir ve Windows/PC kabulü açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
