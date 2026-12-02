@@ -47,5 +47,14 @@ class OcrYok(unittest.TestCase):
         self.assertFalse(marker.evaluate({"sys_platform": "linux", "python_version": "3.12"}))
 
 
+    def test_winsdk_ilk_cagrida_ice_aktarilir(self):
+        import importlib.util
+        if importlib.util.find_spec("winsdk") is None:
+            self.skipTest("winsdk bu ortamda kurulu değil")
+        with patch.dict(sys.modules):
+            sys.modules.pop("winsdk", None)
+            self.assertFalse(pc_vision._winsdk_missing())
+
+
 if __name__ == "__main__":
     unittest.main()
