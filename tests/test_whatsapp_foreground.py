@@ -12,6 +12,7 @@ class PencereEngeli(unittest.TestCase):
         gui = types.ModuleType("win32gui")
         gui.SetForegroundWindow = setfg
         gui.GetForegroundWindow = lambda: on_plan[0]
+        gui.GetWindowRect = lambda h: (0, 0, 800, 600)
         gui.ShowWindow = lambda *a: None
         gui.BringWindowToTop = lambda *a: None
         gui.SwitchToThisWindow = lambda *a: None
