@@ -78,6 +78,8 @@
 
 - Faz 5 aktif öğretim eşzamanlılığı: Hoca ders planı, kontrol sorusu, anlatım ve değerlendirme model çağrısı dışında mevcut profil kilidinde hedefi yeniden doğrular. Aynı sorunun iki paralel değerlendirmesi tek adım ilerletir; paralel anlatımlar ilk kaydedilmiş soruyu kullanır. Typed işlem gözlemi ile kısa mutasyon aynı kilitte; model beklerken kilit tutulmaz. Aynı saniyedeki yeniden başlatmada ders kimliği monoton artar. Tekrar sorusu oluşturma ve cevap tüketimi de kilit altında; dört regresyon eklendi, çalıştırılmış kabul kanıtı yok. Aktif ders mutasyonlarının bütünleşik save/rollback, tekrar yarış regresyonu, studyexam ortak kayıt kilidi ve sesli çağrı zinciri denetimi açık.
 
+- Faz 5 aktif öğretim kayıt bütünlüğü: ders açma/sürdürme, soru oluşturma, anlatım, ilerleme, cevap değerlendirme, pas, bitirme ve tekrar sonucu mevcut profil kilidinde tek save ile kalıcılaşır. Oturum notu ve checkpoint ara save yapmaz; başarısız yazımda aktif ders, bekleyen soru, zayıf konu satırları ve ilgili oturum notları önceki nesne kimlikleriyle geri alınır. Model çağrısı kilit dışında kalır. Gerçek profil JSON'u kullanan beş kayıt/hata testi ve paralel tekrar tokenı regresyonu eklendi; yürütülmüş kabul kanıtı yok. Studyexam kayıt sınırı ve sesli çağrı zinciri denetimi açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
