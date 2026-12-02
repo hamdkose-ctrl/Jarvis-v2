@@ -53,6 +53,14 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T130: Yedek geçiş kaydı kalıcı ve tek kayıt
+
+- **Sorun:** `_fallback_states` anahtarını okuyan var, **yazan** yoktu; ilk yazan kod da kullanıcı
+  model sırası değişince eski anahtarları biriktirir ve bayat geçişi yeni sıraya taşırdı
+- **Ekleme:** `llm._remember_fallback(key, idx)` — kilit altında yazar, aynı kullanıcının diğer
+  anahtarlarını siler (kullanıcı başına tek kayıt)
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 13/13 + 3/3 + 4/4 + 10/10; muhafız OK
+- **Açık:** hâlâ çağıran yok; tetikleyici bağlantısı sonraki adım, `active_model()` davranışı aynı
 ### 2026-12-02 — T129: Cevabı veren model ayrıca tutuluyor
 
 - **Sorun:** model adı yalnız iz metninde yaşıyordu; `take_route()` izi temizleyince "son
