@@ -40,6 +40,8 @@
 
 - Faz 3 ikinci dilim: açık bağımsız ders konusu mevcut `lesson_context` kaydında mod ve son cevapla tutulur; takip sorusu aynı konuyu kullanır, yeni soru veya mod değişikliği eski kilidi bırakır. Sınav modu bağımsız öğretmen dersi zarfını kabul etmez. Matematik PDF takip isteğinde seçim verilmezse son gerçek sayfa/alan korunur; sonuç/yalnız ipucu vermeme ifadeleri tam çözüm isteğine üstün gelir. Native Konu anlatımı öğretmen/uygulamalı bağımsız ders zarfını gönderir; kayıtlı ders aynı profil açıldığında görünür, Yeni soru eski kilidi bırakır. Matematik ekleme varsayılan yöntem anlatımıdır; tam çözüm açık Çöz düğmesinden istenir. Exact-SHA CI/PC/fiziksel kabul açık.
 
+- Faz 3 matematik/ses/medya: bağımsız hesap denetimi, yalnız tamamı kullanıcı tarafından yazılmış sayısal çözüm isteğinde başlangıç ifadesini modelin okumasından bağımsız doğrular. Görsel/simgesel soru doğruluğu kanıtlanmış sayılmaz. Sesli anlatım mevcut `say_slow` kuyruğuna profil kimliğiyle girer. Boş veya YouTube hatalı medya yanıtları altı saat tutulmaz. Native gösterim ve exact-SHA kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

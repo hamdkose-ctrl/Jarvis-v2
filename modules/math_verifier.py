@@ -80,7 +80,22 @@ def calculate(text, variables=None):
         raise Unsupported('İfade tanımsız veya hesap kapsamı dışında.') from exc
 
 
-def verify(work, text=''):
+def request_value(question):
+    """Only bind arithmetic whose complete expression was typed by the student."""
+    if not isinstance(question,str) or len(question)>600:
+        return None
+    q=question.strip()
+    q=re.sub(r'^(?:Bu soruyu adım adım çöz|Hesapla|Çöz)\s*:\s*','',q,flags=re.I)
+    q=re.sub(r'\s+(?:adım adım çöz|çöz|hesapla)[.!?]?\s*$','',q,flags=re.I)
+    if not re.fullmatch(r'[\d\s.,()+*/^²³×÷−-]+',q) or not re.search(r'[+*/^²³×÷−-]',q):
+        return None
+    try:
+        return calculate(q)
+    except Unsupported:
+        return None
+
+
+def verify(work, text='', *, request=''):
     variables = {}
     if work:
         for given in work.get('given', []):
@@ -99,9 +114,15 @@ def verify(work, text=''):
             if '=' in candidate and re.fullmatch(r'[\d()+*/^²³×÷−.,\s=-]+', candidate):
                 if candidate not in expressions: expressions.append(candidate)
     expected = None
+    grounded = None
+    problem_mismatch = False
     if work and work.get('goal') == 'solve' and work.get('scope') == 'question':
+        grounded = request_value(request)
         try: expected = calculate(work.get('problem', ''), variables)
         except Unsupported: pass
+        if grounded is not None:
+            problem_mismatch = expected is not None and expected != grounded
+            expected = grounded
     for index, expression in enumerate(expressions):
         parts = expression.split('=')
         row = {'step': index+1, 'status': 'unverified', 'expression': expression}
@@ -129,5 +150,7 @@ def verify(work, text=''):
                 row['status'] = 'incorrect';row['expected'] = 'Sıfıra bölme tanımsızdır.'
         except Unsupported: pass
         rows.append(row)
-    return {'status': 'incorrect' if any(r['status'] == 'incorrect' for r in rows) else ('checked' if any(r['status'] == 'correct' for r in rows) else 'unverified'),
+    if problem_mismatch:
+        rows.append({'step':0,'status':'incorrect','expression':work.get('problem',''),'expected':str(grounded),'reason':'Kullanıcının yazdığı işlemle modelin başlangıç ifadesi uyuşmuyor.'})
+    return {'basis':'typed_arithmetic' if grounded is not None else 'model_expression', 'status': 'incorrect' if any(r['status'] == 'incorrect' for r in rows) else ('checked' if any(r['status'] == 'correct' for r in rows) else 'unverified'),
             'checked': sum(r['status'] == 'correct' for r in rows), 'unverified': sum(r['status'] == 'unverified' for r in rows), 'steps': rows}

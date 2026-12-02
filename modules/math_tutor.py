@@ -391,7 +391,7 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
             if not work and isinstance(legacy, dict) and legacy.get('kind') == 'steps' and isinstance(legacy.get('steps'), list):
                 work = _work({'steps': [{'title': str(legacy.get('title') or 'İşlem adımı')[:80], 'expression': value, 'kind': 'intermediate'} for value in legacy['steps']]}, goal, scope)
                 if work: work['legacy'] = True
-            verification = verify(work, answer)
+            verification = verify(work, answer, request=question if not reference and not selection and goal=='solve' else '')
             if verification['status'] != 'incorrect':
                 break
             if attempt:
@@ -418,6 +418,10 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
         answer += '\n\n![Çözüm görseli](data:image/svg+xml;base64,'+base64.b64encode(svg.encode()).decode()+')'
     if verification['status'] == 'checked':
         answer += f"\n\nHesap kontrolü: {verification['checked']} işlem bağımsız aritmetik denetiminden geçti."
+        if verification.get('basis')=='typed_arithmetic':
+            answer += ' Kullanıcının yazdığı sayısal ifade esas alındı.'
+        else:
+            answer += ' Kaynak sorunun doğru okunması veya tüm çözümün doğruluğu bu denetimle kanıtlanmaz.'
         if verification['unverified']:
             answer += f" {verification['unverified']} adım bu denetimin kapsamında değil."
     else:

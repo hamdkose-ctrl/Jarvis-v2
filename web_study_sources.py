@@ -93,5 +93,5 @@ class WebStudySources:
         t = re.sub('\\s*\\n+\\s*', '. ', t)
         t = re.sub('\\.\\s*\\.', '.', t).strip()[:6000]
         if t:
-            services.events.put(('say_slow', t))
+            services.events.put(('say_slow', t, services.current_profile().slug))
         return bool(t)

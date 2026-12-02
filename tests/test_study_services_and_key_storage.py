@@ -44,6 +44,10 @@ class StudyServicesTests(unittest.TestCase):
         self.assertEqual(self.services.study.clear.call_count,2)
         self.services.exams.mock_start.assert_not_called()
 
+    def test_study_speech_is_queued_for_the_actual_profile(self):
+        self.assertTrue(self.bridge.study_speak('Motor açıklaması'))
+        self.services.events.put.assert_called_once_with(('say_slow','Motor açıklaması','alice'))
+
     def test_exam_dependency_is_injected(self):
         self.services.exams.mock_start.return_value={'count':10}
         self.assertEqual(self.bridge.study_mock_start(10),{'count':10})
