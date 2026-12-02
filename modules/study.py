@@ -1013,7 +1013,13 @@ def ask(profile, question, mode=None, *, context=None):
             _record_failure('modules/study.py:ask')
             exam_hits = []
         if not exam_hits:
-            exam_hits = _search_items(profile, question, top=6, kind="exam", recent_exam_only=True)
+            # Parsed exam banks own course selection and active mock exclusions.
+            # A raw booklet fallback would bypass both and expose answer keys.
+            from modules import studyexam
+            mock=s.get("mock_session") or {}
+            active_mock=bool(mock.get("qids")) and not mock.get("finished")
+            if not active_mock and not studyexam.bank(profile):
+                exam_hits = _search_items(profile, question, top=6, kind="exam", recent_exam_only=True)
     all_hits = exam_hits + book_hits
     if mode=="source" and not s.get("docs"):
         return "Kaynaktan Çalış modu için önce bir kitap/kaynak veya çıkmış soru eklemelisin."
