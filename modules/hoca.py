@@ -10,6 +10,7 @@ import json
 import re
 import time
 import uuid
+import copy
 
 from modules import llm
 from modules.diagnostics import record_failure as _record_failure
@@ -100,6 +101,7 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
     topic = _clip(topic, _TOPIC_MAX)
     if not topic:
         raise HocaError("Hangi konuyu çalışmak istediğini söyler misin?")
+    prior_lesson=active(profile)
     if course_id is not None:
         from modules import hoca_workspace
         course = hoca_workspace.get_course(profile, course_id)
@@ -107,6 +109,19 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
             raise HocaError("Böyle bir ders bulunamadı.")
         if not level:
             level = course.get("level", "") if course.get("level") != "genel" else ""
+        saved=hoca_workspace.get_session(profile,course_id,topic) or {}
+        checkpoint=saved.get("checkpoint")
+        if source is None and isinstance(checkpoint,dict) and checkpoint.get("level")==level and checkpoint.get("source_signature")==_course_source_signature(course):
+            steps=checkpoint.get("steps")
+            index=checkpoint.get("active")
+            if isinstance(steps,list) and MIN_STEPS<=len(steps)<=MAX_STEPS and type(index) is int and 0<=index<len(steps) and all(isinstance(s,dict) and s.get("title") and s.get("goal") for s in steps):
+                if prior_lesson is not None:
+                    _checkpoint(profile,prior_lesson)
+                lesson=copy.deepcopy(checkpoint)
+                lesson.update(started=int(time.time()),done=False,course_id=course_id,topic=topic,resume={k:copy.deepcopy(saved.get(k)) for k in ("unclear","solved","next_step")})
+                _state(profile)["lesson"]=lesson
+                profile.save()
+                return lesson
         if source is None:
             try:
                 source = hoca_workspace.course_context(course)
@@ -133,15 +148,49 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
     if source:
         lesson["source"] = {"label": _clip(source.get("label"), 120), "full": bool(source.get("full")),
                             "url": _clip(source.get("url"), 2048), "chunks": parts}
+    if active(profile) is not prior_lesson:
+        raise HocaError("Ders değişti; eski plan kaydedilmedi.")
+    if prior_lesson is not None:
+        _checkpoint(profile,prior_lesson)
     if course_id is not None:
         lesson["course_id"] = course_id
-        from modules import hoca_workspace
+        lesson["source_signature"]=_course_source_signature(course)
         prior = hoca_workspace.get_session(profile, course_id, topic)
         if prior:
-            lesson["resume"] = prior
+            lesson["resume"] = {k:copy.deepcopy(prior.get(k)) for k in ("unclear","solved","next_step")}
     _state(profile)["lesson"] = lesson
     profile.save()
     return lesson
+
+
+def _course_source_signature(course):
+    # Check source identities and file metadata, never restore stale source text.
+    from pathlib import Path
+    from modules import nxapi
+    rows=[]
+    for src in course.get("sources",[]):
+        if src.get("type") not in ("kitap","pdf"):
+            continue
+        p=nxapi.allowed(src.get("ref",""))
+        try:
+            meta=p.stat() if p is not None else None
+        except OSError:
+            meta=None
+        rows.append([src.get("type"),src.get("ref"),src.get("label"),meta.st_size if meta else None,meta.st_mtime_ns if meta else None])
+    return rows
+
+
+def _checkpoint(profile,lesson,completed=False):
+    cid=lesson.get("course_id")
+    if cid is None:return
+    from modules import hoca_workspace
+    session=hoca_workspace.get_session(profile,cid,lesson["topic"])
+    if session is None:
+        session=hoca_workspace.record_session(profile,cid,lesson["topic"])
+    if completed:
+        session.pop("checkpoint",None)
+    else:
+        session["checkpoint"]=copy.deepcopy({k:lesson[k] for k in ("level","steps","active","source","source_signature","pending") if k in lesson})
 
 
 def active(profile) -> dict | None:
@@ -209,6 +258,7 @@ def advance(profile) -> dict | None:
         following=current_step(profile)
         if following:
             _session_note(profile,lesson,next_step=f"'{following['title']}' adımından devam et.")
+    _checkpoint(profile,lesson,completed=lesson["done"])
     profile.save()
     return current_step(profile)
 
@@ -323,6 +373,7 @@ def grade(profile, reply: str, now: float | None = None) -> dict:
                                                next_step=f"'{_clip(step.get('title'), _TITLE_MAX)}' adımını tekrar et.")
             except hoca_workspace.HocaWorkspaceError:
                 pass
+    _checkpoint(profile,lesson,completed=lesson["done"])
     profile.save()
     return {"correct": ok, "feedback": _clip(data.get("feedback"), 300), "expected": expected}
 
@@ -469,6 +520,7 @@ def teach(profile) -> dict:
     if active(profile) is not lesson or current_step(profile) is not step:
         raise HocaError("Ders adımı değişti; eski anlatım kaydedilmedi.")
     lesson["pending"] = {"step": lesson["active"], "text": text, "question": question, "answer": answer}
+    _checkpoint(profile,lesson)
     profile.save()
     return {"text": text, "question": question}
 
@@ -495,6 +547,7 @@ def give_up(profile, now: float | None = None) -> str:
     _mark_weak(profile, lesson.get("topic"), step, now, lesson.get("course_id"), pending)
     _session_note(profile,lesson,unclear=step["title"],next_step=f"'{step['title']}' adımını tekrar et.")
     lesson["pending"] = None
+    _checkpoint(profile,lesson)
     profile.save()
     return answer
 
@@ -505,6 +558,7 @@ def stop(profile) -> None:
         step=current_step(profile)
         if step:
             _session_note(profile,lesson,next_step=f"'{step['title']}' adımından devam et.")
+        _checkpoint(profile,lesson)
         lesson["done"] = True
         lesson["pending"] = None
         lesson.pop("source", None)

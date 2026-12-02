@@ -795,8 +795,8 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
                    "Bu adımda öğrenciye soru sorma.")
     if no_book:
         ask_txt += f" Not: Kitap yüklenmedi veya okunabilir ders kaynağı yok; {level} seviyesine uygun genel bilgiyle anlat."
-    if course_id is not None and not hoca_course.get("exam_enabled"):
-        ask_txt += " Bu ders için sınav takibi açık değil; sınav bölümü ve çıkmış soru iddiası üretme."
+    if course_id is not None and not qs:
+        ask_txt += (" Bu ders için sınav takibi açık değil;" if not hoca_course.get("exam_enabled") else " Bu konuya ait doğrulanmış çıkmış soru verilmedi;")+" sınav bölümü ve çıkmış soru iddiası üretme."
     if resume and not simpler and resume.get("unclear"):
         ask_txt += f" Not: öğrenci bu konuyu daha önce çalıştı, şurası net değildi: {resume['unclear'][-1]}. Bu noktayı ayrıca netleştir."
     prompt = (("İLGİLİ MALZEMELER:\n" + "\n\n".join(blocks) + "\n\n") if blocks else "") + "İSTEK: " + ask_txt
@@ -809,14 +809,15 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
               "sınırında kalsın. Konu bittiğinde yeni konuya kendiliğinden başlama; tekrar, soru çözme veya sonraki konu seçeneklerini sun.")
     text = llm.ask(prompt, system=system, max_tokens=900 if simpler else 3500).strip()
     if not text:raise ValueError("Konu anlatımı üretilemedi; ilerleme kaydedilmedi.")
-    s = _state(profile)
-    s.setdefault("progress", []).append({"ts": datetime.now().strftime("%Y-%m-%d %H:%M"), "mode": "teacher",
-                                         "q": f"Konu anlatımı: {topic}"[:180], "exam_years": _recent_exam_years(s)})
-    s["progress"] = s["progress"][-100:]
-    s['last_topic']=topic
-    s['lesson_context']={'topic':topic,'course':course,'mk':mk}
-    profile.save()
-    _LAST_TOPIC[profile.slug] = topic
+    if course_id is None:
+        s = _state(profile)
+        s.setdefault("progress", []).append({"ts": datetime.now().strftime("%Y-%m-%d %H:%M"), "mode": "teacher",
+                                             "q": f"Konu anlatımı: {topic}"[:180], "exam_years": _recent_exam_years(s)})
+        s["progress"] = s["progress"][-100:]
+        s['last_topic']=topic
+        s['lesson_context']={'topic':topic,'course':course,'mk':mk}
+        profile.save()
+        _LAST_TOPIC[profile.slug] = topic
     if course_id is not None:
         try:
             if simpler:

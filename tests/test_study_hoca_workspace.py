@@ -72,6 +72,16 @@ class LessonCourseLinkTests(unittest.TestCase):
         self.assertEqual(result["course_id"],course["id"])
         self.assertTrue(result["no_book"])
 
+    def test_course_lesson_does_not_overwrite_general_study_topic(self):
+        c=hoca_workspace.add_course(self.p,'Biyoloji')
+        general=study._state(self.p)
+        general['lesson_context']={'topic':'Elektrik'}
+        general['last_topic']='Elektrik'
+        with patch.object(llm,'ask',return_value='Hücre anlatımı'):
+            study.lesson(self.p,'Hücre',course_id=c['id'])
+        self.assertEqual(general['lesson_context'],{'topic':'Elektrik'})
+        self.assertEqual(general['last_topic'],'Elektrik')
+
     def test_legacy_call_without_course_id_is_unaffected(self):
         with patch.object(llm, "ask", return_value="## Konu nedir?\nHücre.") as ask, \
              patch.object(llm, "embed", side_effect=ValueError("no embed")):

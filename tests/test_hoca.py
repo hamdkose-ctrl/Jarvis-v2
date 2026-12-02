@@ -652,6 +652,36 @@ class ScopedReviewTests(unittest.TestCase):
         self.assertIn('Organeller',session['next_step'])
 
 
+class ExactResumeTests(unittest.TestCase):
+    def test_paused_course_resumes_exact_step_and_pending_question_without_model(self):
+        p=Profile()
+        c=hoca_workspace.add_course(p,'Biyoloji')
+        other=hoca_workspace.add_course(p,'Kimya')
+        with patch.object(hoca.llm,'ask',side_effect=[PLAN,TEACH]):
+            hoca.start(p,'Hücre',course_id=c['id'])
+            hoca.advance(p)
+            hoca.teach(p)
+        expected=hoca.active(p)['pending'].copy()
+        with patch.object(hoca.llm,'ask',return_value=PLAN):
+            hoca.start(p,'Atom',course_id=other['id'])
+        with patch.object(hoca.llm,'ask',side_effect=AssertionError('no new plan or question')):
+            resumed=hoca.start(p,'Hücre',course_id=c['id'])
+            self.assertEqual(resumed['active'],1)
+            self.assertEqual(resumed['pending'],expected)
+            hoca.teach(p)
+        hoca.advance(p)
+        self.assertNotIn('checkpoint',hoca_workspace.get_session(p,c['id'],'Hücre'))
+
+    def test_stop_preserves_unanswered_question(self):
+        p=Profile();c=hoca_workspace.add_course(p,'Biyoloji')
+        with patch.object(hoca.llm,'ask',side_effect=[PLAN,TEACH]):
+            hoca.start(p,'Hücre',course_id=c['id']);hoca.teach(p)
+        expected=hoca.active(p)['pending'].copy()
+        hoca.stop(p)
+        with patch.object(hoca.llm,'ask',side_effect=AssertionError('resume should not regenerate')):
+            self.assertEqual(hoca.start(p,'Hücre',course_id=c['id'])['pending'],expected)
+
+
 class HocaAssignmentReminderTests(unittest.TestCase):
     """5. adım: bir ödevi hatırlatmaya çevirme, mevcut çakışma-sorma hattı (_reminder_or_confirm) üzerinden."""
 

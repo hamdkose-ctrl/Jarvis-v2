@@ -58,6 +58,8 @@
 
 - Faz 5 oturum/tekrar: aynı konu/adım adı farklı Hoca derslerinde ayrı zayıf kayıt oluşturur; doğru soru, bilmiyorum ve sonraki adım notları mevcut oturum kaydına bağlanır. Yeni ders planı önceki oturum notunu veri olarak alır. Zamanı gelen tekrar kayıtlı soruyla, eski sorusuz kayıt ise tek soru üretimiyle açılır; mevcut Hoca değerlendirmesi ve tek kullanımlık tekrar kimliği kullanılır. İki aralıklı doğru tekrar kuralı korunur (1+3 gün; 7 gün üçüncü aşama gerektirir, karar değişikliği yapılmadı). Native tekrar listesi seçilen dersle sınırlıdır, zamanı gelen kayıt için soru açılır ve aynı kayıt/kimlik ile cevaplanır; çözülen sorular oturum özetinde görünür. Exact-SHA kabul açık.
 
+- Faz 5 kaldığı adım: mevcut ders oturumundaki adım planı, aktif adım ve bekleyen soru aynı konu kaydında saklanır; kaynak kimliği/metadata ve seviye değişmediyse yeniden plan veya soru üretmeden geri dönülür. Biten dersin checkpoint'i silinir; genel çalışma konu kilidine Hoca uzun dersinden yazılmaz. Sınav sorusu kanıtı yoksa sınav vurgusu üretilmez. Python/Windows kabul açık.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
