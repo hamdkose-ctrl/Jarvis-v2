@@ -181,6 +181,23 @@ class StudyQualityTests(unittest.TestCase):
         exam.mock_abandon(self.p,m['id'])
         self.assertTrue(exam.related_questions(self.p,question['text'],mk=self.mk))
 
+    def test_explicit_stale_course_key_cannot_supply_lesson_evidence(self):
+        from types import SimpleNamespace
+        from web_study_sources import WebStudySources
+        bridge = WebStudySources()
+        bridge._study_dependencies = SimpleNamespace(study=study, current_profile=lambda:self.p)
+        self.assertTrue(exam.related_questions(self.p, 'Hücre', mk=self.mk, topic='Hücre'))
+        other = next(k for k in exam.bank(self.p) if k != self.mk)
+        exam.set_courses(self.p, [other])
+        self.assertEqual(exam.related_questions(self.p, 'Hücre', mk=self.mk, topic='Hücre'), [])
+        with patch.object(study, '_search_items', return_value=[]), \
+             patch.object(llm, 'ask', return_value='Ders anlatımı') as model:
+            result = bridge.study_lesson('Hücre', mk=self.mk)
+        self.assertNotIn('[ÇIKMIŞ SORU ·', model.call_args.args[0])
+        self.assertEqual(result['sources'], [])
+        exam.set_courses(self.p, [self.mk])
+        self.assertTrue(exam.related_questions(self.p, 'Hücre', mk=self.mk, topic='Hücre'))
+
     def test_general_lesson_never_falls_back_to_raw_parsed_booklet(self):
         m=exam.mock_start(self.p,0)
         with patch.object(study,'_analysis_stale',return_value=False), \

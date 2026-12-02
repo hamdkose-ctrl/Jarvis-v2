@@ -430,7 +430,9 @@ def related_questions(profile, text: str, k: int = 5, mk: str | None = None, top
     words = {w[:6] for w in re.findall(r"\w{3,}", (text or "").replace("I", "ı").replace("İ", "i").lower())}
     out = []
     reserved=_active_mock_questions(profile)
-    for key in ([mk] if mk else selected(profile)):
+    selected_keys = selected(profile)
+    keys = [mk] if mk and mk in selected_keys else [] if mk else selected_keys
+    for key in keys:
         b = bank(profile).get(key)
         if not b:
             continue
