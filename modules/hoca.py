@@ -243,6 +243,7 @@ def advance(profile) -> dict | None:
     if not lesson:
         return None
     lesson["active"] = lesson.get("active", 0) + 1
+    lesson["pending"] = None
     if lesson["active"] >= len(lesson.get("steps") or []):
         lesson["done"] = True
         lesson.pop("source", None)

@@ -83,6 +83,16 @@ class StudyTests(unittest.TestCase):
         self.bridge.send.assert_not_called()
         with self.assertRaises(ValueError):self.call('hoca_source_add',course_id=2,source_type='pdf',path='outside')
 
+    def test_hoca_exam_typed_requests(self):
+        self.call('hoca_exam_sections',course_id=2,index=0)
+        self.bridge.study_hoca_exam_sections.assert_called_once_with(2,0)
+        self.call('hoca_exam_select',course_id=2,index=0,key='bio',digest='a'*64,year=2025)
+        self.bridge.study_hoca_exam_select.assert_called_once_with(2,0,'bio','a'*64,2025,'','')
+        self.call('hoca_quiz_next',course_id=2)
+        self.bridge.study_hoca_quiz_next.assert_called_once_with(2)
+        self.call('hoca_quiz_answer',course_id=2,qid='q',choice='A',attempt='a'*32)
+        self.bridge.study_hoca_quiz_answer.assert_called_once_with(2,'q','A','a'*32)
+
     def test_hoca_review_exact_identity(self):
         self.call('hoca_review_start',wid='2::Konu::Adım',course_id=2)
         self.bridge.study_hoca_review_start.assert_called_once_with('2::Konu::Adım',2)
