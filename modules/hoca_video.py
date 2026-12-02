@@ -15,7 +15,6 @@ from modules.hoca import HocaError
 CHUNK = 2500
 MAX_SOURCE = 60_000
 _MAX_FILE = 8 * 1024 * 1024
-_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _TEXT_TYPES = {".srt", ".vtt", ".txt", ".md"}
 _DOC_TYPES = {".pdf", ".docx", ".rtf", ".odt", ".html", ".htm"}
 
@@ -87,25 +86,14 @@ def video_source(url: str, key: str | None = None) -> dict:
     return {"label": str(sn.get("title") or "Video")[:120], "text": "\n".join(parts)[:MAX_SOURCE], "video": vid, "full": False}
 
 
-def _allowed(path: Path) -> bool:
-    from modules import file_ops, nxapi
-    if not nxapi.profile_upload_allowed(path):
-        return False
-    try:
-        real = path.resolve()
-        return any(real == r.resolve() or r.resolve() in real.parents for r in file_ops._roots())
-    except OSError:
-        _record_failure('modules/hoca_video.py:_allowed')
-        return False
-
-
 def file_source(path: str) -> dict:
     """Altyazı/metin/belge dosyasından kaynak. Yalnız Masaüstü, İndirilenler, Belgeler, Resimler ve Jarvis Dosyaları altında."""
     p = Path(str(path or "").strip().strip('"'))
+    from modules import file_worker
+    if not file_worker._is_within_allowed(p):
+        raise HocaError("Bu dosyayı yalnız Masaüstü, İndirilenler, Belgeler, Resimler veya Jarvis Dosyaları klasöründen okurum.")
     if not p.is_file():
         raise HocaError(f"Dosya bulunamadı: {p.name or path}")
-    if not _allowed(p):
-        raise HocaError("Bu dosyayı yalnız Masaüstü, İndirilenler, Belgeler, Resimler veya Jarvis Dosyaları klasöründen okurum.")
     ext = p.suffix.lower()
     if ext not in _TEXT_TYPES | _DOC_TYPES:
         raise HocaError("Desteklenen kaynaklar: .srt, .vtt, .txt, .md, .pdf, .docx, .rtf, .odt, .html.")
