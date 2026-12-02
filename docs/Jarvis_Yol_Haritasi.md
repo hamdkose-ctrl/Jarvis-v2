@@ -53,6 +53,15 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T122: Sıkıştırma kalitesi ölçümü (Faz 5)
+
+- **Sorun:** 413 sonrası kırpma gövdeyi küçültüyordu ama **ne kaybettiği** ölçülmüyordu;
+  envanterde "bağlam sıkıştırma değerlendirmesi: YOK" duruyordu
+- **Ekleme:** `modules/compression_eval.py` — `extract` (yol/kod/sayı), `evaluate`,
+  `compare_facts`, `summarize`; sonuç `tam`/`kismi`/`zayif`/`bos`/`atlandi`
+- **Kanıt:** kırmızı-before `ImportError`; sonra `test_compression_eval.py` 8/8 OK;
+  gerçek `trim_for_request_limit` ile 12 mesaj: `%22 bilgi korundu (4/18)`, kayıp sayi 9, yol 5
+- **Açık:** yalnız sayı/yol/kod ölçer, anlam ölçmez; model tabanlı özetleme yok
 ### 2026-12-02 — T121: A/B çalışan karşılaştırması (Faz 5)
 
 - **Sorun:** aynı iş iki yapılandırmaya verildiğinde hangisinin daha iyi olduğu ölçülmüyordu;
