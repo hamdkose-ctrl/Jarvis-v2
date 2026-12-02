@@ -162,7 +162,7 @@ _USER_OWNED_ARGUMENT_SLOTS = {
     "tasks.manage": frozenset({"text"}),
     "kb.query": frozenset({"question"}),
     "worktrack.read": frozenset({"project"}),
-    "hoca.lesson.start": frozenset({"topic", "level"}),
+    "hoca.lesson.start": frozenset({"topic", "level", "course_name"}),
     "finance.alert.manage": frozenset({"asset", "value", "index"}),
     "browser.page.read": frozenset({"url"}),
     "media.search": frozenset({"query"}),
@@ -423,12 +423,14 @@ def _argument_shape(capability_id: str) -> dict[str, Any]:
                 "level": ["başlangıç", "orta", "ileri", None],
                 "research": [True, False],
                 "source_kind": ["video", "file", None],
-                "argument_sources": ["topic", "level"],
+                "course_name": "exact user-spoken registered course name, only when requesting a named course; omit otherwise",
+                "argument_sources": ["topic", "level", "course_name"],
                 "constraint": "research=true only for explicitly spoken 'hoca modu: araştır KONU'; "
                               "source_kind=video only for 'hoca modu: video HTTPS_URL' (topic=video); "
                               "source_kind=file only for 'hoca modu: kaynak' or 'hoca modu: altyazı' with an explicit quoted absolute path (topic=kaynak or altyazı). "
                               "Core extracts the original reference, never output URL, path, source object or course ID. "
-                              "Ordinary lessons omit source_kind; research and source_kind are mutually exclusive."}
+                              "For a named registered course, use course_name and the requested topic (e.g. Biyoloji dersinde hücre konusunu anlat); Core looks up the current profile by exact name. "
+                              "Ordinary lessons omit course_name and source_kind; research, source_kind and course_name are mutually exclusive."}
     if capability_id == "tasks.manage":
         return {"operation": ["list", "add", "complete", "delete", "clear_done"],
                 "text": "verbatim user-provided task title; omit on list/clear_done",
@@ -1350,6 +1352,8 @@ def _action_arguments(*, capability_id: str, supplied: Mapping[str, Any], text: 
     # action would silently make that parser a second semantic decision owner.
     # Core validators must reject missing required values, not invent them.
     payload = dict(supplied)
+    if capability_id == "hoca.lesson.start" and "original_text" in payload:
+        return None  # Source/course evidence must come from the real utterance.
     if capability_id != "finance.read" and "original_text" not in payload:
         payload = {"original_text": text, **payload}
     return payload, ()
