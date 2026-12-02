@@ -103,7 +103,7 @@ class StudyFlowTests(unittest.TestCase):
                 self.assertEqual(a["question_count"], 3)
                 q = se.quiz_next(prof)
                 self.assertIn(q["year"], (2025,))
-                r = se.quiz_answer(prof, q["id"], next(c for c in q["options"] if c != se._find(prof,q["id"])[1]["answer"]))
+                r = se.quiz_answer(prof, q["id"], next(c for c in q["options"] if c != se._find(prof,q["id"])[1]["answer"]), q["attempt_id"])
                 self.assertFalse(r["ok"])
                 self.assertIn(r["answer"], "ACD")
                 p = se.set_plan_cfg(prof, {"minutes": 60, "days": [0, 1, 2, 3, 4, 5, 6], "time": "19:00"})
