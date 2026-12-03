@@ -1,3 +1,14 @@
+# T149 — Otonomi durdurma görünürlüğü (3 Aralık 2026)
+
+`pc_autonomy_queue.stop_gate_status()` salt-okunur durum verir: mode, gate (open/closed), counts
+(waiting/running/paused/done/failed/cancelled/unknown), active (id/owner/durum/zaman, iş metni yok),
+spent_today, daily_budget. `summary()` artık “kapı açık/kapalı” da yazar. `serbest` `set_mode`
+içinde kapalı kalır. Kanıt: autonomy_status 5/5, autonomy_control 7/7, pc_autonomy_queue 9/9,
+goal_executor 81/81, architecture OK, tam suite 8090 yeşil. Dürüst sınır: görünürlük uyandırmayı
+veya `serbest` modu açmaz; adım ortasında durdurma checkpoint tabanlı değildir; active yalnız kalıcı
+kuyruk durumudur; onay ekonomisi yoktur.
+
+---
 # T148 — Özel API bağlantısı egress kapısı (3 Aralık 2026)
 
 `provider_protocols._request` gövdeyi taşımadan önce `egress_gate.require(MODEL_CALL)` ile tarar;
