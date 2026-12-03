@@ -29,7 +29,7 @@ _COMPLETING = set()
 _RECHECK = set()
 _COMPLETING_LOCK = threading.Lock()
 _READ_ONLY = frozenset({'research', 'account', 'verify', 'file', 'finance', 'computer'})
-_EFFECTS = frozenset({'writer', 'coder', 'publish', 'media', 'browser', 'desktop'})
+_EFFECTS = frozenset({'writer', 'publish', 'media', 'browser', 'desktop'})
 _RESULT_QUERY = re.compile(r'hedef sonucu\s+([a-f0-9]{16})\s*[.!?]?\Z', re.IGNORECASE)
 _REPLY_QUERY = re.compile(r'hedef cevap\s+([a-f0-9]{16})\s+(.{1,2000})\Z', re.IGNORECASE | re.DOTALL)
 
@@ -61,8 +61,7 @@ def _canonical_plan(tasks, *, allow_effects=False):
             raise ValueError('Canonical browser requires explicit readonly or interactive mode.')
         if kind == 'desktop' and deps:
             raise ValueError('Canonical desktop requires a standalone root task.')
-        if kind == 'coder' and deps:
-            raise ValueError('Coder requires a standalone approved workspace task.')
+
         if kind == 'writer' and (not deps or any(
                 next((p for p in tasks if p['id'] == dep), {}).get('agent')
                 not in ('research', 'account', 'verify') for dep in deps)):

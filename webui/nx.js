@@ -38,13 +38,10 @@ function heyTxt(){const f=(S.snap||{}).flags||{};return f.sleep?'Uykuda':!f.mic?
 
 // ======================================================================= gezinme ve olaylar
 function go(p){
-  if(p==='chat'&&!(S.snap?.development?.enabled&&S.snap.development.unlocked))p='home';
+
   if(p==='menu')p='home'; // Kayıtlı eski adresler tek masaüstü kabuğuna taşınır.
   if(!DESKTOP_PAGES.includes(p))p='home';
-  if(p!=='chat'&&S.snap?.development?.enabled&&S.snap?.development?.unlocked){
-    if(S.leavingDevelopment)return;S.leavingDevelopment=true;
-    api('development_disable').then(result=>{if(!result.ok)throw new Error(result.message||'Geliştirme ekranından çıkılamadı.');S.snap.development.enabled=false;S.snap.development.unlocked=false;go(p);refreshSoon()}).catch(e=>toast(e.message,'bad')).finally(()=>{S.leavingDevelopment=false});return;
-  }
+
   S.sq='';
   if(p!=='settings')S.consoleSection=null;
   S.page=p;render(true);
@@ -67,7 +64,7 @@ function render(navigation=false){
     if(S.page==='study'&&(navigation||focusedStudy))$('#studyq')?.focus();
     if(focused)$('#dock input')?.focus();
   }
-  drawDevelopment();updateHome();drawHomeMessages();drawAtt();drawMiniPreview();
+  updateHome();drawHomeMessages();drawAtt();drawMiniPreview();
 }
 document.addEventListener('click',e=>{
   const g=e.target.closest('[data-go]');if(g){e.preventDefault();go(g.dataset.go);return}
@@ -90,31 +87,10 @@ function _dlg(title,msg,input,def){return new Promise(res=>{const o=document.cre
 const ask=msg=>_dlg('JARVIS',msg,false);
 const askText=(msg,def)=>_dlg('JARVIS',msg,true,def);
 const ACT={};
-ACT.devopen=async()=>{
- const owner=((S.snap||{}).user||{}).name,st=await api('development_status');
- if(!st.unlocked){const password=await _dlg('Şifre Korumalı Geliştirme Modu',st.password_set?'Geliştirme şifreni gir.':'İlk giriş: geliştirme için bir şifre oluştur (en az 6 karakter).','password','');if(password===null)return;
- if(owner!==((S.snap||{}).user||{}).name)return;
- const result=await api('development_unlock',password);if(!result.ok)return toast(result.message,'bad');}
- const enabled=await api('development_enable');
- if(!enabled.ok)return toast(enabled.message||'Geliştirme modu açılamadı.','bad');
- await refresh();go('chat');$('#message')?.focus();
-};
-ACT.devclose=async()=>{
- const result=await api('development_disable');
- if(!result.ok)return toast(result.message||'Geliştirme modu kapatılamadı.','bad');
- if(S.snap?.development){S.snap.development.enabled=false;S.snap.development.unlocked=false}
- go('home');refreshSoon();
-};
-ACT.devexport=async()=>{const r=await api('development_export');await api('file_open',r.path);toast('Geliştirme dosyaları dışa aktarıldı.');};
-ACT.devpassword=async()=>{
- const owner=((S.snap||{}).user||{}).name;
- const old=await _dlg('Şifre Korumalı Geliştirme Modu','Mevcut geliştirme şifren:','password','');if(old===null)return;
- const next=await _dlg('Şifre Korumalı Geliştirme Modu','Yeni geliştirme şifren:','password','');if(next===null||owner!==((S.snap||{}).user||{}).name)return;
- const r=await api('development_password_change',old,next);toast(r.message,r.ok?'':'bad');
-};
+
 ACT.homenote=()=>{S.tool='gorev';go('tools');setTimeout(()=>{const editor=$('#nti')?.closest('details');if(editor)editor.open=true;$('#nti')?.focus()},50)};
 ACT.mute=async el=>{const on=((S.snap||{}).flags||{}).speak!==false;if(on)tryApi('stop_speaking');const f=await tryApi('set_flag','speak',!on);if(f===null||f===undefined)return;if(S.snap){S.snap.flags={...(S.snap.flags||{}),...((f&&typeof f==='object')?f:{}),speak:!on}}toast(on?'Jarvis susturuldu. Yazıyla cevap vermeye devam eder.':'Jarvis’in sesi açıldı.');$$('[data-act="mute"]').forEach(b=>{const c=b.classList.contains('hb2')?'hb2':'ab';b.outerHTML=muteBtn(c)});if(S.page==='home')updateHomeStatus()};
-ACT.mictoggle=async()=>{if(S.page==='chat'&&S.snap?.development?.enabled&&S.snap?.development?.unlocked)return toast('Geliştirme ekranında ses kapalı; yazıyla devam et.');if(S.micToggling||!S.snap)return;const on=S.snap?.flags?.mic!==false,owner=S.snap?.user?.name;S.micToggling=true;try{const flags=await tryApi('set_flag','mic',!on);if(owner!==S.snap?.user?.name||!flags||typeof flags.mic!=='boolean')return;S.snap.flags={...(S.snap.flags||{}),...flags};$$('[data-act="mictoggle"]').forEach(b=>{b.outerHTML=micToggleBtn(b.classList.contains('hb2')?'hb2':'ab')});toast(flags.mic?'Mikrofon açıldı.':'Mikrofon kapatıldı.');if(S.page==='home')updateHomeStatus()}finally{S.micToggling=false}};
+ACT.mictoggle=async()=>{if(S.micToggling||!S.snap)return;const on=S.snap?.flags?.mic!==false,owner=S.snap?.user?.name;S.micToggling=true;try{const flags=await tryApi('set_flag','mic',!on);if(owner!==S.snap?.user?.name||!flags||typeof flags.mic!=='boolean')return;S.snap.flags={...(S.snap.flags||{}),...flags};$$('[data-act="mictoggle"]').forEach(b=>{b.outerHTML=micToggleBtn(b.classList.contains('hb2')?'hb2':'ab')});toast(flags.mic?'Mikrofon açıldı.':'Mikrofon kapatıldı.');if(S.page==='home')updateHomeStatus()}finally{S.micToggling=false}};
 ACT.wmin=()=>tryApi('win','min');ACT.wfull=()=>tryApi('win','full');ACT.wclose=async ()=>{if(await ask('Jarvis kapatılsın mı?'))tryApi('shutdown')};
 function openAiHub(tab='ai'){S.sset=tab;S.tool='aihub';go('tools')}
 ACT.keysetup=()=>openAiHub('baglanti');
@@ -139,7 +115,7 @@ async function say(text, keepWorkspace=false){
   }
 }
 ACT.send=el=>{if(S.attPending)return toast('Dosyanın yüklenmesini bekle.');const i=el.closest('.ask').querySelector('input');const v=i.value.trim();if(v||atts().length){i.value='';say(v)}};
-ACT.mic=async()=>{if(S.page==='chat'&&S.snap?.development?.enabled&&S.snap?.development?.unlocked)return toast('Geliştirme ekranında ses kapalı; yazıyla devam et.');const listening=await tryApi('listen_once');if(listening===false)return toast('Mikrofon kapalı. Önce mikrofonu aç.');if(listening===true)toast('Dinliyorum… konuşabilirsin.')};
+ACT.mic=async()=>{const listening=await tryApi('listen_once');if(listening===false)return toast('Mikrofon kapalı. Önce mikrofonu aç.');if(listening===true)toast('Dinliyorum… konuşabilirsin.')};
 ACT.attach=el=>{if(el?.closest('#compose')||S.page==='chat'||S.page==='home')return pickAttach();pickUpload(null)};
 async function attachChatFile(file){
  if(atts().length+(S.attPending||0)>=MAX_ATT)return toast(`En fazla ${MAX_ATT} dosya ekleyebilirsin.`);
@@ -224,7 +200,7 @@ ACT.notif=el=>{const sn=S.snap||{},r=el.getBoundingClientRect(),it=[];
   if(!it.length)it.push(['check','Yeni bildirim yok',()=>{}]);menu(r.left-120,r.bottom+6,it)};
 
 // ======================================================================= ortak parçalar
-const micToggleBtn=(cls='ab')=>{if(S.page==='chat'&&S.snap?.development?.enabled&&S.snap?.development?.unlocked)return '';const off=S.snap?.flags?.mic===false;return `<button class="${cls} mic-toggle ${off?'off':''}" data-act="mictoggle" title="${off?'Mikrofonu aç':'Mikrofonu kapat'}" aria-label="${off?'Mikrofonu aç':'Mikrofonu kapat'}" aria-pressed="${off}">${ic('mic')}</button>`};
+const micToggleBtn=(cls='ab')=>{const off=S.snap?.flags?.mic===false;return `<button class="${cls} mic-toggle ${off?'off':''}" data-act="mictoggle" title="${off?'Mikrofonu aç':'Mikrofonu kapat'}" aria-label="${off?'Mikrofonu aç':'Mikrofonu kapat'}" aria-pressed="${off}">${ic('mic')}</button>`};
 const pcMuteBtn=(cls='ab')=>{const off=S.pcMuted===true;return `<button class="${cls} pcmute ${off?'off':''}" data-act="pcmute" title="${off?'Bilgisayarın sesini aç':'Bilgisayarın tüm sesini kapat'}" aria-label="${off?'Bilgisayarın sesini aç':'Bilgisayarın tüm sesini kapat'}" aria-pressed="${off}">${ic(off?'speakerx':'speaker')}</button>`};
 function drawPcMute(){$$('[data-act="pcmute"]').forEach(b=>{b.outerHTML=pcMuteBtn(b.classList.contains('hb2')?'hb2':'ab')})}
 function loadPcMute(){api('pc_mute_state').then(r=>{S.pcMuted=r&&typeof r.muted==='boolean'?r.muted:null;drawPcMute()}).catch(()=>{})}
@@ -242,7 +218,7 @@ function drawDock(previous=null){
   const input=d.querySelector('input');input.value=v;if(f)input.focus();
 }
 function dockState(){if(S.sspeaking){if(S.orb==='speaking')S._spk2=1;else if(S._spk2&&S.orb==='idle'){S.sspeaking=0;S._spk2=0;const la=$('#slessonact');if(la)la.innerHTML=lessonActs()}}const d=$('#dock');if(!d)return;const s=DOCK_ST[S.orb]?S.orb:'idle';d.dataset.s=s;const b=d.querySelector('.dst');if(b)b.textContent=DOCK_ST[s]}
-const askBar=(ph='Bir Şey Söyle Veya Yaz...')=>`<div class="card hask ask"><button class="hb2" data-act="attach" title="Dosya ekle" aria-label="Dosya ekle">${ic('clip')}</button>${S.page==='chat'&&S.snap?.development?.enabled&&S.snap?.development?.unlocked?'':`<button class="hb2 mic ${S.orb==='listening'?'live':''}" data-act="mic" title="Konuş" aria-label="Konuş">${ic('mic')}</button>`}<details class="composer-options"><summary aria-label="Ses, kamera ve ekran seçenekleri">•••</summary><div>${micToggleBtn('hb2')}${muteBtn('hb2')}${pcMuteBtn('hb2')}${shareBtns()}</div></details><span class="attc"></span><input placeholder="${S.page==='chat'&&S.snap?.development?.enabled&&S.snap?.development?.unlocked?'Geliştirme ekranı: yaz veya görsel ekle':ph}" autocomplete="off"><span class="dst"></span><button class="dstop" data-act="dstop" title="Konuşmayı durdur (Esc)">${ic('volx')}<span>Durdur</span></button><button class="hsend" data-act="send" title="Gönder" aria-label="Gönder"><span>Gönder</span>${ic('send')}</button></div>`;
+const askBar=(ph='Bir Şey Söyle Veya Yaz...')=>`<div class="card hask ask"><button class="hb2" data-act="attach" title="Dosya ekle" aria-label="Dosya ekle">${ic('clip')}</button><button class="hb2 mic ${S.orb==='listening'?'live':''}" data-act="mic" title="Konuş" aria-label="Konuş">${ic('mic')}</button><details class="composer-options"><summary aria-label="Ses, kamera ve ekran seçenekleri">•••</summary><div>${micToggleBtn('hb2')}${muteBtn('hb2')}${pcMuteBtn('hb2')}${shareBtns()}</div></details><span class="attc"></span><input placeholder="${ph}" autocomplete="off"><span class="dst"></span><button class="dstop" data-act="dstop" title="Konuşmayı durdur (Esc)">${ic('volx')}<span>Durdur</span></button><button class="hsend" data-act="send" title="Gönder" aria-label="Gönder"><span>Gönder</span>${ic('send')}</button></div>`;
 // Jarvis'in "gözü": ekran ve kamera paylaşımı sohbet çubuğundan açılır/kapanır (görsel eklemek için + yeterli).
 const shareBtns=()=>{const mode=(S.snap||{}).mode;return [['screen','monitor','Ekranı paylaş','Ekran paylaşımını kapat'],['camera','camera','Kamerayı aç','Kamerayı kapat']].map(([m,i,on,off])=>`<button class="hb2 ${mode===m?'live':''}" data-act="vis" data-a="act:share:${m}" title="${mode===m?off:on}">${ic(i)}</button>`).join('')};
 // ======================================================================= ANA SAYFA
@@ -520,14 +496,13 @@ ACT.studyclear=async ()=>{if(await ask('Bu kullanıcıya ait tüm kitaplar ve ç
 // ======================================================================= SOHBET
 async function loadHist(){S.hist=await tryApi('history','',1500)||[]}
 function days(){const by={};(S.hist||[]).forEach(r=>{const d=(r.ts||'').slice(0,10);if(d)(by[d]=by[d]||[]).push(r)});return Object.entries(by).sort((a,b)=>a[0]<b[0]?1:-1)}
-// Sohbet altındaki kısayollar: günlük 4 iş. Geliştirme düğmeleri yalnız geliştirme modu açıkken görünür; kalanlar "•••" menüsündedir.
-function chatShortcuts(){const dev=((S.snap||{}).development)||{};
-  const base=[['folder','Dosyalarım','dosyalarımı göster'],['eye','Özetle','bu konuşmayı kısaca özetle'],['grid','Tabloya Dönüştür','son cevabını tablo olarak ver'],['file','Dosya Olarak Al','çıktı al'],['lang','Türkçeye Çevir','önceki metni Türkçeye çevir']];
-  return dev.enabled?base.concat([['eye','Taslak','taslağı göster'],['check','Uygula','değişiklikleri uygula'],['refresh','Geri Al','son geliştirmeyi geri al'],['msg','Normal Sohbet','normal sohbete dön']]):base}
-function chatRun(c){return c==='geliştirme modunu aç'?ACT.devopen():c==='normal sohbete dön'?ACT.devclose():say(c)}
-function qrowHtml(Q){return Q.map(([i,t,s])=>`<button class="qchip" ${s==='normal sohbete dön'?'data-act="devclose"':`data-say="${esc(s)}"`}>${ic(i)}${t}</button>`).join('')}
-function drawQrow(){const el=$('#qrow');if(!el)return;const h=qrowHtml(chatShortcuts());if(el._h!==h){el._h=h;el.innerHTML=h}}
-function drawDevelopment(){drawQrow();const el=$('#dev-status');if(!el)return;const st=(S.snap||{}).development||{};el.innerHTML=st.enabled?`<b>Şifre Korumalı Geliştirme Modu · ${st.unlocked?'Açık':'Kilitli'}</b><span>${(st.draft_files||[]).length} dosya taslağı · ${st.visual_count||0} görsel · ${st.reference_count||0} referans</span><button class="btn sm" data-act="attach">${ic('clip')} Görsel / Dosya</button><button class="btn sm" data-say="son görseli göster">Son Görsel</button><span>Her değişiklik için son onayın gerekir.</span><button class="btn sm" data-act="devexport">Dosyaları Al</button><button class="btn sm" data-act="devpassword">Şifre</button>`:'';}
+// Sohbet altındaki kısayollar: günlük 4 iş; kalanlar "•••" menüsündedir.
+function chatShortcuts(){
+ const base=[['folder','Dosyalarım','dosyalarımı göster'],['eye','Özetle','bu konuşmayı kısaca özetle'],['grid','Tabloya Dönüştür','son cevabını tablo olarak ver'],['file','Dosya Olarak Al','çıktı al'],['lang','Türkçeye Çevir','önceki metni Türkçeye çevir']];
+ return base}
+function chatRun(c){return say(c)}
+function qrowHtml(Q){return Q.map(([i,t,s])=>`<button class="qchip" data-say="${esc(s)}">${ic(i)}${t}</button>`).join('')}
+
 ACT.convdelete=async el=>{
   const day=el.dataset.d,user=((S.snap||{}).user||{}).name;
   if(!await ask(`${day.split('-').reverse().join('.')} tarihindeki sohbet silinsin mi? Bu güne ait tüm mesajlar kaldırılacak.`))return;
@@ -708,7 +683,7 @@ ACT.cmore=el=>{const r=el.getBoundingClientRect(),x=r.left-150,y=r.bottom+6;
   const sub=(icon,label,list)=>[icon,label+'  ›',()=>menu(x,y,[['arrow','‹  Geri',()=>ACT.cmore(el)],'-',...list])];
   menu(x,y,[['copy','Konuşmayı kopyala',ACT.ccopy],['refresh','Yenile',async()=>{await loadHist();drawMsgs()}],'-',
     sub('monitor','Ekran ve görsel',[['monitor','Ekranı analiz et',()=>say('ekranı analiz et')],['eye','Ekran görüntüsü al',()=>ACT.capture()],['image','Görselden metin çıkar',()=>pickUpload('metin','image/*')],['image','Görsel yükle ve analiz et',()=>pickUpload('gorsel','image/*')]]),
-    sub('bolt','Diğer komutlar',[['lang','İngilizceye çevir',()=>say('önceki metni İngilizceye çevir')],['bolt','Model yetenekleri',()=>say('router durumu')],['grid','Görev durumu',()=>say('görev durumu')],['check','PC / Ses kontrolü',()=>say('pc ses kontrolü')],['term','Şifre korumalı geliştirme modu',()=>chatRun('geliştirme modunu aç')]]),
+    sub('bolt','Diğer komutlar',[['lang','İngilizceye çevir',()=>say('önceki metni İngilizceye çevir')],['bolt','Model yetenekleri',()=>say('router durumu')],['grid','Görev durumu',()=>say('görev durumu')],['check','PC / Ses kontrolü',()=>say('pc ses kontrolü')]]),
     '-',['trash','Bu sohbeti sil',()=>ACT.convdelete({dataset:{d:window.JarvisHome?.day()||ymd(new Date())}})],['trash','Tüm geçmişi sil',async ()=>{if(await ask('Tüm konuşma geçmişi silinsin mi?')){await api('history_clear');S.hist=[];S.live=[];window.JarvisHome?.forgetHistoryDay();drawMsgs()}}]])};
 // ======================================================================= DOSYALAR
 // "Dosyalarım" isteği tarayıcıda cevaplanır (model/Gemini çağrısı yok): son yüklenen dosyalar kartlarla sohbete düşer.
@@ -1535,7 +1510,7 @@ async function refresh(){const oldUser=((S.snap||{}).user||{}).name;try{S.snap=a
   if(oldUser&&oldUser!==((S.snap||{}).user||{}).name){S.files=null;S.att=[];S.noteSelected=null;S.noteText='';S.noteTitle='';ACT.ntimageclear();document.querySelectorAll('.noteviewer').forEach(el=>el.click());S.hist=null;S.live=[];S.chat=[];S.day=null;S.since=0;S.waiting=false;S.sdoc=0;S.sans='';S.studyDraft='';S.studySourceOpen=false;S.mathDraft='';S.mathAttachment='';S.mathResponse=null;S.studyPdfPage=null;S.studySelection=null;S.mathUploadBusy=false;S.slesson=null;S.sov=null;S.squiz=null;S.sres=null;S.smedia=null;S.quizBusy=false;S.mockBusy=false;S.studyLessonRequest=null;S.studyQuizRequest=null;S.studyMediaRequest=null;S.studyOverviewRequest=null;S.studyBusy=false;S._sovLoading=0;await loadHist();render()}
   if(!S.snap)return;S.orb=S.snap.orb||'idle';dockState();
   {const pk=JSON.stringify(((S.snap.study||{}).pending)||[]);if(S.page==='study'&&S._spk!==undefined&&pk!==S._spk){const was=S._spk;S._spk=pk;S.sov=null;render();const pd=S.snap.study.pending||[];if(pd.some(x=>x.state==='error'))toast('Bir kaynak eklenemedi; ayrıntı listede.','bad');else if(pd.length<JSON.parse(was).length)toast('Çalışma kaynağı eklendi.')}S._spk=pk;
-   clearTimeout(S._spt);if(pk!=='[]'&&pk.includes('running'))S._spt=setTimeout(refresh,3000)}drawDevelopment();updateHome();
+   clearTimeout(S._spt);if(pk!=='[]'&&pk.includes('running'))S._spt=setTimeout(refresh,3000)}updateHome();
   if(oldUser&&oldUser!==((S.snap||{}).user||{}).name&&S.page==='team')render()}
 let rt=null;const refreshSoon=()=>{clearTimeout(rt);rt=setTimeout(refresh,150)};
 function onEvent(m){

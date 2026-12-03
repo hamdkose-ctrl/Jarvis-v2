@@ -89,7 +89,7 @@
         <div id="home-expert" aria-live="polite"></div>
       </div>
       <div id="chat-notes" class="chat-main notes-panel" hidden><label for="note">Notun</label><textarea id="note" rows="7" placeholder="Notunu Yaz…"></textarea><button class="btn" type="button" id="note-save">Kaydet</button><p id="note-state" role="status"></p><ul id="home-notes"></ul></div>
-      <div class="devstatus" id="dev-status" hidden></div><div class="qrow" id="qrow" hidden></div>
+      <div class="qrow" id="qrow" hidden></div>
       <form class="chat-compose" id="compose">
         <span class="attc" aria-live="polite"></span>
         <div id="attachment-actions" role="group" aria-label="Ekli Dosya İşlemleri" hidden>
@@ -110,7 +110,7 @@
   const titleStyle=text=>text.replace(/(^|\s)([\p{Ll}])/gu,(_,space,letter)=>space+letter.toLocaleUpperCase('tr'));
   const capabilityNames={
     research:'Araştırma', document:'Belge İşleme', writer:'Metin Yazma', data:'Veri Analizi',
-    verify:'Sonuç Doğrulama', media:'Medya Üretimi', browser:'Tarayıcı', coder:'Kodlama',
+    verify:'Sonuç Doğrulama', media:'Medya Üretimi', browser:'Tarayıcı',
     monitor:'Kaynak Takibi', publish:'İçerik Yayınlama', account:'Hesap Bilgilerini Okuma',
     finance:'Finans Analizi', file:'Dosya Okuma', computer:'Pencere Gözlemi', desktop:'Masaüstü Görevi',
     action:'Jarvis İşlemleri', observe:'Ekran Ve Kamera İnceleme', application:'Uygulamalar',
@@ -171,7 +171,7 @@
         find(selector).hidden = next !== key || (key === 'voice' && work);
       }
       find('#compose').hidden = next !== 'voice' || work;
-      for(const selector of ['#dev-status','#qrow'])find(selector).hidden=next!=='voice'||work||!S.snap?.development?.enabled;
+ for(const selector of ['#qrow'])find(selector).hidden=next!=='voice'||work;
       for (const button of root.querySelectorAll('[data-chat]')) {
         button.setAttribute('aria-pressed', String(button.dataset.chat === next));
       }
@@ -230,7 +230,7 @@
     }
 
     function officeMembers() {
-      return ['research','production','development','operations'].map(id => roster?.members.find(member=>member.id===id));
+      return ['research','production','operations'].map(id => roster?.members.find(member=>member.id===id));
     }
 
     async function loadExperts() {
@@ -381,9 +381,7 @@
       find('#halt').textContent = mode ? 'Paylaşımı kapat' : reactorPaused && !active ? 'Başlat' : 'Durdur';
       const mic = find('#mic-toggle');
       mic.setAttribute('aria-pressed', String(state === 'listening'));
-      const development=S.page==='chat'&&S.snap?.development?.enabled&&S.snap.development.unlocked;
-      mic.disabled=!!development;
-      mic.title = development?'Geliştirme Modunda Mikrofon Kapalı':S.snap?.flags?.mic === false ? 'Mikrofon kapalı' : 'Konuş';
+      mic.title = S.snap?.flags?.mic === false ? 'Mikrofon kapalı' : 'Konuş';
       visuals?.setState(mode || (reactorPaused && !active) ? 'stopped' : state);
       schedulePreview();
     }
@@ -412,9 +410,7 @@
       warning.textContent = sn?.llm?.provider && sn.llm.provider !== 'gemini' ? 'Model bağlantılarını aç' : 'Gemini anahtarı yok';
       if(!roster) loadExperts();
       updateStatus();
-      const editing=!find('#compose').hidden&&!!sn?.development?.enabled;
-      find('#dev-status').hidden=!editing;
-      find('#qrow').hidden=!editing;
+
       drawAgenda();
       updatePanels();
     }

@@ -24,8 +24,7 @@ CATALOG = {
                'required': ('instruction',), 'optional': ('filename',)},
     'browser': {'risk': 'external_effect_possible', 'replay_safe': False,
                 'required': ('url', 'instruction', 'mode'), 'optional': ()},
-    'coder': {'risk': 'development_workspace', 'replay_safe': False,
-              'required': ('request',), 'optional': ()},
+
     'verify': {'risk': 'local_evidence_read', 'replay_safe': True,
                'required': (), 'optional': ()},
 }

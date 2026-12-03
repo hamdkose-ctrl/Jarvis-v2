@@ -219,12 +219,11 @@ class ExecuteStepGateTests(unittest.TestCase):
         execute.assert_called_once()
         self.assertEqual(output,{'state':'done'})
 
-    def test_coder_prepare_approval_flow_unaffected(self):
-        job=self._job();step=self._step(tool='coder',input={'instruction':'x'})
+    def test_writer_prepare_approval_flow_unaffected(self):
+        job=self._job();step=self._step(tool='writer',input={'instruction':'x'})
         with patch('modules.runtime_execution_gate.plan_task',
                    return_value={'phase':'prepare','worker_allowed':False,'reason_code':'ASK'}), \
-             patch('modules.developer.status',return_value={'enabled':True,'unlocked':True}), \
-             patch('modules.runtime_prepare_approval.prepare',return_value={'state':'approval'}) as prepare, \
+              patch('modules.runtime_prepare_approval.prepare',return_value={'state':'approval'}) as prepare, \
              patch('modules.runtime_execution_gate.accept_prepare_result',
                    side_effect=lambda plan,output:output) as accept, \
              patch('modules.specialist_orchestrator.goal_tools.execute') as execute:

@@ -38,7 +38,7 @@ class ParallelTests(unittest.TestCase):
 
     def test_external_or_code_worker_rejected_before_any_work(self):
         with patch.object(agents,'worker') as worker:
-            with self.assertRaises(ValueError):agents.execute('alice',[{'id':'a','agent':'coder','input':{'request':'fix'}}],parallel=True)
+            with self.assertRaises(ValueError):agents.execute('alice',[{'id':'a','agent':'publish','input':{'service':'gmail','destination':'a@example.com','text':'x'}}],parallel=True)
             worker.assert_not_called()
 
     def test_completed_parallel_job_does_not_repeat_roles(self):

@@ -49,7 +49,7 @@ class _Pr3c2Harness(b3b._RawDoorHarness):
 
     def owner_silent(self) -> list[str]:
         return self.silent("modules.folder_analysis", "modules.file_ops", "modules.pc_guide",
-                           "modules.developer", "modules.task_agents", "modules.watcher",
+                           "modules.task_agents", "modules.watcher",
                            "modules.learning", "modules.finance", "modules.selfctl",
                            "modules.notify", "modules.worktrack", "modules.handoff")
 

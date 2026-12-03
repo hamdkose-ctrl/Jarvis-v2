@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 _import_data = tempfile.TemporaryDirectory(prefix='specialist-contract-tests-')
 with patch.dict(os.environ, {'JARVIS_DATA_DIR': _import_data.name}):
     from modules import (specialist_contracts as contracts, service_store, llm,
-                         requests_state, team_center, developer, goal_tools, task_tools)
+                         requests_state, team_center, goal_tools, task_tools)
 
 
 class SpecialistContractsTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class SpecialistContractsTests(unittest.TestCase):
         request = requests_state._current.set(None)
         self.addCleanup(requests_state._current.reset, request)
         self.members = self.enterContext(patch.object(team_center, 'members', return_value=[]))
-        self.status = self.enterContext(patch.object(developer, 'status', return_value={}))
+
         self.blocked = self.enterContext(patch.object(contracts.privacy, 'blocked', return_value=False))
         self.which = self.enterContext(patch.object(contracts.shutil, 'which', return_value=None))
         self.identity = self.enterContext(patch.object(service_store, 'identity', wraps=service_store.identity))
@@ -45,14 +45,14 @@ class SpecialistContractsTests(unittest.TestCase):
         self.assertIn('dış MCP kod çalıştırma', limits)
         self.assertIn('yalnız gerçek operasyon sonucu', limits)
         self.identity.assert_called_once_with('alice')
-        self.status.assert_called_once_with('alice')
+
         self.members.assert_called_once_with('alice')
         self.which.assert_not_called()
         self.blocked.assert_not_called()
         self.ask.assert_not_called()
 
     def test_describe_every_declared_contract_returns_concrete_delivery_and_scope(self):
-        expected_tools = {'research', 'writer', 'media', 'coder', 'account', 'publish',
+        expected_tools = {'research', 'writer', 'media', 'account', 'publish',
                           'browser', 'document', 'data', 'monitor', 'capability', 'verify'}
         self.assertEqual(set(contracts.CONTRACTS), expected_tools)
         rows, _ = self.describe_tools(sorted(expected_tools))
@@ -66,7 +66,7 @@ class SpecialistContractsTests(unittest.TestCase):
         self.assertIn('olgu doğruluğu dosya varlığından çıkarılmaz', rows['writer']['scope'])
         self.assertIn('anlamsal olarak doğru olduğu anlamına gelmez', rows['verify']['scope'])
         self.assertIn('Uzman atanması dış gönderim izni vermez', rows['publish']['scope'])
-        self.assertIn('kaynağa otomatik uygulama yok', rows['coder']['scope'])
+
 
     def test_describe_registration_uses_either_real_adapter_catalog_not_contract_membership(self):
         with patch.dict(goal_tools.LOCAL, {'local_only': 'local'}, clear=True), \
@@ -80,17 +80,6 @@ class SpecialistContractsTests(unittest.TestCase):
         self.assertEqual(rows['unknown']['scope'], 'Mevcut adaptör izinleri çalışma sırasında denetlenir.')
         self.assertEqual(rows['unknown']['readiness'], 'runtime_check_required')
 
-    def test_describe_coder_requires_both_enabled_and_unlocked_and_grants_no_permission(self):
-        for state, expected in [({}, 'locked'), ({'enabled': True}, 'locked'),
-                                ({'unlocked': True}, 'locked'),
-                                ({'enabled': False, 'unlocked': True}, 'locked'),
-                                ({'enabled': True, 'unlocked': False}, 'locked'),
-                                ({'enabled': True, 'unlocked': True}, 'unlocked')]:
-            with self.subTest(state=state):
-                self.status.return_value = state
-                rows, _ = self.describe_tools(['coder', 'publish'])
-                self.assertEqual(rows['coder']['readiness'], expected)
-                self.assertEqual(rows['publish']['readiness'], 'runtime_check_required')
 
     def test_describe_media_needs_both_binaries_not_only_ffmpeg(self):
         for ffmpeg, ffprobe, expected in [('/ffmpeg', '/ffprobe', 'local_prerequisites_present'),
@@ -146,7 +135,6 @@ class SpecialistContractsTests(unittest.TestCase):
             with self.subTest(owner=owner), self.assertRaises(PermissionError):
                 contracts.describe(owner)
         self.members.assert_not_called()
-        self.status.assert_not_called()
         self.which.assert_not_called()
         self.blocked.assert_not_called()
 
@@ -157,7 +145,7 @@ class SpecialistContractsTests(unittest.TestCase):
                 try:
                     self.assertEqual(contracts.describe(owner)['specialists'], [])
                     self.members.assert_called_with(owner)
-                    self.status.assert_called_with(owner)
+
                 finally:
                     llm._key_context.reset(token)
 
@@ -171,10 +159,9 @@ class SpecialistContractsTests(unittest.TestCase):
                 finally:
                     requests_state._current.reset(token)
         self.members.assert_not_called()
-        self.status.assert_not_called()
 
     def test_describe_adapter_errors_propagate_instead_of_inventing_readiness(self):
-        for adapter in (self.status, self.members):
+        for adapter in (self.members,):
             with self.subTest(adapter=adapter):
                 adapter.side_effect = RuntimeError('adapter unavailable')
                 try:

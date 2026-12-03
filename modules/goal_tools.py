@@ -267,11 +267,7 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
         from modules import untrusted_flow
         if identity.get('job_id'):
             untrusted_flow.observe(owner, identity['job_id'], dependencies)
-        if kind=='coder':
-            from modules import developer
-            state=developer.status(owner)
-            if not state.get('enabled') or not state.get('unlocked'):
-                raise NotStarted('Kod geliştirme alanı kilitli; hiçbir kod işlemi başlatılmadı. Rapor için writer, sahne/video için media kullan. Yalnız gerçekten kod geliştirmek gerekiyorsa kullanıcıdan geliştirme alanını açmasını iste.')
+
         if kind=='publish':
             import re
             request=identity.get('request','').casefold()

@@ -1018,7 +1018,7 @@ Secret yalnız yetkili sağlayıcı adaptöründe, kullanılacağı en son nokta
 | Study | `study.py`, `studyexam.py`, `hoca.py`, `studymedia.py` |
 | Organizer | `tasks.py`, `main_planner.py`, `personalization.py`, `worktrack.py`, `tool_calendar.py` |
 | Communication | `outbox.py`, `publish_services.py`, `google_api.py`, `message_inbox.py` |
-| Developer | `developer.py`, güncelleme ve doğrulama modülleri |
+
 | UI adaptörü | `web.py`, `app_actions.py`, `webui/` |
 
 Bu tablo “hepsi hazır” anlamına gelmez; yeni paralel sistem kurmadan hangi mevcut parçanın genişletileceğini gösterir.

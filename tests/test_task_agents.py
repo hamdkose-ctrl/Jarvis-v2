@@ -124,26 +124,6 @@ class TaskTests(unittest.TestCase):
             with self.assertRaises(requests_state.Cancelled):agents.execute('alice',[{'id':'a','agent':'verify'}])
         self.assertEqual(agents.recent('alice')['state'],'cancelled')
 
-    def test_coder_requires_real_unlocked_development_mode(self):
-        from modules import developer
-        with patch.object(developer,'status',return_value={'enabled':False,'unlocked':False}),patch.object(developer,'handle') as handle:
-            with self.assertRaises(ValueError):agents.worker('alice',{'agent':'coder','input':{'request':'x'}},{})
-            handle.assert_not_called()
-
-    def test_failed_coder_tests_cannot_close_job_as_done(self):
-        from modules import developer
-        status={'enabled': True, 'unlocked': True, 'draft_files': ['main.py'], 'draft_test_ok': False}
-        with patch.object(developer, 'status', return_value=status), patch.object(developer, 'handle', return_value='Model bitti dedi'):
-            with self.assertRaisesRegex(ValueError, 'testleri başarısız'):
-                agents.worker('alice', {'agent': 'coder', 'input': {'request': 'düzelt'}}, {})
-
-    def test_missing_coder_draft_keeps_underlying_explanation(self):
-        from modules import developer
-        status={'enabled':True,'unlocked':True,'draft_files':[],'draft_test_ok':None}
-        with patch.object(developer,'status',return_value=status),patch.object(developer,'handle',return_value='Dosya üretilemedi; yalnız açıklama hazır.') as handle:
-            with self.assertRaisesRegex(ValueError,'yalnız açıklama'):
-                agents.worker('alice',{'agent':'coder','input':{'request':'örnek'}},{})
-        self.assertTrue(handle.call_args.kwargs['require_draft'])
 
     def test_running_job_is_visible_and_same_user_cannot_start_second_job(self):
         def work(owner,task,deps):
@@ -153,11 +133,6 @@ class TaskTests(unittest.TestCase):
         with patch.object(agents,'worker',side_effect=work):
             self.assertEqual(agents.execute('alice',[{'id':'first','agent':'verify'}])['state'],'done')
 
-    def test_coder_model_exception_blocks_following_tasks(self):
-        from modules import developer
-        with patch.object(developer,'status',return_value={'enabled':True,'unlocked':True}),patch.object(developer,'handle',side_effect=RuntimeError('offline')):
-            job=agents.execute('alice',[{'id':'code','agent':'coder','input':{'request':'fix'}},{'id':'check','agent':'verify','depends':['code']}])
-        self.assertEqual(job['tasks'][0]['state'],'failed');self.assertEqual(job['tasks'][1]['state'],'blocked')
 
     def test_interrupted_job_is_not_reported_done(self):
         job={'id':'abc','state':'running','tasks':[{'id':'a','state':'running'}],'outputs':{}}

@@ -37,7 +37,7 @@ EFFECT_SEAMS = (
     "modules.folder_analysis.analyze_turn", "modules.file_ops.handle",
     "modules.worktrack.handle", "modules.handoff.handle", "modules.notify.handle",
     "modules.filesend.handle",
-    "modules.pc_guide.handle", "modules.developer.handle", "modules.task_agents.handle",
+    "modules.pc_guide.handle", "modules.task_agents.handle",
 )
 _EFFECT_DEFAULTS = {"verify_sync": {"sync_state": "clean"}, "status": {"error": "", "sha": "", "msg": ""},
                     "run": {}, "summary": "ARIZA", "matches": False}
@@ -490,7 +490,7 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
 
     def test_unowned_questions_do_not_enter_retired_domain_doors(self):
         for seam, text in (("modules.pc_guide.handle", "ekrandaki klasör ne işe yarar?"),
-                           ("modules.developer.handle", "bu hata neden oluyor?")):
+                           ("modules.task_agents.handle", "bu hata neden oluyor?")):
             with self.subTest(text=text):
                 self.assertFalse(self.fence_of(text))
                 self.seams[seam].return_value = "KAPIT YANITI"
@@ -508,7 +508,7 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
                 self.assertTrue(self.fence_of(text))
                 base = self.without_fence(text)
                 self.assertEqual(base, self.with_fence(text, quiet=True))
-                self.assertEqual(self.silent("modules.pc_guide", "modules.developer", "modules.diagnose"), [])
+                self.assertEqual(self.silent("modules.pc_guide", "modules.diagnose"), [])
                 self.assertEqual(self.ctx._study_intent.call_args_list, [])
 
     def test_the_fence_never_consumes_an_open_bounded_pending(self):
@@ -551,7 +551,7 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
     def test_model_chat_questions_never_reenter_old_domain_language_doors(self):
         from dataclasses import replace
         for seam, text in (("modules.pc_guide.handle", "ekrandaki klasör ne işe yarar?"),
-                           ("modules.developer.handle", "bu hata neden oluyor?")):
+                           ("modules.task_agents.handle", "bu hata neden oluyor?")):
             with self.subTest(text=text):
                 self.seams[seam].reset_mock()
                 def choose(current, utterance, *, active_context=None):
@@ -661,10 +661,10 @@ class MultiStepAuthorityTests(_RawDoorHarness):
 class DispatchArmFenceTests(_RawDoorHarness):
     """`command_manager.dispatch` geniş kolları bir soruyu rehberlik/görev/geliştirme turu yapmaz."""
 
-    def test_an_informational_question_starts_no_guided_or_development_task(self):
+    def test_an_informational_question_starts_no_guided_task(self):
         entry, _out, _handle, _ = self.turn("fotosentez nedir")
         self.assertIs(entry.understanding.request_kind, RequestKind.CHAT)
-        self.assertEqual(self.silent("modules.pc_guide", "modules.developer", "modules.task_agents"), [])
+        self.assertEqual(self.silent("modules.pc_guide", "modules.task_agents"), [])
 
     def test_a_question_about_a_visual_type_opens_no_image_draft(self):
         # Ölçüldü (taban): ilk kol görsel taslağı başlattı ve "sohbetten mi, dosyadan mı?" sordu;
@@ -1105,7 +1105,7 @@ class MetaLanguageRawDoorSilenceTests(_RawDoorHarness):
 
     Taban `ea2f0b3` ölçümü (aynı yalıtılmış zincir, kapılar Mock): bu dört cümlenin HERİ
     `_file_command`, `_planner_command`, `_user_command`, `_contact_command`,
-    `_extra_commands` ve `selfctl/pc_guide/developer/task_agents/watcher/learning/finance`
+    `_extra_commands` ve `selfctl/pc_guide/task_agents/watcher/learning/finance`
     sınırlarının tamamına soruluyordu. Bu head'te hiçbirine sorulmuyor: `explanation_turn`
     yüzeyi kapalı exact-admin setine yönlendiriyor. Efekt sıfır, sorgu sıfır."""
 

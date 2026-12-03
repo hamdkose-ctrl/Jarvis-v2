@@ -19,7 +19,7 @@ class ToolContractTests(unittest.TestCase):
                  ('browser', {'url': 'https://example.com', 'instruction': False, 'mode': 'readonly'}),
                  ('browser', {'url': 'https://example.com', 'instruction': 'oku'}),
                  ('writer', {'instruction': 'write', 'filename': '../secret.md'}),
-                 ('coder', {'request': 'fix', 'owner': 'bob'}),
+
                  ('verify', {'approval': True})]
         with patch.object(agents, '_worker') as work:
             for kind, data in cases:
@@ -43,14 +43,15 @@ class ToolContractTests(unittest.TestCase):
         self.assertFalse(list(agents.STORE.glob('**/*.json')))
 
     def test_contract_saved_before_effect_and_cannot_be_spoofed(self):
-        # coder is the legacy lane's non-replay-safe kind: interactive browser
-        # and desktop work are canonical Scheduler goals since Karar 2 Aşama C.
-        task = {'id': 'a', 'agent': 'coder', 'input': {'request': 'düzelt'},
+        # publish is the remaining legacy non-replay-safe kind: interactive
+        # browser and desktop work are canonical Scheduler goals since Karar 2 Aşama C.
+        task = {'id': 'a', 'agent': 'publish',
+                'input': {'service': 'gmail', 'destination': 'a@example.com', 'subject': 'x', 'text': 'x'},
                 'execution': {'owner': 'bob', 'risk': 'read', 'replay_safe': True}}
         def effect(owner, step, deps):
             record = agents.recent(owner)['tasks'][0]['execution']
             self.assertEqual(record['owner'], 'alice')
-            self.assertEqual(record['risk'], 'development_workspace')
+            self.assertEqual(record['risk'], 'external_publish')
             self.assertFalse(record['replay_safe'])
             self.assertEqual(record['attempt'], 1)
             self.assertEqual(record['outcome'], 'pending')
@@ -92,12 +93,12 @@ class ToolContractTests(unittest.TestCase):
         work.assert_not_called()
 
     def test_bounds_and_returned_data_are_independent(self):
-        for data in ({'request': ' '}, {'request': 'x' * 20001}, {'request': 'a\x00b'}):
-            with self.assertRaises(ValueError): tools.validate_input('coder', data)
-        data = {'request': 'fix'}
-        result = tools.validate_input('coder', data)
+        for data in ({'instruction': ' '}, {'instruction': 'x' * 20001}, {'instruction': 'a\x00b'}):
+            with self.assertRaises(ValueError): tools.validate_input('writer', data)
+        data = {'instruction': 'fix'}
+        result = tools.validate_input('writer', data)
         result['request'] = 'changed'
-        self.assertEqual(data['request'], 'fix')
+        self.assertEqual(data['instruction'], 'fix')
 
 
 if __name__ == '__main__': unittest.main()
