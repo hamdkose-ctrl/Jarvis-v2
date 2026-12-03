@@ -53,6 +53,21 @@ export async function createLiveEyes(pairs,gradeRGB,model){
     uniform vec4 jarvisPose0,jarvisPose1;
     uniform vec3 jarvisMouthPose;
     varying vec3 vJarvisFacePosition;
+    float jarvisSweatCloth(vec3 rgb,vec3 p){
+      float lightFabric=smoothstep(0.20,0.42,dot(rgb,vec3(0.2126,0.7152,0.0722)));
+      float neutral=1.0-smoothstep(0.08,0.20,max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b)));
+      return smoothstep(0.58,0.62,p.y)*lightFabric*neutral*jarvisBalancedPalette;
+    }
+    vec3 jarvisSweatDetail(vec3 rgb,vec3 p){
+      float cloth=jarvisSweatCloth(rgb,p);
+      // Strengthen existing fabric/stitch shading without brightening white highlights.
+      rgb-=max(vec3(0.55,0.56,0.60)-rgb,vec3(0.0))*0.12*cloth;
+      float pull=(1.0-smoothstep(0.020,0.030,abs(p.x)))
+        *smoothstep(0.952,0.961,p.y)*(1.0-smoothstep(1.024,1.032,p.y))
+        *smoothstep(0.24,0.255,p.z)*jarvisBalancedPalette;
+      // The zipper pull is neutral silver; retain the original etched shading.
+      return mix(rgb,vec3(dot(rgb,vec3(0.2126,0.7152,0.0722))),pull*0.92);
+    }
     vec3 jarvisLowerClothes(vec3 rgb,vec3 p){
       float neutral=1.0-smoothstep(0.03,0.12,max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b)));
       float luminance=dot(rgb,vec3(0.2126,0.7152,0.0722));
@@ -124,8 +139,9 @@ export async function createLiveEyes(pairs,gradeRGB,model){
         }
       }
       sampledDiffuseColor.rgb=jarvisLowerClothes(sampledDiffuseColor.rgb,vJarvisFacePosition);
+      sampledDiffuseColor.rgb=jarvisSweatDetail(sampledDiffuseColor.rgb,vJarvisFacePosition);
       diffuseColor *= sampledDiffuseColor;`);
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',chunk).replace('#include <opaque_fragment>',`
+      shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,max(roughnessFactor,0.88),jarvisSweatCloth(diffuseColor.rgb,vJarvisFacePosition));').replace('#include <normal_fragment_maps>','vec3 jarvisClothBaseNormal=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(jarvisClothBaseNormal,normal,1.0-0.30*jarvisSweatCloth(diffuseColor.rgb,vJarvisFacePosition)));').replace('#include <map_fragment>',chunk).replace('#include <opaque_fragment>',`
         #ifdef USE_MAP
         if(jarvisEyeEnabled>0.5){
           vec2 p=vJarvisFacePosition.xy;
@@ -145,7 +161,7 @@ export async function createLiveEyes(pairs,gradeRGB,model){
         }
         #endif
         #include <opaque_fragment>`).replace('#include <tonemapping_fragment>','#include <tonemapping_fragment>\ngl_FragColor.rgb+=vec3(0.0,0.055,0.05)*jarvisHalo;gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(0.0,0.98,0.92),jarvisInk);');
-    };m.customProgramCacheKey=()=> 'jarvis-live-face-arch-dot-v4';m.needsUpdate=true;
+    };m.customProgramCacheKey=()=> 'jarvis-live-face-arch-dot-v5';m.needsUpdate=true;
   }
   const motion=new EyeMotion();
   return {

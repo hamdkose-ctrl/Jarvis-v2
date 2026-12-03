@@ -71,7 +71,11 @@ const size=()=>{const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientH
 api.onLayout(info=>{layout=info;size();});size();new ResizeObserver(size).observe(stage);
 const modelFetch=fetch('./assets/model_glb.glb');void clipFor('idle').catch(e=>console.warn('Bekleme ön yükleme:',e));const data=await modelFetch;if(!data.ok)throw new Error('GLB dosyası okunamadı');const gltf=await new GLTFLoader().parseAsync(await data.arrayBuffer(),'');model=gltf.scene;model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model),sz=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());if(!Number.isFinite(sz.y)||sz.y<=0)throw new Error('Geçersiz model boyutu');const wrapper=new THREE.Group(),inner=new THREE.Group();inner.add(model);inner.position.set(-center.x,-bounds.min.y,-center.z);wrapper.add(inner);wrapper.scale.setScalar(1.85/sz.y);scene.add(wrapper);
 const materials=new Set(),graded=new Map();model.traverse(o=>{if(o.isMesh){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.map)materials.add(m);}});
-for(const m of materials){if(!graded.has(m.map))graded.set(m.map,makeGradedMap(m.map));}
+const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+for(const m of materials){
+  for(const map of new Set([m.map,m.normalMap,m.roughnessMap,m.metalnessMap]))if(map){map.anisotropy=anisotropy;map.needsUpdate=true;}
+  if(!graded.has(m.map))graded.set(m.map,makeGradedMap(m.map));
+}
 const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}));
 try{liveEyes=await createLiveEyes(pairs,gradeRGB,model);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
 applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=.45;light.intensity=2.4;fill.intensity=.35;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.envMapIntensity=.65;p.m.needsUpdate=true;}report();};
