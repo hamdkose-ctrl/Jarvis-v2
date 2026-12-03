@@ -1,3 +1,24 @@
+### 2026-12-03 — T147: Model çağrısı egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `egress_gate.MODEL_CALL` tanımlıydı ama gerçek model taşıma yolunda çağrılmıyordu.
+`llm._send_provider` prompt/system/geçmişi doğrudan sağlayıcıya gönderiyordu; kimlik bilgisi
+`privacy.redact` ile maskeleniyor olsa da maskeleme atlanırsa veya yeni taşıma eklenirse sır
+çıkabilirdi.
+- **Ekleme:** `llm._send_provider` taşımadan önce tek seferlik `egress_gate.require` çağırır;
+`prompt`, `system` ve geçmiş gövdesi credential/secret için taranır. Sağlayıcı gizlilik/rota izni
+zaten `smart_router` üzerinden alındığı için `permission=True` verilir; kimlik bilgisi izinle bile
+geçmez ve `LocalModelError` ile taşıyıcı hiç çağrılmaz. Ollama yerel olsa da credential almaz;
+e-posta/telefon/IBAN gibi kişisel veri model çağrısında ayrıca engellenmez.
+- **Bağlama:** Gemini, Groq, Cloudflare ve Ollama taşımalarının hepsi aynı `_send_provider`
+fonksiyonundan geçer; gerçek kullanıcı model akışı artık kapıya bağlıdır.
+- **Kanıt:** `test_model_egress` 5/5, `test_egress_gate` 23/23, `test_provider_privacy` 23/23,
+`test_provider_privacy_ttl` 5/5, `test_brain_model_understanding` 40/40,
+`test_failure_classification_backoff` 11/11, `test_durable_work_regressions` 5/5;
+`architecture_guard` OK; tam suite 8080 test yeşil.
+- **Dürüst sınır:** Tarama credential/secret desen tabanlıdır; `permission=True` gerçek kullanıcı
+onayının yerine geçmez (rota izni `smart_router`/provider privacy'de aranır). HTTP/form/upload/
+message/webhook/API yazma yollarının tamamı hâlâ kapıya bağlı değildir; approval economy ve
+`serbest` mod yoktur.
 ### 2026-12-03 — T146: Genişletilmiş credential/secret desenleri (Faz 3 · OTO-2)
 
 - **Sorun:** `privacy._PATTERNS` yalnız API anahtarı, Bearer/Basic, e-posta, IBAN gibi dar desenleri

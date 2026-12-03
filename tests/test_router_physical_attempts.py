@@ -51,7 +51,7 @@ class RouterPhysicalAttemptTests(unittest.TestCase):
         with patch.object(llm, "_cli", return_value=fake), \
              patch.object(llm, "current_user", return_value="alice"), \
              patch.object(llm.privacy, "mode", return_value="normal"), \
-             patch.object(llm.privacy, "redact", side_effect=lambda text: text), \
+             patch.object(llm.privacy, "redact", side_effect=lambda text, force=False, **kwargs: text), \
              patch.object(llm.usage_meter, "record") as meter:
             try:
                 result = llm._send_provider("gemini", "prompt", "system", 32,
@@ -78,7 +78,7 @@ class RouterPhysicalAttemptTests(unittest.TestCase):
         with patch.object(llm, "_cli", return_value=fake), \
              patch.object(llm, "current_user", return_value="alice"), \
              patch.object(llm.privacy, "mode", return_value="normal"), \
-             patch.object(llm.privacy, "redact", side_effect=lambda text: text), \
+             patch.object(llm.privacy, "redact", side_effect=lambda text, force=False, **kwargs: text), \
              patch.object(llm.usage_meter, "record") as meter:
             with self.assertRaises(llm.errors.ClientError):
                 llm._send_provider("gemini", "prompt", "system", 32, None,
@@ -100,7 +100,7 @@ class RouterPhysicalAttemptTests(unittest.TestCase):
              patch.object(llm, "_rate_limited", {}), \
              patch.object(llm, "_fallback_states", {}), \
              patch.object(llm.privacy, "mode", return_value="normal"), \
-             patch.object(llm.privacy, "redact", side_effect=lambda text: text), \
+             patch.object(llm.privacy, "redact", side_effect=lambda text, force=False, **kwargs: text), \
              patch.object(llm.usage_meter, "record") as meter:
             with self.assertRaises(llm.errors.ClientError):
                 llm._send_provider("gemini", "prompt", "system", 32, None,model="fallback-model")
