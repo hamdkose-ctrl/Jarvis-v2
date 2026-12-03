@@ -27,18 +27,30 @@ echo Jarvis aciksa once kapat. Ayarlarin ve anahtarlarin korunacak.
 echo Internetten paket ve model indirilecek; ilk kurulum uzun surebilir.
 echo [1/9] Python kontrol ediliyor...
 set "PY_CMD="
-where py >nul 2>nul
-if not errorlevel 1 set "PY_CMD=py -3"
+for %%V in (3.13 3.14 3.12 3.11 3.10) do (
 if not defined PY_CMD (
-    where python >nul 2>nul
-    if not errorlevel 1 set "PY_CMD=python"
+py -%%V -c "import sys" >nul 2>nul
+if not errorlevel 1 set "PY_CMD=py -%%V"
+)
+)
+if not defined PY_CMD (
+where python >nul 2>nul
+if not errorlevel 1 (
+python -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul
+if not errorlevel 1 set "PY_CMD=python"
+)
 )
 if not defined PY_CMD goto python_yok
 
 %PY_CMD% -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >>"%LOG%" 2>&1
 if errorlevel 1 goto python_eski
 for /f "delims=" %%V in ('%PY_CMD% -c "import sys; print(sys.version.split()[0])"') do set "PYVER=%%V"
-echo       OK - Python %PYVER%
+%PY_CMD% -c "import sys; raise SystemExit(0 if sys.version_info >= (3,15) else 1)" >nul 2>nul
+if not errorlevel 1 (
+echo UYARI: Python %PYVER% deneysel; bazi istege bagli paketler atlanabilir.
+>>"%LOG%" echo UYARI: Python %PYVER% deneysel; istege bagli paketler atlanabilir.
+)
+echo OK - Python %PYVER%
 >>"%LOG%" echo Python: %PYVER%
 
 echo [2/9] Temiz sanal ortam hazirlaniyor...
@@ -57,28 +69,50 @@ echo [4/9] JARVIS, yerel ses, belge ve tarayici paketleri kuruluyor...
 if not exist "%APP_ROOT%\requirements.lock.txt" goto hata_paket
 if not exist "%APP_ROOT%\requirements-bundle.txt" goto hata_paket
 "%NEWVENV%\Scripts\python.exe" -m pip install -r "%APP_ROOT%\requirements.lock.txt" -r "%APP_ROOT%\requirements-bundle.txt" >>"%LOG%" 2>&1
-if errorlevel 1 goto hata_paket
+if errorlevel 1 (
+echo UYARI: Tam paket cozumlemesi basarisiz; eksikler atlanarak devam ediliyor.
+>>"%LOG%" echo UYARI: Tam paket cozumlemesi basarisiz; paketler tek tek denenecek.
+"%NEWVENV%\Scripts\python.exe" -X utf8 "%APP_ROOT%\scripts\kurulum_paketleri.py" >>"%LOG%" 2>&1
+if errorlevel 1 >>"%LOG%" echo UYARI: Bazi paketler kurulamadi; cekirdek dogrulamasi belirleyecek.
+echo UYARI: Tam cozumleme basarisiz; kullanilabilir paketler tek tek denendi.
+) else (
+echo OK
+)
 "%NEWVENV%\Scripts\python.exe" -m pip check >>"%LOG%" 2>&1
-if errorlevel 1 goto hata_paket
-echo       OK
+if errorlevel 1 (
+echo UYARI: Paket bagimliliklari tam degil; Jarvis cekirdegi yine calisir.
+>>"%LOG%" echo UYARI: pip check eksik bagimlilik bildirdi.
+) else (
+echo OK
+)
 
 echo [5/9] Tarayici ajani icin Chromium hazirlaniyor...
 "%NEWVENV%\Scripts\python.exe" -m playwright install chromium >>"%LOG%" 2>&1
-if errorlevel 1 goto hata_ekler
-echo       OK
+if errorlevel 1 (
+echo UYARI: Chromium kurulamadi; tarayici ajani olmadan devam ediliyor.
+>>"%LOG%" echo UYARI: Chromium kurulumu basarisiz; istege bagli adim atlandi.
+) else (
+echo OK
+)
 
 echo [6/9] Video araclari (FFmpeg/FFprobe) hazirlaniyor...
 call :video_tools
 
 echo [7/9] Hey Jarvis ve yerel Turkce ses modelleri hazirlaniyor...
-echo       Ilk indirme uzun surebilir. Internet ve bos disk alani gerektirir.
+echo Ilk indirme uzun surebilir. Internet ve bos disk alani gerektirir.
 "%NEWVENV%\Scripts\python.exe" -X utf8 "%APP_ROOT%\scripts\kurulum_ekleri.py" models >>"%LOG%" 2>&1
-if errorlevel 1 goto hata_ekler
-echo       OK
+if errorlevel 1 (
+echo UYARI: Bazi ses/uyandirma modelleri eksik; Jarvis yine acilir.
+echo Ayrinti kurulum.log dosyasinda; modeli sonra Ayarlar'dan indirebilirsin.
+>>"%LOG%" echo UYARI: Model hazirligi tamamlanamadi; istege bagli adim atlandi.
+) else (
+echo OK
+)
 
 echo [8/9] Kurulum dogrulaniyor...
-"%NEWVENV%\Scripts\python.exe" -c "from google import genai; import speech_recognition, sounddevice, psutil, pypdf, docx, openpyxl, reportlab, requests, PIL, numpy, faster_whisper, markitdown; from playwright.sync_api import sync_playwright; p=sync_playwright().start(); from pathlib import Path; assert Path(p.chromium.executable_path).is_file(); p.stop(); print('core and bundled imports OK')" >>"%LOG%" 2>&1
+"%NEWVENV%\Scripts\python.exe" -c "import psutil; from google import genai; import speech_recognition, sounddevice, requests; print('core imports OK')" >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_dogrulama
+echo OK - Cekirdek importlari hazir.
 
 echo Masaustu maskot bagimliliklari ve arayuzu hazirlaniyor...
 "%NEWVENV%\Scripts\python.exe" -X utf8 -m desktop.live3d.backend.deploy_ui --install >>"%LOG%" 2>&1
@@ -99,7 +133,12 @@ if exist "%VENV%" (
 move "%NEWVENV%" "%VENV%" >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_degistir
 "%VENV%\Scripts\python.exe" -X utf8 "%APP_ROOT%\scripts\kurulum_ekleri.py" report >>"%LOG%" 2>&1
-if errorlevel 1 goto hata_rapor
+if errorlevel 1 (
+echo UYARI: Kurulum raporu yazilamadi; Jarvis yine acilabilir.
+>>"%LOG%" echo UYARI: Kurulum raporu yazilamadi.
+) else (
+echo OK - Kurulum raporu hazir.
+)
 rem Onceki ortam .venv_backup altinda geri donus icin korunur.
 "%VENV%\Scripts\python.exe" -X utf8 "%APP_ROOT%\scripts\kurulum_temizligi.py" >>"%LOG%" 2>&1
 if errorlevel 1 echo UYARI: Temizlik tamamlanamadi. kurulum.log dosyasina bak.
@@ -118,9 +157,15 @@ echo ========================================
 echo      JARVIS KURULUMU TAMAMLANDI
 echo ========================================
 echo.
-echo Baslatmak icin baslat.bat dosyasina cift tikla.
 echo Kurulum kaydi: kurulum.log
 >>"%LOG%" echo KURULUM BASARILI
+echo.
+choice /C EH /N /T 10 /D E /M "Jarvis simdi baslatilsin mi? E=Evet H=Hayir (10 sn): "
+if errorlevel 2 goto kurulum_tamam
+echo Jarvis baslatiliyor...
+start "" "%APP_ROOT%\baslat.bat"
+:kurulum_tamam
+echo.
 pause
 exit /b 0
 
@@ -223,53 +268,48 @@ exit /b 1
 
 :hata_masaustu
 echo HATA: Masaustu arayuzu kurulamadi. Ayrinti kurulum.log dosyasinda.
+call :log_tail
 goto hata_son
 
 :python_yok
 echo.
 echo HATA: Python bulunamadi.
-echo Python 3.10 veya daha yeni bir surum kur ve kurulumda
-echo "Add python.exe to PATH" secenegini isaretle.
+echo Python 3.13 veya 3.14 kur (3.10-3.15 desteklenir).
+echo 3.15 deneyseldir; bazi istege bagli paketler atlanabilir.
+echo Kurulumda "Add python.exe to PATH" secenegini isaretle.
+call :log_tail
 goto hata_son
 
 :python_eski
 echo.
 echo HATA: Python 3.10 veya daha yeni bir surum gerekli.
+call :log_tail
 goto hata_son
 
 :hata_venv
 echo.
 echo HATA: Temiz sanal ortam olusturulamadi.
+call :log_tail
 goto hata_son
 
 :hata_pip
 echo.
 echo HATA: pip hazirlanamadi.
+call :log_tail
 goto hata_son
 
 :hata_paket
 echo.
-echo HATA: JARVIS paketlerinden biri kurulamadi.
+echo HATA: Temel JARVIS paketleri kurulamadi.
 echo Ayrinti kurulum.log dosyasinda.
-goto hata_son
-
-:hata_ekler
-echo.
-echo HATA: Tarayici veya ses modeli hazirlanamadi. Eski ortam korunuyor.
-echo Interneti ve bos disk alanini kontrol et. Ayrinti kurulum.log dosyasinda.
-goto hata_son
-
-:hata_rapor
-echo.
-echo HATA: Yeni ortam raporu yazilamadi; eski ortama geri donuluyor.
-if exist "%VENV%" move "%VENV%" "%NEWVENV%" >>"%LOG%" 2>&1
-if exist "%OLDVENV%" if not exist "%VENV%" move "%OLDVENV%" "%VENV%" >>"%LOG%" 2>&1
+call :log_tail
 goto hata_son
 
 :hata_dogrulama
 echo.
 echo HATA: Paket kurulumu tamamlandi ancak cekirdek modullerden biri eksik.
 echo Ayrinti kurulum.log dosyasinda.
+call :log_tail
 goto hata_son
 
 :hata_degistir
@@ -277,7 +317,15 @@ echo.
 echo HATA: Yeni sanal ortam devreye alinamadi.
 echo JARVIS veya Python aciksa kapatip tekrar dene.
 if exist "%OLDVENV%" if not exist "%VENV%" move "%OLDVENV%" "%VENV%" >>"%LOG%" 2>&1
+call :log_tail
 goto hata_son
+
+:log_tail
+if not exist "%LOG%" exit /b 0
+echo.
+echo --- Son kurulum satirlari ---
+powershell -NoProfile -Command "Get-Content -LiteralPath '%LOG%' -Tail 25" 2>nul
+exit /b 0
 
 :hata_son
 >>"%LOG%" echo KURULUM BASARISIZ - %date% %time%
