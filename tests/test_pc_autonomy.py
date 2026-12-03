@@ -69,6 +69,24 @@ class Autonomy(unittest.TestCase):
         self.assertEqual(result["status"], "stopped")
         self.assertEqual(click.call_count, 0)
 
+    def test_stop_gate_planlamadan_once_durdurur(self):
+        with patch.object(pc_autonomy.pc_task, "plan") as plan:
+            result = pc_autonomy.execute("komut", stop=lambda: True)
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual(plan.call_count, 0)
+        self.assertEqual(result["steps"], [])
+
+    def test_stop_gate_ilk_adimdan_sonra_durdurur(self):
+        calls = {"n": 0}
+        def stop():
+            calls["n"] += 1
+            return calls["n"] > 1
+        with patch.object(pc_autonomy.pc_task, "plan", return_value=_plan("bir", "iki")),             patch.object(pc_autonomy.pc_task.pc_hands, "click",
+                         return_value={"status": "done", "text": "ok"}) as click:
+            result = pc_autonomy.execute("komut", stop=stop)
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual(click.call_count, 1)
+        self.assertEqual(len(result["steps"]), 1)
 
 if __name__ == "__main__":
     unittest.main()

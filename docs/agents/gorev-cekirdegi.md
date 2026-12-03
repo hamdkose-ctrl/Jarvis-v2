@@ -3,8 +3,9 @@
 `pc_autonomy_queue` `off`/`otonom` modu tutar; eski `enabled` migration ile okunur, varsayılan
 kapalıdır. `serbest` SER-1 hazır olmadan açılmaz. Kuyruk işleri kalıcı kimlik alır ve
 `pause_goal`/`resume_goal`/`cancel_goal` ile yönetilir; iptal terminaldir. "otonomi duraklat|devam|iptal
-<iş>" hızlı komutları bağlıdır. Preflight dokuz kontrolle mode ve durdurma kapısını sınar. Otomatik
-uyanma, çalışan işi kesen yeni stop gate, parent/child bütçe muhasebesi ve `serbest` mod yoktur;
+<iş>" hızlı komutları bağlıdır. `pc_autonomy.execute` plan öncesi ve her adım sonrası durdurma
+kapısını yoklar; preflight dokuz kontrolle modu ve adım sınırı kapısını sınar. Otomatik uyanma,
+çalışan tek adımı ortasından kesen müdahale, parent/child bütçe muhasebesi ve `serbest` mod yoktur;
 OTO-1 tamamlanmadı.
 
 ---

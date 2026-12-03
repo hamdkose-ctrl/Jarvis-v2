@@ -173,7 +173,8 @@ def run_due(*, abort=None, now: float | None = None) -> dict:
                  if g.get("status") == "waiting" and float(g.get("due") or 0) <= moment), None)
     if goal is None:
         return {"status": "idle", "text": NOTHING}
-    result = pc_autonomy.execute(goal["goal"], abort=abort)
+    result = pc_autonomy.execute(goal["goal"], abort=abort,
+                                 stop=lambda: mode() != MODE_OTONOM)
     goal["status"] = {"done": "done", "paused": "paused"}.get(result["status"], "failed")
     goal["last"] = {"status": result["status"], "text": result.get("text", "")[:200],
                     "report": result.get("report", "")}
