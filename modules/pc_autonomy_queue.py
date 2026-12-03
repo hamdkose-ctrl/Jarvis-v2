@@ -183,6 +183,33 @@ def run_due(*, abort=None, now: float | None = None) -> dict:
     return {"status": goal["status"], "text": result.get("text", ""), "report": result.get("report", "")}
 
 
+_GOAL_STATES = ("waiting", "running", "paused", "done", "failed", "cancelled")
+
+
+def stop_gate_status() -> dict:
+    """Salt-okunur durdurma görünürlüğü: mod, kapı ve iş sayıları; iş metni taşımaz."""
+    state = _load()
+    counts = {status: 0 for status in _GOAL_STATES}
+    counts["unknown"] = 0
+    active = []
+    for goal in state.get("goals", []):
+        if not isinstance(goal, dict):
+            counts["unknown"] += 1
+            continue
+        status = goal.get("status")
+        if status not in counts:
+            counts["unknown"] += 1
+            continue
+        counts[status] += 1
+        if status in ("waiting", "running", "paused"):
+            active.append({"id": goal.get("id"), "owner": goal.get("owner"),
+                           "status": status, "due": goal.get("due")})
+    return {"mode": mode(), "gate": "open" if enabled() else "closed",
+            "counts": counts, "active": active,
+            "spent_today": int(state.get("spent_today", 0) or 0),
+            "daily_budget": DAILY_STEP_BUDGET}
+
+
 def summary() -> str:
     state = _load()
     rows = state.get("goals", [])
@@ -190,8 +217,9 @@ def summary() -> str:
     paused = sum(1 for g in rows if g.get("status") == "paused")
     cancelled = sum(1 for g in rows if g.get("status") == "cancelled")
     mode_text = "açık" if enabled() else "kapalı"
+    gate_text = "kapı açık" if enabled() else "kapı kapalı"
     spent = state.get("spent_today", 0)
-    return (f"Otonomi {mode_text} ({mode()}); {waiting} bekleyen, "
+    return (f"Otonomi {mode_text} ({mode()}), {gate_text}; {waiting} bekleyen, "
             f"{paused} onay bekleyen, {cancelled} iptal; bugün {spent}/{DAILY_STEP_BUDGET} adım.")
 
 # --- Periyodik döngü (otonomi saati) --------------------------------------

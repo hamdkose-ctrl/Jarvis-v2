@@ -1,3 +1,21 @@
+### 2026-12-03 — T149: Otonomi durdurma görünürlüğü (Faz 3 · OTO-1)
+
+- **Sorun:** Otonomi açık/kapalı ve iş sayıları `summary()` içinde vardı ama makine-okur tek bir
+durum yoktu; kullanıcı “kapı gerçekten açık mı, kaç iş bekliyor, kaçı onayda durdu?” sorusunu
+tek çağrıyla göremiyordu. Kapı durumu `summary` metninde ayrıca yazmıyordu.
+- **Ekleme:** `pc_autonomy_queue.stop_gate_status()` salt-okunur sözlük döndürür: `mode`, `gate`
+(`open`/`closed`), `counts` (waiting/running/paused/done/failed/cancelled/unknown), `active`
+(yalnız waiting/running/paused için id/owner/durum/zaman; iş metni yok), `spent_today`,
+`daily_budget`. `summary()` artık kapıyı da yazar: “Otonomi açık (otonom), kapı açık; ...”. 
+`serbest` `set_mode` içinde kapalı kalır; durum kapısı onu açmaz.
+- **Bağlama:** Durum, gerçek kuyruk dosyasından ve `mode()`/`enabled()` otoritesinden türetilir;
+iş metni/credential durum çıktısına sızmaz. Kullanıcı `summary` veya JSON durum ile duraklama,
+iptal ve bekleme sayılarını görür.
+- **Kanıt:** `test_autonomy_status` 5/5, `test_autonomy_control` 7/7, `test_pc_autonomy_queue` 9/9,
+`test_goal_executor` 81/81; `architecture_guard` OK; tam suite 8090 test yeşil.
+- **Dürüst sınır:** Görünürlük gerçek uyandırmayı/`serbest` modu açmaz. Adım ortasında (UI/HTTP)
+durdurma hâlâ checkpoint tabanlı değildir; `active` yalnız kalıcı kuyruk durumunu gösterir, canlı
+motorun belleğindeki adımı değil. Onay ekonomisi yoktur.
 ### 2026-12-03 — T148: Özel API bağlantısı egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `provider_protocols._request` özel/owner-bound API bağlantılarında gövdeyi doğrudan
