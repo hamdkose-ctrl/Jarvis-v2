@@ -28,6 +28,7 @@ export async function createLiveEyes(pairs,gradeRGB,model){
     if(name==='balanced'){const pixels=bc.getImageData(0,0,w,h),d=pixels.data;for(let i=0;i<d.length;i+=4)gradeRGB(d[i],d[i+1],d[i+2],d,i);bc.putImageData(pixels,0,0);}
     const tex=new THREE.CanvasTexture(base);tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;profiles.set(name,tex);
   }
+  const balancedPalette={value:1};
   const enabled={value:1},faceTex={value:profiles.get('original')},rect={value:new THREE.Vector4(x/atlas,y/atlas,w/atlas,h/atlas)};
   const eyes=FACE_EYES.map(p=>({value:new THREE.Vector2(...p)}));
   const eyePose=[{value:new THREE.Vector4(1,1,0,0)},{value:new THREE.Vector4(1,1,0,0)}];
@@ -45,12 +46,26 @@ export async function createLiveEyes(pairs,gradeRGB,model){
   }
   clean.close();normalClean.close();mrClean.close();
   const declarations=`uniform float jarvisEyeEnabled;
+    uniform float jarvisBalancedPalette;
     uniform sampler2D jarvisEyeMap;
     uniform vec4 jarvisEyeRect;
     uniform vec2 jarvisEye0,jarvisEye1,jarvisMouth;
     uniform vec4 jarvisPose0,jarvisPose1;
     uniform vec3 jarvisMouthPose;
     varying vec3 vJarvisFacePosition;
+    vec3 jarvisLowerClothes(vec3 rgb,vec3 p){
+      float neutral=1.0-smoothstep(0.03,0.12,max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b)));
+      float luminance=dot(rgb,vec3(0.2126,0.7152,0.0722));
+      // Keep off-white toe caps, laces/soles and turquoise inserts intact.
+      float grey=neutral*(1.0-smoothstep(0.26,0.48,luminance))*jarvisBalancedPalette;
+      float legs=1.0-smoothstep(0.30,0.34,abs(p.x));
+      float trousers=smoothstep(0.20,0.24,p.y)*(1.0-smoothstep(0.65,0.70,p.y))*legs;
+      float shoes=(1.0-smoothstep(0.20,0.25,p.y))*legs;
+      vec3 factor=vec3(1.0);
+      factor=mix(factor,vec3(0.58,0.59,0.65),trousers*grey);
+      factor=mix(factor,vec3(0.52,0.54,0.62),shoes*grey);
+      return rgb*factor;
+    }
     float jarvisStroke(float distance,float radius){
       float aa=max(fwidth(distance),0.00025);
       return 1.0-smoothstep(radius-aa,radius+aa,distance);
@@ -97,7 +112,7 @@ export async function createLiveEyes(pairs,gradeRGB,model){
   for(const {m} of pairs){
     for(const field of ['normalMap','roughnessMap','metalnessMap'])if(corrected.has(m[field]))m[field]=corrected.get(m[field]);
     m.onBeforeCompile=shader=>{
-      Object.assign(shader.uniforms,{jarvisEyeEnabled:enabled,jarvisEyeMap:faceTex,jarvisEyeRect:rect,jarvisEye0:eyes[0],jarvisEye1:eyes[1],jarvisPose0:eyePose[0],jarvisPose1:eyePose[1],jarvisMouth:mouthCenter,jarvisMouthPose:mouthPose});
+      Object.assign(shader.uniforms,{jarvisEyeEnabled:enabled,jarvisBalancedPalette:balancedPalette,jarvisEyeMap:faceTex,jarvisEyeRect:rect,jarvisEye0:eyes[0],jarvisEye1:eyes[1],jarvisPose0:eyePose[0],jarvisPose1:eyePose[1],jarvisMouth:mouthCenter,jarvisMouthPose:mouthPose});
       // Model-local coordinates follow the imported skin without UV stretching.
       shader.vertexShader='varying vec3 vJarvisFacePosition;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvJarvisFacePosition=position;');
       shader.fragmentShader=declarations+'\n'+shader.fragmentShader.replace('void main() {','void main() {\nfloat jarvisInk=0.0;float jarvisHalo=0.0;');
@@ -108,6 +123,7 @@ export async function createLiveEyes(pairs,gradeRGB,model){
           sampledDiffuseColor=mix(sampledDiffuseColor,texture2D(jarvisEyeMap,uv),smoothstep(0.0,0.012,min(edge.x,edge.y)));
         }
       }
+      sampledDiffuseColor.rgb=jarvisLowerClothes(sampledDiffuseColor.rgb,vJarvisFacePosition);
       diffuseColor *= sampledDiffuseColor;`);
       shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',chunk).replace('#include <opaque_fragment>',`
         #ifdef USE_MAP
@@ -129,13 +145,13 @@ export async function createLiveEyes(pairs,gradeRGB,model){
         }
         #endif
         #include <opaque_fragment>`).replace('#include <tonemapping_fragment>','#include <tonemapping_fragment>\ngl_FragColor.rgb+=vec3(0.0,0.055,0.05)*jarvisHalo;gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(0.0,0.98,0.92),jarvisInk);');
-    };m.customProgramCacheKey=()=> 'jarvis-live-face-arch-dot-v3';m.needsUpdate=true;
+    };m.customProgramCacheKey=()=> 'jarvis-live-face-arch-dot-v4';m.needsUpdate=true;
   }
   const motion=new EyeMotion();
   return {
     update:dt=>{const p=motion.step(dt);eyePose.forEach((u,i)=>u.value.fromArray(p.eyes[i]));mouthPose.value.fromArray(p.mouth);},
     audio:level=>motion.audio(level),
-    profile:p=>{faceTex.value=profiles.get(p)||profiles.get('original');},
+    profile:p=>{faceTex.value=profiles.get(p)||profiles.get('original');balancedPalette.value=p==='balanced'?1:0;},
     auto:on=>motion.setEnabled(on),state:mode=>motion.setMode(mode||'idle'),
     blink:()=>{if(!motion.enabled)motion.setEnabled(true);motion.blink();},
     doubleBlink:()=>{if(!motion.enabled)motion.setEnabled(true);motion.doubleBlink();},
