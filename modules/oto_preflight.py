@@ -1,0 +1,197 @@
+"""Deterministic OTO pre-investment readiness checks.
+
+Adım 2.5 measures the eight pre-investments that must be observable before
+OTO-1 starts. The checks exercise the existing production owners with
+synthetic in-memory inputs; they never call a model/network, never write a
+goal journal and never claim runtime acceptance. A failure is reported, not
+raised, so one operator command can show every gap at once.
+"""
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+from modules.diagnostics import record_failure as _record_failure
+
+SCHEMA = "oto_preflight.v1"
+
+
+def _event():
+    return {"schema": "runtime_event.v1", "event_id": "event-1",
+            "source_event_key": "source", "source_generation": 1,
+            "subject_version": 2, "occurred_at": 100.0, "kind": "timer",
+            "payload": {"at": 100.0}}
+
+
+def _subscription():
+    return {"source_event_key": "source", "source_generation": 1,
+            "subject_version": 2, "resume_token": "resume-1",
+            "fresh_after": 50.0}
+
+
+def _job():
+    return {"id": "0123456789abcdef", "owner": "preflight", "request": "hazirlik",
+            "state": "done", "goals": [], "steps": [], "outputs": {}}
+
+
+def _completion():
+    from modules import completion_policy
+    if completion_policy.evaluate_evidence(lambda: None)["decision"] != completion_policy.COMPLETE:
+        raise ValueError("deterministik tamamlanma COMPLETE dönmedi.")
+    if completion_policy.evaluate_evidence(lambda: (_ for _ in ()).throw(ValueError("eksik")))["decision"] != completion_policy.CONTINUE:
+        raise ValueError("eksik kanıt CONTINUE dönmedi.")
+    if completion_policy.job_decision({"state": "done"}) != completion_policy.COMPLETE:
+        raise ValueError("bitmiş iş COMPLETE sınıflanmadı.")
+    if completion_policy.job_decision({"state": "approval"}) != completion_policy.WAITING:
+        raise ValueError("onay bekleyen iş WAITING sınıflanmadı.")
+
+
+def _wake():
+    from modules import runtime_event
+    seen = set()
+    runtime_event.accept(_event(), _subscription(), seen)
+    try:
+        runtime_event.accept(_event(), _subscription(), seen)
+    except runtime_event.DuplicateEventError:
+        pass
+    else:
+        raise ValueError("aynı wake ikinci kez kabul edildi.")
+    stale = _event()
+    stale["event_id"] = "event-2"
+    stale["source_generation"] = 0
+    try:
+        runtime_event.accept(stale, _subscription(), set())
+    except runtime_event.StaleEventError:
+        pass
+    else:
+        raise ValueError("eski generation taze sayıldı.")
+
+
+def _receipt():
+    from modules import execution_record, run_receipt
+    sealed = run_receipt.build({"status": "done", "steps": [{"step": "a"}]}, at=1.0)
+    if not run_receipt.verify(sealed):
+        raise ValueError("çalışma makbuzu doğrulanmadı.")
+    sealed["status"] = "cancelled"
+    try:
+        run_receipt.verify(sealed)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("değiştirilmiş çalışma makbuzu kabul edildi.")
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        job = _job()
+        path = execution_record.path_for(root, job["id"])
+        path.write_bytes(execution_record.encode(job))
+        if execution_record.load(root, "preflight", job["id"]) != job:
+            raise ValueError("yürütme kaydı turu aynı dönmedi.")
+        try:
+            execution_record.load(root, "baska", job["id"])
+        except PermissionError:
+            pass
+        else:
+            raise ValueError("yürütme kaydı sahibi doğrulanmadı.")
+
+
+def _idempotency():
+    from modules import effect_journal
+    journal = effect_journal.Journal()
+    intent = {"schema": "effect_intent.v1", "effect_id": "effect-1",
+              "owner": "preflight", "job_id": "0123456789abcdef",
+              "command_id": "command-1", "capability_id": "preflight.effect",
+              "capability_version": "1", "input_digest": "a" * 64}
+    receipt = {"schema": "effect_receipt.v1", "effect_id": "effect-1",
+               "provider_receipt_ref": "ref-1", "verified": True}
+    try:
+        journal.record_receipt(receipt)
+    except effect_journal.ContractViolation:
+        pass
+    else:
+        raise ValueError("niyet olmadan dış etki kabul edildi.")
+    journal.record_intent(intent)
+    try:
+        journal.record_intent(intent)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("aynı effect intent iki kez kabul edildi.")
+    if journal.status("effect-1") != "unknown":
+        raise ValueError("makbuzsuz effect unknown değil.")
+    journal.record_receipt(receipt)
+    if journal.status("effect-1") != "succeeded":
+        raise ValueError("doğrulanmış makbuz succeeded değil.")
+
+
+def _budget():
+    from modules import pc_autonomy
+    budget = pc_autonomy.Budget(remaining=1)
+    if not budget.can_step() or budget.can_step():
+        raise ValueError("adım bütçesi sınırı uygulanmadı.")
+
+
+def _degradation():
+    from modules import llm, model_free_delivery
+    error = llm.LocalModelError("yerel model yok")
+    if not model_free_delivery.model_down(error):
+        raise ValueError("yerel model yokluğu model-down sayılmadı.")
+    job = {"id": "0123456789abcdef", "owner": "preflight", "state": "running",
+           "steps": [], "outputs": {}, "goals": []}
+    model_free_delivery.attach(job, error)
+    if job["state"] != "running" or not job.get("blocker"):
+        raise ValueError("model yokluğu iş durumunu değiştirdi veya engel yazmadı.")
+
+
+def _approval():
+    from modules import goal_approval
+    if goal_approval.TTL_SECONDS != 120:
+        raise ValueError("onay süresi 120 saniye değil.")
+    if goal_approval.digest({"b": 2, "a": 1}) != goal_approval.digest({"a": 1, "b": 2}):
+        raise ValueError("onay parmak izi anahtar sırasına bağlı.")
+
+
+def _visibility():
+    from modules import status_line
+    text = status_line.build({"provider": "ollama", "local_model": "qwen2.5:3b"},
+                             {"running": True}, (2, 1))
+    if not all(part in text for part in ("Yerel", "qwen2.5:3b", "bugün 2 tur", "telefon açık")):
+        raise ValueError("durum satırı görünürlük parçalarını taşımıyor.")
+
+
+_CHECKS = (
+    ("completion", "tamamlanma doğrulayıcı", _completion),
+    ("wake", "uyanma simülasyonu ve duplicate coalescing", _wake),
+    ("receipt", "çalışma makbuzu", _receipt),
+    ("idempotency", "idempotency matrisi", _idempotency),
+    ("budget", "bütçe defteri", _budget),
+    ("degradation", "zarif bozulma", _degradation),
+    ("approval", "onay ekonomisi", _approval),
+    ("visibility", "asgari görünürlük", _visibility),
+)
+
+
+def run():
+    """Run all checks once; never raises for a failed check."""
+    rows = []
+    for ident, title, check in _CHECKS:
+        try:
+            check()
+        except Exception as exc:
+            _record_failure("modules/oto_preflight.py:run")
+            rows.append({"id": ident, "title": title, "state": "failed",
+                         "reason": type(exc).__name__ + ": " + str(exc)[:240]})
+        else:
+            rows.append({"id": ident, "title": title, "state": "passed", "reason": ""})
+    failed = sum(row["state"] == "failed" for row in rows)
+    return {"schema": SCHEMA, "state": "passed" if not failed else "failed",
+            "checks": rows, "counts": {"passed": len(rows) - failed, "failed": failed}}
+
+
+def render(report):
+    """Short operator table; no personal data."""
+    lines = ["OTO ön yatırım hazırlığı: " + report["state"]]
+    for row in report["checks"]:
+        lines.append(("- " if row["state"] == "passed" else "! ") + row["title"] + " — " + row["state"]
+                     + (" (" + row["reason"] + ")" if row["reason"] else ""))
+    lines.append("Geçen: " + str(report["counts"]["passed"]) + " / " + str(len(report["checks"])))
+    return "\n".join(lines)

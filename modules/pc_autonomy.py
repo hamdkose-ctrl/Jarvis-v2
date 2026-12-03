@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from config import DATA_DIR
-from modules import pc_task
+from modules import pc_task, run_receipt
 from modules.diagnostics import record_failure as _record_failure
 
 MAX_STEPS = 6
@@ -80,8 +80,13 @@ def _finish(report: dict) -> dict:
         REPORT_DIR.mkdir(parents=True, exist_ok=True)
         name = time.strftime("%Y%m%d-%H%M%S") + ".json"
         path = REPORT_DIR / name
-        path.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception:
         _record_failure("modules/pc_autonomy.py:_finish")
     report["report"] = str(path) if path else ""
+    report = run_receipt.build(report)
+    if path is not None:
+        try:
+            path.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            _record_failure("modules/pc_autonomy.py:_finish")
     return report
