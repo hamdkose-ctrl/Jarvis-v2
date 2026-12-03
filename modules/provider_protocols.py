@@ -30,6 +30,14 @@ def _request(connection, secret, method, path, body=None):
             reason_code="PROVIDER_CONFIGURATION_REQUIRED",
         )
     headers = {"Content-Type": "application/json"}
+    from modules import egress_gate
+    try:
+        egress_gate.require(destination=connection["base_url"], purpose="özel model çağrısı",
+                            operation=egress_gate.MODEL_CALL,
+                            data_class=egress_gate.CONVERSATION, body=body,
+                            permission=True)
+    except egress_gate.EgressDenied as exc:
+        raise ProtocolError(str(exc), reason_code=exc.reason_code or "EGRESS_DENIED") from exc
     if connection["protocol"] == "anthropic_messages":
         headers.update({"x-api-key": secret, "anthropic-version": "2023-06-01"})
         if connection.get("workspace"):

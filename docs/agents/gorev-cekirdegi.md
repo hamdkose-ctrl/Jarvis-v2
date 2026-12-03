@@ -1,3 +1,16 @@
+# T148 — Özel API bağlantısı egress kapısı (3 Aralık 2026)
+
+`provider_protocols._request` gövdeyi taşımadan önce `egress_gate.require(MODEL_CALL)` ile tarar;
+hedef `base_url`, sınıf `CONVERSATION`, izin `smart_router`/provider privacy kararına dayalı
+`permission=True`. Reddedilirse `ProtocolError` (`EGRESS_*`) yükselir ve taşıma çağrılmaz. Yerel
+bağlantı da credential almaz; e-posta PII açık izinle geçer. Sağlayıcının kendi Authorization
+başlığı kasıtlı olarak taranmaz; aksi hâlde her çağrı kendi kimlik bilgisinden reddedilirdi. Kanıt:
+provider_protocols_egress 4/4, router_connections 12/12, paid_providers 11/11,
+router_physical_attempts 5/5, architecture OK, tam suite 8085 yeşil. Tarama desen tabanlıdır;
+HTTP/form/upload/message/webhook/API yazma yollarının tamamı bağlı değildir; approval economy ve
+`serbest` yoktur.
+
+---
 # T147 — Model çağrısı egress kapısı (3 Aralık 2026)
 
 `llm._send_provider` prompt/system/geçmişi taşımadan önce `egress_gate.require(MODEL_CALL)` ile
