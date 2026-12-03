@@ -56,3 +56,12 @@ const geometry={dispose(){released.geometry++;}},texture={isTexture:true,dispose
 const disposed={_raf:1,_ro:{disconnect(){}},kontrol:{dispose(){}},sahne:{traverse(fn){fn({isMesh:true,geometry,material});fn({isMesh:true,geometry,material});fn({geometry,material:[material]});fn({shadow});},environment:texture},renderer:{dispose(){},forceContextLoss(){released.context++;},domElement:{remove(){}}},katman:{remove(){}},lejant:{remove(){}},ipucu:{remove(){}}};
 disposeContext.disposeOffice.call(disposed);disposeContext.disposeOffice.call(disposed);
 assert.deepEqual(released,{geometry:1,material:1,texture:1,shadow:1,context:1});console.log('PASS: office GPU resources, shadow map and context released once across repeated close');
+
+// Late logo loading must repaint a paused scene, and must not revive a closed one.
+const badgeStart=officeSource.indexOf('  _logo(r) {'),badgeEnd=officeSource.indexOf('\n  // Modüler',badgeStart);
+const badgeMethod=officeSource.slice(badgeStart,badgeEnd).trim().replace(/^_logo\(r\)/,'function createBadge(r)');
+let loadBadge;class BadgeNode{constructor(geometry,material){this.geometry=geometry;this.material=material;this.children=[];this.position={};this.rotation={};}add(...nodes){this.children.push(...nodes);}}
+const badgeContext=vm.createContext({silindir:()=>new BadgeNode(),malzeme:()=>({}),THREE:{Group:BadgeNode,Mesh:BadgeNode,CircleGeometry:class{},MeshBasicMaterial:class{constructor(options){Object.assign(this,options)}},SRGBColorSpace:'srgb',TextureLoader:class{load(url,ready,progress,error){loadBadge={ready,error}}}}});vm.runInContext(badgeMethod,badgeContext);
+const owner={ayar:{logo:'local-logo.svg'},_renderDirty:false};const badge=badgeContext.createBadge.call(owner,.64);assert.equal(badge.children[1].visible,false);loadBadge.ready({});assert.equal(badge.children[1].visible,true);assert(owner._renderDirty,'Late logo left paused office blank');
+const closedOwner={ayar:{logo:'local-logo.svg'},_renderDirty:false,_disposed:true};const closedBadge=badgeContext.createBadge.call(closedOwner,.64);let disposedLogo=0;loadBadge.ready({dispose(){disposedLogo++}});assert.equal(disposedLogo,1);assert.equal(closedBadge.children[1].visible,false);assert.equal(closedOwner._renderDirty,false);
+console.log('PASS: late logo triggers one dirty repaint; disposed office releases a late image without reviving');

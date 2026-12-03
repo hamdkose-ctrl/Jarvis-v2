@@ -21,11 +21,19 @@ Arayüz yenilemesi (#1030) ve maskot düzeltmesi (#1031), güncel main üzerinde
 
 ## Kanıt
 
-- `python -m unittest tests.test_desktop_ui_suite tests.test_agents_layout tests.test_agents_docs_references tests.test_agents_links tests.test_agents_index`: 12 üst düzey grup; 21 izole Python ve 27 Node masaüstü grubu dahil. Gerçek 96 dosyalı dağıtım manifesti ve tekrar dağıtım kontrol edilir.
+- `python -m unittest tests.test_desktop_ui_suite tests.test_agents_layout tests.test_agents_docs_references tests.test_agents_links tests.test_agents_index`: 12 üst düzey grup; 21 izole Python ve 27 Node masaüstü grubu dahil. Gerçek 97 dosyalı dağıtım manifesti ve tekrar dağıtım kontrol edilir.
 - `python -m unittest tests.test_mascot_live3d tests.test_mascot_audio_meter`: 12 test. Bozuk PCM örneği bilerek verilir; beklenen hata yolu test çıktısındaki tanı kaydıdır.
 - `scripts/check_desktop_design.cjs`: örnek veri taşıyıcısıyla gerçek HTML/CSS/JS, sekiz görünüm, beş palet, 740×520 alt sınırı, kaynak/ek/soru/görev akışı, kamera kontrolü ve tekrar aç/kapat. GPU çizimleri yalnız test sayacıyla sayılır; üretime tanı hook'u eklenmez.
-- Aynı sekmede ofis üç kez açılıp kapatıldı. Her açılışta bir tuval, kapanışta sıfır tuval. GC sonrasında JavaScript heap 5.36 MB → 5.74 MB. Bu sayı toplam uygulama RAM'i veya VRAM ölçümü değildir.
+- Aynı sekmede ofis üç kez açılıp kapatıldı. Her açılışta bir tuval, kapanışta sıfır tuval. GC sonrasında JavaScript heap 5.10 MB → 10.97 MB. Bu sayı toplam uygulama RAM'i veya VRAM ölçümü değildir.
 - `scripts/check_mascot_drag.cjs`: gerçek GLB/FBX oynatıcısında normal/geniş/geri dönüş 309/309/309 piksel; tutulan iki gövde karesinde değişim 0, bırakınca hareket var. Gösterme klibinden sonra kaynak ambient hareketi ve sıfır JavaScript hatası doğrulandı.
 - Sınırlayıcı zaman bütçesi, etkin ses karelerini koruma, 20 dakikalık hareket simülasyonu, duraklamada kamera/çizim ve kaynakların tek bırakılması mevcut Node testlerinde doğrulanır.
 
 Tarayıcı görüntüleri çalışan koddan alınır; belge, kişi, görev, telefon ve ayar verileri test verisidir. Yazılımsal WebGL FPS'i Windows GPU performansı olarak raporlanmaz. Gerçek Windows acrylic/titlebar, çoklu DPI, donanım FPS/RAM/VRAM, mikrofon, kamera ve telefon kabulü henüz yapılmadı.
+
+## Ofis Yerleşimi Ve Logo Düzeltmesi
+
+- Eski ekrana göre paketleme ve orantısız oda genişlikleri kaldırıldı. Yönetim ortada, dinlenme/arşiv iki yanda; çalışma odaları eşit hücrelerde. Yatakhane iki taraflıdır ve ana binanın ön/arka çizgileriyle hizalıdır. Kapı açıklıkları ve yürüyüş noktaları aynı oda ölçüsünü kullanır. Kamera eşit açılı izometrik bakışla açılır.
+- Duvar tabelası daha büyük beyaz Jarvis yazısı ve turkuaz yüz amblemidir. ViewBox-only SVG'nin Chromium WebGL'de boş doku olması açık 256×256 raster boyutuyla giderildi. Logo yüklendiğinde duran sahne de bir kez yenilenir; kapanmış sahne geç gelen resmi bırakır.
+- Yeni geometri testleri 0, 1, 2, 3, 4, 5 ve 8 bölümde merkezleme, minimum ölçüler, çakışmama ve bina hizasını doğrular. Geç resim/duraklatma/kapanış regresyonu Node'da, logonun gerçekten beyaz/turkuaz piksel üretmesi Chromium WebGL'de ölçülür. Önce/sonra görüntüleri çalışan kaynak arayüzden aynı 1200×850 boyutta ve gündüz ayarında alındı.
+
+Bu düzeltmeyle 12 üst düzey masaüstü/belge grubu ve 70 Chromium kontrolü geçti; 97 dosyalı dağıtım ve tekrar dağıtım doğrulandı. Gerçek Windows görünümü ve kullanıcı görsel kabulü ayrıca açık.

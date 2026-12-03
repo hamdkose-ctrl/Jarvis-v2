@@ -1,10 +1,11 @@
 import {frameBudget} from '../render-budget.mjs';
+import {balancedOfficeLayout} from './layout.mjs';
 // Yapay zeka ofisi: 3D ofis görünümü. Sadece görünüm, hiç token harcamaz.
 // Çalışanlar ofis.ayar.json'dan gelir; ekip eklenince odalar kendiliğinden çoğalır.
 // Odalar ekrana en büyük sığacak şekilde sıralara dizilir, kamera ofisi kendisi sığdırır.
 import * as THREE from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { mesaideMi, nobetciMi, mesgulMu, olmasiGerekenYer, yatakhaneSecenekleri } from './ofis-mesai.js';
+import { mesaideMi, nobetciMi, mesgulMu, olmasiGerekenYer } from './ofis-mesai.js';
 
 const POD_G = 3.0, POD_D = 3.1, PAD = 0.5, KORIDOR = 1.4, KENAR = 1.1, DINLENME_G = 4.4;
 const DUVAR_Y = 2.8, CAM_Y = 1.1; // alçak cam bölme: arkadaki odayı kapatmaz
@@ -19,7 +20,7 @@ const AGT = {
   colGri: '#b9b1a5', // masa ve mobilya üstleri
   antrasit: '#36373a', // korniş, süpürgelik, duvar başlığı
 };
-const AZ = 0.42, POLAR = 0.92; // varsayılan bakış: önden, hafif sağdan, yukarıdan
+const AZ = Math.PI / 4, POLAR = Math.acos(1 / Math.sqrt(3)); // dengeli izometrik varsayılan bakış
 const RENKLER = ['#8a5a2b', '#2f6f9f', '#3d7a46', '#9a4f7a', '#a8730b', '#4f5d9a', '#2f8a83'];
 const ODA_RENK = ['#b08a4a', '#c8754b', '#4a7fb0', '#5b8c5a', '#7b6bb0', '#2f8a83', '#a35d7a'];
 const DURUM_RENK = { calisiyor: '#4da3ff', dusunuyor: '#f2b33d', planlaniyor: '#f2b33d', bitti: '#4cc26a', hata: '#ef5b4c' };
@@ -500,23 +501,6 @@ export class OfisSahnesi {
 
   // ---------- Yerleşim ----------
 
-  // Odaları sırayı bozmadan k sıraya böler; en uzun sırayı en kısa tutar.
-  _bol(liste, k) {
-    const gen = s => s.reduce((t, o) => t + o.g0, 0) + KORIDOR * (s.length - 1);
-    let en = null;
-    const dene = (bas, kalan, birikim) => {
-      if (kalan === 1) {
-        const s = [...birikim, liste.slice(bas)];
-        const m = Math.max(...s.map(gen));
-        if (!en || m < en.m) en = { m, s };
-        return;
-      }
-      for (let i = bas + 1; i <= liste.length - (kalan - 1); i++) dene(i, kalan - 1, [...birikim, liste.slice(bas, i)]);
-    };
-    dene(0, k, []);
-    return en.s;
-  }
-
   _yerlesim() {
     const gm = this.calisanlar[0];
     const isciler = this.calisanlar.slice(1).filter(c => !c.yedek);
@@ -537,55 +521,16 @@ export class OfisSahnesi {
     odalar.forEach((o, i) => {
       o.renk = ODA_RENK[i % ODA_RENK.length];
       const n = o.uyeler.length;
-      o.sutun = o.yonetim ? 1 : Math.min(3, n);
+      o.sutun = o.yonetim ? 1 : Math.min(2, n);
       o.satir = Math.ceil(n / o.sutun);
       o.g0 = Math.max(o.yonetim ? 4.4 : 0, o.sutun * POD_G + PAD * 2);
       o.d0 = o.satir * POD_D + PAD * 2;
     });
 
-    // Kaç sıra olsun? Ekranda insanları en büyük gösteren dizilişi seç. Yan bina (yatakhane) da ekrana sığmalı.
+    // Yönetim ortada; yan odalar ve çalışma sıraları eşit ölçülü hücrelerde.
     const sakinler = this.calisanlar.filter(c => !nobetciMi(c));
-    const W = this.kap.clientWidth || 1200, H = this.kap.clientHeight || 640;
-    const sa = Math.sin(AZ), ca = Math.cos(AZ), sp = Math.sin(POLAR), cp = Math.cos(POLAR);
-    const gen = s => s.reduce((t, o) => t + o.g0, 0) + KORIDOR * (s.length - 1);
-    let en = null;
-    for (let k = 1; k <= Math.min(4, odalar.length); k++) {
-      const satirlar = this._bol(odalar, k).map(s => [...s]);
-      let kisa = 0;
-      satirlar.forEach((s, i) => { if (gen(s) < gen(satirlar[kisa])) kisa = i; });
-      satirlar[kisa].push({ dinlenme: true, g0: DINLENME_G, d0: 0 });
-      satirlar.forEach((s, i) => { if (gen(s) < gen(satirlar[kisa])) kisa = i; });
-      satirlar[kisa].push({ arsiv: true, g0: ARSIV_G, d0: 0 });
-      const icG = Math.max(...satirlar.map(gen));
-      const derinlik = satirlar.map(s => Math.max(...s.map(o => o.d0)));
-      const G = icG + KENAR * 2;
-      const D = derinlik.reduce((a, b) => a + b, 0) + KORIDOR * (k - 1) + KENAR * 2;
-      const secenek = yatakhaneSecenekleri(sakinler.length);
-      for (const yd of secenek.length ? secenek : [{ sutun: 0, sira: 0 }]) {
-        const yG = yd.sutun ? yd.sutun * YAT.odaBoy + YAT.koridor : 0;
-        const yD = yd.sira * YAT.odaEn + YAT.hol;
-        const TG = G + (yG ? YAT.ara + yG : 0), TD = Math.max(D, yG ? yD + 0.9 : 0);
-        const ekranG = TG * ca + TD * sa;
-        const ekranY = (TG * sa + TD * ca) * cp + DUVAR_Y * sp;
-        const olcek = Math.min(W / ekranG, H / ekranY);
-        if (!en || olcek > en.olcek * 1.03) en = { olcek, satirlar, icG, derinlik, G, D, yd, yG, yD, TG, TD };
-      }
-    }
-
-    const { satirlar, icG, derinlik, G, D, yd, yG, yD, TG, TD } = en;
-    let z = KENAR;
-    satirlar.forEach((s, i) => {
-      const fazla = icG - gen(s);
-      const toplam = s.reduce((t, o) => t + o.g0, 0);
-      let x = KENAR;
-      for (const o of s) {
-        o.g = o.g0 + fazla * (o.g0 / toplam);
-        o.d = derinlik[i];
-        o.x = x;
-        o.z = z;
-        x += o.g + KORIDOR;
-      }
-      z += derinlik[i] + KORIDOR;
+    const {satirlar,derinlik,G,D,yd,yG,yD,TG,TD} = balancedOfficeLayout(odalar,sakinler.length,{
+      corridor:KORIDOR,edge:KENAR,loungeWidth:DINLENME_G,archiveWidth:ARSIV_G,bed:YAT
     });
     this._sinir = { minX: 0, maxX: G, minZ: 0, maxZ: D, G, D }; // ofis binası
     this._tum = { minX: 0, maxX: TG, minZ: 0, maxZ: TD, G: TG, D: TD }; // ofis, bahçe ve yatakhane
@@ -782,12 +727,12 @@ export class OfisSahnesi {
   _ledTabela(G) {
     const ad = String(this.ayar.ofisAdi || 'Ofis').trim();
     const ek = ad.match(/^(.+?)\s+ofis[iı]?$/i);
-    const ana = window.JarvisDesign?.titleCase(ek ? ek[1] : ad)||(ek ? ek[1] : ad);
+    const ana = /^jarvis$/i.test(ek ? ek[1] : ad) ? 'Jarvis' : (window.JarvisDesign?.titleCase(ek ? ek[1] : ad)||(ek ? ek[1] : ad));
     const alt = ek ? 'Ofis' : '';
     const yuz = tabelaYazisi(ana, alt, false), hale = tabelaYazisi(ana, alt, true);
-    const yaziG = THREE.MathUtils.clamp(G * 0.27, 2.4, 5), yaziY = yaziG * TABELA_Y / TABELA_G;
+    const yaziG = THREE.MathUtils.clamp(G * 0.34, 4.8, 6.2), yaziY = yaziG * TABELA_Y / TABELA_G;
     const harfG = yaziG * yuz.oran;
-    const logoR = yaziY * 0.27, ara = 0.16;
+    const logoR = 0.64, ara = 0.28;
     const logoYer = this.ayar.logo ? logoR * 2 + ara : 0; // logo yoksa yazı ortalanır
     const blok = harfG + logoYer;
     const gen = THREE.MathUtils.clamp(blok + 1.3, 3.2, G * 0.5);
@@ -811,20 +756,20 @@ export class OfisSahnesi {
     citalar.receiveShadow = true;
     g.add(arka, citalar);
 
-    // Harfler: duvara vuran hale, bronz yanaklar (üst üste ince katmanlar) ve krem renkli ışıklı yüz.
+    // Harfler: duvara vuran turkuaz hale, füme metal yanaklar ve beyaz ışıklı yüz.
     const duz = new THREE.PlaneGeometry(yaziG, yaziY);
-    const haleP = new THREE.Mesh(duz, this._parilti(hale.doku, '#ffb768', 0.4, 0.85));
+    const haleP = new THREE.Mesh(duz, this._parilti(hale.doku, '#70ecff', 0.22, 0.65));
     haleP.position.set(yaziX, yaziMY, 0.063);
     g.add(haleP);
-    // Tabela renkleri: şampanya altını yüz, füme metal yanak.
-    const yanakM = new THREE.MeshStandardMaterial({ map: yuz.doku, color: '#46474a', alphaTest: 0.35, roughness: 0.35, metalness: 0.6 });
+    // İnce katmanlar yazıya hacim verir; ön yüz ortak beyaz/turkuaz markayı taşır.
+    const yanakM = new THREE.MeshStandardMaterial({ map: yuz.doku, color: '#263743', alphaTest: 0.35, roughness: 0.35, metalness: 0.6 });
     for (let i = 0; i < 8; i++) {
       const k = new THREE.Mesh(duz, yanakM);
       k.position.set(yaziX, yaziMY, 0.068 + i * 0.004);
       g.add(k);
     }
-    const yuzM = new THREE.MeshStandardMaterial({ map: yuz.doku, color: '#ead6b0', alphaTest: 0.35, roughness: 0.3, metalness: 0.35,
-      emissive: '#d9bf92', emissiveMap: yuz.doku, emissiveIntensity: 0.55 });
+    const yuzM = new THREE.MeshStandardMaterial({ map: yuz.doku, color: '#edfaff', alphaTest: 0.35, roughness: 0.3, metalness: 0.35,
+      emissive: '#9ce9ff', emissiveMap: yuz.doku, emissiveIntensity: 0.55 });
     this.ledler.push({ tur: 'isik', m: yuzM, gunduz: 0.55, gece: 0.95 });
     const on = new THREE.Mesh(duz, yuzM);
     on.position.set(yaziX, yaziMY, 0.1);
@@ -833,9 +778,9 @@ export class OfisSahnesi {
     // Logo: harflerin solunda, arkasında hale ve çevresinde LED halka.
     const logo = this._logo(logoR);
     logo.position.set(yaziX - harfG / 2 - ara - logoR, anaY, 0.06);
-    const logoHale = new THREE.Mesh(new THREE.PlaneGeometry(logoR * 3.4, logoR * 3.4), this._parilti(this._haleDoku ||= isikDokusu('hale'), '#ffb35c', 0.45, 0.95));
+    const logoHale = new THREE.Mesh(new THREE.PlaneGeometry(logoR * 3.4, logoR * 3.4), this._parilti(this._haleDoku ||= isikDokusu('hale'), '#41dfe9', 0.24, 0.65));
     logoHale.position.z = 0.002;
-    const halka = new THREE.Mesh(new THREE.TorusGeometry(logoR * 1.13, 0.014, 8, 72), this._ledM(1.2, 2.8));
+    const halka = new THREE.Mesh(new THREE.TorusGeometry(logoR * 1.13, 0.012, 8, 72), new THREE.MeshBasicMaterial({color:'#97e8f4',toneMapped:false}));
     halka.position.z = 0.04;
     logo.add(logoHale, halka);
     g.add(logo);
@@ -858,17 +803,19 @@ export class OfisSahnesi {
     const taban = silindir(r * 1.08, r * 1.08, 0.04, malzeme('#2b2c2f', { roughness: 0.35, metalness: 0.6 }), 64);
     taban.rotation.x = Math.PI / 2;
     taban.position.z = 0.02;
-    const m = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.45 });
+    const m = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false });
     const yuz = new THREE.Mesh(new THREE.CircleGeometry(r, 64), m);
-    yuz.position.z = 0.042;
+    yuz.position.z = 0.065;
     yuz.visible = false;
     new THREE.TextureLoader().load(this.ayar.logo, t => {
+      if(this._disposed){t.dispose();return;}
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;
       m.map = t;
       m.needsUpdate = true;
       yuz.visible = true;
-    }, undefined, () => { g.visible = false; });
+      this._renderDirty = true;
+    }, undefined, () => { if(!this._disposed){g.visible = false;this._renderDirty = true;} });
     g.add(taban, yuz);
     return g;
   }
@@ -1540,7 +1487,8 @@ export class OfisSahnesi {
   // Ofisin doğusunda yatakhane: kuzey ve batı duvarı tam boy, odalar alçak bölmeli (maket gibi içi görünür).
   // Odalar ortadaki koridorun iki yanında (ya da tek sırada); girişi öndeki holden.
   _yatakhane(x0, yd, W, Dd, sakinler) {
-    const T = 0.16, { sutun, sira } = yd, { odaEn, odaBoy, koridor, hol } = YAT;
+    const T = 0.16, { sutun, sira } = yd, { odaBoy, koridor, hol } = YAT;
+    const odaEn = yd.odaEn || YAT.odaEn;
     const kx = x0 + odaBoy + koridor / 2, odalarZ = sira * odaEn;
     this.yatakhane = { x0, W, Dd, kx, onZ: Dd + 0.45, holZ: odalarZ + hol / 2 };
 
@@ -1579,8 +1527,9 @@ export class OfisSahnesi {
       const xa = c ? x0 + odaBoy + koridor : x0, xb = xa + odaBoy, kapiX = c ? xa : xb;
       for (let r = 1; r <= sira; r++) this._bolme(xa, r * odaEn, xb, r * odaEn);
       for (let r = 0; r < sira; r++) {
-        this._bolme(kapiX, r * odaEn, kapiX, r * odaEn + 1.25);
-        this._bolme(kapiX, r * odaEn + 2.1, kapiX, (r + 1) * odaEn);
+        const kapiZ = r * odaEn + odaEn / 2 + 0.52;
+        this._bolme(kapiX, r * odaEn, kapiX, kapiZ - 0.425);
+        this._bolme(kapiX, kapiZ + 0.425, kapiX, (r + 1) * odaEn);
       }
     }
     const kg = koridor / 2; // giriş boşluğu koridor genişliğinde
@@ -1611,7 +1560,7 @@ export class OfisSahnesi {
       const r = Math.floor(i / sutun), c = i % sutun;
       const cx = c ? x0 + odaBoy + koridor + odaBoy / 2 : x0 + odaBoy / 2, cz = r * odaEn + odaEn / 2;
       const kisi = sakinler[i], m = kisi && this.masalar.get(kisi.id);
-      const oda = this._yatakOdasi(cx, cz, c ? -1 : 1, m ? RENKLER[this.calisanlar.indexOf(kisi) % RENKLER.length] : '#8d8e91');
+      const oda = this._yatakOdasi(cx, cz, c ? -1 : 1, m ? RENKLER[this.calisanlar.indexOf(kisi) % RENKLER.length] : '#8d8e91', odaEn);
       if (c === 0) this._pencere(x0 + 0.01, cz, true, 0.9, 0.9, 1.85);
       if (r === 0) this._pencere(cx, 0.01, false, 0.9, 0.9, 1.85);
       if (m) { oda.m = m; m.oda = oda; }
@@ -1621,8 +1570,8 @@ export class OfisSahnesi {
 
   // Yatak odası. Yerel u: dış duvardan koridora, v: kuzeyden güneye. s=-1 doğudaki odalar (aynalı).
   // Yatağın başı dış duvarda, kapı koridor tarafında; komodinde abajur, karşıda şifonyer, yerde halı.
-  _yatakOdasi(cx, cz, s, renk) {
-    const { odaEn, odaBoy, koridor } = YAT;
+  _yatakOdasi(cx, cz, s, renk, odaEn = YAT.odaEn) {
+    const { odaBoy, koridor } = YAT;
     const p = this._parke.clone();
     p.repeat.set(odaBoy / 4, odaEn / 4);
     p.needsUpdate = true;
