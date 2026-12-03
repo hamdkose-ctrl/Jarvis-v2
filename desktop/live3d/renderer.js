@@ -1,14 +1,13 @@
 import {frameBudget,mascotHz} from './render-budget.mjs';
 import {createLiveEyes} from './face-live.mjs';
 import {expressionForMotion} from './face-motion.mjs';
-import {names,oneShot,LiveMotion,stateFace} from './motion-catalog.mjs';
+import {names,oneShot,repetitions,danceMotions,LiveMotion,stateFace} from './motion-catalog.mjs';
 import * as THREE from 'three';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 const api=window.desktopDemo,stage=document.getElementById('stage'),message=document.getElementById('message');
 let colorProfile='balanced',applyProfile=null,liveEyes=null,eyeStatus='Gözler hazırlanıyor';
-let headBone=null,headLean=0,reactionUntil=0;
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let eyeMode='idle',eyeError='',eyesEnabled=true;
 let mixer,model,action,current='rest',wanted='wave',ready=false,fps=0,bindInfo='',requestId=0;
@@ -41,11 +40,12 @@ function gradeRGB(r,g,b,target=null,offset=0){
   const cyan=smooth(18,90,Math.min(g,b)-r)*smooth(80,175,Math.min(g,b));
   // Retain texture detail rather than replacing the fabric with flat colors.
   const cloth=neutral*smooth(100,170,y)*(1-.65*smooth(190,250,y));
-  const f=1-.065*white-.21*dark-.12*cloth;
+  const mid=neutral*smooth(35,85,y)*(1-smooth(125,185,y));
+  const f=1-.13*white-.17*dark-.08*cloth-.18*mid;
   const out=target||[0,0,0];
-  out[offset]=Math.round(Math.max(0,Math.min(255,r*f+2*white-12*cyan)));
-  out[offset+1]=Math.round(Math.max(0,Math.min(255,g*f-1*white+1*cyan)));
-  out[offset+2]=Math.round(Math.max(0,Math.min(255,b*f-2*white+2*cyan)));
+  out[offset]=Math.round(Math.max(0,Math.min(255,r*f-3*white-12*cyan)));
+  out[offset+1]=Math.round(Math.max(0,Math.min(255,g*f-2*white-20*cyan)));
+  out[offset+2]=Math.round(Math.max(0,Math.min(255,b*f+7*white-24*cyan)));
   return out;
 }
 function makeGradedMap(original){
@@ -62,7 +62,7 @@ function makeGradedMap(original){
 async function init(){
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(34,300/390,.01,100);
 camera.position.set(0,1.3,4);camera.lookAt(0,1,0);
-const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'default'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0,0);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.9;stage.append(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'default'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0,0);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=.9;stage.append(renderer.domElement);
 const pmrem=new THREE.PMREMGenerator(renderer),room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();pmrem.dispose();const hemi=new THREE.HemisphereLight(0xffffff,0x606d7e,1.2);scene.add(hemi);const light=new THREE.DirectionalLight(0xffffff,1.8);light.position.set(-3,5,6);scene.add(light);const fill=new THREE.DirectionalLight(0xffffff,.7);fill.position.set(4,2,-4);scene.add(fill);
 let layout={wide:false,normalHeight:stage.clientHeight};
 // A larger viewport needs a larger FOV to keep the character the same size in pixels.
@@ -71,12 +71,16 @@ const size=()=>{const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientH
 api.onLayout(info=>{layout=info;size();});size();new ResizeObserver(size).observe(stage);
 const modelFetch=fetch('./assets/model_glb.glb');void clipFor('idle').catch(e=>console.warn('Bekleme ön yükleme:',e));const data=await modelFetch;if(!data.ok)throw new Error('GLB dosyası okunamadı');const gltf=await new GLTFLoader().parseAsync(await data.arrayBuffer(),'');model=gltf.scene;model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model),sz=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());if(!Number.isFinite(sz.y)||sz.y<=0)throw new Error('Geçersiz model boyutu');const wrapper=new THREE.Group(),inner=new THREE.Group();inner.add(model);inner.position.set(-center.x,-bounds.min.y,-center.z);wrapper.add(inner);wrapper.scale.setScalar(1.85/sz.y);scene.add(wrapper);
 const materials=new Set(),graded=new Map();model.traverse(o=>{if(o.isMesh){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.map)materials.add(m);}});
-for(const m of materials){if(!graded.has(m.map))graded.set(m.map,makeGradedMap(m.map));}
+const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+for(const m of materials){
+  for(const map of new Set([m.map,m.normalMap,m.roughnessMap,m.metalnessMap]))if(map){map.anisotropy=anisotropy;map.needsUpdate=true;}
+  if(!graded.has(m.map))graded.set(m.map,makeGradedMap(m.map));
+}
 const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}));
-try{liveEyes=await createLiveEyes(pairs,gradeRGB);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
-applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=balanced?1.05:1.2;light.intensity=balanced?1.60:1.8;fill.intensity=.7;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.needsUpdate=true;}report();};
+try{liveEyes=await createLiveEyes(pairs,gradeRGB,model);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
+applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=.45;light.intensity=2.4;fill.intensity=.35;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.envMapIntensity=.65;p.m.needsUpdate=true;}report();};
 applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('finished',onMotionFinished);mixer.addEventListener('loop',onMotionLoop);ready=true;message.hidden=true;
-const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);if(headBone)headBone.rotation.z-=headLean;mixer.update(dt);if(!headBone&&model)headBone=model.getObjectByName('mixamorigHead')||model.getObjectByName('Head')||null;if(headBone){const goal=reducedMotion.matches?0:jarvisMode==='connected'?(jarvisState==='listening'?-.10:jarvisState==='thinking'?.055:performance.now()<reactionUntil?.04:0):0;headLean+=(goal-headLean)*Math.min(1,dt*4);headBone.rotation.z+=headLean;}const next=reducedMotion.matches?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
+const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);mixer.update(dt);const next=reducedMotion.matches?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
 await switchMotion(wanted);
  // Draw the first real frame explicitly instead of waiting for a hidden window's RAF.
@@ -88,26 +92,29 @@ await switchMotion(wanted);
 const cache=new Map();
 async function clipFor(id){
   if(cache.has(id))return cache.get(id);
-  const loading=(async()=>{const r=await fetch(`./assets/${id}.fbx`);if(!r.ok)throw new Error('FBX okunamadı: '+id);const src=new FBXLoader().parse(await r.arrayBuffer(),'');const c=src.animations?.[0];if(!c)throw new Error('FBX hareketi bulunamadı: '+id);return c;})();
+  const loading=(async()=>{const r=await fetch(`./assets/${id}.fbx`);if(!r.ok)throw new Error('FBX okunamadı: '+id);const src=new FBXLoader().parse(await r.arrayBuffer(),'');const c=src.animations?.[0];if(!c)throw new Error('FBX hareketi bulunamadı: '+id);
+    // Desktop walking stays in place. Keep the source vertical bounce and rotations.
+    if(id==='walk')for(const track of c.tracks){const binding=THREE.PropertyBinding.parseTrackName(track.name);if(/Hips$/.test(binding.nodeName)&&binding.propertyName==='position')for(let i=3;i<track.values.length;i+=3){track.values[i]=track.values[0];track.values[i+2]=track.values[2];}}
+    return c;})();
   cache.set(id,loading);
   try{return await loading;}catch(e){if(cache.get(id)===loading)cache.delete(id);throw e;}
 }
 // Interruption-safe weighted blend. Imported FBX clips are unchanged.
 function beginFade(next){
   const weights=new Map([...activeActions].map(a=>[a,a.getEffectiveWeight()]));
-  fade={next,weights,elapsed:0};
+  fade={next,weights,elapsed:0,duration:danceWide?.55:fadeSeconds};
 }
 function advanceFade(dt){
   if(!fade)return;
-  const f=fade;f.elapsed=Math.min(fadeSeconds,f.elapsed+dt);
-  const t=f.elapsed/fadeSeconds,u=t*t*(3-2*t);
+  const f=fade;f.elapsed=Math.min(f.duration,f.elapsed+dt);
+  const t=f.elapsed/f.duration,u=t*t*(3-2*t);
   for(const [a,initial] of f.weights){
     a.setEffectiveWeight(initial+( (a===f.next?1:0)-initial)*u);
   }
   if(t>=1){
     for(const a of [...activeActions])if(a!==f.next){a.stop();activeActions.delete(a);}
     fade=null;
-    if(current!=='breakdance_ending')useDanceLayout(false);
+    if(!danceMotions.has(current))useDanceLayout(false);
   }
 }
 function onMotionFinished(event){
@@ -138,16 +145,17 @@ async function switchMotion(id){
     if(!alreadyActive||oneShot.has(id)||!next.isRunning())next.reset();
     next.setEffectiveWeight(previousWeight).setEffectiveTimeScale(1);
     next.clampWhenFinished=oneShot.has(id);
-    next.setLoop(oneShot.has(id)?THREE.LoopOnce:THREE.LoopRepeat,oneShot.has(id)?1:Infinity);
-    if(id==='breakdance_ending')useDanceLayout(true);
+    const repeat=oneShot.has(id)?repetitions[id]:Infinity;
+    next.setLoop(repeat===1?THREE.LoopOnce:THREE.LoopRepeat,repeat);
+    if(danceMotions.has(id))useDanceLayout(true);
     next.play();activeActions.add(next);action=next;beginFade(next);
     current=id;
     setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):expressionForMotion(id));
     bindInfo=`Kanal ${clip.tracks.length}/${clip.tracks.length} · ${clip.duration.toFixed(2)} sn · Orijinal FBX · ${oneShot.has(id)?'Tek sefer':'Döngü'}`;message.hidden=true;report();
-  }catch(e){if(ticket===requestId){wanted=current;failure(e);}}
+  }catch(e){if(ticket===requestId){liveMotion.failed(id,current);wanted=current;failure(e);}}
 }
+api.onPresentation?.(()=>{if(!reducedMotion.matches)liveMotion.present();});
 api.onJarvisState(info=>{
-  if(jarvisMode==='connected'&&jarvisState==='working'&&info.state==='idle')reactionUntil=performance.now()+1200;
   const next=liveMotion.receive(info.mode,info.state);jarvisMode=info.mode;jarvisState=info.state;
   // Update audio even when the state has not changed; do not restart clips.
   mouthLevel=jarvisMode==='connected'&&jarvisState==='speaking'?info.mouthLevel||0:0;mouthAt=performance.now();liveEyes?.audio(mouthLevel);

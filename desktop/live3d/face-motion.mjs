@@ -1,18 +1,6 @@
 // Centered facial expression controller. No gaze offsets, no body decisions.
-export const REGION={x:1735,y:210,w:210,h:305,atlas:2048};
-// Alpha-weighted mask centers and principal axes from the original eye mask.
-// Width correction is based on the eye footprints projected onto the GLB mesh
-// in its rest pose (0.06877 vs 0.06681 model units), not atlas widths alone.
-export const EYES=[
- {x:1815.833804,y:279.055973,left:1764,top:237,w:102,h:82,horizontal:[.27951232,.96014210],widthScale:.9857},
- {x:1853.680299,y:446.032108,left:1802,top:407,w:104,h:79,horizontal:[.24882521,.96854841],widthScale:1.0147}
-];
-export function eyeBasis(eye){const n=Math.hypot(...eye.horizontal),h=eye.horizontal.map(v=>v/n);return {h,v:[h[1],-h[0]]};}
-export const H=[.219,.976], V=[.976,-.219];
-const norm=Math.hypot(...H); H[0]/=norm;H[1]/=norm; V[0]/=norm;V[1]/=norm;
-const H_GLOBAL=H,V_GLOBAL=V;
 const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
-const neutral=[1,1,0,0]; // opening, width, tilt (local radians), arch (UV px)
+const neutral=[1,1,0,0]; // opening, width, tilt (local radians), arch (expression units)
 export const EXPRESSIONS={
  idle:[neutral,neutral], speaking:[[.92,1,0,0],[.92,1,0,0]],
  listening:[[1,1.04,0,0],[1,1.04,0,0]],
@@ -24,16 +12,8 @@ export const EXPRESSIONS={
  sleepy:[[.30,1,0,0],[.30,1,0,0]],
  shy:[[.70,.98,.12,0],[.70,.98,-.12,0]],
 };
-export function eyeTransform(open,width=1,tilt=0,eye=null){
- const {h:H,v:V}=eye?eyeBasis(eye):{h:H_GLOBAL,v:V_GLOBAL};
- const sx=width*(eye?.widthScale??1),sy=Math.max(.03,Math.min(1,open)),c=Math.cos(tilt),s=Math.sin(tilt);
- // B R S B^T, where B is the orthonormal face-local frame in the atlas.
- const a=H[0]*c+V[0]*s,b=H[1]*c+V[1]*s;
- const d=-H[0]*s+V[0]*c,e=-H[1]*s+V[1]*c;
- return {a:a*sx*H[0]+d*sy*V[0],b:b*sx*H[0]+e*sy*V[0],c:a*sx*H[1]+d*sy*V[1],d:b*sx*H[1]+e*sy*V[1],dx:0,dy:0};
-}
-// Width, curvature (positive = smile), opening, all in local UV pixels.
-export const MOUTHS={idle:[55,2,0],speaking:[55,0,0],listening:[52,0,0],thinking:[44,-1,0],working:[48,0,0],happy:[65,14,3],sad:[51,-13,0],surprised:[28,0,31],sleepy:[39,0,0],shy:[42,7,0]};
+// Shape controls independent of the model atlas; the renderer maps them to model space.
+export const MOUTHS={idle:[55,7,0],speaking:[55,0,0],listening:[52,0,0],thinking:[44,-1,0],working:[48,0,0],happy:[65,14,3],sad:[51,-13,0],surprised:[28,0,31],sleepy:[39,0,0],shy:[42,7,0]};
 export function mouthPose(mode,time,level=0){
  const p=[...(MOUTHS[mode]||MOUTHS.idle)];
  if(mode==='speaking'){
