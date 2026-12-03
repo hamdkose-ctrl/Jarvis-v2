@@ -133,6 +133,9 @@ def _secret_token(raw: str, min_len: int) -> str | None:
     token = re.split(r"[=\"'`]", raw.strip(_TOKEN_TRIM))[-1].strip(_TOKEN_TRIM)
     if len(token) < min_len or not token:
         return None
+    # E-posta adresi kişisel veridir; credential/secret sayılmaz.
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", token):
+        return None
     low = token.casefold()
     if low.startswith(("http://", "https://", "www.")) or "://" in token or "/" in token or "\\" in token:
         return None
@@ -210,6 +213,32 @@ def redact(text: str, force: bool = False) -> str:
     # Telefon/kimlik kalkınca görünür olan bitişik kart da ilk çağrıda maskelenir.
     text = _CARD.sub(card, text)
     return text
+
+
+def has_credential(text: str) -> bool:
+    """Yalnız credential/secret deseni var mı? E-posta/telefon/IBAN kişisel veri sayılır, secret sayılmaz."""
+    if not isinstance(text, str) or not text:
+        return False
+    try:
+        if _BEARER.search(text) or _BASIC.search(text) or _QUERY_KEY.search(text):
+            return True
+        if _PATTERNS[0][1].search(text) or _LABELED_SECRET.search(text):
+            return True
+        match = _FLEX_LABELED_SECRET.search(text)
+        if match and _flex_labeled(match) != match.group(0):
+            return True
+        for candidate in _MIXED_TOKEN.finditer(text):
+            token = candidate.group(0)
+            masked = redact(token, force=True)
+            if masked != token and masked.startswith(("[e-posta", "[iban", "[kart",
+                                                       "[telefon", "[kimlik")):
+                continue
+            if _secret_token(token, 16):
+                return True
+    except Exception:
+        _record_failure('modules/privacy.py:has_credential')
+        return False
+    return False
 
 
 # ---------------------------------------------------------------- denetim kaydı

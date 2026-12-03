@@ -4,8 +4,9 @@ Bu modül sağlayıcı seçmez ve kendi başına ağ çağrısı yapmaz. Yalnız
 outbound işlemin sözleşmeye uygunluğunu değerlendirir; karar fail-closed:
 
 * Sınıfsız veya tanınmayan veri PRIVATE sayılır.
-* RESTRICTED (secret/credential/parola) hiçbir dış hedefe çıkmaz.
-* PRIVATE veri yalnız yerel hedefe veya açık izinle dış hedefe çıkar.
+* RESTRICTED yalnız credential/secret/parola içindir; hiçbir dış hedefe çıkmaz.
+* PRIVATE kişisel veri (e-posta, telefon, IBAN, kart, T.C. no ve özel kaynak
+  içeriği) yalnız yerel hedefe veya açık izinle dış hedefe çıkar.
 * PUBLIC etiketi ``privacy_sources.mark_public`` ile üretilmiş olmalıdır;
   düz metin/dict etiketi PUBLIC sayılmaz.
 * Kaynak izi (taint) korunur: PUBLIC + PRIVATE birleşimi PRIVATE, secret ile
@@ -86,38 +87,50 @@ def _is_local(destination: str) -> bool:
     return text in _LOCAL_HOSTS or text.startswith("127.")
 
 
-def _has_secret(text: object) -> bool:
+def _text_class(text: object) -> str:
+    """Tek bir metnin sınıfı: credential -> RESTRICTED, diğer kişisel veri -> PRIVATE."""
     if not isinstance(text, str) or not text:
-        return False
+        return CONVERSATION
     try:
-        return privacy.redact(text, force=True) != text
+        if privacy.has_credential(text):
+            return RESTRICTED
+        if privacy.redact(text, force=True) != text:
+            return PRIVATE
     except Exception:
-        _record_failure("modules/egress_gate.py:_has_secret")
-        return True
+        _record_failure("modules/egress_gate.py:_text_class")
+        return RESTRICTED
+    return CONVERSATION
 
 
-def _scan_payload(value: Any, *, depth: int = 0) -> bool:
-    """Gizli değer veya credential anahtarı taşıyan herhangi bir parça var mı?"""
+def _payload_class(value: Any, *, depth: int = 0) -> str:
+    """Özyinelemeli sınıf: credential/secret varsa RESTRICTED, PII varsa PRIVATE."""
     if depth > 6:
-        return True
+        return RESTRICTED
     if isinstance(value, str):
-        return _has_secret(value)
+        return _text_class(value)
     if isinstance(value, (bytes, bytearray)):
         try:
-            return _has_secret(bytes(value).decode("utf-8", "replace"))
+            return _text_class(bytes(value).decode("utf-8", "replace"))
         except Exception:
-            _record_failure("modules/egress_gate.py:_scan_payload")
-            return True
+            _record_failure("modules/egress_gate.py:_payload_class")
+            return RESTRICTED
     if isinstance(value, dict):
+        current = CONVERSATION
         for key, item in value.items():
             if str(key).strip().casefold() in _AUTH_HEADERS:
-                return True
-            if _scan_payload(item, depth=depth + 1):
-                return True
-        return False
+                return RESTRICTED
+            current = strictest(current, _payload_class(item, depth=depth + 1))
+            if current == RESTRICTED:
+                return RESTRICTED
+        return current
     if isinstance(value, (list, tuple, set, frozenset)):
-        return any(_scan_payload(item, depth=depth + 1) for item in value)
-    return False
+        current = CONVERSATION
+        for item in value:
+            current = strictest(current, _payload_class(item, depth=depth + 1))
+            if current == RESTRICTED:
+                return RESTRICTED
+        return current
+    return CONVERSATION
 
 
 def _item_payload(item: object) -> object:
@@ -131,14 +144,18 @@ def classify(items: Iterable[object] = (), *, fallback: str = CONVERSATION) -> s
     rows = list(items)
     if not rows:
         return fallback if fallback in CLASSES else PRIVATE
-    if any(_scan_payload(_item_payload(item)) for item in rows):
-        return RESTRICTED
+    current = fallback if fallback in CLASSES else PRIVATE
+    for item in rows:
+        current = strictest(current, _payload_class(_item_payload(item)))
+        if current == RESTRICTED:
+            return RESTRICTED
     try:
         route = privacy_sources.classify(rows)
     except Exception:
         _record_failure("modules/egress_gate.py:classify")
         return PRIVATE
-    return PUBLIC if route is privacy_sources.RouteClass.PUBLIC else PRIVATE
+    route_class = PUBLIC if route is privacy_sources.RouteClass.PUBLIC else PRIVATE
+    return strictest(current, route_class)
 
 
 def check(*, destination: str, purpose: str, operation: str,
@@ -154,19 +171,24 @@ def check(*, destination: str, purpose: str, operation: str,
         return _deny("EGRESS_DESTINATION_MISSING", "Egress hedefi boş.", PRIVATE)
     if not str(purpose or "").strip():
         return _deny("EGRESS_PURPOSE_MISSING", "Egress amacı boş.", PRIVATE)
-    if _has_secret(destination) or _scan_payload(destination):
-        return _deny("EGRESS_SECRET_IN_PAYLOAD", "Hedef adresi gizli değer taşıyor.", PRIVATE)
     current = data_class if data_class in CLASSES else PRIVATE
-    if permission is not None and not isinstance(permission, bool) and not callable(permission):
-        return _deny("EGRESS_PERMISSION_INVALID", "Egress izni bool veya callable olmalı.", PRIVATE)
+    dest_class = _text_class(destination)
+    if dest_class == RESTRICTED:
+        return _deny("EGRESS_SECRET_IN_PAYLOAD", "Hedef adresi gizli değer taşıyor.", PRIVATE)
+    current = strictest(current, dest_class)
     if data_items:
         current = strictest(current, classify(data_items, fallback=current))
-    if any(_has_secret(piece) or _scan_payload(piece)
-           for piece in (text, url, body)):
-        current = RESTRICTED
-    if headers is not None and _scan_payload(headers):
-        return _deny("EGRESS_CREDENTIAL_HEADER", "Credential/secret header dışarı çıkamaz.",
-                     strictest(current, RESTRICTED))
+    current = strictest(current, _payload_class(text), _payload_class(url),
+                        _payload_class(body))
+    if headers is not None:
+        header_class = _payload_class(headers)
+        if header_class == RESTRICTED:
+            return _deny("EGRESS_CREDENTIAL_HEADER", "Credential/secret header dışarı çıkamaz.",
+                         strictest(current, RESTRICTED))
+        current = strictest(current, header_class)
+    if permission is not None and not isinstance(permission, bool) and not callable(permission):
+        return _deny("EGRESS_PERMISSION_INVALID", "Egress izni bool veya callable olmalı.",
+                     current)
     if current == RESTRICTED:
         return _deny("EGRESS_RESTRICTED", "RESTRICTED veri hiçbir dış hedefe çıkamaz.", current)
     local = _is_local(destination)

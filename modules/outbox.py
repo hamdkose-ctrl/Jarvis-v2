@@ -5,7 +5,7 @@ import time
 import uuid
 import unicodedata
 from datetime import datetime, timedelta, timezone
-from modules import publish_services as services, service_store, requests_state, privacy
+from modules import egress_gate, publish_services as services, service_store, requests_state, privacy
 from modules.diagnostics import record_failure as _record_failure
 
 # Conservative personal-assistant budgets, per user; all destinations share them.
@@ -250,6 +250,20 @@ def _dispatch(owner, oid, *, approve=False):
         _budget_schema(db, now)
         if blocked := _budget_block(db, record, now):
             return blocked
+        # User-authored outbound content is PRIVATE: it may leave only with the
+        # already-established permission for this exact destination, and a
+        # credential/secret inside it is never allowed out.
+        destination = str(payload.get("destination") or "")
+        purpose = str(record.get("work_key") or payload.get("service") or "gönderim")
+        operation = (egress_gate.MESSAGE_SEND
+                     if payload.get("service") in ("gmail", "telegram", "whatsapp", "instagram")
+                     else egress_gate.API_WRITE)
+        try:
+            egress_gate.require(destination=destination, purpose=purpose,
+                                operation=operation, data_class=egress_gate.PRIVATE,
+                                body=payload, permission=True)
+        except egress_gate.EgressDenied as exc:
+            return {"state": "blocked", "id": oid, "text": str(exc)}
         # Atomic claim across processes; approval is for immutable stored content only.
         allowed=db.execute('SELECT expires FROM grants WHERE service=? AND destination=?',
                            (services.permission_key(payload),payload['destination'])).fetchone()

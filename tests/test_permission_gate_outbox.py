@@ -97,9 +97,11 @@ class OutboxPermissionGateTests(unittest.TestCase):
     def test_sensitive_guard_is_not_weakened_by_new_grant(self):
         self.grant()
         oid=self.prepare(text='token=PRIVATE_SESSION_CANARY_123')
-        self.assertEqual(outbox.dispatch('alice',oid)['state'],'approval')
+        # Credential/secret onay sorusuna bile dönüşmez; grant bunu gevşetmez.
+        self.assertEqual(outbox.dispatch('alice',oid)['state'],'blocked')
         self.send.assert_not_called()
-        self.assertEqual(outbox.dispatch('alice',oid,approve=True)['state'],'done')
+        self.assertEqual(outbox.dispatch('alice',oid,approve=True)['state'],'blocked')
+        self.send.assert_not_called()
 
     def test_global_and_channel_caps_apply_to_new_grants_and_manual_approval(self):
         self.grant()

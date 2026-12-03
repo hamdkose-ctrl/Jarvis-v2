@@ -1,3 +1,14 @@
+# T144 — Egress sınıf ayrımı ve outbox kapısı (3 Aralık 2026)
+
+`privacy.has_credential` credential/secret desenini kişisel veriden ayırır. `egress_gate` kişisel
+veriyi `PRIVATE`, credential'ı `RESTRICTED` sayar; `check` text/URL/body/header içinde özyinelemeli
+tarar, PII'yi açık izinle geçirir, credential'ı izinle bile geçirmez. `outbox._dispatch` bütçe ve
+atomik sahiplenme öncesinde gönderimi `require` ile değerlendirir; reddederse `blocked` döner,
+taşıyıcı çağrılmaz, onay tüketilmez. Kanıt: egress 23/23, outbox 20/20, untrusted 9/9, permission
+17/17, preflight 8/8 (10/10), tam suite 8058 yeşil. Model/HTTP/form/upload/message/webhook/API
+yazma yollarının tamamı, Effect/Risk Matrix ve gerçek onay ekonomisi hâlâ yoktur; `serbest` kapalıdır.
+
+---
 # T143 — Risk / gizlilik / egress sözleşmesi (3 Aralık 2026)
 
 `egress_gate` tek outbound karar noktasıdır: hedef + amaç + veri sınıfı + işlem + izin. Sınıflar
