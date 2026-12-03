@@ -139,7 +139,7 @@ export const groups = [
       },
       {
         "id": "gesture",
-        "label": "Kol Jesti",
+        "label": "Alanı Göster",
         "once": true,
         "file": "gesture.fbx"
       },
@@ -169,7 +169,7 @@ export const groups = [
       },
       {
         "id": "raise_hand",
-        "label": "Sayfayı Göster",
+        "label": "El Kaldırma",
         "once": true,
         "file": "raise_hand.fbx"
       },
@@ -265,6 +265,7 @@ export const oneShot = new Set(motions.filter(m=>m.once).map(m=>m.id));
 
 // Motion selection is presentation only. Engine state always takes precedence.
 export const stateFace = state => ({listening:'listening',thinking:'thinking',working:'working',speaking:'speaking'}[state] || 'idle');
+export const pageMotion = 'gesture'; // Supplied Arm Gesture.fbx, open hand toward the left pane.
 export const danceMotions = new Set(['hiphop','hiphop_wave','breakdance_uprock','breakdance_ending']);
 const pools = {
  idle:['idle','standing','look_around','holding','shift','pockets','gesture','walk'],
@@ -308,7 +309,7 @@ export class LiveMotion {
   const before=this.state;this.mode=mode;this.previousState=before;this.state=state;
   if(mode!=='connected'){this.pagePending=false;return this.choose('idle');}
   if(state==='idle'&&before==='working')return this.choose('victory');
-  if(state==='idle'&&this.pagePending){this.pagePending=false;return this.choose('raise_hand');}
+  if(state==='idle'&&this.pagePending){this.pagePending=false;return this.choose(pageMotion);}
   return this.choose(this.pick(pools[state]?state:'idle'));
  }
  present(){if(this.mode==='connected')this.pagePending=true;}
@@ -316,7 +317,7 @@ export class LiveMotion {
   if(this.mode!=='connected')return null;
   const elapsed=Math.max(0,Math.min(.1,Number.isFinite(dt)?dt:0));
   this.elapsed+=elapsed;this.clock+=elapsed;
-  if(this.state==='idle'&&this.pagePending){this.pagePending=false;return this.choose('raise_hand');}
+  if(this.state==='idle'&&this.pagePending){this.pagePending=false;return this.choose(pageMotion);}
   if(oneShot.has(this.motion))return null;
   if(this.state==='idle'&&this.elapsed>=this.limit){
    if(this.clock>=this.nextDance)return this.choose(this.pick('dance'));

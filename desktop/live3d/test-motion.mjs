@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {LiveMotion,stateFace,names,oneShot,danceMotions} from './motion-catalog.mjs';
+import {LiveMotion,stateFace,names,oneShot,danceMotions,pageMotion} from './motion-catalog.mjs';
 let seed=9203;
 const random=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296;};
 const m=new LiveMotion(random);
@@ -31,9 +31,9 @@ for(const state of ['speaking','listening','thinking','working']){
  assert.equal(stateFace(state),state);
 }
 console.log('PASS: active states have distinct variation, preserve stable audio frames and preempt dances.');
-const cue=new LiveMotion(()=>.4);cue.receive('connected','speaking');cue.present();for(let i=0;i<20;i++)assert.equal(cue.tick(.1),null);assert.notEqual(cue.motion,'raise_hand');
-assert.equal(cue.receive('connected','idle'),'raise_hand');assert.equal(cue.receive('connected','idle'),null);assert.equal(cue.tick(.1),null);assert(cue.finished('raise_hand'));
-cue.present();assert.equal(cue.tick(.1),'raise_hand');assert(cue.receive('connected','listening'));assert.notEqual(cue.motion,'raise_hand');assert.equal(cue.finished('raise_hand'),null);
+const cue=new LiveMotion(()=>.4);cue.receive('connected','speaking');cue.present();for(let i=0;i<20;i++)assert.equal(cue.tick(.1),null);assert.notEqual(cue.motion,pageMotion);
+assert.equal(cue.receive('connected','idle'),pageMotion);assert.equal(cue.receive('connected','idle'),null);assert.equal(cue.tick(.1),null);assert(cue.finished(pageMotion));
+cue.present();assert.equal(cue.tick(.1),pageMotion);assert(cue.receive('connected','listening'));assert.notEqual(cue.motion,pageMotion);assert.equal(cue.finished(pageMotion),null);
 cue.receive('offline','idle');cue.present();for(let i=0;i<200;i++)assert.equal(cue.tick(.1),null);
 console.log('PASS: page cue waits for speaking to finish, plays once, yields to listening and clears offline.');
 const recover=new LiveMotion(()=>.4);const failed=recover.receive('connected','speaking');recover.failed(failed,'idle');for(let i=0;i<20;i++)recover.tick(.1);assert.notEqual(recover.loop('idle'),failed);assert(recover.disabled.has(failed));
