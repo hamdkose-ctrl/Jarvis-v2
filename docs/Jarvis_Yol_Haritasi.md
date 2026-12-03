@@ -11,7 +11,7 @@ bildirimleri aynı yoldan geçer.
 `test_finance_notification_title` 6/6, `test_phase2_wiring` 25/25,
 `test_delivery_receipt_honesty` 16/16, `test_brain_03_typed_domain_wiring` 52/52;
 `architecture_guard` OK; tam suite 8105 test yeşil.
-- **Düştü:** İşlem türü `MESSAGE_SEND`; ntfy konu adı URL/gövde dışında kalır, tarama başlık/mesaj
+- **Kapı kapsamı:** İşlem türü `MESSAGE_SEND`; ntfy konu adı URL/gövde dışında kalır, tarama başlık/mesaj
 gövdesidir.
 - **Dürüst sınır:** Kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır. Tarama desen
 tabanlıdır; diğer HTTP/form/upload/webhook yolları ve sağlayıcı auth'u bağlı değildir.
