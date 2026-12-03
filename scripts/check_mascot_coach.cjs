@@ -1,0 +1,19 @@
+// Actual caption/settings DOM with a test IPC transport. No model/device request.
+'use strict';
+const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../desktop/live3d'),out=process.env.JARVIS_COACH_SCREENSHOTS||'/tmp/jarvis-coach';fs.mkdirSync(out,{recursive:true});
+const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'};
+const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+req.url.split('?')[0]);if(!file.startsWith(root+'/')||!fs.existsSync(file)||fs.statSync(file).isDirectory()){res.writeHead(404);return res.end();}res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');fs.createReadStream(file).pipe(res);});
+(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});try{
+ const errors=[],page=await browser.newPage({viewport:{width:324,height:186}});page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>{window.testCoach={actions:[],enabled:true};window.jarvisCaption={onText:fn=>window.testCoach.caption=fn,action:(...args)=>testCoach.actions.push(args)};window.jarvisSettings={local:async q=>{if(q.action==='coach')testCoach.enabled=q.value;return {ok:true,data:{connected:false,size:.7,top:true,coach:testCoach.enabled}};}};});
+ const base='http://127.0.0.1:'+server.address().port;
+ await page.goto(base+'/bubble.html');const tips=require('../desktop/live3d/mascot-coach.cjs').TIPS;
+ for(const tip of tips){await page.evaluate(text=>testCoach.caption(text,'tip'),tip.text);assert(await page.locator('#tip-actions').isVisible());assert(await page.locator('#caption').evaluate(p=>p.scrollHeight<=p.clientHeight+1),'Truncated tip: '+tip.id);assert(await page.locator('article').evaluate(a=>a.scrollHeight<=a.clientHeight&&a.getBoundingClientRect().bottom<=innerHeight),'Clipped caption controls: '+tip.id);}
+ await page.evaluate(text=>testCoach.caption(text,'tip'),tips[0].text);await page.screenshot({path:path.join(out,'maskot-ipucu.png'),omitBackground:true});
+ await page.locator('article').hover();assert((await page.evaluate(()=>testCoach.actions)).some(a=>a[0]==='hold'&&a[1]===true));await page.locator('#tip-dismiss').click();assert.equal((await page.evaluate(()=>testCoach.actions)).at(-1)[0],'dismiss');await page.locator('#tip-disable').click();assert.equal((await page.evaluate(()=>testCoach.actions)).at(-1)[0],'disable');
+ await page.evaluate(()=>testCoach.caption('Gerçek konuşma','speech'));assert(await page.locator('#tip-actions').isHidden());assert.equal(await page.locator('#caption-title').textContent(),'JARVIS · Konuşuyor');
+ await page.evaluate(()=>testCoach.caption('<img src=x onerror=alert(1)>','tip'));assert.equal(await page.locator('#caption img').count(),0);
+ await page.setViewportSize({width:1100,height:760});await page.goto(base+'/settings.html');await page.getByRole('button',{name:/^Ses ve Görünüm$/i}).click();const control=page.locator('.row').filter({hasText:'Kullanım İpuçları'}).getByRole('switch');await control.waitFor();assert.equal(await control.getAttribute('aria-checked'),'true');await control.click();await page.waitForFunction(()=>testCoach.enabled===false);assert.equal(await control.getAttribute('aria-checked'),'false');await page.screenshot({path:path.join(out,'ipucu-ayari.png')});
+ assert.deepEqual(errors,[]);console.log('PASS: all 10 real caption texts fit 324×186; hover, dismiss, opt-out, real speech priority, escaped text and settings switch');
+}finally{await browser.close();server.close();}})().catch(e=>{console.error(e);server.close();process.exitCode=1});

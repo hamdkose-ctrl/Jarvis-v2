@@ -18,7 +18,7 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 - **"Bitti" kuralı:** Bir faz ya da madde ancak dördü birden sağlanınca "tamamlandı" sayılır: (1) sözleşme / arayüz yazıldı, (2) eski kod göçü tamamlandı, (3) yeni kod kullanıcı akışına bağlandı (yalnız testten çağrılması yetmez), (4) eski kod / legacy kısım kaldırıldı. Merge edilmiş PR tek başına "bitti" değildir. PR açıklaması hangi koşulları kapattığını yazar; durum `docs/Jarvis_Yol_Haritasi.md`'de bu koşullara göre işaretlenir.
 - **Program ledger:** Yeni işe başlamadan önce `docs/architecture/JARVIS_PROGRAM_LEDGER_V1.md` ve güncel açık PR durumunu oku; merge edilmiş işi yeniden açma.
 - **PC watcher:** PC kabulü açık PR'a bağlıdır; `gpt/*`, `codex/*`, `claude/*` ve bakım dalları desteklenir. Sonuç yorumu başarısızsa arşivlenen exact-SHA raporu tekrar yayımlanır, tanı `scripts/pc_test_watcher.py --status`. Windows PID sorgusu salt okunur. Ayrıntı: `docs/PC_TEST_WATCHER.md`.
-- Cam araç pencereleri, dosya masası ve durumlara göre çeşitlenen maskot, kaynak kliplerle durum eşleşmeleri ve referans gözleri, giysi renk/doku ayrıntıları ve canlı vektör yüz: `docs/agents/arayuz.md`.
+- 30–60 dakikalık yerel maskot ipuçları (`mascot-coach.cjs`), dengeli izometrik ofis (`office/layout.mjs`), gerçek WebGL'de görünür SVG tabela; tek cam tasarım sistemiyle yeniden kurulan sekiz araç görünümü, native başlık çubuğu, dosya masası ve durumlara göre çeşitlenen maskot, kaynak kliplerle durum eşleşmeleri ve referans gözleri, giysi renk/doku ayrıntıları ve canlı vektör yüz: `docs/agents/arayuz.md`.
 - **Android'e dokunma:** `android/` ayrı bir sohbette geliştirilir.
 - **Kişisel veri depoya girmez:** `%USERPROFILE%\.jarvis` (ayarlar, kullanıcılar, anahtarlar, günlük), `.venv` ve model dosyaları depoya eklenmez.
 - **Anahtarlar kullanıcıya özeldir:** Her kullanıcı kendi Gemini/Groq anahtarını kullanır, kullanıcılar arasında yedeğe düşülmez (`docs/MIMARI_KURALLAR_v5.7.md`). Ücretli sağlayıcılar otomatik havuza girmez.
@@ -40,7 +40,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - `docs/agents/mail-takvim.md`: Mail, takvim ve hatırlatma (24 bölüm)
 - `docs/agents/haber.md`: Haber araştırması ve kaynaklar (18 bölüm)
 - `docs/agents/gorev-cekirdegi.md`: Görev çekirdeği, hedef yürütücüsü ve araçlar; şehir tercihinde koşul/soru ve kibar reset sınırları ve BRAIN-05 Goal Resolver (29 bölüm)
-- `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (7 bölüm)
+- `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (8 bölüm)
 - `docs/agents/ses-video.md`: Ses ve video (11 bölüm)
 - `docs/agents/pc-masaustu.md`: PC, masaüstü ve tarayıcı kontrolü (12 bölüm)
 - `docs/agents/yerel-git-emniyet-kemeri.md`: Yerel Git commit/push emniyet kemeri (3 bölüm)
@@ -185,3 +185,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - BRAIN-05: goal_intent CAS asıldır. BRAIN-07: Core/journal bağlanır; tam kanıtlı sonuç kurtarılır; Gmail indeksli okuma yalnız Core-kabul+project edilmiş listeye bağlanır.
 
 - Masaüstü tasarım sistemi + logo (2 Aralık 2026): görünüm sahibi `desktop/live3d/design-system.js/css`; paletler yalnız `jarvisdemo://local` deposunda. Native HUD tam sayfa zemini taşımaz. Ayrıntı: `docs/agents/arayuz.md`, `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`.
+
+- Maskot sürüklemesi: tutulan pencerede otomatik hareket ölçüsü değişmez; beden geçici durur, göz/ses sürer. Ekranı gösterme sonrası kısa dinlenme ve kaynak ambient hareketi: `docs/agents/arayuz.md`.
+
+- Masaüstü kalite kontrolü ve ölçümlerin sınırları: `docs/DESKTOP_QUALITY_REVIEW_2026-12-03.md`. Ofis duraklatması yalnız simülasyonu durdurur; kamera/dirty kare çalışır, hareketsiz/gizli GPU çizimi yoktur; kaynaklar kapanışta bir kez bırakılır.

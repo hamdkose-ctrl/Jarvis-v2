@@ -61,3 +61,12 @@ for(const state of ['listening','thinking','working']){
  }
 }
 console.log('PASS: expressive clips settle into quiet/speaking motion; listening, thinking and work avoid unrelated gestures.');
+
+// Presenting a page settles briefly, then resumes a supplied ambient clip.
+const presenter=new LiveMotion(()=>.4);presenter.receive('connected','idle');presenter.present();
+assert.equal(presenter.tick(.1),pageMotion);assert.equal(presenter.finished(pageMotion),'idle');
+let resumed=null;for(let i=0;i<60;i++){const next=presenter.tick(.1);if(next){resumed=next;break;}}
+assert(['look_around','pockets','walk'].includes(resumed),'Page cue settled into a prolonged still pose');
+const interrupted=new LiveMotion(()=>.4);interrupted.receive('connected','idle');interrupted.present();interrupted.tick(.1);interrupted.finished(pageMotion);interrupted.receive('connected','listening');
+for(let i=0;i<100;i++)assert.equal(interrupted.tick(.1),null,'Page follow-up interrupted listening');
+console.log('PASS: page presentation returns to natural source motion and yields to active listening');

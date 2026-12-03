@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 UI=ROOT/'desktop/live3d'
 BACKEND=UI/'backend'
 PYTHON_CASES=('acceptance','agent_model','camera_transport','canonical_view','caption','chat','check_deps','daily','direct','files','install','legacy_tools','native_surface','office','phone','settings','settings_advanced','settings_personal','silent_caption','study','workspace')
-JS_CASES=('design-system.cjs','bubble.cjs','camera.cjs','chat.cjs','compact-ui.cjs','context.cjs','daily.cjs','drop.cjs','face.mjs','files.cjs','final-lifecycle.cjs','math.cjs','motion.mjs','native-route.cjs','office-download.cjs','office-live.cjs','office-poll.cjs','office-state.mjs','office.cjs','parent.cjs','performance.mjs','phone-panel.cjs','phone.cjs','protocol.cjs','settings.cjs','study.cjs','unified-workspace.cjs')
+JS_CASES=('coach.cjs','design-system.cjs','bubble.cjs','camera.cjs','chat.cjs','compact-ui.cjs','context.cjs','daily.cjs','drop.cjs','face.mjs','files.cjs','final-lifecycle.cjs','math.cjs','motion.mjs','native-route.cjs','office-download.cjs','office-live.cjs','office-poll.cjs','office-state.mjs','office.cjs','parent.cjs','performance.mjs','phone-panel.cjs','phone.cjs','protocol.cjs','settings.cjs','study.cjs','unified-workspace.cjs')
 
 class DesktopSuite(unittest.TestCase):
     def run_case(self,command,cwd):
