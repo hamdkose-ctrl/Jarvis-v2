@@ -5,6 +5,7 @@ import shutil
 ROOT = Path(__file__).resolve().parents[1]
 OBSOLETE = (
     "uyandirma_kur.bat", "scripts/uyandirma_kur.bat", "scripts/kur_tarayici.bat",
+    "scripts/video_kurulum.bat", "scripts/git_hooks_kur.bat",
     "ATOLYEYI_KALDIR.bat", "scripts/atolye_kalintilarini_kaldir.py",
     "modules/selfcoder", "webui/selfcoder_chat.js", "webui/selfcoder_chat.css",
     "tests/test_selfcoder_preview.py", "tests/test_selfcoder_workspace.py", "tests/test_selfcoder_log_regressions.py",

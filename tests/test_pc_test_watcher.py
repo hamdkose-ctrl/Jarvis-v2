@@ -40,7 +40,7 @@ class PcTestWatcherTests(unittest.TestCase):
         scope = watcher.acceptance_scope([
             'docs/PC_TEST_WATCHER.md',
             '.githooks/pre-push',
-            'scripts/git_hooks_kur.bat',
+            'scripts/install_git_hooks.py',
         ])
         self.assertFalse(scope['desktop'])
         self.assertFalse(scope['news'])

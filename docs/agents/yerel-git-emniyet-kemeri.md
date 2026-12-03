@@ -16,7 +16,7 @@ Bu koruma GitHub branch protection/ruleset enforcement yerine geçmez. Private F
 Windows'ta repo kökünden:
 
 ```bat
-scripts\git_hooks_kur.bat
+kurulum.bat --hooks-only
 ```
 
 veya:
