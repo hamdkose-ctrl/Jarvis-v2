@@ -29,11 +29,24 @@ BUDGET_MSG = "{limit} sınırına ulaştım; {done} adım tamamlandı, kalanı y
 ASK_MSG = "“{step}” adımı onay istiyor; otonomiyi durdurdum. Onay verirsen devam ederim."
 
 
-def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None) -> dict:
+def _stop_requested(stop) -> bool:
+    if stop is None:
+        return False
+    try:
+        return bool(stop())
+    except Exception:
+        _record_failure("modules/pc_autonomy.py:_stop_requested")
+        return True
+
+
+def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None, stop=None) -> dict:
     """Komutu sınırlı otonomiyle yürütür ve rapor döndürür."""
     started = time.time()
     if ledger is None:
         ledger = budget_ledger.start("pc-autonomy", budget_ledger.DEFAULT_PROFILE, now=started)
+    if _stop_requested(stop):
+        return _finish({"status": "stopped", "text": "Durduruldu.", "steps": [], "command": command},
+                       ledger=ledger)
     plan = pc_task.plan(command)
     if plan["status"] != "ok":
         return _finish({"status": plan["status"], "text": plan["text"], "steps": [], "command": command},
@@ -60,6 +73,9 @@ def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None) -
         steps.append({"step": text, "intent": intent, "status": status,
                       "ms": int((time.time() - tick) * 1000), "text": result.get("text", "")[:160]})
         ledger.record(seconds=max(0.0, time.time() - tick), now=time.time())
+        if _stop_requested(stop):
+            return _finish({"status": "stopped", "text": "Durduruldu.", "steps": steps,
+                            "command": command}, ledger=ledger)
         if status == "needs_confirmation":
             return _finish({"status": "paused", "text": ASK_MSG.format(step=text), "steps": steps,
                             "command": command}, ledger=ledger)
