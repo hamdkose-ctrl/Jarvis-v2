@@ -31,7 +31,7 @@ _LINES: dict[str, list] = {}
 _STEP_WORDS = {
     "research": "Kaynakları tarıyorum.",
     "writer": "Yazıyı hazırlıyorum.",
-    "coder": "Kodu hazırlıyorum.",
+
     "files": "Dosyalara bakıyorum.",
     "file": "Dosyalara bakıyorum.",
     "mail": "E-postalara bakıyorum.",

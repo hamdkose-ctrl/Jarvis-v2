@@ -73,7 +73,7 @@ def file_digest(path):
 def check(kind, output):
     if not isinstance(output, dict) or output.get('state') != 'done':
         raise ValueError('Görev sonucu tamamlanmış değil.')
-    if kind in ('research', 'writer', 'coder'):
+    if kind in ('research', 'writer'):
         if not isinstance(output.get('text'), str) or not output['text'].strip():
             raise ValueError('Görev çıktısı boş.')
     if kind == 'research':
@@ -112,22 +112,7 @@ def check(kind, output):
             expected=research_evidence.news_report(evidence['sources'])+research_evidence.unavailable_footer(evidence['unavailable'])
             if output['text']!=expected or Path(output['file']).read_text(encoding='utf-8')!=expected:
                 raise ValueError('Haber raporu tarih, kaynak ve alıntı kaydıyla eşleşmiyor.')
-    elif kind == 'coder':
-        if output.get('draft') is not True or output.get('test_ok') is not True:
-            raise ValueError('Kod taslağı ve geçerli başarılı test kanıtı gerekli.')
-        files=output.get('files')
-        if not isinstance(files,list) or not files or not isinstance(output.get('owner'),str) or not output['owner']:
-            raise ValueError('Kod teslim dosyaları ve sahibi eksik.')
-        if any(not isinstance(item,dict) or file_digest(item.get('file',''))!=item.get('sha256') for item in files):
-            raise ValueError('Kod teslim dosyası değişmiş veya eksik.')
-        if output.get('file')!=files[0]['file'] or file_digest(output.get('test_log',''))!=output.get('test_log_sha256'):
-            raise ValueError('Kod teslimi veya test günlüğü değişmiş.')
-        # The Scheduler's write-ahead receipt must identify the SAME verified
-        # test log, not an arbitrary successful-looking local artifact.
-        # Historical legacy coder outputs without a receipt remain readable.
-        if 'receipt' in output and output['receipt'] != {
-                'service': 'coder_draft', 'remote_id': output['test_log_sha256']}:
-            raise ValueError('Kod taslağı receipt kimliği test günlüğüyle eşleşmiyor.')
+
     elif kind == 'finance':
         import json
         from modules import finance_readonly
@@ -319,8 +304,7 @@ def verify(output, owner=None, *, expected_kind=None):
         outcome_contracts.validate_metadata(metadata.get('agent'), output, legacy_ok=False)
         if metadata['outcome'] != output['outcome_contract']['id']:
             raise ValueError('Doğrulama kaydı sonuç sözleşmesiyle eşleşmiyor.')
-    if owner is not None and metadata.get('agent') == 'coder' and output.get('owner') != owner:
-        raise PermissionError('Kod sonucu farklı kullanıcıya ait.')
+
     if owner is not None and metadata.get('agent') == 'account' and output.get('snapshot', {}).get('owner') != owner:
         raise PermissionError('Hesap sonucu farklı kullanıcıya ait.')
     if owner is not None and metadata.get('agent') == 'publish':

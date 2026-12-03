@@ -29,9 +29,9 @@ class ReadyOffer:
 
 _SUPPORTED = frozenset({'task.research', 'task.account', 'task.verify', 'task.file',
                         'task.finance', 'task.computer', 'task.desktop',
-                        'task.writer', 'task.coder', 'task.publish', 'task.media',
+                        'task.writer', 'task.publish', 'task.media',
                         'task.browser'})
-_EFFECTS = frozenset({'task.writer', 'task.coder', 'task.publish', 'task.media', 'task.browser',
+_EFFECTS = frozenset({'task.writer', 'task.publish', 'task.media', 'task.browser',
                       'task.desktop'})
 _MAX_CANDIDATES = 8
 
@@ -103,7 +103,7 @@ def ready_offers(owner: str, job_id: str, *, limit: int = 3) -> tuple[ReadyOffer
     # An effect and a sibling worker must never race the same GoalState CAS.
     # This serializes ONLY this goal, not unrelated owners or other jobs.
     running_effect = any(isinstance(step, dict) and step.get('state') == 'running'
-                         and step.get('tool') in ('writer','coder','publish','media','browser','desktop')
+                         and step.get('tool') in ('writer','publish','media','browser','desktop')
                          for step in published)
     running_other = any(isinstance(step, dict) and step.get('state') == 'running'
                         for step in published)

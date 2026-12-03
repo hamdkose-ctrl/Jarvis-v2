@@ -54,6 +54,12 @@
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
 ### 2026-12-02 — T136: Gerçek read-only benchmark koşucusu (Faz 5 · 611)
+### 2026-12-02 — T137: Geliştirme modu kaldırıldı (Faz 3 · BRAIN-03)
+
+- **Kaldırma:** `development.manage`, coder yeteneği/işçisi, şifreli geliştirme kapısı, `developer.py`, dev UI kısayolları ve dev testleri kaldırıldı.
+- **Davranış:** Kod önerisi yalnız sohbet metnidir; dosya düzenleme, uygulama, test veya geri alma yolu yok. `release_workspace`/updater, telefon ve normal sohbet korunur.
+- **Kanıt:** Tam Python paketi + Architecture Guard + roadmap drift; JavaScript davranış grupları.
+
 
 - **Ekleme:** `bench_run` fixture üzerinde gerçek okumaları koşturup JarvisBench ile puanlıyor
 - **Kanıt:** 4 yeni test; `python -m modules.bench_run` → 4/4 PASS

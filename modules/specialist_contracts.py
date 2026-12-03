@@ -8,7 +8,7 @@ CONTRACTS={
  'research':('Kaynak URL, okuma kanıtı ve kaynakla sınırlı cevap','Genel web okuması; sayfa içeriğinin doğruluğu ayrıca değerlendirilir.'),
  'writer':('Gerçek kullanıcı dosyası ve SHA-256 özeti','Kaynaklara dayalı metin; olgu doğruluğu dosya varlığından çıkarılmaz.'),
  'media':('Gerçek video, boyut/süre/ses ve dosya özeti','Görsel içerik ve kaynak lisansı ayrıca kontrol edilir.'),
- 'coder':('Bu göreve ait kod/test dosyaları, gerçek test günlüğü','Parolalı geliştirme alanı gerekir; kaynağa otomatik uygulama yok.'),
+
  'account':('Kullanıcıya ait servis anlık görüntüsü ve doğrulama kaydı','Bağlı ve yetkili mevcut hesabın izin verilen okuma işlemleri.'),
  'publish':('Somut hedef, mevcut izin/onay ve gönderim makbuzu','Uzman atanması dış gönderim izni vermez.'),
  'browser':('Gerçek sayfa durumu ve adım kanıtı','Etkili etkileşim mevcut tarayıcı onay kapısından geçer.'),
@@ -22,18 +22,19 @@ CONTRACTS={
 
 def describe(owner):
     service_store.identity(owner)
-    from modules import team_center,developer
+    from modules import team_center
+
     from modules.goal_tools import LOCAL
     from modules.task_tools import CATALOG
-    status=developer.status(owner)
+
     result=[]
     for member in team_center.members(owner):
         tools=[]
         for tool in member['tools']:
             delivery,scope=CONTRACTS.get(tool,('Adaptörün durumlu yerel sonucu','Mevcut adaptör izinleri çalışma sırasında denetlenir.'))
             readiness='runtime_check_required'
-            if tool=='coder':readiness='unlocked' if status.get('enabled') and status.get('unlocked') else 'locked'
-            elif tool=='media':readiness='local_prerequisites_present' if shutil.which('ffmpeg') and shutil.which('ffprobe') else 'missing_ffmpeg_or_ffprobe'
+
+            if tool=='media':readiness='local_prerequisites_present' if shutil.which('ffmpeg') and shutil.which('ffprobe') else 'missing_ffmpeg_or_ffprobe'
             elif tool in ('research','browser') and privacy.blocked('web'):readiness='privacy_blocked'
             elif tool=='writer':readiness='local_adapter_available'
             elif tool in ('data','monitor','capability'):readiness='adapter_available_connections_checked_per_operation'

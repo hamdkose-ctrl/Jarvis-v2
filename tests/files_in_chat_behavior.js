@@ -9,9 +9,9 @@ for(const t of ['dosyayı sil','dosyalarımı özetle','bugün hava nasıl','dos
 const sayBody=src.slice(src.indexOf('async function say(text, keepWorkspace=false){'),src.indexOf('ACT.send='));
 assert(sayBody.indexOf('showFileCards(text,keepWorkspace)')>-1&&sayBody.indexOf('showFileCards(text,keepWorkspace)')<sayBody.indexOf("api('send'"),'kart isteği api(send) öncesinde yakalanmalı');
 assert(/!\(Array\.isArray\(S\.att\)/.test(sayBody),'ekli dosya varken kart isteği yakalanmamalı');
-// geliştirme düğmeleri yalnız geliştirme modu açıkken; geliştirme modunu açma yolu menüde durur
-assert(/dev\.enabled\?base\.concat/.test(src),'geliştirme düğmeleri yalnız dev.enabled iken eklenmeli');
-assert(src.includes("chatRun('geliştirme modunu aç')")&&src.includes("'değişiklikleri uygula'"),'geliştirme erişimi korunmalı');
+// geliştirme modu kaldırıldı: dev düğmeleri ve dev komut yolu arayüzde bulunmamalı
+assert(!src.includes('dev.enabled?base.concat'),'geliştirme düğmeleri arayüzde kalmamalı');
+assert(!src.includes("chatRun('geliştirme modunu aç')")&&!src.includes("'değişiklikleri uygula'"),'geliştirme komut yolu kaldırılmalı');
 // kart mesajı kopyalanan konuşmaya girmez
 assert(src.includes("m.role!=='step'&&m.role!=='files'"));
 // takvim kartı: yalnız net takvim/görev cümleleri tarayıcıda cevaplanır; "bugün ne var" gibi sorular sunucuya gider
@@ -33,6 +33,6 @@ for(const x of ["tool('kb')","tool('rapor')","tool('veri')"])assert(!menuSrc.inc
 // Araçlar giriş sayfası açılmaz: Ayarlar › Gelişmiş içindeki araç kutusuna gider
 assert(src.includes("tools:['telefon','mesaj']")&&src.includes("tools:['takvim']")&&src.includes('function screenBox()'),'araçlar Ayarlar bölümlerinde olmalı');
 assert(!src.includes('const t=TOOLS.find(x=>x[0]===v)'),'eski Araçlar listesi sayfası kalkmalı');
-console.log('Sohbette dosya kartları: istek yakalama, kota harcamama, geliştirme erişimi ve kopyalama geçti.');
+console.log('Sohbette dosya kartları: istek yakalama, kota harcamama, geliştirme kaldırımı ve kopyalama geçti.');
 assert(src.includes("performance.now()<20000"),'api() açılışta geçici bağlantı hatasını yeniden denemeli');
 assert(fs.readFileSync(path.join(__dirname,'../webui/home-console.js'),'utf8').includes("warning.hidden = !sn?.llm"),'anlık durum gelmeden bağlantı uyarısı gösterilmez');

@@ -218,7 +218,6 @@ class CanonicalTranslationAuthorityTests(unittest.TestCase):
              patch("modules.system_doctor.handle", return_value=None), \
              patch("modules.task_agents.handle", return_value=None), \
              patch("modules.pc_guide.handle", return_value=None), \
-             patch("modules.developer.handle", return_value=None), \
              patch("modules.desktop_agent.handle", return_value=None):
             result = command_manager.dispatch(context, "bunu türkçeye çevir", "bunu türkçeye çevir")
         self.assertIsNone(result)

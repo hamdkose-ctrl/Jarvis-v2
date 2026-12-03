@@ -25,7 +25,7 @@ Sohbete `görev: https://example.com sayfasını araştır, Türkçe rapor hazı
 - Araştırma ajanı gerçek URL içeriğini indirir, kaynağı rapora taşır.
 - Yazı ajanı önceki çıktıları kullanarak Markdown raporu üretir, dosyayı kaydedip geri okuyarak doğrular.
 - Tarayıcı ajanı gerçek sayfadaki kontrolleri görür; URL, tıklama, metin, seçim, tuş ve ekran görüntüsü işlemlerini yürütür.
-- Kod ajanı açık ve şifresi çözülmüş geliştirme modunu kullanır. Taslak/otomatik uygulama tercihi geliştirme modundaki mevcut kullanıcı ayarına bağlıdır.
+
 - Doğrulama ajanı bağımlı görev çıktılarının/dosyalarının varlığını kontrol eder; raporun tüm iddialarını bağımsız bilimsel doğrulamayla onayladığı anlamına gelmez.
 
 `görev durumu` son görev adımlarını, kayıtlı çıktıları ve dosyaları getirir. Hata sonrası bağımlı görevler engellenir; başarısız, iptal edilmiş veya kesilmiş iş tamamlandı sayılmaz. Tarayıcı onayı sonrasında aynı görev devam eder. Yarım kalmış tarayıcı onayı varken yeni görev başlamaz. Kesilmiş görevler sessizce yeniden uygulanmaz.

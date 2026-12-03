@@ -1,6 +1,6 @@
 """Live canonical Scheduler/Core contracts for the three existing effect adapters.
 
-Mock only model/external provider/developer boundaries. Real durable plan,
+Mock only model/external provider boundaries. Real durable plan,
 approval, resource lease, effect journal, WorkerResult CAS and output
 projection run under isolated owner and native file/Outbox stores.
 """
@@ -83,7 +83,7 @@ class CanonicalEffectfulSchedulerTests(unittest.TestCase):
             and step.get('state') == 'approval'
         ]
         self.assertEqual(len(waiting), 1, shown)
-        self.assertIn(waiting[0]['tool'], ('coder', 'publish', 'writer'))
+        self.assertIn(waiting[0]['tool'], ('publish', 'writer'))
         key = goal_executor.control_key(shown)
         result = canonical_goal_control.approve_effect(
             self.owner, ident, expected_control=key,
@@ -128,69 +128,6 @@ class CanonicalEffectfulSchedulerTests(unittest.TestCase):
         self.assertEqual(record['steps'][0]['attempts'],1)
         self.assertEqual(canonical_scheduler_dispatch.discover(self.owner), ())
 
-    def test_coder_approval_then_verified_draft_first_attempt(self):
-        ident = self.create({
-            'id':'code', 'agent':'coder', 'depends':[],
-            'input':{'request':'Bir Python taslağı oluştur'},
-        }, 'Python kod taslağı ve testleri oluştur.')
-        with patch('modules.developer.handle',side_effect=AssertionError('No code before consent')):
-            self.assertFalse(canonical_scheduler_dispatch.execute_offer(
-                SimpleNamespace(slug=self.owner),self.offer(ident),
-            ))
-        state, record = self.snapshots(ident)
-        self.assertEqual(state['evidence'],[])
-        self.assertEqual(record['steps'][0]['state'],'approval')
-        self.assertEqual(record['steps'][0]['attempts'],0)
-        self.assertIn('approval_pending',
-                      [item.status for item in canonical_restart_audit.inspect(
-                          self.owner,ident).nodes])
-        self.approve(ident)
-        src=self.root/'draft.py'
-        log=self.root/'tests.log'
-        src.write_text('print(1)',encoding='utf-8')
-        log.write_text('PASS',encoding='utf-8')
-        source_hash=task_results.file_digest(src)
-        log_hash=task_results.file_digest(log)
-        sealed=task_results.seal('coder',{
-            'state':'done','text':'Taslak testleri geçti','draft':True,
-            'test_ok':True,'owner':self.owner,'file':str(src),
-            'files':[{'file':str(src),'sha256':source_hash}],
-            'test_log':str(log),'test_log_sha256':log_hash,
-            'receipt':{'service':'coder_draft','remote_id':log_hash},
-        })
-        with patch('modules.developer.status',return_value={'enabled':True,'unlocked':True}),\
-             patch.object(task_worker_adapter,'worker',return_value=sealed) as native:
-            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
-                SimpleNamespace(slug=self.owner),self.offer(ident),
-            ))
-        native.assert_called_once()
-        state, record=self.snapshots(ident)
-        self.assertEqual(state['evidence'][0]['capability_id'],'task.coder')
-        self.assertEqual(state['evidence'][0]['status'],'succeeded')
-        self.assertTrue(task_results.verify(record['outputs']['code'],owner=self.owner))
-        self.assertEqual(record['steps'][0]['attempts'],1)
-        self.assertEqual(canonical_scheduler_dispatch.discover(self.owner),())
-
-    def test_coder_receipt_must_match_verified_test_log(self):
-        """A forged local receipt cannot authorize a planned effect CAS."""
-        source = self.root / 'receipt-source.py'
-        log = self.root / 'receipt-tests.log'
-        source.write_text('print("draft")', encoding='utf-8')
-        log.write_text('PASS', encoding='utf-8')
-        digest = task_results.file_digest(log)
-        result = {
-            'state': 'done', 'text': 'Verified draft', 'draft': True,
-            'test_ok': True, 'owner': self.owner, 'file': str(source),
-            'files': [{'file': str(source), 'sha256': task_results.file_digest(source)}],
-            'test_log': str(log), 'test_log_sha256': digest,
-            'receipt': {'service': 'coder_draft', 'remote_id': 'forged'},
-        }
-        with self.assertRaisesRegex(ValueError, 'receipt'):
-            task_results.seal('coder', result)
-        result['receipt']['remote_id'] = digest
-        self.assertTrue(task_results.verify(
-            task_results.seal('coder', result), owner=self.owner,
-        ))
 
     def test_publish_requires_approval_and_outbox_sends_once(self):
         address='person@example.com'

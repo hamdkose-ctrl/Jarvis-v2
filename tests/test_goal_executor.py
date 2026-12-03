@@ -487,7 +487,7 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(result['state'],'blocked');self.assertTrue(result['retry_safe'])
 
     def test_followup_answers_and_tool_inputs_are_redacted_before_planning(self):
-        job={'request':'request','goals':[],'steps':[{'id':'s1','goal':0,'tool':'coder','state':'failed','depends':[],
+        job={'request':'request','goals':[],'steps':[{'id':'s1','goal':0,'tool':'writer','state':'failed','depends':[],
              'input':{'request':'parola: unusual-input'}}], 'outputs':{},'answers':['parola: unusual-answer'],'feedback':[]}
         context=json.dumps(goals._context(job))
         self.assertNotIn('unusual-input',context);self.assertNotIn('unusual-answer',context)
@@ -558,38 +558,6 @@ class GoalTests(unittest.TestCase):
 
 
 
-    def test_locked_coder_does_not_block_real_report_and_video_delivery(self):
-        import shutil
-        from modules import developer
-        if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):self.skipTest('FFmpeg unavailable')
-        self.responses(self.plan('İstanbul raporu','İstanbul videosu'),
-            self.tool('coder',{'request':'Rapor ve video oluştur'}),
-            self.tool('writer',{'instruction':'İstanbul hakkında kısa rapor','filename':'istanbul.md'}),
-            'İstanbul iki kıtaya yayılan bir şehirdir.',self.done('s2'),
-            self.tool('media',{'scenes':[{'caption':'İstanbul','duration':3}],'layout':'landscape'},goal=1),self.done('s3',goal=1),self.finish())
-        with patch.object(developer,'status',return_value={'enabled':False,'unlocked':False}),patch.object(developer,'handle') as code:
-            result=self.run_with_writer_consent('İstanbul raporu dosyası ve İstanbul yazan 3 saniyelik video oluştur. Yayınlama.')
-        job=goals.latest('alice');self.assertEqual(job['state'],'done',result);code.assert_not_called()
-        self.assertFalse(job['steps'][0]['started'])
-        self.assertTrue(Path(job['outputs']['s2']['file']).is_file())
-        self.assertAlmostEqual(job['outputs']['s3']['media']['duration'],3,delta=.2)
-
-    def test_legacy_locked_coder_review_can_resume_without_repeating_code(self):
-        self.responses(self.plan('Rapor dosyası'),RuntimeError('offline'))
-        self.run_with_writer_consent('Rapor dosyası oluştur')
-        job=goals.latest('alice')
-        job['state']='review';job['steps']=[{'id':'s1','goal':0,'tool':'coder','input':{'request':'Rapor üret'},'state':'failed','started':True,'depends':[],'signature':'old'}]
-        job['outputs']={'s1':{'state':'failed','text':'Önce sohbetten parolalı geliştirme modunu aç.'}}
-        goals._save(job)
-        self.responses(self.tool('writer',{'instruction':'Rapor üret','filename':'rapor.md'}),'Rapor metni',self.done('s2'),self.finish())
-        result=goals.handle(self.runtime,'devam et')
-        pending=goals.latest('alice')
-        self.assertEqual(pending['state'],'approval',result)
-        result=self.run_with_writer_consent('hedef onayla',resume=True,approve=True,
-                                            expected_job_id=pending['id'],
-                                            expected_control=goals.control_key(pending))
-        self.assertEqual(goals.latest('alice')['state'],'done',result)
-        self.assertEqual(len(goals.latest('alice')['steps']),2)
 
     def test_planner_timeout_preserves_job_and_late_tool_is_never_executed(self):
         import threading

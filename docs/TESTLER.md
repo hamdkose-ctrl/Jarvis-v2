@@ -27,8 +27,6 @@ Testler donanımı, canlı model yanıtlarını ve uzak telefon bağlantısını
 Linux doğrulaması: 202 test, 201 başarılı, 1 Windows DPAPI testi atlandı; dört motor bütünleşme denemesi ve altı JavaScript grubu başarılı. Canlı API ve gerçek donanım denenmedi.
 
 
-## Şifreli geliştirme modu doğrulaması
+## Geliştirme modu
 
-Son sonuç: 229 Python testi, 228 başarılı ve 1 Windows DPAPI testi atlandı. 5 motor bütünleşme denemesi ve 7 JavaScript grubu geçti. Geliştirme testleri gerçek geçici dosyalarda taslak, revizyon, uygulama, geri alma, yarım işlem kurtarma, kayıt hatası, kullanıcı ayrımı, şifre, görsel referans, eski görsele erişim ve dışa aktarmayı sınar. Gerçek Bridge ve canlı ses araç sarmalayıcısı ayrıca model taklitleriyle denendi. Mobil JavaScript testi Python'un gerçekten ürettiği HTML'i kullanır.
-
-Kullanım: [GELISTIRME_MODU](GELISTIRME_MODU.md).
+Şifre korumalı geliştirme modu kaldırıldı; eski `developer_smoke` test grubu ve `development.manage` kabul testleri de kaldırıldı. Yerine kod önerisi üreten sohbet akışı ayrı bir yazma/uygulama yetkisi vermez.

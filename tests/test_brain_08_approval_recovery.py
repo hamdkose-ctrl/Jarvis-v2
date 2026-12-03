@@ -329,7 +329,7 @@ class EffectReplayTests(_OutboxFixture, unittest.TestCase):
         """Effect journal accepts a full planned fence, never a partial v1 downgrade.
 
         This only verifies write-ahead identity and recovery isolation. It
-        does NOT authorize a writer/coder/publish Scheduler worker or effect.
+        does NOT authorize a writer/publish Scheduler worker or effect.
         """
         import hashlib
         from pathlib import Path
@@ -373,7 +373,7 @@ class EffectReplayTests(_OutboxFixture, unittest.TestCase):
         """Journal contracts stage the three existing adapters, not dispatch them."""
         from pathlib import Path
         with patch.object(goals, 'STORE', Path(self.c.tmp.name) / 'effectful_catalog'):
-            for index, kind in enumerate(('writer', 'coder', 'publish'), start=1):
+            for index, kind in enumerate(('writer', 'publish'), start=1):
                 with self.subTest(kind=kind):
                     expected = {
                         'owner': 'alice', 'job_id': f'0123456789abc{index:03x}',

@@ -175,7 +175,7 @@ def approve_effect(owner: str, job_id: str, *, expected_control: str) -> str:
             and (step.get('tool') != 'browser'
                  or (step.get('input') or {}).get('mode') == 'interactive')
         )
-        if (step.get('tool') not in ('coder','publish','browser','writer','desktop')
+        if (step.get('tool') not in ('publish','browser','writer','desktop')
                 or step['id'] in record.get('outputs', {})
                 or (not bound_pause_resume
                     and (step.get('started') is not False

@@ -1,4 +1,4 @@
-"""Görev işçileri: media, publish, account, research, writer, browser, coder, verify.
+"""Görev işçileri: media, publish, account, research, writer, browser, verify.
 
 task_agents.py içinden olduğu gibi taşındı (Aşama 2 adım 4); davranış değişmedi. task_agents.worker doğrulama ve
 mühürlemeyi yapar, bu modül yalnız işi yürütür.
@@ -749,24 +749,7 @@ def run(owner, task, dependencies):
             summary += '\nKaynaklar:\n' + research_providers.format_citations(kaynak_listesi)
         return {'state':'done','text':summary+'\nKaynak: '+url,'source':url,'source_chars':len(text),'source_quotes':evidence['quotes'],'source_only':task.get('execution',{}).get('source_only') is True,**({'news_article':article} if article else {}),**({'source_claims':source_claims} if source_claims else {}),**({'event_evidence':event_proof} if event_proof else {})}
     if kind=='browser': return browser_task(owner,data)
-    if kind=='coder':
-        from modules import developer
-        state=developer.status(owner)
-        if not state.get('enabled') or not state.get('unlocked'): raise ValueError('Önce sohbetten parolalı geliştirme modunu aç.')
-        answer=developer.handle(owner,data['request'],raise_errors=True,require_draft=True)
-        after=developer.status(owner)
-        if not answer or not after.get('enabled') or not after.get('unlocked'):
-            raise ValueError('Geliştirme ajanı işi tamamlamadı veya alan kilitlendi.')
-        if after.get('draft_files') and after.get('draft_test_ok') is False:
-            raise ValueError('Kod taslağının testleri başarısız; geliştirme alanında hata günlüğü ve taslak saklandı.')
-        if not after.get('draft_files') or after.get('draft_test_ok') is not True:
-            raise ValueError('Kod görevi tamamlanmadı; dosya taslağı veya geçerli test sonucu yok. '+privacy.redact(str(answer),force=True)[:1200])
-        delivery=developer.deliver_code(owner,data['request'])
-        return {'state':'done','text':'Kod dosyalarını oluşturdum ve taslak testleri geçti. Kaynaklara uygulanmadı.',
-                'draft':True,'test_ok':True,
-                # Local immutable test-log digest, not a remote provider claim.
-                'receipt': {'service':'coder_draft','remote_id': delivery['test_log_sha256']},
-                **delivery}
+
     if kind=='writer':
         # Model input or a legacy queue must never mint file-write authority.
         from modules import runtime_prepare_approval

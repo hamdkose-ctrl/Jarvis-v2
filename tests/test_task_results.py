@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from modules import task_results as results, task_agents as agents, developer
+from modules import task_results as results, task_agents as agents
 
 
 class ResultTests(unittest.TestCase):
@@ -42,20 +42,6 @@ class ResultTests(unittest.TestCase):
         for update in ({'source_chars': 0}, {'source_chars': True}, {'source': 'file:///etc/passwd'}, {'text': ' '}):
             with self.assertRaises(ValueError): results.seal('research', {**output, **update})
 
-    def test_code_missing_stale_failed_tests_or_no_draft_cannot_complete(self):
-        for files, ok in ((['a.py'], None), (['a.py'], False), ([], True)):
-            state = {'enabled': True, 'unlocked': True, 'draft_files': files, 'draft_test_ok': ok}
-            with patch.object(developer, 'status', return_value=state), patch.object(developer, 'handle', return_value='done'):
-                with self.assertRaises(ValueError): agents.worker('alice', {'agent': 'coder', 'input': {'request': 'fix'}}, {})
-
-    def test_successful_code_reports_tested_draft(self):
-        state = {'enabled': True, 'unlocked': True, 'draft_files': ['a.py'], 'draft_test_ok': True}
-        delivery={'owner':'alice','files':[{'file':str(self.path),'sha256':results.file_digest(self.path)}],
-                  'file':str(self.path),'test_log':str(self.path),'test_log_sha256':results.file_digest(self.path)}
-        with patch.object(developer, 'status', return_value=state), patch.object(developer, 'handle', return_value='tested'), \
-             patch.object(developer,'deliver_code',return_value=delivery):
-            output = agents.worker('alice', {'agent': 'coder', 'input': {'request': 'fix'}}, {})
-        self.assertTrue(results.verify(output))
 
     def test_approval_and_unavailable_are_never_sealed_as_success(self):
         for state in ('approval', 'unavailable', 'failed', 'blocked'):

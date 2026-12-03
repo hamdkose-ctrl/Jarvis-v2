@@ -556,29 +556,6 @@ class PhotoStructuralGuardTests(unittest.TestCase):
     def test_photo_capability_is_in_the_core_allowlist(self):
         self.assertIn(brain_understanding.PHOTO_CAPABILITY, brain_core_map.CORE_INTENTS)
 
-    def test_developer_surface_is_explicit_and_never_runs_photo_actions(self):
-        tree = ast.parse(_source("engine_loop"))
-        main = _function(tree, "main")
-        branches = []
-        for node in ast.walk(main):
-            if not isinstance(node, ast.If) or not isinstance(node.test, ast.BoolOp):
-                continue
-            if not isinstance(node.test.op, ast.And):
-                continue
-            keys = set()
-            for part in node.test.values:
-                if (isinstance(part, ast.Subscript) and isinstance(part.value, ast.Name)
-                        and part.value.id == "development"
-                        and isinstance(part.slice, ast.Constant)
-                        and isinstance(part.slice.value, str)):
-                    keys.add(part.slice.value)
-            if keys == {"enabled", "unlocked"}:
-                branches.append(node)
-        self.assertEqual(len(branches), 1, "developer surface must be gated by enabled and unlocked")
-        names = {_attr_call(call) for node in branches[0].body for call in _calls(node)}
-        self.assertIn("handle", names)
-        self.assertNotIn("handoff", names)
-        self.assertNotIn("_photo_action", names)
 
     def test_core_plan_fences_the_photo_path_to_canonical_artifacts(self):
         tree = ast.parse(_source("core_brain_adapter"))

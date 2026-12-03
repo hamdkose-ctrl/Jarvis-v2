@@ -2712,11 +2712,11 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
 class EffectfulCanonicalStagingFenceTests(unittest.TestCase):
     """The explicit production lane is permissioned, not a blanket manifest grant."""
 
-    def test_writer_coder_publish_registered_but_default_pure_plan_stays_read_only(self):
+    def test_writer_publish_registered_but_default_pure_plan_stays_read_only(self):
         from modules import canonical_goal_flow, canonical_scheduler_lane
         inputs={
             'writer': {'instruction': 'Write report', 'filename': 'report.md'},
-            'coder': {'request': 'Draft isolated code and tests'},
+
             'publish': {'service':'gmail','destination':'person@example.com',
                         'subject':'Hello','text':'Hello'},
         }
