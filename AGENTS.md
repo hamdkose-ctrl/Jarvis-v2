@@ -185,3 +185,5 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - BRAIN-05: goal_intent CAS asıldır. BRAIN-07: Core/journal bağlanır; tam kanıtlı sonuç kurtarılır; Gmail indeksli okuma yalnız Core-kabul+project edilmiş listeye bağlanır.
 
 - Masaüstü tasarım sistemi + logo (2 Aralık 2026): görünüm sahibi `desktop/live3d/design-system.js/css`; paletler yalnız `jarvisdemo://local` deposunda. Native HUD tam sayfa zemini taşımaz. Ayrıntı: `docs/agents/arayuz.md`, `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`.
+
+- Maskot sürüklemesi: tutulan pencerede otomatik hareket ölçüsü değişmez; beden geçici durur, göz/ses sürer. Ekranı gösterme sonrası kısa dinlenme ve kaynak ambient hareketi: `docs/agents/arayuz.md`.

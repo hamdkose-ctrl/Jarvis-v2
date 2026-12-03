@@ -24,7 +24,10 @@ function publishLayout(){
   win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:(normalBounds||b).height});
 }
 function setDanceLayout(wide){
-  if(!win||win.isDestroyed()||wide===danceWide)return;
+  if(!win||win.isDestroyed())return;
+  // Keep the held window stable. Only the latest requested layout survives release.
+  if(drag){drag.pendingWide=wide;return;}
+  if(wide===danceWide)return;
   if(menuBounds){const area=screen.getDisplayMatching(menuBounds).workArea;if(wide){normalBounds=menuBounds;menuBounds=danceBounds(menuBounds,area);}else{menuBounds=clamp(normalBounds||menuBounds,area);normalBounds=null;}danceWide=wide;return;}
   drag=null;
   const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;
@@ -89,7 +92,7 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:talk',e=>{if(trusted(e)&&managed&&connection.mode==='connected')sendParent('talk');});
   ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};});
   ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;win.setPosition(drag.bounds.x+dx,drag.bounds.y+dy);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
-  ipcMain.on('demo:drag-end',e=>{if(trusted(e))drag=null;});
+  ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;if(typeof pending==='boolean')setDanceLayout(pending);});
   ipcMain.on('demo:dance-layout',(e,wide)=>{if(trusted(e)&&typeof wide==='boolean')setDanceLayout(wide);});
   ipcMain.on('demo:status',(e,s)=>{if(trusted(e)&&typeof s==='string')diagnostic=s.slice(0,350);});
   // The radial HUD contains only quick commands and shortcuts. Full chat is in the shared workspace.

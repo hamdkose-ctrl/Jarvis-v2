@@ -24,3 +24,10 @@ for(let value=0;value<256;value++){
 // Actual main state function: redundant idle events suppressed; repeated real audio frames NOT suppressed.
 const main=fs.readFileSync(new URL('./main.cjs',import.meta.url),'utf8');let sent=[],bubble=0;const stub=vm.createContext({connectionGeneration:0,connection:{mode:'connecting',state:'idle'},lastVisualState:'',officeRPC:{clear(){}},phoneWindow:null,officeWindow:null,workspace:null,settingsWindow:null,win:{isDestroyed:()=>false,webContents:{send:(_,s)=>sent.push(s)}},visualReady:false,captureBusy:false,updateSpeechBubble:()=>bubble++});vm.runInContext(main.slice(main.indexOf('function publishState('),main.indexOf('const sizes=')),stub);const push=s=>stub.publishState(s);for(let i=0;i<10;i++)push({mode:'connected',state:'idle',visible:true});assert.equal(sent.length,1);for(let i=0;i<30;i++)push({mode:'connected',state:'speaking',visible:true,mouthLevel:.8,speech:{id:'a',text:'Merhaba'}});assert.equal(sent.length,31);assert.equal(bubble,2);push({mode:'offline',state:'idle'});assert.equal(sent.length,32);assert.equal(bubble,3);
 console.log(`PASS: 10-second simulated 60 Hz display: idle ${idle}, active ${active}, hidden ${hidden}; cool off-white/anthracite/turquoise palette and texture tone order preserved; repeated audio preserved, redundant idle and bubble messages suppressed.`);
+
+// Native resize events can arrive before the layout message. No frame may zoom.
+const viewport=vm.createContext({});vm.runInContext(source.slice(source.indexOf('function viewportFov('),source.indexOf('async function init(')),viewport);
+const referenceHeight=273,projection=h=>h/Math.tan(viewport.viewportFov(h,referenceHeight)*Math.PI/360),normalProjection=projection(referenceHeight);
+for(const height of [273,492,415,273,390,273])assert(Math.abs(projection(height)-normalProjection)<1e-8,'Viewport resize changed projected mascot size');
+assert.equal(viewport.viewportFov(390,390),34,'Explicit size selection must retain normal field of view');
+console.log('PASS: normal, wide, menu and restore viewports keep projected mascot height stable, even before layout notification');

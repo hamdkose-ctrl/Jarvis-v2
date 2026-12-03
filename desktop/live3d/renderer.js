@@ -59,6 +59,12 @@ function makeGradedMap(original){
   const map=original.clone();map.source=new THREE.Source(canvas);map.needsUpdate=true;return map;
 }
 // Preserve the approved camera, model normalization and animation code.
+// Match projected height to the last explicit normal size, even while the native
+// viewport is resizing. Waiting for a later wide-layout flag causes a visible zoom.
+function viewportFov(height,normalHeight){
+ const reference=Number.isFinite(normalHeight)&&normalHeight>0?normalHeight:height;
+ return 2*Math.atan(Math.tan(34*Math.PI/360)*Math.max(1,height)/Math.max(1,reference))*180/Math.PI;
+}
 async function init(){
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(34,300/390,.01,100);
 camera.position.set(0,1.3,4);camera.lookAt(0,1,0);
@@ -67,7 +73,7 @@ const pmrem=new THREE.PMREMGenerator(renderer),room=new RoomEnvironment();scene.
 let layout={wide:false,normalHeight:stage.clientHeight};
 // A larger viewport needs a larger FOV to keep the character the same size in pixels.
 let renderW=0,renderH=0;
-const size=()=>{const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);if(w!==renderW||h!==renderH){renderer.setSize(w,h,false);renderW=w;renderH=h;}camera.aspect=w/h;const ratio=layout.wide?h/Math.max(1,layout.normalHeight):1;camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(34/2))*ratio));camera.updateProjectionMatrix();};
+const size=()=>{const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);if(w!==renderW||h!==renderH){renderer.setSize(w,h,false);renderW=w;renderH=h;}camera.aspect=w/h;camera.fov=viewportFov(h,layout.normalHeight);camera.updateProjectionMatrix();};
 api.onLayout(info=>{layout=info;size();});size();new ResizeObserver(size).observe(stage);
 const modelFetch=fetch('./assets/model_glb.glb');void clipFor('idle').catch(e=>console.warn('Bekleme ön yükleme:',e));const data=await modelFetch;if(!data.ok)throw new Error('GLB dosyası okunamadı');const gltf=await new GLTFLoader().parseAsync(await data.arrayBuffer(),'');model=gltf.scene;model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model),sz=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());if(!Number.isFinite(sz.y)||sz.y<=0)throw new Error('Geçersiz model boyutu');const wrapper=new THREE.Group(),inner=new THREE.Group();inner.add(model);inner.position.set(-center.x,-bounds.min.y,-center.z);wrapper.add(inner);wrapper.scale.setScalar(1.85/sz.y);scene.add(wrapper);
 const materials=new Set(),graded=new Map();model.traverse(o=>{if(o.isMesh){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.map)materials.add(m);}});
@@ -80,7 +86,7 @@ const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}
 try{liveEyes=await createLiveEyes(pairs,gradeRGB,model);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
 applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=.45;light.intensity=2.4;fill.intensity=.35;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.envMapIntensity=.65;p.m.needsUpdate=true;}report();};
 applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('finished',onMotionFinished);mixer.addEventListener('loop',onMotionLoop);ready=true;message.hidden=true;
-const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);mixer.update(dt);const next=reducedMotion.matches?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
+const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;const held=press?.moved===true;if(!held){advanceFade(dt);mixer.update(dt);}const next=reducedMotion.matches||held?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
 await switchMotion(wanted);
  // Draw the first real frame explicitly instead of waiting for a hidden window's RAF.
