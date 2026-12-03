@@ -51,6 +51,13 @@ class FastPathMatchTests(unittest.TestCase):
         self.assertEqual(normalize("  Saat   kaç?  "), "saat kac")
         self.assertEqual(normalize("İSTANBUL"), "istanbul")
 
+    def test_otonomi_kontrol_komutlari(self):
+        self.assertEqual(resolve("otonomi duraklat rapor yaz"),
+                         ("autonomy_pause", {"goal": "rapor yaz"}))
+        self.assertEqual(resolve("otonomi devam rapor yaz"),
+                         ("autonomy_resume", {"goal": "rapor yaz"}))
+        self.assertEqual(resolve("otonomi iptal rapor yaz"),
+                         ("autonomy_cancel", {"goal": "rapor yaz"}))
 
 if __name__ == "__main__":
     unittest.main()

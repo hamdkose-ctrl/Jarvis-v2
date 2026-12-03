@@ -1,3 +1,17 @@
+### 2026-12-03 — T142: Otonomi modu + kuyruk durdurma/devam/iptal (Faz 3 · OTO-1 ilk dilim)
+
+- **Sorun:** Otonomi yalnız `enabled` boolean’ıydı; kalıcı kuyruk işlerinin duraklatma/devam/iptal
+kontrolü ve modelin serbest mod kapısı yoktu. Kullanıcı "otonomi duraklat ..." diyemiyordu.
+- **Ekleme:** `pc_autonomy_queue` artık `off`/`otonom` modu tutar; eski `enabled` alanı migration ile
+okunur, varsayılan kapalıdır. `serbest` modu `SER-1` hazır olmadan `blocked` döner. Kuyruk işleri
+kalıcı kimlik alır; `pause_goal`/`resume_goal`/`cancel_goal` yalnız bekleyen veya duraklatılmış
+işlerde çalışır, iptal terminaldir. `otonomi duraklat|devam|iptal <iş>` hızlı komutları bağlandı;
+`oto_preflight` dokuzuncu kontrol olarak modu ve durdurma kapısını sınar.
+- **Kanıt:** `test_autonomy_control` 7/7, `test_pc_autonomy_queue` 9/9,
+`test_fast_commands` 30/30, `test_oto_preflight` 8/8; preflight 9/9 passed; tam suite yeşil.
+- **Dürüst sınır:** Bu OTO-1’in tamamı değildir; otomatik uyanma yoktur, çalışan işi kesen yeni bir
+stop gate, parent/child bütçe muhasebesi, kotaya göre bekleme ve `serbest` mod yoktur. Mevcut
+`canonical_goal_control` pause/resume/cancel yolu ayrı kalır; kuyruk kontrolü onun yerine geçmez.
 ### 2026-12-03 — T141: Tamamlanma doğrulayıcı + bütçe defteri (Faz 3 · OTO-1/OTO-4 ön yatırımı)
 
 - **Sorun:** `done` raporu boş adım listesiyle de üretilebiliyordu; adım/süre bütçesi yalnız

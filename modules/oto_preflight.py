@@ -195,12 +195,45 @@ def _visibility():
         raise ValueError("durum satırı görünürlük parçalarını taşımıyor.")
 
 
+def _control():
+    import tempfile
+    from modules import pc_autonomy_queue
+    original = pc_autonomy_queue.QUEUE_FILE
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            pc_autonomy_queue.QUEUE_FILE = Path(tmp) / "queue.json"
+            if pc_autonomy_queue.mode() != pc_autonomy_queue.MODE_OFF:
+                raise ValueError("otonomi varsayılan olarak kapalı değil.")
+            if pc_autonomy_queue.set_mode("serbest")["status"] != "blocked":
+                raise ValueError("serbest mod hazır olmadan açıldı.")
+            pc_autonomy_queue.set_enabled(True)
+            if pc_autonomy_queue.mode() != pc_autonomy_queue.MODE_OTONOM:
+                raise ValueError("otonomi modu açılmadı.")
+            added = pc_autonomy_queue.enqueue("preflight kontrol işi")
+            goal_id = added.get("goal_id")
+            if not goal_id:
+                raise ValueError("kuyruk işi kimliksiz.")
+            if pc_autonomy_queue.pause_goal(goal_id)["status"] != "ok":
+                raise ValueError("kuyruk işi duraklatılmadı.")
+            if pc_autonomy_queue.resume_goal(goal_id)["status"] != "ok":
+                raise ValueError("kuyruk işi devam ettirilmedi.")
+            if pc_autonomy_queue.cancel_goal(goal_id)["status"] != "ok":
+                raise ValueError("kuyruk işi iptal edilmedi.")
+            if "1 iptal" not in pc_autonomy_queue.summary():
+                raise ValueError("kuyruk özeti iptali göstermiyor.")
+            pc_autonomy_queue.set_enabled(False)
+            if pc_autonomy_queue.enabled():
+                raise ValueError("otonomi kapatılamadı.")
+    finally:
+        pc_autonomy_queue.QUEUE_FILE = original
+
 _CHECKS = (
     ("completion", "tamamlanma doğrulayıcı", _completion),
     ("wake", "uyanma simülasyonu ve duplicate coalescing", _wake),
     ("receipt", "çalışma makbuzu", _receipt),
     ("idempotency", "idempotency matrisi", _idempotency),
     ("budget", "bütçe defteri", _budget),
+    ("control", "otonomi modu ve durdurma kapısı", _control),
     ("degradation", "zarif bozulma", _degradation),
     ("approval", "onay ekonomisi", _approval),
     ("visibility", "asgari görünürlük", _visibility),
