@@ -75,7 +75,7 @@ app.whenReady().then(async()=>{
   protocol.handle('jarvisdemo',async request=>{try{
     const u=new URL(request.url);if(u.hostname!=='local'||request.method!=='GET')return new Response('Forbidden',{status:403});
     const name=decodeURIComponent(u.pathname).slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(name)||name.split('/').some(s=>s==='..'||s==='.'))return new Response('Forbidden',{status:403});
-    const allowed=['design-system.css','design-system.js','assets/jarvis-mark.svg','assets/fonts/JarvisHeading.woff','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-motion.mjs','assets/face_clean.png','assets/face_eye_mask.png','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
+    const allowed=['design-system.css','design-system.js','assets/jarvis-mark.svg','assets/fonts/JarvisHeading.woff','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-layout.mjs','face-motion.mjs','assets/face_clean.png','assets/face_eye_mask.png','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
     if(!allowed)return new Response('Not found',{status:404});
     return new Response(await fs.readFile(path.join(__dirname,name)),{headers:{'content-type':mime[path.extname(name)]||'application/octet-stream','Cache-Control':'no-store'}});
   }catch{return new Response('Not found',{status:404});}});
@@ -104,6 +104,7 @@ app.whenReady().then(async()=>{
   function showNativeChat(){if(!win||win.isDestroyed())return;if(captureBusy){revealPending=true;return;}void openWorkspace('chat');}
   function closeHUD(){if(!menuBounds)return;hudGeneration++;const old=menuBounds;menuBounds=null;win.webContents.send('demo:hud',false);win.setBounds(clamp(old,screen.getDisplayMatching(old).workArea),false);publishLayout();updateSpeechBubble();}
   ipcMain.on('demo:hud-close',e=>{if(trusted(e))closeHUD();});
+  function presentPage(){if(visualReady&&win&&!win.isDestroyed())win.webContents.send('demo:presentation');}
   async function openWorkspace(kind,entries=[],tab=null,extra={}){
     if(!win||win.isDestroyed()||captureBusy)return false;
     closeHUD();
@@ -118,7 +119,7 @@ app.whenReady().then(async()=>{
       workspaceLoading=created.loadURL('jarvisdemo://local/workspace.html?view='+kind);
     }
     const target=workspace;
-    try{await workspaceLoading;if(target.isDestroyed())return false;const state={mode:connection.mode,state:connection.state};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});target.show();target.focus();return true;}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS',String(err));}return false;}
+    try{await workspaceLoading;if(target.isDestroyed())return false;const state={mode:connection.mode,state:connection.state};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);presentPage();target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});target.show();target.focus();return true;}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS',String(err));}return false;}
   }
   async function openOffice(){
     if(!win||win.isDestroyed())return;
@@ -133,7 +134,7 @@ app.whenReady().then(async()=>{
       officeLoading=created.loadURL('jarvisdemo://local/office/index.html');
     }
     const target=officeWindow;
-    try{await officeLoading;if(!target.isDestroyed()){target.show();target.focus();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ajanlar',String(err));}}
+    try{await officeLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ajanlar',String(err));}}
   }
   const officeTrusted=e=>officeWindow&&!officeWindow.isDestroyed()&&e.sender===officeWindow.webContents&&e.senderFrame===officeWindow.webContents.mainFrame;
   ipcMain.handle('demo:office-map',e=>{if(!officeTrusted(e))return {ok:false};void openWorkspace('daily',[],4);return {ok:true};});
@@ -162,7 +163,7 @@ app.whenReady().then(async()=>{
       created.on('closed',()=>{if(settingsWindow===created){settingsWindow=null;settingsLoading=null;}});
       settingsLoading=created.loadURL('jarvisdemo://local/settings.html');
     }
-    const target=settingsWindow;try{await settingsLoading;if(!target.isDestroyed()){target.show();target.focus();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ayarlar',String(err));}}
+    const target=settingsWindow;try{await settingsLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ayarlar',String(err));}}
   }
   const settingsTrusted=e=>settingsWindow&&!settingsWindow.isDestroyed()&&e.sender===settingsWindow.webContents&&e.senderFrame===settingsWindow.webContents.mainFrame;
   ipcMain.handle('demo:settings',(e,args)=>{if(!settingsTrusted(e)||!args||typeof args!=='object'||args.action==='phone_run'||args.section==='phone')return {ok:false,error:'Geçersiz ayar isteği.'};return officeRPC.call('settings',args);});
@@ -187,7 +188,7 @@ app.whenReady().then(async()=>{
       created.on('closed',()=>{if(phoneWindow===created){phoneWindow=null;phoneLoading=null;}});
       phoneLoading=created.loadURL('jarvisdemo://local/phone.html');
     }
-    const target=phoneWindow;try{await phoneLoading;if(!target.isDestroyed()){target.show();target.focus();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Telefon',String(err));}}
+    const target=phoneWindow;try{await phoneLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Telefon',String(err));}}
   }
   const phoneTrusted=e=>phoneWindow&&!phoneWindow.isDestroyed()&&e.sender===phoneWindow.webContents&&e.senderFrame===phoneWindow.webContents.mainFrame;
   ipcMain.handle('demo:phone',(e,args)=>{
@@ -233,6 +234,7 @@ app.whenReady().then(async()=>{
     finally{quickBusy=false;}
   });
   ipcMain.handle('demo:workspace-talk',e=>{if(!workspaceTrusted(e)||connection.mode!=='connected'||!managed)return {ok:false,error:'JARVIS motoru bağlı değil.'};sendParent('talk');return {ok:true};});
+  ipcMain.on('demo:page-presented',(e,kind)=>{if(workspaceTrusted(e)&&['chat','study','daily'].includes(kind))presentPage();});
   ipcMain.handle('demo:workspace-route',(e,kind)=>{if(!workspaceTrusted(e)||!['chat','team','settings'].includes(kind))return {ok:false};if(kind==='chat'){return openWorkspace('chat').then(ok=>({ok}));}workspace.hide();if(kind==='team')void openOffice();else void openSettings();return {ok:true};});
   ipcMain.handle('demo:daily',async(e,args)=>{
     if(!workspaceTrusted(e)||!args||!['read','event_add','event_text','event_delete','task_add','task_toggle','task_delete','task_clear','note_add','note_image','note_delete','contact_add','contact_delete','whatsapp','map_read','map_policy','vision_read','vision_share','vision_preview','vision_capture','pc_command','news','stop_task','reflection'].includes(args.action))return {ok:false,error:'Geçersiz günlük isteği.'};

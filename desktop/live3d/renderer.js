@@ -1,7 +1,7 @@
 import {frameBudget,mascotHz} from './render-budget.mjs';
 import {createLiveEyes} from './face-live.mjs';
 import {expressionForMotion} from './face-motion.mjs';
-import {names,oneShot,LiveMotion,stateFace} from './motion-catalog.mjs';
+import {names,oneShot,danceMotions,LiveMotion,stateFace} from './motion-catalog.mjs';
 import * as THREE from 'three';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -88,26 +88,29 @@ await switchMotion(wanted);
 const cache=new Map();
 async function clipFor(id){
   if(cache.has(id))return cache.get(id);
-  const loading=(async()=>{const r=await fetch(`./assets/${id}.fbx`);if(!r.ok)throw new Error('FBX okunamadı: '+id);const src=new FBXLoader().parse(await r.arrayBuffer(),'');const c=src.animations?.[0];if(!c)throw new Error('FBX hareketi bulunamadı: '+id);return c;})();
+  const loading=(async()=>{const r=await fetch(`./assets/${id}.fbx`);if(!r.ok)throw new Error('FBX okunamadı: '+id);const src=new FBXLoader().parse(await r.arrayBuffer(),'');const c=src.animations?.[0];if(!c)throw new Error('FBX hareketi bulunamadı: '+id);
+    // Desktop walking stays in place. Keep the source vertical bounce and rotations.
+    if(id==='walk')for(const track of c.tracks){const binding=THREE.PropertyBinding.parseTrackName(track.name);if(/Hips$/.test(binding.nodeName)&&binding.propertyName==='position')for(let i=3;i<track.values.length;i+=3){track.values[i]=track.values[0];track.values[i+2]=track.values[2];}}
+    return c;})();
   cache.set(id,loading);
   try{return await loading;}catch(e){if(cache.get(id)===loading)cache.delete(id);throw e;}
 }
 // Interruption-safe weighted blend. Imported FBX clips are unchanged.
 function beginFade(next){
   const weights=new Map([...activeActions].map(a=>[a,a.getEffectiveWeight()]));
-  fade={next,weights,elapsed:0};
+  fade={next,weights,elapsed:0,duration:danceWide?.55:fadeSeconds};
 }
 function advanceFade(dt){
   if(!fade)return;
-  const f=fade;f.elapsed=Math.min(fadeSeconds,f.elapsed+dt);
-  const t=f.elapsed/fadeSeconds,u=t*t*(3-2*t);
+  const f=fade;f.elapsed=Math.min(f.duration,f.elapsed+dt);
+  const t=f.elapsed/f.duration,u=t*t*(3-2*t);
   for(const [a,initial] of f.weights){
     a.setEffectiveWeight(initial+( (a===f.next?1:0)-initial)*u);
   }
   if(t>=1){
     for(const a of [...activeActions])if(a!==f.next){a.stop();activeActions.delete(a);}
     fade=null;
-    if(current!=='breakdance_ending')useDanceLayout(false);
+    if(!danceMotions.has(current))useDanceLayout(false);
   }
 }
 function onMotionFinished(event){
@@ -139,13 +142,14 @@ async function switchMotion(id){
     next.setEffectiveWeight(previousWeight).setEffectiveTimeScale(1);
     next.clampWhenFinished=oneShot.has(id);
     next.setLoop(oneShot.has(id)?THREE.LoopOnce:THREE.LoopRepeat,oneShot.has(id)?1:Infinity);
-    if(id==='breakdance_ending')useDanceLayout(true);
+    if(danceMotions.has(id))useDanceLayout(true);
     next.play();activeActions.add(next);action=next;beginFade(next);
     current=id;
     setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):expressionForMotion(id));
     bindInfo=`Kanal ${clip.tracks.length}/${clip.tracks.length} · ${clip.duration.toFixed(2)} sn · Orijinal FBX · ${oneShot.has(id)?'Tek sefer':'Döngü'}`;message.hidden=true;report();
-  }catch(e){if(ticket===requestId){wanted=current;failure(e);}}
+  }catch(e){if(ticket===requestId){liveMotion.failed(id,current);wanted=current;failure(e);}}
 }
+api.onPresentation?.(()=>{if(!reducedMotion.matches)liveMotion.present();});
 api.onJarvisState(info=>{
   if(jarvisMode==='connected'&&jarvisState==='working'&&info.state==='idle')reactionUntil=performance.now()+1200;
   const next=liveMotion.receive(info.mode,info.state);jarvisMode=info.mode;jarvisState=info.state;

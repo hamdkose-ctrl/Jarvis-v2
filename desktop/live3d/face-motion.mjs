@@ -33,7 +33,7 @@ export function eyeTransform(open,width=1,tilt=0,eye=null){
  return {a:a*sx*H[0]+d*sy*V[0],b:b*sx*H[0]+e*sy*V[0],c:a*sx*H[1]+d*sy*V[1],d:b*sx*H[1]+e*sy*V[1],dx:0,dy:0};
 }
 // Width, curvature (positive = smile), opening, all in local UV pixels.
-export const MOUTHS={idle:[55,2,0],speaking:[55,0,0],listening:[52,0,0],thinking:[44,-1,0],working:[48,0,0],happy:[65,14,3],sad:[51,-13,0],surprised:[28,0,31],sleepy:[39,0,0],shy:[42,7,0]};
+export const MOUTHS={idle:[55,7,0],speaking:[55,0,0],listening:[52,0,0],thinking:[44,-1,0],working:[48,0,0],happy:[65,14,3],sad:[51,-13,0],surprised:[28,0,31],sleepy:[39,0,0],shy:[42,7,0]};
 export function mouthPose(mode,time,level=0){
  const p=[...(MOUTHS[mode]||MOUTHS.idle)];
  if(mode==='speaking'){

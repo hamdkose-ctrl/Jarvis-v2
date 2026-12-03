@@ -1,33 +1,33 @@
 {
   "model_glb": {
-    "source": "base_basic_pbr.glb",
+    "source": "Uploaded/base_basic_pbr.glb",
     "file": "model_glb.glb",
-    "sha256": "9eeb5d883e8d900d5248735da313247dba12cecb4341f5467e20fae5d9e6ea25"
+    "sha256": "39a882150c5d10667355f87b59addd35dec352465ee9c6058379145ccd282b0d"
   },
   "wave": {
-    "source": "Jarvis/Waving.fbx",
+    "source": "Downloads/Waving.fbx",
     "file": "wave.fbx",
-    "sha256": "beb99c2c34c3878b1f66a2c11f0404634e25d83770fdd63d606b6a771a9b0d8d"
+    "sha256": "f1087f18b57a222b9ae877ba03cdea9096b8f656048b6c9abef60a7126b215a7"
   },
   "wave_alt": {
-    "source": "Jarvis/Yeni klasör/Waving.fbx",
+    "source": "Downloads/Waving Gesture.fbx",
     "file": "wave_alt.fbx",
-    "sha256": "1310bf982c0bb648fd1c13019108a16a3ab994414aae0ef9fde7fd5e767558e1"
+    "sha256": "450cea0e4c24d02e4da07dae157d3959f759f9fb4e8673549b8e3c04cccf12bf"
   },
   "idle": {
-    "source": "Jarvis/Yeni klasör/Breathing Idle (1).fbx",
+    "source": "Downloads/Breathing Idle.fbx",
     "file": "idle.fbx",
-    "sha256": "491b9ed9fcb34827502c3b8843027e3aed0f962b90be7e36ebf44020ae438b4b"
+    "sha256": "041d59119a33ee4872f81ba85be7c1ebba9233f067fed9337398604a399c8a67"
   },
   "talk": {
-    "source": "Jarvis/Talking.fbx",
+    "source": "Downloads/Talking.fbx",
     "file": "talk.fbx",
-    "sha256": "f334ce0b86b73811fd0c93309d7be766c3d66585131406815ad32adb3c7526a9"
+    "sha256": "9fa0350d0b6c50e66423b5645fd4304b6cc9ab8643b63463074f746df2d50729"
   },
   "talk2": {
-    "source": "Jarvis/Talking (1).fbx",
+    "source": "Downloads-prev/Talking (1).fbx",
     "file": "talk2.fbx",
-    "sha256": "9e6bdd666570b962bb241685834a6b0ac449d3b6aaa320a2d7b72c0d570d55bd"
+    "sha256": "30aeb477df44371552c86425ccdad7ba85b8aa225bf9c35fa8dfa9ab0d59fed3"
   },
   "work": {
     "source": "Jarvis/Searching Files High.fbx",
@@ -35,9 +35,9 @@
     "sha256": "3c3b34ff679a853ac98f06b4ec05e530af825eb20ab3172c3098fe7cb42ce10e"
   },
   "standing": {
-    "source": "Jarvis/Yeni klasör/Male Standing Pose.fbx",
+    "source": "Downloads/Standard Idle.fbx",
     "file": "standing.fbx",
-    "sha256": "b7d54cb68ddfaa42fcd6212a6c1b10e4babbf9c42b3973057bf78b5a307e5159"
+    "sha256": "bfe6aa909a348c10383c2392b55b14de125e4482443e7733c0966b4170c7b181"
   },
   "briefcase": {
     "source": "Jarvis/Standing W_Briefcase Idle.fbx",
@@ -70,9 +70,9 @@
     "sha256": "2ae6c4cc59b6c08fe33af25b9a3f4d9c4c7b64e02ac91394605114d3fe72a44f"
   },
   "gesture": {
-    "source": "Jarvis/Yeni klasör/Arm Gesture.fbx",
+    "source": "Downloads/Arm Gesture.fbx",
     "file": "gesture.fbx",
-    "sha256": "e6ee0b8aaebc5aed61e29e93e0fb9ad9f75737bd270926ad23a861ef169f4063"
+    "sha256": "cc46f73bd9f5d2855ee31b86c9531a35c0f460e8711f22bd7375ce82649cbd40"
   },
   "bashful": {
     "source": "Jarvis/Yeni klasör/Bashful.fbx",
@@ -95,19 +95,19 @@
     "sha256": "b4c0788c76c71347d4f4c984920c3e41053f9e1413eb3785495b341ce45338dc"
   },
   "hiphop": {
-    "source": "Jarvis/Yeni klasör/Hip Hop Dancing (1).fbx",
+    "source": "Downloads/Hip Hop Dancing.fbx",
     "file": "hiphop.fbx",
-    "sha256": "98acf14429b7ac69e73b1cb8730df3acc64e713dfb4dfa25ff7b55950768c8f3"
+    "sha256": "ce3a6f00de9ec35d1748819af0ec32886d91fe1dd5723254908f89b5d9b82081"
   },
   "breakdance_uprock": {
-    "source": "Jarvis/Yeni klasör/Breakdance Uprock Var 1.fbx",
+    "source": "Downloads/Breakdance Uprock Var 2.fbx",
     "file": "breakdance_uprock.fbx",
-    "sha256": "60c36cb65984eacd7eab186d7b52f32f2d341bbb76f5ff654b54d288e0a0012e"
+    "sha256": "d268512903960ab92fcfda8da0f25c121adfe51841ddb55258a758ed3b3474d0"
   },
   "breakdance_ending": {
-    "source": "Jarvis/Yeni klasör/Breakdance Ending 2.fbx",
+    "source": "Downloads/Breakdance Ending 2.fbx",
     "file": "breakdance_ending.fbx",
-    "sha256": "eb9d3451d6a2ee6f2871a31c0bb30a821ca096155e220f19c0cd52aa8413269f"
+    "sha256": "ca5867d3ddeeea004d266352ce76a21abe5dd11018c7ffe6fc3724b3a51c4407"
   },
   "music": {
     "source": "Jarvis/Listening To Music.fbx",
@@ -118,5 +118,80 @@
     "source": "Jarvis/Yeni klasör/Listening To Music.fbx",
     "file": "music2.fbx",
     "sha256": "0d3e2502ad56a3c22f920d95d2c00374cd6f5254ee14c981dfe41f775d7db2b7"
+  },
+  "raise_hand": {
+    "source": "Downloads/Hand Raising.fbx",
+    "file": "raise_hand.fbx",
+    "sha256": "85fe308f9536e32a53e4c5ca5e40b58ccaa174266ef9459295c3d979b591ba0f"
+  },
+  "point": {
+    "source": "Downloads/Pointing Gesture.fbx",
+    "file": "point.fbx",
+    "sha256": "32daf1a8e762741b646982735b0af6b55e9d02556c8629598ac479f1078a1e89"
+  },
+  "point_sweep": {
+    "source": "Downloads/Pointing.fbx",
+    "file": "point_sweep.fbx",
+    "sha256": "cd41f60988e82968b5f5ded76c86a84a973cbbff36552e6807d552bcc064defb"
+  },
+  "shift": {
+    "source": "Downloads/Weight Shift Gesture.fbx",
+    "file": "shift.fbx",
+    "sha256": "a8eb3d2c9004e2c41a56d1b0e43c38665473cf8523aeaa45d910fe4ce5c62b76"
+  },
+  "fax": {
+    "source": "Downloads/Using A Fax Machine.fbx",
+    "file": "fax.fbx",
+    "sha256": "172d0b1917742e85e04bb07738265504829b59cc00b5e20ead240f3e2ac12a42"
+  },
+  "look_around": {
+    "source": "Downloads/Looking Around.fbx",
+    "file": "look_around.fbx",
+    "sha256": "fc3590028cdf6c8292f94f9aab148226f2cec520acbc7d9c994fbf67f4fc6d0d"
+  },
+  "pockets": {
+    "source": "Downloads/Searching Pockets.fbx",
+    "file": "pockets.fbx",
+    "sha256": "f68b390ae6db08b1f379d9a03201f9ee48b2552e96eefa718dd13ca415a7b71e"
+  },
+  "holding": {
+    "source": "Downloads/Holding Idle.fbx",
+    "file": "holding.fbx",
+    "sha256": "3b24c2c8ef4263e4b18960c9e8769da13f65b54c204d7ae46a134cdbb6f3b48d"
+  },
+  "victory": {
+    "source": "Downloads/Victory Idle.fbx",
+    "file": "victory.fbx",
+    "sha256": "8ff222196077096e62a9132148e048fcc904a9a6226c1c1469de1ddf2160cc50"
+  },
+  "whatever": {
+    "source": "Downloads/Whatever Gesture.fbx",
+    "file": "whatever.fbx",
+    "sha256": "87ca1228c69f8fa478d9be68c1889f30877af0e08858a7212f46a49a531e7b32"
+  },
+  "code": {
+    "source": "Downloads/Entering Code.fbx",
+    "file": "code.fbx",
+    "sha256": "a687a5d26e976665642ab5070339602467f5b8fd51efeb52ec4ed7f84dbbe87b"
+  },
+  "excited": {
+    "source": "Downloads/Excited.fbx",
+    "file": "excited.fbx",
+    "sha256": "91f57559f6d0019619bc6a8264a21c95a46427145d5355ec014ffe31d47c9010"
+  },
+  "walk": {
+    "source": "Downloads/Walking.fbx",
+    "file": "walk.fbx",
+    "sha256": "874c2eb25f250e64e975c356d3d6d3c14773b32ffbb82f6d17f173652ebecd2c"
+  },
+  "drunk": {
+    "source": "Downloads/Drunk Idle Variation.fbx",
+    "file": "drunk.fbx",
+    "sha256": "a90760e811a5b77e7ac47a555e20eb13cf458d0dbc18e24caafef15fec41e965"
+  },
+  "hiphop_wave": {
+    "source": "Downloads/Wave Hip Hop Dance.fbx",
+    "file": "hiphop_wave.fbx",
+    "sha256": "6450d4284fbc7f27b428c5bcf13e9779751e3b6ce85d8876c3257b2c44459864"
   }
 }
