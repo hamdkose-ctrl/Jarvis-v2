@@ -145,6 +145,15 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
         case "autonomy_status":
             from modules import pc_autonomy_queue
             return pc_autonomy_queue.summary()
+        case "autonomy_pause":
+            from modules import pc_autonomy_queue
+            return pc_autonomy_queue.pause_goal(str(a.get("goal") or ""))["text"]
+        case "autonomy_resume":
+            from modules import pc_autonomy_queue
+            return pc_autonomy_queue.resume_goal(str(a.get("goal") or ""))["text"]
+        case "autonomy_cancel":
+            from modules import pc_autonomy_queue
+            return pc_autonomy_queue.cancel_goal(str(a.get("goal") or ""))["text"]
         case "pc_click_result":
             from modules import pc_hands
             return pc_hands.click_search_result(str(a.get("query") or ""))["text"]
