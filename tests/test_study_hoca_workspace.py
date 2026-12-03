@@ -211,6 +211,22 @@ class HocaExamScopeTests(unittest.TestCase):
         self.assertEqual(studyexam._results(p),[])
         self.assertEqual(len(course['exam_state']['results']),1)
 
+    def test_native_overview_exposes_only_current_course_attempt_identity(self):
+        from web_study_exams import WebStudyExams
+        p=Profile()
+        a=hoca_workspace.add_course(p,'Biyoloji')
+        b=hoca_workspace.add_course(p,'Kimya')
+        a['exam_state']={'quiz_attempt':{'id':'a'*32,'qid':'q1','result':{'answer':'B'}}}
+        with patch('config.load_settings',return_value={}):
+            rows=WebStudyExams()._hoca_snapshot(p)['courses']
+            by_id={row['id']:row for row in rows}
+            self.assertEqual(by_id[a['id']]['quiz_attempt_id'],'a'*32)
+            self.assertIsNone(by_id[b['id']]['quiz_attempt_id'])
+            self.assertNotIn('exam_state',by_id[a['id']])
+            a['exam_state'].pop('quiz_attempt')
+            rows=WebStudyExams()._hoca_snapshot(p)['courses']
+            self.assertIsNone(next(row for row in rows if row['id']==a['id'])['quiz_attempt_id'])
+
     def test_source_reselection_invalidates_only_that_courses_attempt(self):
         from modules import studyexam
         p=Profile()

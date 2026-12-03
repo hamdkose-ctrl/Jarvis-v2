@@ -35,6 +35,7 @@ class WebStudyExams:
         out=hoca.snapshot(profile, enabled=bool(load_settings().get('hoca_enabled', True)))
         out["courses"]=[{"id":c["id"],"name":c["name"],"level":c["level"],
                          "exam_enabled":bool(c.get("exam_enabled")),
+                         "quiz_attempt_id":((c.get("exam_state") or {}).get("quiz_attempt") or {}).get("id"),
                          "source_version":hoca.source_version(hoca._course_source_signature(c)),
                          "credit":c.get("credit",0),"grade":hoca_workspace.course_grade(profile,c["id"]),
                          "assignments":hoca_workspace.list_assignments(profile,c["id"]),
