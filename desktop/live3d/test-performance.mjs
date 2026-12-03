@@ -31,3 +31,28 @@ const referenceHeight=273,projection=h=>h/Math.tan(viewport.viewportFov(h,refere
 for(const height of [273,492,415,273,390,273])assert(Math.abs(projection(height)-normalProjection)<1e-8,'Viewport resize changed projected mascot size');
 assert.equal(viewport.viewportFov(390,390),34,'Explicit size selection must retain normal field of view');
 console.log('PASS: normal, wide, menu and restore viewports keep projected mascot height stable, even before layout notification');
+
+// Execute the actual office loop without WebGL: pause must stop simulation, not camera input.
+const officeSource=fs.readFileSync(new URL('./office/ofis3d.js',import.meta.url),'utf8');
+const loopStart=officeSource.lastIndexOf('  _dongu(now) {'),loopEnd=officeSource.indexOf('\n  // Kapaklar',loopStart);
+const loopMethod=officeSource.slice(loopStart,loopEnd).trim().replace(/^_dongu\(now\)/,'function officeFrame(now)');
+let hiddenOffice=false,draws=0,controlMoves=false,updates=0;
+const officeContext=vm.createContext({requestAnimationFrame:()=>1,document:{get hidden(){return hiddenOffice}}});vm.runInContext(loopMethod,officeContext);
+const office={duraklat:true,_renderDirty:true,_frameBudget:frameBudget(),kap:{clientWidth:800},saat:{elapsedTime:0},kontrol:{update:()=>{updates++;const changed=controlMoves;controlMoves=false;return changed;}},_dongu(){},_kaydirmaSiniri(){},_dakika:()=>600,_dkT:0,masalar:new Map(),_zarflariIlerlet(){},_mekanizmalar(){},sahne:{},kamera:{},renderer:{render(){draws++;},shadowMap:{}},_etiketleriYerlestir(){},_sonGun:0,_gunIsigi(){}};
+const frame=t=>officeContext.officeFrame.call(office,t);
+frame(0);assert.equal(draws,1,'Paused office did not draw its initial/dirty frame');assert.equal(office.saat.elapsedTime,0);
+for(let t=40;t<400;t+=40)frame(t);assert.equal(draws,1,'Paused scene kept redrawing without interaction');
+controlMoves=true;frame(440);assert.equal(draws,2,'Pause blocked camera movement');assert.equal(office.saat.elapsedTime,0,'Camera movement resumed people');
+office._renderDirty=true;frame(480);assert.equal(draws,3,'Paused resize/lighting change was not drawn');
+office.duraklat=false;frame(520);assert(office.saat.elapsedTime>0);const drawn=draws;hiddenOffice=true;frame(560);assert.equal(draws,drawn,'Hidden office rendered');
+console.log('PASS: paused office camera/dirty frames work; idle pause and hidden windows draw nothing');
+
+// Shared geometry/material/texture resources and non-mesh lines are released once.
+const disposeStart=officeSource.lastIndexOf('  yokEt() {'),disposeEnd=officeSource.lastIndexOf('\n  }\n}');
+const disposeBody=officeSource.slice(disposeStart+'  yokEt() {'.length,disposeEnd);
+const disposeContext=vm.createContext({cancelAnimationFrame(){}});vm.runInContext('function disposeOffice(){'+disposeBody+'}',disposeContext);
+const released={geometry:0,material:0,texture:0,shadow:0,context:0};
+const geometry={dispose(){released.geometry++;}},texture={isTexture:true,dispose(){released.texture++;}},material={map:texture,normalMap:texture,dispose(){released.material++;}},shadow={dispose(){released.shadow++;}};
+const disposed={_raf:1,_ro:{disconnect(){}},kontrol:{dispose(){}},sahne:{traverse(fn){fn({isMesh:true,geometry,material});fn({isMesh:true,geometry,material});fn({geometry,material:[material]});fn({shadow});},environment:texture},renderer:{dispose(){},forceContextLoss(){released.context++;},domElement:{remove(){}}},katman:{remove(){}},lejant:{remove(){}},ipucu:{remove(){}}};
+disposeContext.disposeOffice.call(disposed);disposeContext.disposeOffice.call(disposed);
+assert.deepEqual(released,{geometry:1,material:1,texture:1,shadow:1,context:1});console.log('PASS: office GPU resources, shadow map and context released once across repeated close');

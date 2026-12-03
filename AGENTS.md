@@ -187,3 +187,5 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - Masaüstü tasarım sistemi + logo (2 Aralık 2026): görünüm sahibi `desktop/live3d/design-system.js/css`; paletler yalnız `jarvisdemo://local` deposunda. Native HUD tam sayfa zemini taşımaz. Ayrıntı: `docs/agents/arayuz.md`, `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`.
 
 - Maskot sürüklemesi: tutulan pencerede otomatik hareket ölçüsü değişmez; beden geçici durur, göz/ses sürer. Ekranı gösterme sonrası kısa dinlenme ve kaynak ambient hareketi: `docs/agents/arayuz.md`.
+
+- Masaüstü kalite kontrolü ve ölçümlerin sınırları: `docs/DESKTOP_QUALITY_REVIEW_2026-12-03.md`. Ofis duraklatması yalnız simülasyonu durdurur; kamera/dirty kare çalışır, hareketsiz/gizli GPU çizimi yoktur; kaynaklar kapanışta bir kez bırakılır.

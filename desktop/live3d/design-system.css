@@ -163,7 +163,7 @@ body.compact-ui .workspace-nav .switch{display:grid}
 body.compact-ui .conversation-head>.conversation-owner{display:none}
 body.compact-ui .conversation-compose-actions>.conversation-send{min-width:47px}
 .workspace-ui #workbench.with-tool #app .daily-grid{grid-template-columns:minmax(0,1fr)}
-.workspace-ui #workbench.with-tool #app .vision-stage{min-height:230px;max-height:none;height:auto}
+.workspace-ui #workbench.with-tool #app .vision-stage{min-height:180px;height:clamp(180px,32vh,280px);max-height:280px;aspect-ratio:auto}
 .workspace-ui .day-metrics{align-items:center}.workspace-ui .daily-overview>div{background:none;border:0;padding:0}
 body.compact-ui .study-source .docbar b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:45%}
 .workspace-ui #conversation-input{resize:none}.workspace-ui .vision-goal>label{flex:1;min-width:0}
@@ -192,3 +192,13 @@ body.compact-ui button.switch[role=switch][aria-checked=true]{justify-content:fl
 
 body.compact-ui .switch[role=switch]::after{content:'';display:block;width:18px;height:18px;border-radius:50%;background:white;box-shadow:0 1px 4px #1c59732e}
 .phone-ui .notify-more{position:relative;font-size:12px}.phone-ui .notify-more>summary{padding:6px 9px;min-height:30px;color:var(--ui-muted)}.phone-ui .notify-more>div{position:absolute;right:0;top:35px;z-index:30;display:grid;min-width:165px;gap:6px;padding:9px;border:1px solid white;border-radius:13px;background:#eff6fff5;box-shadow:0 10px 25px #2449703d}
+
+/* Context tools retain compact, visible attachments without squeezing the conversation into a rail. */
+.workspace-ui #workbench.with-tool #chat-pane.file-desk{display:flex;flex-direction:column}
+.workspace-ui #workbench.with-tool .file-desk>.file-toolbar{display:none}
+.workspace-ui #workbench.with-tool .file-desk>#conversation-files{max-height:135px;display:flex;flex-direction:row;flex-wrap:wrap;border-right:0;border-top:1px solid #ffffffae;padding:8px;background:#e5f0fb66}
+.workspace-ui #workbench.with-tool .file-desk>#conversation-files>h2{font-size:11px;flex:1;margin:0;align-self:center}
+.workspace-ui #workbench.with-tool .file-desk>#conversation-files>button{font-size:10px;min-height:25px;padding:4px 7px}
+.workspace-ui #workbench.with-tool .file-desk .attachment-chip{width:100%;padding:4px 6px}
+.workspace-ui #workbench.with-tool .file-desk .attachment-options{flex-direction:row}
+.workspace-ui #workbench.with-tool .file-desk .attachment-options button{min-height:25px;font-size:10px;padding:4px 7px}

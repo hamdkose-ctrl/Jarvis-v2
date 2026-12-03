@@ -402,6 +402,7 @@ export class OfisSahnesi {
     this._q = new THREE.Quaternion();
     this.gorulen = new Set();
     this.duraklat = false;
+    this._renderDirty = true;
     this.saat = new THREE.Clock();
     this._frameBudget = frameBudget();
     this._sonGun = -1;
@@ -436,6 +437,8 @@ export class OfisSahnesi {
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.autoUpdate = false;
+    r.shadowMap.needsUpdate = true;
     r.toneMapping = THREE.NeutralToneMapping;
     r.domElement.setAttribute('aria-hidden', 'true');
     this.kap.appendChild(r.domElement);
@@ -453,6 +456,7 @@ export class OfisSahnesi {
       minZoom: 0.8, maxZoom: 4, rotateSpeed: 0.55, zoomSpeed: 0.9, panSpeed: 0.8,
     });
 
+    this.kontrol.addEventListener('change', () => { this._renderDirty = true; });
     this._boyut();
     this._ro = new ResizeObserver(() => this._boyut());
     this._ro.observe(this.kap);
@@ -478,6 +482,7 @@ export class OfisSahnesi {
   }
 
   _boyut() {
+    this._renderDirty = true;
     const g = this.kap.clientWidth || 1, y = this.kap.clientHeight || 1;
     this.renderer.setSize(g, y, false);
     if (this._kapsam) this._uydur();
@@ -2274,6 +2279,7 @@ export class OfisSahnesi {
       this._mekanizmalar(t, dt);
     }
     this.kontrol.update();
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.sahne, this.kamera);
     this._etiketleriYerlestir();
   }
@@ -2283,6 +2289,7 @@ export class OfisSahnesi {
     this.dakikaSabit = saat * 60 + dakika;
     this._dkT = -Infinity;
     this._dk = this._dakika();
+    this._renderDirty = true;
     this._gunIsigi();
   }
 
@@ -2917,19 +2924,25 @@ export class OfisSahnesi {
   // ---------- Canlandırma ----------
 
   _dongu(now) {
+    if (this._disposed) return;
     this._raf = requestAnimationFrame(this._dongu);
-    const elapsed = this._frameBudget(now,30,!this.duraklat && !document.hidden && !!this.kap.clientWidth);
+    const elapsed = this._frameBudget(now, 30, !document.hidden && !!this.kap.clientWidth);
     if (elapsed === null) return;
-    const dt = Math.min(elapsed,0.05);
+    const cameraChanged = this.kontrol.update();
+    if (this.duraklat && !cameraChanged && !this._renderDirty) return;
+    this._kaydirmaSiniri();
+    const dt = this.duraklat ? 0 : Math.min(elapsed, 0.05);
     this.saat.elapsedTime += dt;
     const t = this.saat.elapsedTime;
-    this.kontrol.update();
-    this._kaydirmaSiniri();
-    if (!(t - this._dkT < 1)) { this._dkT = t; this._dk = this._dakika(); }
-    for (const m of this.masalar.values()) this._canlandir(m, t, dt);
-    this._zarflariIlerlet(dt, t);
-    this._mekanizmalar(t, dt);
+    if (!this.duraklat) {
+      if (!(t - this._dkT < 1)) { this._dkT = t; this._dk = this._dakika(); }
+      for (const m of this.masalar.values()) this._canlandir(m, t, dt);
+      this._zarflariIlerlet(dt, t);
+      this._mekanizmalar(t, dt);
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.renderer.render(this.sahne, this.kamera);
+    this._renderDirty = false;
     this._etiketleriYerlestir();
     if (Math.floor(t / 60) !== this._sonGun) { this._sonGun = Math.floor(t / 60); this._gunIsigi(); }
   }
@@ -3037,6 +3050,7 @@ export class OfisSahnesi {
     const aksam = s < 7 || s >= 19;
     if (aksam === this.aksam) return;
     this.aksam = aksam;
+    this._renderDirty = true;
     this.hemi.intensity = aksam ? 0.55 : 1.05;
     this.ortam.intensity = aksam ? 0.3 : 0.35;
     this.gunes.intensity = aksam ? 0.35 : 2.0;
@@ -3052,16 +3066,27 @@ export class OfisSahnesi {
   }
 
   yokEt() {
+    if (this._disposed) return;
+    this._disposed = true;
     cancelAnimationFrame(this._raf);
     this._ro.disconnect();
     this.kontrol.dispose();
+    const geometries = new Set(), materials = new Set(), textures = new Set(), shadows = new Set();
     this.sahne.traverse(o => {
-      if (o.isMesh) {
-        o.geometry.dispose();
-        for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
+      if (o.geometry) geometries.add(o.geometry);
+      for (const m of [].concat(o.material || [])) {
+        materials.add(m);
+        for (const value of Object.values(m)) if (value?.isTexture) textures.add(value);
       }
+      if (o.shadow?.dispose) shadows.add(o.shadow);
     });
+    for (const value of [this.sahne.environment, this.sahne.background]) if (value?.isTexture) textures.add(value);
+    for (const g of geometries) g.dispose();
+    for (const t of textures) t.dispose();
+    for (const m of materials) m.dispose();
+    for (const shadow of shadows) shadow.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss?.();
     this.renderer.domElement.remove();
     this.katman.remove();
     this.lejant.remove();
