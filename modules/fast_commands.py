@@ -102,6 +102,9 @@ _PATTERNS: tuple[tuple[re.Pattern, object], ...] = (
     (re.compile(r"(otonomiyi|otonomi yi)?\s*(ac|aç|baslat|başlat)"), ('autonomy_on', {})),
     (re.compile(r"otonomiyi\s*(kapat|durdur|kapa)"), ('autonomy_off', {})),
     (re.compile(r"otonomi\s*(durumu|ne durumda|ozeti|özeti)"), ('autonomy_status', {})),
+ (re.compile(r"otonomi\s+duraklat\s*(.*)"), ('autonomy_pause', lambda m: {'goal': m.group(1).strip()})),
+ (re.compile(r"otonomi\s+devam\s*(.*)"), ('autonomy_resume', lambda m: {'goal': m.group(1).strip()})),
+ (re.compile(r"otonomi\s+iptal\s*(.*)"), ('autonomy_cancel', lambda m: {'goal': m.group(1).strip()})),
     # --- kaydetme ve arama (gece 2/4) ---
     (re.compile(r"([a-z0-9 ]+?)[’']?(?:[ny])?[dt][ae]\s+(.+?)\s+(?:adiyla|adıyla)\s+kaydet"),
      ('pc_save', lambda m: {'window': m.group(1).strip(), 'name': m.group(2).strip()})),

@@ -9,10 +9,10 @@ class OtoPreflightTests(unittest.TestCase):
         report = oto_preflight.run()
         self.assertEqual(report["schema"], "oto_preflight.v1")
         self.assertEqual(report["state"], "passed", report)
-        self.assertEqual(report["counts"], {"passed": 8, "failed": 0})
+        self.assertEqual(report["counts"], {"passed": 9, "failed": 0})
         self.assertEqual([row["id"] for row in report["checks"]],
                          ["completion", "wake", "receipt", "idempotency",
-                          "budget", "degradation", "approval", "visibility"])
+                          "budget", "control", "degradation", "approval", "visibility"])
 
     def test_basarisiz_kontrol_kosuyu_durdurmaz(self):
         def fail():
@@ -21,7 +21,7 @@ class OtoPreflightTests(unittest.TestCase):
         with mock.patch.object(oto_preflight, "_CHECKS", checks):
             report = oto_preflight.run()
         self.assertEqual(report["state"], "failed")
-        self.assertEqual(report["counts"], {"passed": 7, "failed": 1})
+        self.assertEqual(report["counts"], {"passed": 8, "failed": 1})
         self.assertEqual(report["checks"][-1]["reason"], "ValueError: kanit yok")
 
     def test_render_gizli_veri_tasimaz(self):
