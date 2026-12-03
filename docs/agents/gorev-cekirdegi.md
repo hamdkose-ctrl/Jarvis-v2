@@ -1,3 +1,15 @@
+# T143 — Risk / gizlilik / egress sözleşmesi (3 Aralık 2026)
+
+`egress_gate` tek outbound karar noktasıdır: hedef + amaç + veri sınıfı + işlem + izin. Sınıflar
+`PUBLIC` / `CONVERSATION` / `PRIVATE` / `RESTRICTED`; en kısıtlayıcı taint korunur. `RESTRICTED`
+hiçbir dış hedefe çıkmaz; `PRIVATE` yalnız yerel hedefe veya açık `consent` ile gider; credential
+header'ları ve hedef/URL/body/header içindeki desenli sırlar reddedilir. Taint, çağıran
+`source_items` verdiyse miras alınır; unlabeled normal sorgu `CONVERSATION` sayılır. `search_request`,
+`search_all` ve `weekly_research_request` transport öncesi kapıyı çalıştırır. `oto_preflight` on
+kontrolle bu yolu sınar. Effect/Risk Matrix, diğer outbound sahiplerinin bağlanması, gerçek kullanıcı
+onayı bağı ve desen dışı sırların garantisi yoktur; OTO-2 tamamlanmadı. `serbest` mod hâlâ kapalıdır.
+
+---
 # T142 — Otonomi modu ve kuyruk kontrolü (3 Aralık 2026)
 
 `pc_autonomy_queue` `off`/`otonom` modu tutar; eski `enabled` migration ile okunur, varsayılan

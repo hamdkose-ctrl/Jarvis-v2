@@ -1,3 +1,25 @@
+### 2026-12-03 — T143: Risk / gizlilik / egress sözleşmesi (Faz 3 · OTO-2 ilk dilim)
+
+- **Sorun:** `privacy.redact`, `privacy_sources` ve `provider_privacy` ayrı ayrı koruma sağlıyordu;
+  ancak arama sorgusu, URL/body/header gibi outbound işlemler için tek karar noktası yoktu. Secret
+  taşıyan bir arama sorgusu veya private-derived içerik transport'a ulaşabilirdi.
+- **Ekleme:** `modules/egress_gate.py` tek outbound karar sözleşmesi: `PUBLIC` / `CONVERSATION` /
+  `PRIVATE` / `RESTRICTED`, işlem türleri, `check`/`require`, `EgressDenied`, en kısıtlayıcı taint,
+  yerel hedef ayrımı, private remote için açık izin, sağlayıcı politikası ve hedef/URL/body/header/
+  metin üzerinde özyinelemeli secret taraması. Authorization/Cookie gibi credential header'ları
+  reddedilir; `redact_for_log` credential ve kişisel veriyi maskeler.
+- **Bağlama:** `research_providers.search_request`, `search_all` ve `weekly_research_request` sorguyu
+  transport'a vermeden önce kapıdan geçirir; `source_items` ve `consent` parametreleri eklendi.
+  `oto_preflight` onuncu kontrol olarak normal arama, secret sorgu, private kaynak, açık izin,
+  RESTRICTED, yerel model ve credential header yollarını sınar.
+- **Kanıt:** `test_egress_gate` 18/18, `test_research_providers` 6/6, `test_oto_preflight` 8/8;
+  preflight 10/10 passed; `architecture_guard` OK; tam suite yeşil.
+- **Dürüst sınır:** Bu OTO-2'nin tamamı değildir. Core Effect/Risk Matrix yoktur; model/HTTP/form/
+  upload/message/webhook çağrılarının tamamı henüz bu kapıya bağlı değildir, bugün yalnız arama
+  isteği üretimi bağlıdır. `PRIVATE` izni çağıran tarafın `consent=True` kararıdır; gerçek kullanıcı
+  onayı/approval economy bağı yoktur. Taint yalnız çağıran `source_items` verirse miras alınır;
+  unlabeled normal sorgu `CONVERSATION` sayılır. Secret taraması desen tabanlıdır ve yeniden
+  yazılmış/parçalı sırları garanti etmez. `serbest` mod hâlâ SER-1 hazır olmadan kapalıdır.
 ### 2026-12-03 — T142: Otonomi modu + kuyruk durdurma/devam/iptal (Faz 3 · OTO-1 ilk dilim)
 
 - **Sorun:** Otonomi yalnız `enabled` boolean’ıydı; kalıcı kuyruk işlerinin duraklatma/devam/iptal
