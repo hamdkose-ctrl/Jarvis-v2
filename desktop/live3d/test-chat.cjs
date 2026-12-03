@@ -19,3 +19,16 @@ const vm=require('node:vm'),fs=require('node:fs');const ctx=vm.createContext({wi
 
 // Reject inherited Object keys rather than sending a non-operation to typed files.
 for(const format of ['constructor','__proto__','toString','unknown'])assert.throws(()=>choose('format: '+format,['a.pdf']),/hedef biçim/);
+
+// Stop uses the existing exact chat command even while normal RPC is pending.
+(async()=>{
+ const sent=[];const rpc=createOfficeRPC(line=>sent.push(JSON.parse(line)),()=>true);
+ const read=rpc.call('chat',{action:'read',past:false});
+ assert.equal((await rpc.call('chat',{action:'send',owner:'alice',text:'merhaba'})).ok,false);
+ assert.equal((await rpc.call('chat',{action:'send',owner:'alice',text:'dur',extra:true})).ok,false);
+ const stop=rpc.call('chat',{action:'send',owner:'alice',text:'dur'});
+ assert.equal(sent.length,2);assert.equal(sent[1].args.text,'dur');
+ assert.equal((await rpc.call('study',{action:'stop',owner:'alice'})).ok,false);
+ rpc.reply({id:sent[1].id,ok:true,data:{owner:'alice',queued:false}});assert.equal((await stop).ok,true);
+ rpc.reply({id:sent[0].id,ok:true,data:{owner:'alice',rows:[]}});assert.equal((await read).ok,true);
+})().catch(e=>{console.error(e);process.exitCode=1});

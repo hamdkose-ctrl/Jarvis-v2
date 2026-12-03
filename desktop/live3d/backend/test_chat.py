@@ -77,4 +77,35 @@ class ChatTests(unittest.TestCase):
         def write(data):messages.append(json.loads(data));done.set()
         rpc=OfficeRequests(self.runtime,write,threading.Event());rpc.request({'op':'chat','id':self.rid,'args':{'action':'send','owner':'alice','text':'merhaba'}})
         self.assertTrue(done.wait(2));self.assertTrue(messages[0]['ok']);self.assertTrue(messages[0]['data']['queued'])
+    def test_exact_stop_bypasses_busy_and_is_owner_scoped(self):
+        messages=[]; done=threading.Event(); entered=threading.Event(); release=threading.Event()
+        def write(data):
+            messages.append(json.loads(data));done.set()
+        def stop(text,rid):
+            entered.set()
+            if not release.wait(3):raise RuntimeError('test release missing')
+            return False
+        self.bridge.send.side_effect=stop
+        rpc=OfficeRequests(self.runtime,write,threading.Event())
+        rpc.busy.acquire()
+        try:
+            def send(ident,owner,text,**extra):
+                rpc.request({'op':'chat','id':ident*32,'args':{'action':'send','owner':owner,'text':text,**extra}})
+            send('b','alice','merhaba')
+            self.assertTrue(done.wait(2));self.assertFalse(messages[-1]['ok']);done.clear()
+            send('c','bob','dur')
+            self.assertTrue(done.wait(2));self.assertFalse(messages[-1]['ok']);done.clear()
+            self.bridge.send.assert_not_called()
+            send('d','alice','dur',extra=True)
+            self.assertTrue(done.wait(2));self.assertFalse(messages[-1]['ok']);done.clear()
+            send('e','alice','dur')
+            self.assertTrue(entered.wait(2))
+            send('f','alice','dur')
+            self.assertTrue(done.wait(2));self.assertFalse(messages[-1]['ok']);done.clear()
+            release.set()
+            self.assertTrue(done.wait(2));self.assertTrue(messages[-1]['ok'])
+            self.assertFalse(messages[-1]['data']['queued'])
+            self.bridge.send.assert_called_once_with('dur','e'*32)
+        finally:
+            release.set();rpc.busy.release()
 if __name__=='__main__':unittest.main(verbosity=2)

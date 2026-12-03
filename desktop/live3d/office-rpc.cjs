@@ -8,7 +8,7 @@ function createOfficeRPC(write,connected,timeout=12000){
  function call(op,args={}){
   if(!OPS.has(op)||!args||typeof args!=='object'||Array.isArray(args))return Promise.resolve({ok:false,error:'Geçersiz ofis işlemi.'});
   if(!connected())return Promise.resolve({ok:false,error:'Gerçek JARVIS motoru bağlı değil.'});
-  const speechStop=op==='study'&&args.action==='stop'&&Object.keys(args).length===2&&typeof args.owner==='string'&&!!args.owner;
+  const speechStop=typeof args.owner==='string'&&!!args.owner&&((op==='study'&&args.action==='stop'&&Object.keys(args).length===2)||(op==='chat'&&args.action==='send'&&args.text==='dur'&&Object.keys(args).length===3));
   if(pending.size&&(!speechStop||[...pending.values()].some(p=>p.speechStop)))return Promise.resolve({ok:false,error:'Önceki ofis isteği sürüyor.'});
   const id=randomUUID().replace(/-/g,'');let line;try{line=JSON.stringify({v:1,kind:'office_request',id,op,args})+'\n';}catch{return Promise.resolve({ok:false,error:'Geçersiz veri.'});}
   if(Buffer.byteLength(line)>131072)return Promise.resolve({ok:false,error:'Ofis isteği çok büyük.'});

@@ -656,6 +656,7 @@ class OfficeRequests:
     def __init__(self,runtime,write,stopped):
         self.runtime,self.write,self.stopped=runtime,write,stopped
         self.busy=threading.Lock()
+        self.interrupt=threading.Lock()
         _register_activity()
 
     def _reply(self,ident,ok,data=None,error=''):
@@ -676,10 +677,14 @@ class OfficeRequests:
         if not isinstance(op,str) or op not in {'snapshot','save','submit','control','verify','artifact','workspace','settings','chat','files','study','daily'} or not isinstance(args,dict):
             self._reply(ident,False,error='Geçersiz ofis isteği.');return
         if self.stopped.is_set():return
-        # Only the explicit speech-stop reflex may bypass a long office request.
-        # It still passes the normal owner check; no Core task is cancelled.
-        speech_stop=op=='study' and set(args)=={'action','owner'} and args['action']=='stop'
-        if not speech_stop and not self.busy.acquire(blocking=False):
+        # Only existing exact stop controls bypass a long office request.
+        # Study stops speech; chat 'dur' uses the engine's owner-scoped foreground stop.
+        # Both still pass their normal owner checks and share one bounded interrupt slot.
+        speech_stop=isinstance(args.get('owner'),str) and bool(args['owner']) and (
+            (op=='study' and set(args)=={'action','owner'} and args['action']=='stop') or
+            (op=='chat' and set(args)=={'action','owner','text'} and args['action']=='send' and args['text']=='dur'))
+        lock=self.interrupt if speech_stop else self.busy
+        if not lock.acquire(blocking=False):
             self._reply(ident,False,error='Önceki ofis isteği sürüyor.');return
         def run():
             ok=False;data=None;error=''
@@ -693,10 +698,10 @@ class OfficeRequests:
                 _record_failure('mascot_office:request')
                 error='Ofis işlemi tamamlanamadı.'
             finally:
-                if not speech_stop:self.busy.release()
+                lock.release()
             self._reply(ident,ok,data=data,error=error)
         try:threading.Thread(target=run,name='jarvis-office-request',daemon=True).start()
         except Exception:
             _record_failure('mascot_office:thread_start')
-            if not speech_stop:self.busy.release()
+            lock.release()
             raise
