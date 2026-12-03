@@ -1,3 +1,14 @@
+### 2026-12-03 — T140: Uyanma simülasyon koşumu (Faz 3 · OTO-3 ön yatırımı)
+
+- **Sorun:** Pause sırasında olay birikmesi, sınırlı saklama ve resume’da tek değerlendirmeye
+indirgeme yalnız gerçek uyanma döngüsünde görülebiliyordu; OTO-3 öncesi deterministik kanıt yoktu.
+- **Ekleme:** `modules/wake_sim.py` mevcut `runtime_event` sahibini sentetik olaylarla sınar;
+pause’ta biriktirir, `MAX_RETAINED` ile en yeniyi tutar, resume’da aynı kaynak/generation/version
+grubunu tek olaya indirger. Preflight’ın uyanma kontrolü artık bu yolu da çalıştırır.
+- **Kanıt:** `tests/test_wake_sim.py` 10/10 OK; `oto_preflight` 8/8 passed; `architecture_guard` OK.
+- **Dürüst sınır:** Bu bir simülasyon koşumudur; canlı wake controller, timer/event üretimi veya
+GoalState reducer bağlantısı değildir. OTO-3 başlamadı; `duplicate wake != duplicate reasoning`
+yalnız harness düzeyinde doğrulandı.
 ### 2026-12-03 — T139: OTO ön yatırım hazırlık denetimi + çalışma makbuzu (Faz 3 · BRAIN-03)
 
 - **Sorun:** OTO-1 öncesi sekiz ön yatırım (tamamlanma, uyanma, makbuz, idempotency, bütçe,

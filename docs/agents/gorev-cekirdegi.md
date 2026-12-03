@@ -1,3 +1,11 @@
+# T140 — Uyanma simülasyon koşumu (3 Aralık 2026)
+
+`modules/wake_sim.simulate` mevcut `runtime_event.accept` sözleşmesini sentetik olaylarla
+koşar: pause sırasında olay kabul etmez, sınırlı biriktirir, resume’da aynı kaynak/generation/
+version grubunu en yeni olayda birleştirip tek değerlendirmeye indirger. Bu bir harness’tır;
+GoalState, Scheduler, timer veya canlı wake döngüsü kurmaz, yetki üretmez. OTO-3 hâlâ başlamadı.
+
+---
 # T139 — OTO ön yatırım hazırlık denetimi (3 Aralık 2026)
 
 `modules/run_receipt.build/verify` bir çalışma raporunu durum, bitiş zamanı ve adım sayısıyla
