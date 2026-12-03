@@ -71,11 +71,11 @@ app.whenReady().then(async()=>{
   if(managed)parentWire=await connectParent();
   const {groups,motions}=await import('./motion-catalog.mjs');
   const motionFiles=new Set(motions.filter(m=>m.file).map(m=>`assets/${m.file}`));
-  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.glb':'application/octet-stream','.fbx':'application/octet-stream','.png':'image/png'};
+  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.glb':'application/octet-stream','.fbx':'application/octet-stream','.png':'image/png','.svg':'image/svg+xml'};
   protocol.handle('jarvisdemo',async request=>{try{
     const u=new URL(request.url);if(u.hostname!=='local'||request.method!=='GET')return new Response('Forbidden',{status:403});
     const name=decodeURIComponent(u.pathname).slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(name)||name.split('/').some(s=>s==='..'||s==='.'))return new Response('Forbidden',{status:403});
-    const allowed=['compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-motion.mjs','assets/face_clean.png','assets/face_eye_mask.png','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
+    const allowed=['design-system.css','design-system.js','assets/jarvis-mark.svg','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-motion.mjs','assets/face_clean.png','assets/face_eye_mask.png','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
     if(!allowed)return new Response('Not found',{status:404});
     return new Response(await fs.readFile(path.join(__dirname,name)),{headers:{'content-type':mime[path.extname(name)]||'application/octet-stream','Cache-Control':'no-store'}});
   }catch{return new Response('Not found',{status:404});}});
@@ -105,6 +105,7 @@ app.whenReady().then(async()=>{
   function closeHUD(){if(!menuBounds)return;hudGeneration++;const old=menuBounds;menuBounds=null;win.webContents.send('demo:hud',false);win.setBounds(clamp(old,screen.getDisplayMatching(old).workArea),false);publishLayout();updateSpeechBubble();}
   ipcMain.on('demo:hud-close',e=>{if(trusted(e))closeHUD();});
   async function openWorkspace(kind,entries=[],tab=null,extra={}){
+    if(kind==='files'){kind='chat';if(!entries.length&&!extra.attachment&&!extra.quick)extra={...extra,quick:{action:'pick'}};}
     if(!win||win.isDestroyed()||captureBusy)return false;
     closeHUD();
     const area=screen.getDisplayMatching(win.getBounds()).workArea;
@@ -297,7 +298,7 @@ app.whenReady().then(async()=>{
       const entries=await droppedFiles.describe(paths);
       if(!entries.length){await dialog.showMessageBox(win,{type:'info',title:'JARVIS',message:'Okunabilir bir dosya bulunamadı.'});return;}
       const detail=entries.map(x=>x.name).join('\n')+(paths.length>10?'\nEn fazla 10 dosya alınır.':'');
-      const answer=await dialog.showMessageBox(win,{type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Dosyalar','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
+      const answer=await dialog.showMessageBox(win,{type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Sohbet','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
       if(answer.response!==0&&answer.response!==1)return;
       if(win.isDestroyed()||connectionGeneration!==generation||(initialOwner&&connection.owner!==initialOwner))return;
       if(answer.response===0&&managed&&connection.mode==='connected'){
@@ -307,7 +308,8 @@ app.whenReady().then(async()=>{
         if(!current(read.data.owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
         const uploaded=await officeRPC.call('chat',{action:'upload',owner:read.data.owner,paths:entries.map(x=>x.file)});
         if(!uploaded.ok)throw Error(uploaded.error);
-        if(current(read.data.owner))await openWorkspace('files',[],null,{imported:{owner:read.data.owner}});return;
+        if(uploaded.data?.owner!==read.data.owner||!Array.isArray(uploaded.data?.files))throw Error('Dosya yükleme sonucu doğrulanamadı.');
+        if(current(read.data.owner))await openWorkspace('chat',[],null,{attachment:{owner:read.data.owner,files:uploaded.data.files}});return;
       }
       if(answer.response===1&&managed&&connection.mode==='connected'){
         const read=await officeRPC.call('study',{action:'read'});if(!read.ok)throw Error(read.error);
@@ -323,7 +325,7 @@ app.whenReady().then(async()=>{
         if(current(owner))await openWorkspace('study',[],null,{imported:{owner,math,sources:math?[]:sources,error}});return;
       }
       const data=await droppedFiles.previews(entries);
-      await openWorkspace(answer.response===0?'files':'study',data);
+      await openWorkspace(answer.response===0?'chat':'study',data);
     }catch(err){if(win&&!win.isDestroyed())dialog.showErrorBox('JARVIS','Dosya açılamadı: '+String(err.message||err));}
     finally{dropBusy=false;}
   });
