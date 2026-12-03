@@ -1041,6 +1041,15 @@ def _send(prompt: str, system: str, max_tokens: int, history, route=None,*,profi
 
 def _send_provider(name: str, prompt: str, system: str, max_tokens: int, history, *, model: str) -> str:
     """One provider, one attempt: transport only. No cross-provider fallback (the Router owns that)."""
+    from modules import egress_gate
+    try:
+        egress_gate.require(destination=name, purpose="model çağrısı",
+                            operation=egress_gate.MODEL_CALL,
+                            data_class=egress_gate.CONVERSATION,
+                            body={"prompt": prompt, "system": system, "history": history},
+                            permission=True)
+    except egress_gate.EgressDenied as exc:
+        raise LocalModelError(str(exc)) from exc
     if name != 'ollama' and history:
         history = [types.Content(role=h.role,parts=[types.Part(text=privacy.redact(p.text)) for p in h.parts if getattr(p,'text',None)]) for h in history]
     if name == "groq":

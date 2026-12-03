@@ -1,3 +1,17 @@
+# T147 — Model çağrısı egress kapısı (3 Aralık 2026)
+
+`llm._send_provider` prompt/system/geçmişi taşımadan önce `egress_gate.require(MODEL_CALL)` ile
+tarar. Rota/gizlilik izni `smart_router` tarafından zaten alındığı için `permission=True` verilir;
+kimlik bilgisi izinle bile geçmez ve `LocalModelError` ile taşıyıcı çağrılmaz. Ollama yerel olsa da
+credential almaz; e-posta/telefon/IBAN model çağrısında ayrıca engellenmez. Gemini/Groq/Cloudflare/
+Ollama aynı `_send_provider` yolundan geçer. Kanıt: model_egress 5/5, egress 23/23,
+provider_privacy 23/23, provider_privacy_ttl 5/5, brain_model_understanding 40/40,
+failure_classification_backoff 11/11, durable_work_regressions 5/5, architecture OK, tam suite 8080
+yeşil. Tarama desen tabanlıdır; `permission=True` gerçek kullanıcı onayı yerine geçmez; HTTP/form/
+upload/message/webhook/API yazma yollarının tamamı bağlı değildir; approval economy ve `serbest`
+yoktur.
+
+---
 # T146 — Genişletilmiş credential/secret desenleri (3 Aralık 2026)
 
 `privacy._PATTERNS` PEM private key, ham JWT ve parola içeren bağlantı dizelerini `anahtar` olarak
