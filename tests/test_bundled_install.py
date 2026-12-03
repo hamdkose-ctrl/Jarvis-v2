@@ -1,11 +1,13 @@
 import importlib.metadata
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from scripts import kurulum_ekleri as setup
+from scripts import kurulum_paketleri as packages
 from scripts.kurulum_temizligi import remove
 from modules import release_workspace
 
@@ -98,5 +100,49 @@ class BundledInstallTests(unittest.TestCase):
         command=run.call_args_list[1].args[0]
         self.assertIn(str(self.data/'requirements-bundle.txt'),command)
         self.assertIn(str(self.data/'requirements.lock.txt'),command)
+
+    def test_optional_model_failure_does_not_skip_other_features(self):
+        stt=Mock()
+        with patch.dict('sys.modules',{'modules.wakeword_models':SimpleNamespace(ensure_models=Mock(side_effect=OSError('offline'))),'openwakeword.model':SimpleNamespace(Model=Mock())}),patch.object(setup,'prepare_stt',stt),patch.object(setup,'_record_failure') as record:
+            self.assertEqual(setup.prepare_models(self.data),2)
+            stt.assert_called_once_with(self.data)
+            record.assert_called_once_with('scripts/kurulum_ekleri.py:wakeword')
+
+    def test_models_entrypoint_returns_optional_status(self):
+        with patch.object(sys,'argv',['kurulum_ekleri.py','models']),patch.object(setup,'prepare_models',return_value=2) as prepare:
+            self.assertEqual(setup.main(),2)
+            prepare.assert_called_once()
+
+    def test_fallback_installer_expands_nested_bundle_once(self):
+        (self.data/'requirements.lock.txt').write_text('alpha==1\n-r requirements-browser.txt\n')
+        (self.data/'requirements-browser.txt').write_text('beta==2\nalpha==1\n')
+        (self.data/'requirements-bundle.txt').write_text('-r requirements-browser.txt\ngamma==3\n')
+        self.assertEqual(packages.specs(self.data/'requirements.lock.txt',self.data/'requirements-bundle.txt'),['alpha==1','beta==2','gamma==3'])
+
+    def test_fallback_installer_continues_after_missing_package(self):
+        calls=[]
+        def run(command,**kwargs):
+            calls.append((command,kwargs))
+            return SimpleNamespace(returncode=1 if command[-1]=='bad==1' else 0,stdout='',stderr='no matching wheel')
+        with patch.object(packages,'_record_failure') as record:
+            failures=packages.install(['ok==1','bad==1'],run=run)
+        self.assertEqual(failures,[('bad==1','no matching wheel')])
+        self.assertEqual(len(calls),2)
+        self.assertTrue(all('-c' in command for command,_ in calls))
+        self.assertTrue(all(str(packages.LOCK) in command for command,_ in calls))
+        record.assert_not_called()
+
+    def test_fallback_installer_records_spawn_failure_and_continues(self):
+        calls=[]
+        def run(command,**kwargs):
+            calls.append(command[-1])
+            if command[-1]=='bad==1':raise OSError('spawn')
+            return SimpleNamespace(returncode=0,stdout='',stderr='')
+        with patch.object(packages,'_record_failure') as record:
+            failures=packages.install(['bad==1','ok==1'],run=run)
+        self.assertEqual(failures,[('bad==1','OSError')])
+        self.assertEqual(calls,['bad==1','ok==1'])
+        record.assert_called_once_with('scripts/kurulum_paketleri.py:install')
+
 
 if __name__=='__main__':unittest.main()

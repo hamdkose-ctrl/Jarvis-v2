@@ -13,6 +13,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from release_guard import _record_failure
 
 
 def prepare_stt(data: Path):
@@ -44,6 +45,33 @@ def prepare_stt(data: Path):
             if backup.exists() and not target.exists():backup.rename(target)
             raise
     return target
+
+
+def prepare_models(data: Path):
+ # Uyandirma ve yerel STT istege baglidir; biri eksikse digerleri ve Jarvis devam eder.
+ failures = []
+ try:
+  from modules.wakeword_models import ensure_models
+  from openwakeword.model import Model
+  paths = ensure_models()
+  Model(wakeword_models=[paths['hey_jarvis']], inference_framework='onnx',
+   melspec_model_path=paths['melspectrogram'], embedding_model_path=paths['embedding'])
+  print('Uyandirma: hazir.', flush=True)
+ except Exception as exc:
+  _record_failure('scripts/kurulum_ekleri.py:wakeword')
+  failures.append('uyandirma')
+  print('UYARI: Uyandirma modeli hazirlanamadi:', type(exc).__name__, flush=True)
+ try:
+  prepare_stt(data)
+  print('Yerel ses: hazir.', flush=True)
+ except Exception as exc:
+  _record_failure('scripts/kurulum_ekleri.py:stt')
+  failures.append('yerel ses')
+  print('UYARI: Yerel ses modeli hazirlanamadi:', type(exc).__name__, flush=True)
+ if failures:
+  print('EKSIK MODELLER:', ', '.join(failures), '- Jarvis bu ozellikler olmadan acilir.', flush=True)
+  return 2
+ return 0
 
 
 def report(data: Path) -> dict:
@@ -82,12 +110,9 @@ def main():
     parser.add_argument('action',choices=('models','report'))
     args=parser.parse_args()
     from config import DATA_DIR
-    if args.action=='models':
-        from modules.wakeword_models import ensure_models
-        from openwakeword.model import Model
-        ensure_models();Model(wakeword_models=['hey_jarvis'],inference_framework='onnx')
-        prepare_stt(DATA_DIR)
-    else:report(DATA_DIR)
+    if args.action=='models':return prepare_models(DATA_DIR)
+    report(DATA_DIR)
+    return 0
 
 
-if __name__=='__main__':main()
+if __name__=='__main__':raise SystemExit(main())
