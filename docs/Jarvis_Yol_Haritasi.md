@@ -761,3 +761,8 @@ Hamdi'nin tek PR talimatıyla, main `1cc32a858b42fc90001f01d1638c5e55691572b1` �
 ### 2 Aralık 2026 — Native masaüstü hibrit tasarım adayı
 
 Ortak palet/başlık/marka/kart sözleşmesi yazıldı; beş renk gerçek native pencerelere bağlandı. Sohbet ekleri ve iki alanlı çalışma mevcut owner-bound servislere bağlı; günlük/ayar/telefon/uzman sunumu sadeleşti; eski dosya gezgini renderer ve ayrı sekmesi kaldırıldı. Kaynak/test kapsamı `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`; gerçek Windows/cihaz/model ve Hamdi görsel kabulü bekliyor, ürün maddesi tamamlandı işaretlenmedi.
+
+
+### 3 Aralık — Cam Araç Görünümlerinin Yeniden Kurulması
+
+Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı açık cam tasarım sistemiyle yenileniyor. Eski koyu/kompakt sunum katmanları temizlendi; kaynak/sohbet/cihaz/ayar sahipleri ve izin denetimleri korundu. Çalışmada kaynak ve anlatım yan yana, günlükte program/görev/not birlikte; teknik seçenekler açılır bölümlerde. Kod göçü ve kullanıcı akışları kaynakta bağlıdır. Gerçek Windows görünümü, cihazlar ve insan görsel kabulü henüz açık olduğundan bu kayıt tam faz kabulü değildir.
