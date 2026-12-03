@@ -1,3 +1,22 @@
+### 2026-12-03 — T145: Effect/Risk Matrix (Faz 3 · OTO-2)
+
+- **Sorun:** Risk kuralları `core_policy` içinde dağınık anahtar kelime listeleriydi; bir eylemin
+etkisi, geri alınabilirliği, dış etkisi ve onay gereksinimi tek yapıda değildi. `decide` yalnız
+`free`/`ask`/`forbid` döndürüyordu; Brain/Core aynı eylem için gerekçeyi yeniden üretmek zorundaydı.
+- **Ekleme:** `modules/effect_risk.py` tek Effect/Risk Matrix: `READ`, `LOCAL_WRITE`, `UI`,
+`OUTBOUND`, `DESTRUCTIVE`, `CREDENTIAL`, `UNKNOWN` etkileri; `none`/`low`/`medium`/`high`/`critical`
+riskleri; `reversible`, `external`, `requires_approval` ve gerekçe. Sandbox dışı yazma, credential/
+parola ve banka işlemleri `critical`; gönderme/yayınlama/ödeme/silme `high` ve onay ister; arama
+sorgusu `medium` dış etki, onay istemez; e-posta/telefon/IBAN kişisel veridir, credential değildir.
+- **Bağlama:** `core_policy.decide` artık kararını bu matrise dayandırır ve `effect`/`risk`/
+`reversible`/`external`/`requires_approval` alanlarını aynı sonuçta döndürür. Mevcut `free`/`ask`/
+`forbid` davranışı korunur; `pc_hands` aynı yoldan etkilenir.
+- **Kanıt:** `test_effect_risk` 12/12, `test_core_policy` 7/7, `test_pc_hands` 52/52,
+`test_four_wiring` 5/5; `architecture_guard` OK; tam suite 8070 test yeşil.
+- **Dürüst sınır:** Matrix desen tabanlıdır; yeniden yazılmış/parçalı sırları garanti etmez. Model/
+HTTP/form/upload/message/webhook/API yazma yollarının tamamı hâlâ matrise veya egress kapısına bağlı
+değildir; yalnız `core_policy` üzerinden gelen etkiler ve outbox gönderimi bağlıdır. Gerçek kullanıcı
+onayı/approval economy bağı yoktur; `serbest` mod SER-1 hazır olmadan kapalıdır.
 ### 2026-12-03 — T144: Egress sınıf ayrımı + outbox kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** T143 bütün kişisel veriyi `RESTRICTED` sayıyordu; kullanıcı onaylı bir mesajdaki
