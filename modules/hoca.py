@@ -301,6 +301,28 @@ def _check_source(profile,lesson):
         raise HocaError(_SOURCE_CHANGED)
 
 
+@_profile_locked
+def speech_text(profile, text, scope):
+    """Resolve the same Hoca scope at admission and again at voice dispatch."""
+    course_id=scope['course_id']
+    if 'started' in scope:
+        lesson=active(profile)
+        pending=(lesson or {}).get('pending') or {}
+        if (not lesson or lesson.get('course_id')!=course_id
+                or lesson.get('started')!=scope['started']
+                or lesson.get('active')!=scope['step']
+                or pending.get('question')!=scope['question'] or not pending.get('text')):
+            raise ValueError('Ders adımı değişti; eski anlatım seslendirilmedi.')
+        if source_stale(profile,lesson):
+            raise ValueError(_SOURCE_CHANGED)
+        return pending['text']
+    from modules import hoca_workspace
+    course=hoca_workspace.get_course(profile,course_id) if course_id is not None else None
+    if not course or not scope.get('source_version') or source_version(_course_source_signature(course))!=scope['source_version']:
+        raise ValueError('Ders kaynağı değişti; eski anlatım seslendirilmedi.')
+    return text
+
+
 def _checkpoint(profile,lesson,completed=False):
     cid=lesson.get("course_id")
     if cid is None:return

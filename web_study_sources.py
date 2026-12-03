@@ -86,27 +86,16 @@ class WebStudySources:
         return services.study.lesson(services.current_profile(), str(topic), str(course), str(mk), bool(simpler), **({'course_id':course_id} if course_id is not None else {}))
 
     def study_hoca_speak(self, text, *, course_id, source_version=None, started=None, step=None, question=None):
-        """Check the observed Hoca source/step before reusing the normal voice queue."""
-        from modules import hoca, hoca_workspace
+        """Reuse the existing voice queue with the observed Hoca scope."""
+        from modules import hoca
         from modules.personalization import _LOCK
         profile=self._study_dependencies.current_profile()
+        scope={'course_id':course_id,'started':started,'step':step,'question':question} if started is not None else {'course_id':course_id,'source_version':source_version}
         with _LOCK:
-            if started is not None:
-                lesson=hoca.active(profile)
-                pending=(lesson or {}).get("pending") or {}
-                if (not lesson or lesson.get("course_id")!=course_id or lesson.get("started")!=started
-                        or lesson.get("active")!=step or pending.get("question")!=question or not pending.get("text")):
-                    raise ValueError("Ders adımı değişti; eski anlatım seslendirilmedi.")
-                hoca._check_source(profile,lesson)
-                return self.study_speak(pending["text"])
-            if course_id is None or not source_version:
-                raise ValueError("Ders kaynağı doğrulanamadı.")
-            course=hoca_workspace.get_course(profile,course_id)
-            if not course or hoca.source_version(hoca._course_source_signature(course))!=source_version:
-                raise ValueError("Ders kaynağı değişti; eski anlatım seslendirilmedi.")
-            return self.study_speak(text)
+            text=hoca.speech_text(profile,text,scope)
+            return self.study_speak(text, _hoca_scope=scope)
 
-    def study_speak(self, text: str) -> bool:
+    def study_speak(self, text: str, *, _hoca_scope=None) -> bool:
         """Anlatımı Jarvis'in sesiyle okur (Durdur: stop_speaking)."""
         services = self._study_dependencies
         from modules import richtext
@@ -114,5 +103,5 @@ class WebStudySources:
         t = re.sub('\\s*\\n+\\s*', '. ', t)
         t = re.sub('\\.\\s*\\.', '.', t).strip()[:6000]
         if t:
-            services.events.put(('say_slow', t, services.current_profile().slug))
+            services.events.put(('say_slow', t, services.current_profile().slug) + (({'hoca_scope':dict(_hoca_scope)},) if _hoca_scope is not None else ()))
         return bool(t)

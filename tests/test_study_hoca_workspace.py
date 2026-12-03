@@ -107,11 +107,34 @@ class LessonCourseLinkTests(unittest.TestCase):
         events=Mock()
         bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.p,events=events)
         self.assertTrue(bridge.study_hoca_speak(lesson["text"],course_id=course["id"],source_version=lesson["source_version"]))
-        events.put.assert_called_once_with(("say_slow","Ders anlatımı",self.p.slug))
+        event=("say_slow","Ders anlatımı",self.p.slug,{"hoca_scope":{"course_id":course["id"],"source_version":lesson["source_version"]}})
+        events.put.assert_called_once_with(event)
+        from modules.engine_loop import _queued_speech_current
+        runtime=SimpleNamespace(pc_profile=lambda:self.p)
+        self.assertTrue(_queued_speech_current(runtime,event))
         book.unlink()
+        self.assertFalse(_queued_speech_current(runtime,event))
         with self.assertRaisesRegex(ValueError,"kaynağı değişti"):
             bridge.study_hoca_speak(lesson["text"],course_id=course["id"],source_version=lesson["source_version"])
         self.assertEqual(events.put.call_count,1)
+
+    def test_queued_step_speech_rechecks_active_lesson_and_owner(self):
+        from modules import hoca
+        from modules.engine_loop import _queued_speech_current
+        from types import SimpleNamespace
+        course=hoca_workspace.add_course(self.p,'Biyoloji')
+        plan='{"steps":[{"title":"Hücre","goal":"Tanım"},{"title":"Zar","goal":"İşlev"}]}'
+        with patch.object(llm,'ask',return_value=plan):
+            lesson=hoca.start(self.p,'Hücre',course_id=course['id'])
+        lesson['pending']={'step':0,'question':'Soru?','text':'Anlatım','answer':'Cevap'}
+        scope={'course_id':course['id'],'started':lesson['started'],'step':0,'question':'Soru?'}
+        event=('say_slow','Anlatım',self.p.slug,{'hoca_scope':scope})
+        runtime=SimpleNamespace(pc_profile=lambda:self.p)
+        self.assertTrue(_queued_speech_current(runtime,event))
+        self.assertFalse(_queued_speech_current(runtime,('say_slow','Anlatım','other',event[3])))
+        hoca.advance(self.p)
+        self.assertFalse(_queued_speech_current(runtime,event))
+        self.assertTrue(_queued_speech_current(runtime,('say_slow','normal',self.p.slug)))
 
     def test_source_changed_during_long_lesson_cannot_write_session(self):
         course=hoca_workspace.add_course(self.p,"Biyoloji")

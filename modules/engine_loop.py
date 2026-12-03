@@ -49,6 +49,23 @@ def _speak_isolated(runtime, voice_session, text, **kwargs):
         return False
 
 
+def _queued_speech_current(runtime, event):
+    """Do not speak a queued Hoca narration after its observed scope changes."""
+    profile=runtime.pc_profile()
+    if len(event)>2 and event[2]!=profile.slug:
+        return False
+    identity=event[3] if len(event)>3 else None
+    if isinstance(identity,dict) and 'hoca_scope' in identity:
+        try:
+            from modules import hoca,llm
+            with llm.owner_context(profile.slug):
+                hoca.speech_text(profile,event[1],identity['hoca_scope'])
+        except Exception:
+            _record_failure('modules/engine_loop.py:stale_hoca_speech')
+            return False
+    return True
+
+
 def _emit_idle_if_silent(runtime, voice_session):
     """Emit truthful idle only after the single speaker's physical stop proof."""
     try:
@@ -458,7 +475,7 @@ def main(runtime, ui=None):
                 print(f"[{event[1]}]")
                 continue
             if kind in ("say", "say_slow"):
-                if len(event) > 2 and event[2] != runtime.pc_profile().slug:
+                if not _queued_speech_current(runtime,event):
                     continue
                 # A notice may name the result it announces: ('say', text, owner,
                 # {event_id/goal_id/state_version/...}). Text without an owner is a
@@ -467,6 +484,10 @@ def main(runtime, ui=None):
                 runtime.pause_listening.set()
                 try:
                     with runtime.audio_lock:
+                        if not _queued_speech_current(runtime,event):
+                            continue
+                        if isinstance(identity,dict) and 'hoca_scope' in identity:
+                            identity=None  # not a GoalState speech receipt
                         _speak_isolated(runtime, voice_session, event[1], slow=(kind == "say_slow"),
                                             shown=len(event) > 2, identity=identity)
                 finally:
