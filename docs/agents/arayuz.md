@@ -107,3 +107,10 @@ Hazır Cloudflare kartı owner Account ID/token kaydını mevcut image_gen key s
 - `.hud-scene` zemin, çerçeve ve kutu gölgesi taşımaz. Native pencerenin mevcut `transparent:true` ayarı korunur; bağımsız buton/giriş yüzeyleri görünür kalır. PNG alpha ve hesaplanan CSS tarayıcıda ayrıca kontrol edilir.
 
 Masaüstü yayı Sohbet, Çalışma, Ekip, Günlük, Telefon ve Ayarlar rotalarını açar. Anlat, Soru Çöz ve Kendimi Dene aynı çalışma yüzeyinde çalışır. Soru bankasında önce seçenek işaretlenir, Kontrol Et mevcut deneme kimliğine bağlı cevabı gönderir. Haber ve dünya haritası için ayrı panel yoktur.
+
+## Cam Araç Pencereleri — 3 Aralık 2026
+
+- Maskotun sağ tık menüsü şeffaf masaüstünde küçük iletişim balonu ve altı araç kısayoludur. Normal açılışta büyük konsol açılmaz. GLB ve iskelet değiştirilmedi, yeni karakter modeli kullanıcıdan ayrıca gelecek.
+- Sohbet, çalışma, mevcut 3B ofis, günlük, telefon ve ayarlar buz mavisi cam yüzey, koyu yazı ve seçilebilir canlı vurgu renklerini kullanır. Native pencerelerde acrylic desteklenmeyince okunaklı CSS yüzeyi kalır.
+- Dosya Masası aynı sohbet sahibinin seçili eklerini ve geçmişini kullanır. Eklerde beş işlem ile sınırlama yoktur, diğer işlemler ve serbest komut alanı bulunur. Araçlar yalnız taslak hazırlar, Gönder çalıştırır. Ek seçimi ve kaldırma kullanıcıya aittir, masada ekler sonraki komut için korunur. Kullanıcı değişimi veya bağlantı kesilmesi ekleri temizler. Klasör gezgini veya ikinci dosya deposu eklenmez.
+- Önizleme aynı izinli preview servisiyle ve owner/epoch çitiyle açılır. Çıktı dosyası yolu sohbet cevabında gelirse aynı önizleme düğmesi gösterilir. İşleme ait gerçek tablo/sonuç motor yanıtından gelir, UI örnek sonuç üretmez.

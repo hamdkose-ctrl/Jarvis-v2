@@ -5,8 +5,8 @@
  const key='jarvis.design.palette.v1';
  const titleCase=text=>String(text??'').replace(/(^|[\s/–—-])(\p{L})/gu,(_all,space,letter)=>space+letter.toLocaleUpperCase('tr-TR'));
 
- function read(){try{const v=localStorage.getItem(key);return Object.hasOwn(palettes,v)?v:'indigo';}catch{return 'indigo';}}
- function apply(v){const value=Object.hasOwn(palettes,v)?v:'indigo';document.documentElement.dataset.palette=value;
+ function read(){try{const v=localStorage.getItem(key);return Object.hasOwn(palettes,v)?v:'ocean';}catch{return 'ocean';}}
+ function apply(v){const value=Object.hasOwn(palettes,v)?v:'ocean';document.documentElement.dataset.palette=value;
   document.querySelectorAll('[data-palette-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.paletteChoice===value)));
   window.dispatchEvent(new CustomEvent('jarvis-palette',{detail:value}));return value;
  }

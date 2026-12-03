@@ -96,7 +96,7 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:menu',e=>{if(!trusted(e))return;drag=null;if(menuBounds){closeHUD();return;}openHUD();});
   function openHUD(){if(menuBounds)return;hudGeneration++;
     const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;menuBounds=b;
-    const {width,height}=compactDimensions(area);
+    const width=Math.min(740,area.width),height=Math.min(500,area.height);
     const sceneCenter=width/2;
     win.setBounds(clamp({width,height,x:b.x+b.width/2-sceneCenter,y:b.y+b.height/2-height/2},area),false);
     win.webContents.send('demo:hud',true);updateSpeechBubble();
@@ -110,7 +110,7 @@ app.whenReady().then(async()=>{
     const area=screen.getDisplayMatching(win.getBounds()).workArea;
     const dims=compactDimensions(area);
     if(!workspace||workspace.isDestroyed()){
-      workspace=new BrowserWindow({...dims,minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#06151e',title:'JARVIS',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'workspace-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      workspace=new BrowserWindow({...dims,minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#dce9f7',backgroundMaterial:'acrylic',title:'JARVIS',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'workspace-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       workspace.webContents.setWindowOpenHandler(()=>({action:'deny'}));
       workspace.webContents.on('will-navigate',e=>e.preventDefault());
       const created=workspace;
@@ -125,7 +125,7 @@ app.whenReady().then(async()=>{
     closeHUD();
     if(!officeWindow||officeWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
-      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#06151e',title:'JARVIS / Ajanlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'office-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#dce9f7',backgroundMaterial:'acrylic',title:'JARVIS / Ajanlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'office-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       officeWindow=created;
       created.webContents.setWindowOpenHandler(()=>({action:'deny'}));
       created.webContents.on('will-navigate',e=>e.preventDefault());
@@ -157,7 +157,7 @@ app.whenReady().then(async()=>{
     closeHUD();
     if(!settingsWindow||settingsWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
-      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#0b1520',title:'JARVIS / Ayarlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'settings-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#dce9f7',backgroundMaterial:'acrylic',title:'JARVIS / Ayarlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'settings-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       settingsWindow=created;created.webContents.setWindowOpenHandler(()=>({action:'deny'}));created.webContents.on('will-navigate',e=>e.preventDefault());
       created.on('closed',()=>{if(settingsWindow===created){settingsWindow=null;settingsLoading=null;}});
       settingsLoading=created.loadURL('jarvisdemo://local/settings.html');
@@ -182,7 +182,7 @@ app.whenReady().then(async()=>{
     closeHUD();
     if(!phoneWindow||phoneWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
-      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#0b1520',title:'JARVIS / Telefon',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'phone-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#dce9f7',backgroundMaterial:'acrylic',title:'JARVIS / Telefon',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'phone-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       phoneWindow=created;created.webContents.setWindowOpenHandler(()=>({action:'deny'}));created.webContents.on('will-navigate',e=>e.preventDefault());
       created.on('closed',()=>{if(phoneWindow===created){phoneWindow=null;phoneLoading=null;}});
       phoneLoading=created.loadURL('jarvisdemo://local/phone.html');
