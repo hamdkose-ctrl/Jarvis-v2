@@ -37,3 +37,7 @@ Tarayıcı görüntüleri çalışan koddan alınır; belge, kişi, görev, tele
 - Yeni geometri testleri 0, 1, 2, 3, 4, 5 ve 8 bölümde merkezleme, minimum ölçüler, çakışmama ve bina hizasını doğrular. Geç resim/duraklatma/kapanış regresyonu Node'da, logonun gerçekten beyaz/turkuaz piksel üretmesi Chromium WebGL'de ölçülür. Önce/sonra görüntüleri çalışan kaynak arayüzden aynı 1200×850 boyutta ve gündüz ayarında alındı.
 
 Bu düzeltmeyle 12 üst düzey masaüstü/belge grubu ve 70 Chromium kontrolü geçti; 97 dosyalı dağıtım ve tekrar dağıtım doğrulandı. Gerçek Windows görünümü ve kullanıcı görsel kabulü ayrıca açık.
+
+## Seyrek Maskot İpuçları
+
+İlk gösterim dahil 30–60 dakika aralık, 18–30 saniye okuma ve fare üzerinde bekletme eklendi. Aynı baloncuk ve mevcut gerçek yanıt önceliği kullanılır. Kapatma tercihi ve görülen sabit ipucu kimlikleri yerelde kalır. Bu eklemede 12 üst düzey masaüstü/belge grubu (28 Node masaüstü grubu dahil) ve 98 dosyalı dağıtım doğrulandı. `scripts/check_mascot_coach.cjs` 10 ipucunun tamamının gerçek 324×186 baloncuğa sığmasını, hover/Anladım/kapatma, konuşmaya dönüş, güvenli metin ve Ayarlar anahtarını doğruladı. Fiziksel Windows kabulü ayrıca açıktır.
