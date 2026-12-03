@@ -7,7 +7,7 @@ import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 const api=window.desktopDemo,stage=document.getElementById('stage'),message=document.getElementById('message');
-let colorProfile='balanced',applyProfile=null,liveEyes=null,eyeStatus='Gözler hazırlanıyor';
+let colorProfile='original',applyProfile=null,liveEyes=null,eyeStatus='Gözler hazırlanıyor';
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let eyeMode='idle',eyeError='',eyesEnabled=true;
 let mixer,model,action,current='rest',wanted='wave',ready=false,fps=0,bindInfo='',requestId=0;
@@ -61,7 +61,7 @@ function makeGradedMap(original){
 async function init(){
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(34,300/390,.01,100);
 camera.position.set(0,1.3,4);camera.lookAt(0,1,0);
-const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'default'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0,0);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.9;stage.append(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'default'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0,0);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=.9;stage.append(renderer.domElement);
 const pmrem=new THREE.PMREMGenerator(renderer),room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();pmrem.dispose();const hemi=new THREE.HemisphereLight(0xffffff,0x606d7e,1.2);scene.add(hemi);const light=new THREE.DirectionalLight(0xffffff,1.8);light.position.set(-3,5,6);scene.add(light);const fill=new THREE.DirectionalLight(0xffffff,.7);fill.position.set(4,2,-4);scene.add(fill);
 let layout={wide:false,normalHeight:stage.clientHeight};
 // A larger viewport needs a larger FOV to keep the character the same size in pixels.
@@ -72,8 +72,8 @@ const modelFetch=fetch('./assets/model_glb.glb');void clipFor('idle').catch(e=>c
 const materials=new Set(),graded=new Map();model.traverse(o=>{if(o.isMesh){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.map)materials.add(m);}});
 for(const m of materials){if(!graded.has(m.map))graded.set(m.map,makeGradedMap(m.map));}
 const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}));
-try{liveEyes=await createLiveEyes(pairs,gradeRGB);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
-applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=balanced?1.05:1.2;light.intensity=balanced?1.60:1.8;fill.intensity=.7;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.needsUpdate=true;}report();};
+try{liveEyes=await createLiveEyes(pairs,gradeRGB,model);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
+applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=.45;light.intensity=2.4;fill.intensity=.35;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.envMapIntensity=.65;p.m.needsUpdate=true;}report();};
 applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('finished',onMotionFinished);mixer.addEventListener('loop',onMotionLoop);ready=true;message.hidden=true;
 const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;advanceFade(dt);mixer.update(dt);const next=reducedMotion.matches?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
