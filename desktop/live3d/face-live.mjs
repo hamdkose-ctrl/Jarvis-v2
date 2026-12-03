@@ -55,25 +55,44 @@ export async function createLiveEyes(pairs,gradeRGB,model){
       float aa=max(fwidth(distance),0.00025);
       return 1.0-smoothstep(radius-aa,radius+aa,distance);
     }
-    float jarvisEye(vec2 p,vec2 center,vec4 pose){
+    // Original mascot eye: tall rounded arch with a separate inner light dot.
+    float jarvisEllipse(vec2 p,vec2 radii){
+      float a=length(p/radii),b=length(p/(radii*radii));
+      return b<0.0001?-min(radii.x,radii.y):a*(a-1.0)/b;
+    }
+    vec2 jarvisEye(vec2 p,vec2 center,vec4 pose){
       vec2 q=p-center;
       float c=cos(pose.z),s=sin(pose.z);
       q=mat2(c,-s,s,c)*q;
       float hw=0.057*pose.y;
-      float cx=clamp(q.x,-hw,hw),u=cx/hw;
-      float arch=(0.031-pose.w*0.0007)*pose.x;
-      float cy=arch*(0.5-u*u);
-      return jarvisStroke(length(q-vec2(cx,cy)),mix(0.003,0.0105,smoothstep(0.03,0.6,pose.x)));
+      float arch=(0.078-pose.w*0.0007)*pose.x;
+      float baseline=-arch*0.5;
+      vec2 eq=q-vec2(0.0,baseline);
+      float distance=eq.y>=0.0?abs(jarvisEllipse(eq,vec2(hw,max(arch,0.002))))
+        :min(length(eq-vec2(-hw,0.0)),length(eq-vec2(hw,0.0)));
+      // A collapsed arch is a clean closed eyelid, with no lingering dot.
+      float closed=length(q-vec2(clamp(q.x,-hw,hw),0.0));
+      distance=mix(closed,distance,smoothstep(0.06,0.25,pose.x));
+      float radius=mix(0.003,0.013,smoothstep(0.03,0.6,pose.x));
+      vec2 dotQ=q-vec2(0.028*pose.y,-0.025*pose.x);
+      float dotDistance=jarvisEllipse(dotQ,vec2(0.0065*pose.y,max(0.002,0.0125*pose.x)));
+      float aa=max(fwidth(dotDistance),0.00025);
+      float dotLight=(1.0-smoothstep(-aa,aa,dotDistance))*smoothstep(0.10,0.35,pose.x);
+      float core=max(jarvisStroke(distance,radius),dotLight);
+      float halo=exp(-pow(max(distance-radius,0.0)/0.024,2.0));
+      halo=max(halo,exp(-pow(max(dotDistance,0.0)/0.016,2.0))*smoothstep(0.10,0.35,pose.x));
+      return vec2(core,halo);
     }
-    float jarvisLips(vec2 p){
+    vec2 jarvisLips(vec2 p){
       vec2 q=p-jarvisMouth;
-      float hw=jarvisMouthPose.x*0.00105;
-      float bend=jarvisMouthPose.y*0.002;
+      float hw=jarvisMouthPose.x*0.0007;
+      float bend=jarvisMouthPose.y*0.003;
       float opening=jarvisMouthPose.z*0.0022;
       float cx=clamp(q.x,-hw,hw),u=cx/hw;
       float arc=length(q-vec2(cx,bend*(u*u-0.5)));
       float oval=abs(length(q/vec2(hw,max(opening,0.002)))-1.0)*min(hw,max(opening,0.002));
-      return jarvisStroke(mix(arc,oval,smoothstep(0.003,0.012,opening)),0.0045);
+      float distance=mix(arc,oval,smoothstep(0.003,0.012,opening));
+      return vec2(jarvisStroke(distance,0.0105),exp(-pow(max(distance-0.0105,0.0)/0.018,2.0)));
     }`;
   for(const {m} of pairs){
     for(const field of ['normalMap','roughnessMap','metalnessMap'])if(corrected.has(m[field]))m[field]=corrected.get(m[field]);
@@ -81,7 +100,7 @@ export async function createLiveEyes(pairs,gradeRGB,model){
       Object.assign(shader.uniforms,{jarvisEyeEnabled:enabled,jarvisEyeMap:faceTex,jarvisEyeRect:rect,jarvisEye0:eyes[0],jarvisEye1:eyes[1],jarvisPose0:eyePose[0],jarvisPose1:eyePose[1],jarvisMouth:mouthCenter,jarvisMouthPose:mouthPose});
       // Model-local coordinates follow the imported skin without UV stretching.
       shader.vertexShader='varying vec3 vJarvisFacePosition;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvJarvisFacePosition=position;');
-      shader.fragmentShader=declarations+'\n'+shader.fragmentShader.replace('void main() {','void main() {\nfloat jarvisInk=0.0;');
+      shader.fragmentShader=declarations+'\n'+shader.fragmentShader.replace('void main() {','void main() {\nfloat jarvisInk=0.0;float jarvisHalo=0.0;');
       const chunk=THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;',`if(jarvisEyeEnabled>0.5){
         vec2 uv=(vMapUv-jarvisEyeRect.xy)/jarvisEyeRect.zw;
         if(all(greaterThanEqual(uv,vec2(0.0)))&&all(lessThanEqual(uv,vec2(1.0)))){
@@ -100,13 +119,17 @@ export async function createLiveEyes(pairs,gradeRGB,model){
           // Remove every baked mark, including detached UV islands of the old eyes.
           // White hood fabric stays outside this dark/saturated surface mask.
           float mask=plane*(1.0-smoothstep(0.18,0.4,diffuseColor.r));
-          float mark=max(max(jarvisEye(p,jarvisEye0,jarvisPose0),jarvisEye(p,jarvisEye1,jarvisPose1)),jarvisLips(p));
-          jarvisInk=mark*mask;
-          outgoingLight=mix(outgoingLight,vec3(0.002,0.004,0.006),mask);
+          vec2 left=jarvisEye(p,jarvisEye0,jarvisPose0),right=jarvisEye(p,jarvisEye1,jarvisPose1);
+          vec2 lips=jarvisLips(p);
+          float mark=max(max(left.x,right.x),lips.x);
+          jarvisInk=mark*mask;jarvisHalo=max(max(left.y,right.y),lips.y)*mask;
+          vec2 sheenQ=(p-vec2(-0.10,1.45))/vec2(0.32,0.24);
+          float sheen=exp(-dot(sheenQ,sheenQ)*2.0);
+          outgoingLight=mix(outgoingLight,vec3(0.002,0.003,0.004)+sheen*vec3(0.008,0.009,0.011),mask);
         }
         #endif
-        #include <opaque_fragment>`).replace('#include <tonemapping_fragment>','#include <tonemapping_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(0.0,0.78,0.92),jarvisInk);');
-    };m.customProgramCacheKey=()=> 'jarvis-live-face-vector-v2';m.needsUpdate=true;
+        #include <opaque_fragment>`).replace('#include <tonemapping_fragment>','#include <tonemapping_fragment>\ngl_FragColor.rgb+=vec3(0.0,0.055,0.05)*jarvisHalo;gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(0.0,0.98,0.92),jarvisInk);');
+    };m.customProgramCacheKey=()=> 'jarvis-live-face-arch-dot-v3';m.needsUpdate=true;
   }
   const motion=new EyeMotion();
   return {

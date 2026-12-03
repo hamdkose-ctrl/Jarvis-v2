@@ -7,7 +7,7 @@ import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 const api=window.desktopDemo,stage=document.getElementById('stage'),message=document.getElementById('message');
-let colorProfile='original',applyProfile=null,liveEyes=null,eyeStatus='Gözler hazırlanıyor';
+let colorProfile='balanced',applyProfile=null,liveEyes=null,eyeStatus='Gözler hazırlanıyor';
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let eyeMode='idle',eyeError='',eyesEnabled=true;
 let mixer,model,action,current='rest',wanted='wave',ready=false,fps=0,bindInfo='',requestId=0;
@@ -40,11 +40,12 @@ function gradeRGB(r,g,b,target=null,offset=0){
   const cyan=smooth(18,90,Math.min(g,b)-r)*smooth(80,175,Math.min(g,b));
   // Retain texture detail rather than replacing the fabric with flat colors.
   const cloth=neutral*smooth(100,170,y)*(1-.65*smooth(190,250,y));
-  const f=1-.065*white-.21*dark-.12*cloth;
+  const mid=neutral*smooth(35,85,y)*(1-smooth(125,185,y));
+  const f=1-.13*white-.17*dark-.08*cloth-.18*mid;
   const out=target||[0,0,0];
-  out[offset]=Math.round(Math.max(0,Math.min(255,r*f+2*white-12*cyan)));
-  out[offset+1]=Math.round(Math.max(0,Math.min(255,g*f-1*white+1*cyan)));
-  out[offset+2]=Math.round(Math.max(0,Math.min(255,b*f-2*white+2*cyan)));
+  out[offset]=Math.round(Math.max(0,Math.min(255,r*f-3*white-12*cyan)));
+  out[offset+1]=Math.round(Math.max(0,Math.min(255,g*f-2*white-20*cyan)));
+  out[offset+2]=Math.round(Math.max(0,Math.min(255,b*f+7*white-24*cyan)));
   return out;
 }
 function makeGradedMap(original){

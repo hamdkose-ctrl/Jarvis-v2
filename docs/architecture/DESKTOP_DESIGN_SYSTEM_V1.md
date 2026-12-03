@@ -30,4 +30,4 @@ node scripts/check_desktop_design.cjs
 
 Kod/manifest/testler hazır olmak, gerçek Windows UI/GPU/voice/telefon/model kabulü değildir. Aynı SHA Windows CI ve PC watcher, gerçek masaüstü etkileşimi ve Hamdi'nin görsel kabulü ayrıca beklenir. Açık #995 çalışma/dosya domain düzeltmeleri bu PR'a alınmamıştır; ortak dosyalar merge sırasında güncel tabanla karşılaştırılmalıdır.
 
-- Yüz, kaynak PBR doku parçalarını esnetmez. `face-layout.mjs` ölçülü model-yerel merkezlerini, `face-live.mjs` kenar yumuşatmalı göz/ağız shaderını taşır. Renk varsayılanı özgün doku + Neutral tone mapping, yüz ışığı bundan sonra uygulanır. Yalnız mevcut ses zarfı ağzı açar; ek TTS veya tahmini ses hareketi yoktur.
+- Yüz, kaynak PBR doku parçalarını esnetmez. `face-layout.mjs` ölçülü model-yerel merkezlerini, `face-live.mjs` kenar yumuşatmalı göz/ağız shaderını taşır. Renk varsayılanı kaynak dokuyu kullanan soğuk beyaz/antrasit/turkuaz dengeli palet + Neutral tone mapping, yüz ışığı bundan sonra uygulanır. Yalnız mevcut ses zarfı ağzı açar; ek TTS veya tahmini ses hareketi yoktur.

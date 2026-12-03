@@ -10,10 +10,17 @@ assert.equal(mascotHz('connected','idle','idle',false),20);assert.equal(mascotHz
 const clock=frameBudget();assert.equal(clock(0,30),0);assert.equal(clock(10000,30,false),null);assert.equal(clock(20000,30),0);assert(clock(20034,30)<.04);
 const source=fs.readFileSync(new URL('./renderer.js',import.meta.url),'utf8');
 const ctx=vm.createContext({});vm.runInContext(source.slice(source.indexOf('function smooth('),source.indexOf('function makeGradedMap(')),ctx);
-// Original colour expression, copied from V55; check that in-place conversion is byte-identical.
-const old=ctx.gradeRGB;const v55=vm.createContext({});const base=source.slice(source.indexOf('function smooth('),source.indexOf('function makeGradedMap(')).replace('function gradeRGB(r,g,b,target=null,offset=0){','function gradeRGB(r,g,b){').replace(/const out=target\|\|\[0,0,0\];[\s\S]*?return out;/,'return [r*f+2*white-12*cyan,g*f-1*white+1*cyan,b*f-2*white+2*cyan].map(v=>Math.round(Math.max(0,Math.min(255,v))));');vm.runInContext(base,v55);
-const d=new Uint8ClampedArray(256*256*4);for(let i=0;i<d.length;i+=4){d[i]=i/4%256;d[i+1]=(i/1024)|0;d[i+2]=(i/4*97)%256;d[i+3]=255;}
-const expect=d.slice();for(let i=0;i<expect.length;i+=4){const rgb=v55.gradeRGB(expect[i],expect[i+1],expect[i+2]);expect.set(rgb,i);}for(let i=0;i<d.length;i+=4)old(d[i],d[i+1],d[i+2],d,i);assert.deepEqual(d,expect);
+// Reference palette keeps local texture contrast while cooling whites and darkening cloth.
+const grade=(r,g,b)=>Array.from(ctx.gradeRGB(r,g,b));
+const white=grade(255,255,255),charcoal=grade(100,100,100),cyan=grade(20,240,240);
+assert(white[2]>white[0]&&white[2]>white[1]&&white.every(v=>v>=200&&v<240),'Off-white fabric lost its cool tone');
+assert(charcoal.every(v=>v>=65&&v<90),'Anthracite cloth became flat black or light grey');
+assert(cyan[1]>cyan[0]+100&&cyan[2]>cyan[0]+100,'Turquoise accents lost their colour');
+let previous=-1;
+for(let value=0;value<256;value++){
+ const rgb=grade(value,value,value);assert(rgb.every(v=>Number.isInteger(v)&&v>=0&&v<=255));
+ const luminance=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];assert(luminance>=previous,'Texture tones inverted');previous=luminance;
+}
 // Actual main state function: redundant idle events suppressed; repeated real audio frames NOT suppressed.
 const main=fs.readFileSync(new URL('./main.cjs',import.meta.url),'utf8');let sent=[],bubble=0;const stub=vm.createContext({connectionGeneration:0,connection:{mode:'connecting',state:'idle'},lastVisualState:'',officeRPC:{clear(){}},phoneWindow:null,officeWindow:null,workspace:null,settingsWindow:null,win:{isDestroyed:()=>false,webContents:{send:(_,s)=>sent.push(s)}},visualReady:false,captureBusy:false,updateSpeechBubble:()=>bubble++});vm.runInContext(main.slice(main.indexOf('function publishState('),main.indexOf('const sizes=')),stub);const push=s=>stub.publishState(s);for(let i=0;i<10;i++)push({mode:'connected',state:'idle',visible:true});assert.equal(sent.length,1);for(let i=0;i<30;i++)push({mode:'connected',state:'speaking',visible:true,mouthLevel:.8,speech:{id:'a',text:'Merhaba'}});assert.equal(sent.length,31);assert.equal(bubble,2);push({mode:'offline',state:'idle'});assert.equal(sent.length,32);assert.equal(bubble,3);
-console.log(`PASS: 10-second simulated 60 Hz display: idle ${idle}, active ${active}, hidden ${hidden}; 65,536 RGB samples identical; repeated audio preserved, redundant idle and bubble messages suppressed.`);
+console.log(`PASS: 10-second simulated 60 Hz display: idle ${idle}, active ${active}, hidden ${hidden}; cool off-white/anthracite/turquoise palette and texture tone order preserved; repeated audio preserved, redundant idle and bubble messages suppressed.`);
