@@ -62,6 +62,31 @@ def _project(snapshot):
             'activity': _recent_activity(snapshot['owner'])}
 
 
+def _published_file_outputs(owner, rid, *, verify_path=None):
+    from modules import nxapi
+    from modules import requests_state
+    out=[]
+    for proof in requests_state.panel_outputs(owner,rid):
+        try:
+            raw=proof.get('path')
+            path=nxapi.allowed(raw) if isinstance(raw,str) else None
+            if path is None or not path.is_file():
+                continue
+            digest=proof.get('sha256')
+            if not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):
+                continue  # Old metadata-only receipts cannot prove the original content.
+            st=path.stat()
+            if st.st_size!=proof.get('size') or st.st_mtime_ns!=proof.get('mtime_ns'):
+                continue
+            if verify_path is not None:
+                if str(path)!=verify_path or requests_state.panel_output_proof(path)!=proof:
+                    continue
+            out.append({'name':path.name,'path':str(path)})
+        except (OSError,ValueError,RuntimeError):
+            continue
+    return out
+
+
 def _chat(runtime, args, request_id):
     """Use the existing WebChat/history owner; no additional conversation store."""
     from modules import conversation_reset, llm
@@ -79,12 +104,19 @@ def _chat(runtime, args, request_id):
             # messages where possible; explicitly indicate oversized text.
             out = []
             budget = 850_000
+            output_rids = set()
             for row in reversed(rows):
                 if not isinstance(row, dict) or row.get('role') not in ('user', 'assistant', 'system'):
                     continue
                 item = {k: str(row.get(k, '')) for k in ('id', 'ts', 'role', 'source', 'text')}
                 if len(item['text']) > 24000:
                     item['text'] = item['text'][:24000] + '\n[Yanıt kısaltıldı; tam geçmiş eski kontrol merkezinde.]'
+                rid = row.get('rid')
+                if (item['source']=='dosyalar' and item['role']=='assistant'
+                        and isinstance(rid,str) and _ID.fullmatch(rid) and rid not in output_rids):
+                    output_rids.add(rid)
+                    item['rid'] = rid
+                    item['outputs'] = _published_file_outputs(owner,rid)
                 size = len(json.dumps(item, ensure_ascii=True))
                 if size > budget:break
                 budget -= size
@@ -148,28 +180,6 @@ def _files(runtime, args, request_id):
         if path is None or not (path.is_dir() if directory else path.is_file()):
             raise ValueError('Dosya veya klasör erişilebilir değil.')
         return str(path)
-    def published_outputs(rid, *, verify_path=None):
-        from modules import requests_state
-        out=[]
-        for proof in requests_state.panel_outputs(owner,rid):
-            try:
-                raw=proof.get('path')
-                path=nxapi.allowed(raw) if isinstance(raw,str) else None
-                if path is None or not path.is_file():
-                    continue
-                digest=proof.get('sha256')
-                if not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):
-                    continue  # Old metadata-only receipts cannot prove the original content.
-                st=path.stat()
-                if st.st_size!=proof.get('size') or st.st_mtime_ns!=proof.get('mtime_ns'):
-                    continue
-                if verify_path is not None:
-                    if str(path)!=verify_path or requests_state.panel_output_proof(path)!=proof:
-                        continue
-                out.append({'name':path.name,'path':str(path)})
-            except (OSError,ValueError,RuntimeError):
-                continue
-        return out
     def rows(items):
         out = []
         roots = [nxapi.FILES_DIR] + [nxapi.home_folder(n) for n in ('Desktop','Documents','Downloads','Pictures')]
@@ -215,7 +225,7 @@ def _files(runtime, args, request_id):
                 if runtime.bridge.file_open(checked(args['path']),args['reveal']) is not True:raise ValueError('Dosya açılamadı.')
                 result = {'opened':True}
             elif action == 'open_result' and set(args)=={'action','owner','rid','path','reveal'} and isinstance(args['rid'],str) and _ID.fullmatch(args['rid']) and type(args['reveal']) is bool:
-                if not any(x['path']==args['path'] for x in published_outputs(args['rid'],verify_path=args['path'])):
+                if not any(x['path']==args['path'] for x in _published_file_outputs(owner,args['rid'],verify_path=args['path'])):
                     raise ValueError('Bu isteğin çıktı dosyası bulunamadı veya değişti.')
                 if runtime.bridge.file_open(checked(args['path']),args['reveal']) is not True:
                     raise ValueError('Çıktı açılamadı.')
@@ -255,7 +265,7 @@ def _files(runtime, args, request_id):
                             replies=[str(e.get('text','')) for e in runtime.engine.event_log
                                      if e.get('rid')==rid and e.get('user')==profile.name and
                                      e.get('source')=='dosyalar' and e.get('kind')=='assistant'][-3:]
-                result={'rid':rid,'state':state,'outputs':published_outputs(rid) if state in ('done','cancelled') else [],'replies':[x[:24000]+('\n[Yanıt kısaltıldı; tam metin sohbet geçmişinde.]' if len(x)>24000 else '') for x in replies]}
+                result={'rid':rid,'state':state,'outputs':_published_file_outputs(owner,rid) if state in ('done','cancelled') else [],'replies':[x[:24000]+('\n[Yanıt kısaltıldı; tam metin sohbet geçmişinde.]' if len(x)>24000 else '') for x in replies]}
             elif action in ('inventory','excel') and set(args) == {'action','owner','path'}:
                 path = checked(args['path'],True)
                 if action == 'excel':result = runtime.bridge.file_inventory_excel(path)

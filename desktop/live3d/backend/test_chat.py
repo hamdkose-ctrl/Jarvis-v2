@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 modules = ModuleType('modules'); modules.__path__=[];sys.modules['modules']=modules
-for name in ('diagnostics','hooks','llm','conversation_reset','mascot_settings','nxapi'):
+for name in ('diagnostics','hooks','llm','conversation_reset','mascot_settings','nxapi','requests_state'):
     mod=ModuleType('modules.'+name); setattr(modules,name,mod);sys.modules[mod.__name__]=mod
 modules.diagnostics.record_failure=Mock(); modules.hooks.register=Mock()
 modules.llm.owner_context=lambda owner:nullcontext()
@@ -51,6 +51,27 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(r['files'][0]['name'],'saved_test.txt');modules.nxapi.save_upload_stream.assert_called_once()
             with self.assertRaises(ValueError):self.call(action='upload',owner='alice',paths=[str(path),'nonexistent'])
             self.assertEqual(modules.nxapi.save_upload_stream.call_count,1)
+    def test_chat_exposes_only_owner_bound_published_file_receipts(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'report.xlsx';p.write_bytes(b'output')
+            st=p.stat()
+            proof={'path':str(p),'size':st.st_size,'mtime_ns':st.st_mtime_ns,'sha256':'a'*64}
+            modules.nxapi.allowed=lambda raw:Path(raw)
+            modules.requests_state.panel_outputs=Mock(side_effect=lambda owner,rid:[proof] if (owner,rid)==('alice',self.rid) else [])
+            self.bridge.history.return_value=[
+                {'id':'ordinary','role':'assistant','source':'ses','rid':self.rid,'text':'Not a file receipt'},
+                {'id':'forged','role':'assistant','source':'dosyalar','rid':'b'*32,'text':str(p)},
+                {'id':'older','role':'assistant','source':'dosyalar','rid':self.rid,'text':'Earlier reply'},
+                {'id':'latest','role':'assistant','source':'dosyalar','rid':self.rid,'text':'Done'}]
+            rows=self.call(action='read',past=True)['rows']
+            self.assertNotIn('outputs',rows[0])
+            self.assertEqual(rows[1]['outputs'],[])
+            self.assertNotIn('outputs',rows[2])
+            self.assertEqual(rows[3]['outputs'],[{'name':p.name,'path':str(p)}])
+            modules.requests_state.panel_outputs.assert_any_call('alice',self.rid)
+            p.write_bytes(b'changed size')
+            self.assertEqual(self.call(action='read',past=True)['rows'][-1]['outputs'],[])
+
     def test_rpc_dispatch(self):
         messages=[]; done=threading.Event()
         def write(data):messages.append(json.loads(data));done.set()
