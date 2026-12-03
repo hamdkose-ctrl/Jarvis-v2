@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import DATA_DIR
+from modules import effect_risk
 
 RISKY = ("sil", "kaldır", "ödeme", "gönder", "onayla", "paylaş", "yayınla", "iptal", "sıfırla")
 FORBIDDEN = ("şifre", "password", "banka", "kredi kartı", "cvv", "pin kodu")
@@ -23,18 +24,11 @@ def _fold(text: str) -> str:
 
 
 def decide(action: dict) -> dict:
-    """Eylem için tek karar: {'verdict': free|ask|forbid, 'reason': ...}."""
-    kind = _fold(action.get("kind") or action.get("capability") or "")
-    label = _fold(action.get("label") or action.get("target") or "")
-    text = f"{kind} {label}".strip()
-    if any(word in text for word in (_fold(item) for item in FORBIDDEN)):
-        return {"verdict": "forbid", "reason": "şifre/banka işlemi: Jarvis hiç yapmaz"}
-    path = action.get("path")
-    if path and not _inside_sandbox(str(path)):
-        return {"verdict": "forbid", "reason": "yazma yalnız deneme klasörüne (~/.jarvis/sandbox)"}
-    if any(word in text for word in (_fold(item) for item in RISKY)):
-        return {"verdict": "ask", "reason": "geri alınamaz etki: önce onay"}
-    return {"verdict": "free", "reason": "okuma veya geri alınabilir adım"}
+    """Eylem için tek karar: Effect/Risk Matrix + {'verdict': free|ask|forbid}."""
+    assessment = effect_risk.assess(action)
+    verdict = ("forbid" if assessment["risk"] == effect_risk.CRITICAL
+               else "ask" if assessment["requires_approval"] else "free")
+    return {**assessment, "verdict": verdict, "reason": assessment["reason"]}
 
 
 def _inside_sandbox(path: str) -> bool:
