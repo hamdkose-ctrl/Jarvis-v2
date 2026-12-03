@@ -9,6 +9,8 @@ set "LOG=%APP_ROOT%\kurulum.log"
 set "NEWVENV=%APP_ROOT%\.venv_install"
 set "VENV=%APP_ROOT%\.venv"
 set "OLDVENV=%APP_ROOT%\.venv_backup"
+if /I "%~1"=="--video-only" goto video_only
+if /I "%~1"=="--hooks-only" goto hooks_only
 if /I "%~1"=="--desktop-only" goto desktop_only
 
 >"%LOG%" echo ===== JARVIS KURULUM LOGU =====
@@ -23,7 +25,7 @@ echo.
 
 echo Jarvis aciksa once kapat. Ayarlarin ve anahtarlarin korunacak.
 echo Internetten paket ve model indirilecek; ilk kurulum uzun surebilir.
-echo [1/8] Python kontrol ediliyor...
+echo [1/9] Python kontrol ediliyor...
 set "PY_CMD="
 where py >nul 2>nul
 if not errorlevel 1 set "PY_CMD=py -3"
@@ -39,19 +41,19 @@ for /f "delims=" %%V in ('%PY_CMD% -c "import sys; print(sys.version.split()[0])
 echo       OK - Python %PYVER%
 >>"%LOG%" echo Python: %PYVER%
 
-echo [2/8] Temiz sanal ortam hazirlaniyor...
+echo [2/9] Temiz sanal ortam hazirlaniyor...
 if exist "%NEWVENV%" rmdir /s /q "%NEWVENV%" >>"%LOG%" 2>&1
 %PY_CMD% -m venv "%NEWVENV%" >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_venv
 if not exist "%NEWVENV%\Scripts\python.exe" goto hata_venv
 echo       OK
 
-echo [3/8] pip hazirlaniyor...
+echo [3/9] pip hazirlaniyor...
 "%NEWVENV%\Scripts\python.exe" -m pip install --upgrade pip >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_pip
 echo       OK
 
-echo [4/8] JARVIS, yerel ses, belge ve tarayici paketleri kuruluyor...
+echo [4/9] JARVIS, yerel ses, belge ve tarayici paketleri kuruluyor...
 if not exist "%APP_ROOT%\requirements.lock.txt" goto hata_paket
 if not exist "%APP_ROOT%\requirements-bundle.txt" goto hata_paket
 "%NEWVENV%\Scripts\python.exe" -m pip install -r "%APP_ROOT%\requirements.lock.txt" -r "%APP_ROOT%\requirements-bundle.txt" >>"%LOG%" 2>&1
@@ -60,18 +62,21 @@ if errorlevel 1 goto hata_paket
 if errorlevel 1 goto hata_paket
 echo       OK
 
-echo [5/8] Tarayici ajani icin Chromium hazirlaniyor...
+echo [5/9] Tarayici ajani icin Chromium hazirlaniyor...
 "%NEWVENV%\Scripts\python.exe" -m playwright install chromium >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_ekler
 echo       OK
 
-echo [6/8] Hey Jarvis ve yerel Turkce ses modelleri hazirlaniyor...
+echo [6/9] Video araclari (FFmpeg/FFprobe) hazirlaniyor...
+call :video_tools
+
+echo [7/9] Hey Jarvis ve yerel Turkce ses modelleri hazirlaniyor...
 echo       Ilk indirme uzun surebilir. Internet ve bos disk alani gerektirir.
 "%NEWVENV%\Scripts\python.exe" -X utf8 "%APP_ROOT%\scripts\kurulum_ekleri.py" models >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_ekler
 echo       OK
 
-echo [7/8] Kurulum dogrulaniyor...
+echo [8/9] Kurulum dogrulaniyor...
 "%NEWVENV%\Scripts\python.exe" -c "from google import genai; import speech_recognition, sounddevice, psutil, pypdf, docx, openpyxl, reportlab, requests, PIL, numpy, faster_whisper, markitdown; from playwright.sync_api import sync_playwright; p=sync_playwright().start(); from pathlib import Path; assert Path(p.chromium.executable_path).is_file(); p.stop(); print('core and bundled imports OK')" >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_dogrulama
 
@@ -79,7 +84,7 @@ echo Masaustu maskot bagimliliklari ve arayuzu hazirlaniyor...
 "%NEWVENV%\Scripts\python.exe" -X utf8 -m desktop.live3d.backend.deploy_ui --install >>"%LOG%" 2>&1
 if errorlevel 1 goto hata_masaustu
 
-echo [8/8] Dogrulanan ortam devreye aliniyor...
+echo [9/9] Dogrulanan ortam devreye aliniyor...
 rem Yeni ortam tamamen dogrulanmadan mevcut calisan .venv'e dokunulmaz.
 if exist "%OLDVENV%" if not exist "%VENV%" (
     move "%OLDVENV%" "%VENV%" >>"%LOG%" 2>&1
@@ -99,6 +104,14 @@ rem Onceki ortam .venv_backup altinda geri donus icin korunur.
 "%VENV%\Scripts\python.exe" -X utf8 "%APP_ROOT%\scripts\kurulum_temizligi.py" >>"%LOG%" 2>&1
 if errorlevel 1 echo UYARI: Temizlik tamamlanamadi. kurulum.log dosyasina bak.
 
+if exist "%APP_ROOT%\.git" (
+call :install_hooks
+if errorlevel 1 (
+echo UYARI: Git kancalari kurulamadi. Kurulum tamamlandi.
+>>"%LOG%" echo UYARI: Git kancalari kurulamadi.
+)
+)
+
 echo       OK
 echo.
 echo ========================================
@@ -110,6 +123,94 @@ echo Kurulum kaydi: kurulum.log
 >>"%LOG%" echo KURULUM BASARILI
 pause
 exit /b 0
+
+:install_hooks
+echo Git kancalari hazirlaniyor...
+if exist "%VENV%\Scripts\python.exe" (
+"%VENV%\Scripts\python.exe" -X utf8 "%APP_ROOT%\scripts\install_git_hooks.py" >>"%LOG%" 2>&1
+) else (
+py -3 -X utf8 "%APP_ROOT%\scripts\install_git_hooks.py" >>"%LOG%" 2>&1
+)
+if errorlevel 1 exit /b 1
+echo OK
+exit /b 0
+
+:video_tools
+where ffmpeg >nul 2>nul
+if errorlevel 1 goto video_tools_eksik
+where ffprobe >nul 2>nul
+if errorlevel 1 goto video_tools_eksik
+echo OK - FFmpeg ve FFprobe zaten kurulu.
+>>"%LOG%" echo FFmpeg: zaten kurulu.
+exit /b 0
+
+:video_tools_eksik
+where winget >nul 2>nul
+if errorlevel 1 (
+echo UYARI: FFmpeg/FFprobe yok ve WinGet bulunamadi. Video araclari atlandi.
+>>"%LOG%" echo UYARI: FFmpeg/FFprobe yok; WinGet bulunamadi.
+exit /b 0
+)
+choice /C EH /N /M "FFmpeg ve FFprobe kurulsun mu? E=Evet H=Hayir: "
+if errorlevel 2 (
+echo UYARI: Video araclari atlandi. FFmpeg/FFprobe olmadan video islemleri calismaz.
+>>"%LOG%" echo UYARI: Video araclari kullanici tarafindan atlandi.
+exit /b 0
+)
+echo WinGet ile FFmpeg kuruluyor... Ilk indirme uzun surebilir.
+winget install --id Gyan.FFmpeg --exact --source winget --scope user >>"%LOG%" 2>&1
+if errorlevel 1 (
+echo UYARI: FFmpeg kurulumu tamamlanamadi. Ayrinti kurulum.log dosyasinda.
+>>"%LOG%" echo UYARI: FFmpeg kurulumu basarisiz.
+exit /b 0
+)
+where ffmpeg >nul 2>nul
+if errorlevel 1 goto video_tools_yol
+where ffprobe >nul 2>nul
+if errorlevel 1 goto video_tools_yol
+echo OK - FFmpeg ve FFprobe kuruldu.
+>>"%LOG%" echo FFmpeg: kuruldu.
+exit /b 0
+
+:video_tools_yol
+echo UYARI: FFmpeg kuruldu ancak FFmpeg/FFprobe PATH'te gorunmuyor.
+echo Jarvis'i kapatip yeniden acin; PATH yenilenince video araclari hazir olur.
+>>"%LOG%" echo UYARI: FFmpeg kuruldu; PATH yenilenmesi bekleniyor.
+exit /b 0
+
+:video_only
+echo.
+echo ========================================
+echo JARVIS VIDEO ARACLARI KURULUMU
+echo ========================================
+echo.
+call :video_tools
+echo.
+pause
+exit /b 0
+
+:hooks_only
+echo.
+echo ========================================
+echo JARVIS GIT KANCALARI KURULUMU
+echo ========================================
+echo.
+if not exist "%APP_ROOT%\.git" goto hooks_yok
+call :install_hooks
+if errorlevel 1 goto hooks_hata
+echo.
+pause
+exit /b 0
+
+:hooks_yok
+echo HATA: Bu klasor Git deposu degil; Git kancalari kurulmadi.
+pause
+exit /b 1
+
+:hooks_hata
+echo HATA: Git kancalari kurulamadi. Ayrinti kurulum.log dosyasinda.
+pause
+exit /b 1
 
 :desktop_only
 if exist "%VENV%\Scripts\python.exe" (

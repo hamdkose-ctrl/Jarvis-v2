@@ -1,6 +1,6 @@
 GÜNCEL MASAÜSTÜ KURULUMU (1 Aralık 2026, aday)
 
-Kaynak GitHub Jarvis-v2 deposudur. JARVIS kapalıyken normal kurulum.bat; mevcut Python ortamını koruyup yalnız maskot bağımlılıklarını hazırlamak için kurulum.bat --desktop-only. Node.js LTS (node ve npm) PATH üzerinde olmalı. Normal baslat.bat ile açılır; BAGLA ve ZIP yamalama yok. desktop\live3d\KONTROL.bat dosya doğrulaması, KABUL.bat fiziksel kabul içindir. Açılış hatasında LOCALAPPDATA\Jarvis\live3d\mascot-startup.log ve motor logu incelenir. Aşağıdaki eski paket notları tarihsel kayıttır, güncel kurulum talimatı değildir.
+Kaynak GitHub Jarvis-v2 deposudur. JARVIS kapalıyken normal kurulum.bat; mevcut Python ortamını koruyup yalnız maskot bağımlılıklarını hazırlamak için kurulum.bat --desktop-only. Video araçlarını yalnız onarmak için kurulum.bat --video-only, Git kancalarını yalnız kurmak için kurulum.bat --hooks-only. Node.js LTS (node ve npm) PATH üzerinde olmalı. Normal baslat.bat ile açılır; BAGLA ve ZIP yamalama yok. desktop\live3d\KONTROL.bat dosya doğrulaması, KABUL.bat fiziksel kabul içindir. Açılış hatasında LOCALAPPDATA\Jarvis\live3d\mascot-startup.log ve motor logu incelenir. Aşağıdaki eski paket notları tarihsel kayıttır, güncel kurulum talimatı değildir.
 
 Jarvis güncel taban + son eklemeler — 13 Ekim 2026
 
@@ -28,7 +28,7 @@ GitHub okuma/güncelleme ve kaynak yayınlama hedefi `hamdkose-ctrl/Jarvis-v2`, 
 
 ## Video araçları kurulumu ve çalışma testi
 
-Windows'ta isteğe bağlı `scripts/video_kurulum.bat`, kullanıcı Evet seçerse yalnız `winget install --id Gyan.FFmpeg --exact --source winget --scope user` çalıştırır. Uygulama kendiliğinden kurulum/indirme yapmaz. WinGet eksikse App Installer veya FFmpeg'in Windows dağıtımı gerekir. WinGet sonucu başarısızsa başarı denmez; kurulumdan sonra Jarvis yeniden başlatılır (PATH yenilenmesi). Paket kaynağı: https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/Gyan/FFmpeg .
+Windows'ta `kurulum.bat` içindeki isteğe bağlı [6/9] video araçları adımı, kullanıcı Evet seçerse yalnız `winget install --id Gyan.FFmpeg --exact --source winget --scope user` çalıştırır. Uygulama kendiliğinden kurulum/indirme yapmaz. WinGet eksikse App Installer veya FFmpeg'in Windows dağıtımı gerekir. WinGet sonucu başarısızsa başarı denmez; kurulumdan sonra Jarvis yeniden başlatılır (PATH yenilenmesi). Paket kaynağı: https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/Gyan/FFmpeg .
 
 `video araçlarını kontrol et` / `video kurulum kontrol` yerel FFmpeg ve FFprobe sürüm çağrılarını, 0,3 saniyelik geçici H.264 kodlamayı ve gerçek dosya/codec/boyut/süre doğrulamasını yapar. Sürüm 5 sn, kodlama 15 sn, doğrulama 5 sn sınırındadır. Geçici çıktı temizlenir, ham araç çıktısı/dosya yolu gösterilmez; model/ağ/hesap/ses çağrısı yoktur. Eksik/bozuk/zaman aşımı başarı sayılmaz. Windows BAT/WinGet kurulumu gerçek PC'de ayrıca denenmelidir.
 

@@ -70,15 +70,15 @@ class BundledInstallTests(unittest.TestCase):
 
     def test_cleanup_keeps_environment_models_personal_files_and_android(self):
         root=self.data; (root/'main.py').touch();(root/'web.py').touch()
-        paths=['modules/__pycache__/x.pyc','tests/deep/x.pyc','__pycache__/x.pyc','.ruff_cache/x',
+        paths=['modules/__pycache__/x.pyc','tests/deep/x.pyc','__pycache__/x.pyc','.ruff_cache/x','scripts/video_kurulum.bat','scripts/git_hooks_kur.bat',
                '.venv/lib/__pycache__/keep.pyc','models/x.bin','notes.json','kurulum.log',
                '.claude/skills/keep.pyc','android/Jarvis3/keep.pyc','modules/current.py']
         for name in paths:
             p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('keep')
         removed=remove(root)
         self.assertIn('modules/__pycache__',removed)
-        for name in paths[:4]:self.assertFalse((root/name).exists())
-        for name in paths[4:]:self.assertTrue((root/name).exists(),name)
+        for name in paths[:6]:self.assertFalse((root/name).exists())
+        for name in paths[6:]:self.assertTrue((root/name).exists(),name)
         self.assertEqual(remove(root),[])
 
     def test_cleanup_never_follows_link_outside_source_tree(self):
