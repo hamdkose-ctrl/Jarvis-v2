@@ -40,3 +40,14 @@ assert.deepEqual(chooseTable('extract: Sözleşme süresi',['a.pdf']),{action:'w
 assert.throws(()=>chooseTable('table:',['a.pdf']),/sütun/);
 assert.throws(()=>chooseTable('extract: '+ 'x'.repeat(4001),['a.pdf']),/geçersiz/);
 assert.equal(chooseTable('arbitrary question',['a.pdf']),null);
+
+// Selected table controls use the existing deterministic operations, not an inferred plan.
+const chooseOps=(text,paths)=>JSON.parse(JSON.stringify(vm.runInContext('selectedFileIntent('+JSON.stringify(text)+','+JSON.stringify(paths.map(path=>({path})))+','+JSON.stringify({merge:'merge',dedupe:'dedupe: ',group:'group: ',convert:'format: '})+')',ctx)));
+assert.deepEqual(chooseOps('merge',['a.xlsx','b.csv']),{action:'workbench',operation:'merge',paths:['a.xlsx','b.csv'],options:{format:'.xlsx'}});
+assert.deepEqual(chooseOps('dedupe: Malzeme, Tutar',['a.xlsx']),{action:'workbench',operation:'dedupe',paths:['a.xlsx'],options:{format:'.xlsx',columns:['Malzeme','Tutar']}});
+assert.deepEqual(chooseOps('dedupe: tüm sütunlar',['a.csv']),{action:'workbench',operation:'dedupe',paths:['a.csv'],options:{format:'.xlsx'}});
+assert.deepEqual(chooseOps('group: Malzeme; toplam: Tutar',['a.csv']),{action:'workbench',operation:'group_sum',paths:['a.csv'],options:{format:'.xlsx',by:['Malzeme'],sum:['Tutar']}});
+assert.throws(()=>chooseOps('merge',['a.xlsx']),/iki/);
+assert.throws(()=>chooseOps('merge',['a.pdf','b.csv']),/Excel/);
+assert.throws(()=>chooseOps('group: Malzeme',['a.csv']),/toplam/);
+assert.throws(()=>chooseOps('dedupe:',['a.csv']),/Sütun/);

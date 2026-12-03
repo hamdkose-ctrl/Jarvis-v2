@@ -481,7 +481,7 @@ def preview(header: list[str], rows: list[list], limit: int = 10) -> str:
 
 def validate_typed_parameters(operation, parameters):
     """Validate explicit column selections without model planning or fuzzy guessing."""
-    fields={'group_sum':{'by','sum'},'join_columns':{'columns','name'}}
+    fields={'group_sum':{'by','sum'},'join_columns':{'columns','name'},'dedupe':{'columns'}}
     if operation not in fields or not isinstance(parameters,dict) or set(parameters)!=fields[operation]:
         raise ValueError('Sütun işlem bilgileri geçersiz.')
     for key,value in parameters.items():
@@ -497,7 +497,7 @@ def validate_typed_parameters(operation, parameters):
 
 
 def explicit_table_step(operation, parameters, tables):
-    if operation in ('merge','dedupe'):
+    if operation=='merge' or (operation=='dedupe' and not parameters):
         if parameters:
             raise ValueError('Bu işlem ek sütun alanı almaz.')
         return {'op':operation}

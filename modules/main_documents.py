@@ -73,6 +73,8 @@ def file_selection(operation, raw_paths, options=None):
             result['options']={'question':options['question'].strip()}
         else:
             extra={'by','sum'} if operation=='group_sum' else {'columns','name'} if operation=='join_columns' else set()
+            if operation=='dedupe' and 'columns' in options:
+                extra={'columns'}
             if operation=='table' and 'instruction' in options:
                 instruction=options['instruction']
                 if (not isinstance(instruction,str) or not instruction.strip()
@@ -153,6 +155,8 @@ def file_selection_label(selection):
     options=selection.get('options',{})
     if operation=='ask':action+=': '+options['question']
     if operation=='table' and options.get('instruction'):action+=': '+options['instruction']
+    if operation=='dedupe' and options.get('columns'):action+=': '+', '.join(options['columns'])
+    if operation=='group_sum':action+=': '+', '.join(options['by'])+'; toplam: '+', '.join(options['sum'])
     return ' '.join('"'+p+'"' for p in selection['paths'])+' '+action
 
 

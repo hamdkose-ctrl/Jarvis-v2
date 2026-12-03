@@ -125,6 +125,21 @@ class TableOperationTests(unittest.TestCase):
         self.assertEqual(len(_read_xlsx(self.tmp/'b_tekrarsiz.xlsx')[0]['Sonuç']),2)
         self.assertEqual((a.read_bytes(),b.read_bytes()),before)
 
+    def test_explicit_dedupe_columns_and_group_run_without_model(self):
+        from modules import nxapi
+        a=self.tmp/'a.xlsx'
+        before=a.read_bytes()
+        with patch.object(workbench.llm,'ask',side_effect=AssertionError('no model planning')),patch.object(nxapi,'invalidate_file_inventory'):
+            workbench.handle('hamdi',[str(a)],'Tekrarları temizle',typed_operation='dedupe',typed_parameters={'columns':['Malzeme']})
+            workbench.handle('hamdi',[str(a)],'Grupla',typed_operation='group_sum',typed_parameters={'by':['Malzeme'],'sum':['Tutar']})
+            with self.assertRaisesRegex(ValueError,'Sütun bulunamadı'):
+                workbench.handle('hamdi',[str(a)],'Tekrarları temizle',typed_operation='dedupe',typed_parameters={'columns':['Malzem']})
+        rows=_read_xlsx(self.tmp/'a_tekrarsiz.xlsx')[0]['Sonuç']
+        self.assertEqual([r[0] for r in rows[1:]],['Vida M8','Kablo','Vida M 8'])
+        grouped=_read_xlsx(self.tmp/'a_grup_toplam.xlsx')[0]['Sonuç']
+        self.assertEqual(grouped[1],['Vida M8',1260.5])
+        self.assertEqual(a.read_bytes(),before)
+
     def test_workbench_cancel_before_publish_leaves_no_output(self):
         from modules import requests_state
         output=self.tmp/'cancelled.xlsx'
@@ -430,6 +445,21 @@ class FileCommandTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     main_documents.file_selection('compare',paths,options)
                 self.assertEqual(handle.call_count,1)
+
+    def test_explicit_dedupe_columns_survive_queue_validation(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.csv';a.write_text('A,B',encoding='utf8')
+            options={'format':'.xlsx','columns':['A']}
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selected=main_documents.file_selection('dedupe',[str(a)],options)
+                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                self.assertIn(': A',main_documents.file_selection_label(selected))
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a)],'Tekrar eden satırları temizle','.xlsx',typed_operation='dedupe',typed_parameters={'columns':['A']})
+                for columns in ([],['A','a'],[''],123):
+                    with self.assertRaises(ValueError):
+                        main_documents.file_selection('dedupe',[str(a)],{'format':'.xlsx','columns':columns})
 
     def test_watcher_native_selection_reuses_domain_validator_and_executor(self):
         from modules import main_documents,watcher,requests_state

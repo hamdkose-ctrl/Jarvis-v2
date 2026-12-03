@@ -11,6 +11,30 @@ function selectedFileIntent(text,selected,commands){
   return {action:'compare',paths};
  }
  if((text===commands.summary||text==='Ekli dosyaları özetle.')&&paths.length===1)return {action:'do',path:paths[0],operation:'ozet'};
+ const tableIntent=(operation,options)=>{
+  if(!paths.every(p=>/\.(xlsx|xlsm|csv)$/i.test(p)))throw Error('Bu işlem için Excel veya CSV dosyaları seç.');
+  return {action:'workbench',operation,paths,options:{format:'.xlsx',...options}};
+ };
+ const columns=value=>{
+  const items=value.split(',').map(s=>s.trim());
+  if(!items.length||items.length>30||items.some(s=>!s||s.length>200||s.includes('\0')))throw Error('Sütun adlarını virgülle ayırarak yaz.');
+  return items;
+ };
+ if(commands.merge&&text===commands.merge){
+  if(paths.length<2)throw Error('Birleştirmek için en az iki dosya seç.');
+  return tableIntent('merge',{});
+ }
+ const dedupe=commands.dedupe?.trim();
+ if(dedupe&&text.startsWith(dedupe)){
+  const detail=text.slice(dedupe.length).trim();
+  return tableIntent('dedupe',detail==='tüm sütunlar'?{}:{columns:columns(detail)});
+ }
+ const group=commands.group?.trim();
+ if(group&&text.startsWith(group)){
+  const parts=text.slice(group.length).trim().match(/^(.+?);\s*toplam:\s*(.+)$/i);
+  if(!parts)throw Error('Grup sütunlarını ve toplam sütunlarını yaz. Örnek: Malzeme; toplam: Tutar');
+  return tableIntent('group_sum',{by:columns(parts[1]),sum:columns(parts[2])});
+ }
  for(const key of ['table','extract']){
   const prefix=commands[key]?.trim();
   if(!prefix||!text.startsWith(prefix))continue;
@@ -38,11 +62,11 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
  const fileCommands={
   compare:'Seçili dosyaları karşılaştır. Benzerlikleri, farkları ve kaynaklarını göster.',
   table:'Seçili dosyalardaki bilgileri tabloya çıkar. Kullanılacak sütunlar: ',
-  merge:'Seçili dosyaları birleştir. Birleştirme ölçütü: ',
+  merge:'Seçili Excel/CSV tablolarını alt alta birleştir.',
   convert:'Seçili dosyaları dönüştür. Hedef biçim: ',
   extract:'Seçili dosyalardan şu bilgileri çıkar: ',
-  dedupe:'Seçili dosyalarda tekrarlanan kayıtları belirle ve ayıkla. Eşleştirme ölçütü: ',
-  group:'Seçili dosyalardaki verileri şu alana göre grupla: ',
+  dedupe:'Seçili tablolarda tekrarları ayıkla. Eşleştirme sütunları: ',
+  group:'Seçili tabloları grupla. Grup sütunları: ',
   summary:'Seçili dosyaları kaynaklarıyla birlikte özetle.'
  };
  function setFileMode(value){
@@ -116,7 +140,7 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
  root.addEventListener('click',async e=>{const button=e.target.closest('button');if(!button)return;if(button.dataset.chatTool!==undefined){closePreview();selectTool?.(Number(button.dataset.chatTool));return;}if(button.dataset.fileCommand){
   if(busy||checking||mode!=='connected')return;
   if(!attachments.some(f=>f.selected!==false)){sayStatus('Önce işleme dahil edilecek dosyaları seç.');return;}
-  input.value=fileCommands[button.dataset.fileCommand]||'';input.focus();
+  const command=button.dataset.fileCommand;input.value=fileCommands[command]||'';if(command==='dedupe')input.value+='tüm sütunlar';if(command==='group')input.value+='; toplam: ';input.focus();if(command==='group'){const at=fileCommands.group.length;input.setSelectionRange(at,at);}
   button.closest('details')?.removeAttribute('open');return;
  }const kind=button.dataset.chat;if(kind==='study'){onStudyMode?.();return;}if(kind==='files'){closePreview();setFileMode(!fileMode);return;}if(kind==='past'){if(busy)return;past=!past;$('[data-chat=past]').setAttribute('aria-pressed',String(past));hint('Sohbet Yükleniyor…');if(readTask)await readTask;await refresh(true);}else if(kind==='reset'){if(confirm('Yeni Sohbet Başlasın Mı? Geçmiş Silinmez.'))await action('reset');}else if(kind==='stop')await stopForeground();else if(kind==='attach')await action('upload');else if(kind==='talk'){const r=await api.talk();sayStatus(r.ok?'Konuşma İsteği JARVIS’e İletildi.':r.error);}});
  const form=$('#conversation-form');form.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const draft=input.value,selected=attachments.filter(f=>f.selected!==false),text=draft.trim();if(!text&&!selected.length)return;const value=selected.length?selected.map(f=>'"'+f.path+'"').join(' ')+' '+(text||'dosyalarını kapsamlı analiz et'):text;if(value.length>12000){sayStatus('Mesaj Ve Eklerin Toplamı Çok Uzun.');return;}let intent;try{intent=selectedFileIntent(text,selected,fileCommands);}catch(err){sayStatus(String(err.message||err));return;}if(await action(intent?'file':'send',value,intent)){if(input.value===draft)input.value='';if(!fileMode)attachments=attachments.filter(x=>!selected.includes(x));paintFiles();}});
