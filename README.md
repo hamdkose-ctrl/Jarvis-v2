@@ -10,7 +10,7 @@ Sesli işlem ve PC pencere kontrolü güncellemesi: [kullanım ve kurulum](docs/
 
 Şifre korumalı geliştirme modu kaldırıldı. Jarvis artık proje dosyası düzenlemez, kod uygulamaz, test çalıştırmaz veya geri alma yapmaz; kod önerisi yalnızca sohbet metni olarak kalır. Eski kurulumun üzerine kopyalayıp `baslat.bat` ile açın.
 
-# JARVIS V5 — Tek Ana Kod / Çoklu Kullanıcı
+# JARVIS V2 — Tek Ana Kod / Çoklu Kullanıcı
 
 Main ayrıştırması: [42 satırlık giriş, 9 iş modülü ve ortak çalışma bağlamı](docs/MAIN_MODULER_20261009.md).
 
