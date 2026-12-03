@@ -5,7 +5,7 @@ const defaults=[
  ['finance','Finans ve raporlama',['research','document','writer','data','capability','verify']],
  ['social','Sosyal medya',['account','research','writer','media','publish','data','monitor','capability','verify']],
  ['store','Mağaza ve müşteri işleri',['research','document','account','writer','data','capability','verify']],
- ['development','Yazılım ve test',['coder','verify']],
+
  ['production','Belge ve medya üretimi',['document','writer','media','verify']],
  ['operations','Bilgisayar ve operasyon',['action','application','desktop','observe','sharing','system','diagnose','schedule','verify']]
 ].map(([id,name,tools])=>({id,name,tags:[],tools}));

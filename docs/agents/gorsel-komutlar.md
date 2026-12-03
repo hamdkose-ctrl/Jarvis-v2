@@ -169,7 +169,7 @@ birebir aynı, hiç fazladan hata yok.
 ### Sohbette gereksiz model çağrısı düzeltmesi — 25 Ekim 2026
 
 Yukarıdaki iki düzeltmeden sonra Windows CI'da farklı, daha önemli bir
-hata çıktı: `tests/developer_smoke.py` geliştirme modu testi, cevapta
+hata çıktı: geliştirme modu duman testi (sonradan kaldırıldı), cevapta
 beklenen `\`\`\`diff` ve `data:image/svg+xml;base64,` metinlerini
 bulamayıp başarısız oldu.
 
@@ -195,7 +195,7 @@ zaten sabit "görselleştir" kelimesiyle `visualize` türüne eşleştiği
 için bu değişiklikten etkilenmedi — model çağrısı o yolda zaten hiç
 tetiklenmiyordu.
 
-Doğrulama: `tests/developer_smoke.py` gerçekten çalıştırılıp (sahte
+Doğrulama: geliştirme modu duman testi gerçekten çalıştırılıp (sahte
 `google.genai` ile) düzeltmeden önce başarısız, sonra geçtiği
 doğrulandı. `tests/test_visual_chat.py` + `tests/test_visual_commands.py`
 (33 test) hepsi geçti. Tam paket (`modules.validation`) bu sandbox'ta

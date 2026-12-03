@@ -388,13 +388,7 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 return message
             except hoca.HocaError as exc:
                 return str(exc)
-        case "development_manage":
-            from modules import developer
-            result = developer.execute_typed(runtime.profile.slug, a["operation"],
-                goal=a.get("goal"), reference_paths=a.get("reference_paths", ()), emit=runtime.emit)
-            if isinstance(result, str) and (len(result) > 300 or 'data:image' in result):
-                runtime._session().speech_override = "Geliştirme sonucu sohbet ekranında hazır."
-            return result
+
         case "tasks_manage":
             from modules import tasks
             operation = a["operation"]

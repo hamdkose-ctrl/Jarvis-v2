@@ -75,7 +75,7 @@ Hamdi'nin ayrıca kurduğu "PC Worker" ajanı, uygulama kontrolü (UIA/Office ad
 ## Sohbette dosyalar
 
 - Üst menüde "Dosyalar" düğmesi yoktur (`NAV` içinde durur; `go('files')` ve sesle açılış çalışır, sayfa silinmedi). Dosya işleri sohbetten yapılır: "dosyalarımı göster" / "son yüklediklerim" ya da alttaki "Dosyalarım" düğmesi son 5 dosyayı kartlarla sohbete koyar; her kartta türüne uygun ilk 3 işlem (`FACTS`) bulunur ve `fdo` → `doFile` ile normal sohbet komutu olarak gider. Kart isteği tarayıcıda cevaplanır (`showFileCards`), modele/Gemini'ye gitmez; yalnız ekli dosya yokken yakalanır. Kart mesajı geçmişe yazılmaz (`role:'files'`), kopyalanan konuşmaya girmez.
-- Sohbet altındaki kısayol satırı sadedir (`chatShortcuts`): Dosyalarım, Özetle, Tabloya Dönüştür, Dosya Olarak Al, Türkçeye Çevir. Taslak/Uygula/Geri Al/Normal Sohbet yalnız geliştirme modu açıkken görünür; geliştirme modunu açma, İngilizceye çevir, model yetenekleri, görev durumu ve PC/Ses kontrolü sohbet başlığındaki "•••" menüsündedir. Sol sohbet listesi değişmedi.
+- Sohbet altındaki kısayol satırı sadedir (`chatShortcuts`): Dosyalarım, Özetle, Tabloya Dönüştür, Dosya Olarak Al, Türkçeye Çevir. Taslak/Uygula/Geri Al/Normal Sohbet yalnız kaldırılan geliştirme modunda görünürdü; geliştirme modu artık yoktur. İngilizceye çevir, model yetenekleri, görev durumu ve PC/Ses kontrolü sohbet başlığındaki "•••" menüsündedir. Sol sohbet listesi değişmedi.
 
 ## Sohbet ekleri
 

@@ -219,7 +219,7 @@ class SafeUpdaterTests(unittest.TestCase):
         self.assertEqual((self.root/'release_guard.py').read_bytes(),b'old_guard = True\n')
         self.assertEqual(json.loads(self.state.read_text())['sha'],'old')
 
-    def test_development_candidate_still_cannot_replace_recovery_infrastructure(self):
+    def test_candidate_still_cannot_replace_recovery_infrastructure(self):
         (self.root/'launcher.py').write_bytes(b'pass\n')
         with self.assertRaisesRegex(ValueError,'Kurtarma/test'):
             with workspace.candidate(self.root,{'launcher.py':b'new_launcher = True\n'}):

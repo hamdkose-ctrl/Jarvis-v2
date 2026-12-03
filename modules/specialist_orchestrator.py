@@ -165,10 +165,10 @@ def _execute_step(runtime,job,step,identity,*,approval=None):
     # State setters enter the durable effect/receipt path only when they have
     # exact OS readback. Media keys remain outside until they do.
     durable_system=(step['tool']=='system' and step['input'].get('operation') in {'volume','mute','brightness'})
-    gated={'media','file','finance','computer','publish','account','research','writer','browser','coder','verify','desktop'}
+    gated={'media','file','finance','computer','publish','account','research','writer','browser','verify','desktop'}
     if durable_system:
         gated.add('system')
-    prepare_bound={'coder','desktop','system','writer'}
+    prepare_bound={'desktop','system','writer'}
     if (step['tool'] in ('publish','browser') and isinstance(identity,dict)
             and identity.get('_canonical_scheduler_offer') is not None):
         prepare_bound.add(step['tool'])
@@ -184,7 +184,7 @@ def _execute_step(runtime,job,step,identity,*,approval=None):
             # native UIA click.  Native adapters retain their own exact-action
             # approval artifact when they need one.
             worker_approval=None
-        # Browser keeps its existing native approval contract.  Desktop/coder
+        # Browser keeps its existing native approval contract.  Desktop
         # use the bound Core prepare artifact tracked on the durable step.
         approval_verified=(step.get('runtime_approved') is True
                            if step['tool'] in prepare_bound else approval is not None)
@@ -195,11 +195,7 @@ def _execute_step(runtime,job,step,identity,*,approval=None):
         if plan['phase']=='blocked':
             raise PermissionError('Capability runtime decision gate tarafından engellendi: '+plan['reason_code'])
         if plan['phase']=='prepare' and step['tool'] in prepare_bound:
-            if step['tool']=='coder':
-                from modules import developer
-                state=developer.status(runtime.profile.slug)
-                if not state.get('enabled') or not state.get('unlocked'):
-                    raise goal_tools.NotStarted('Kod geliştirme alanı kilitli; hiçbir kod işlemi başlatılmadı. Rapor için writer, sahne/video için media kullan. Yalnız gerçekten kod geliştirmek gerekiyorsa kullanıcıdan geliştirme alanını açmasını iste.')
+
             from modules import runtime_prepare_approval
             return runtime_execution_gate.accept_prepare_result(
                 plan,runtime_prepare_approval.prepare(identity,step['tool'],step['input']))

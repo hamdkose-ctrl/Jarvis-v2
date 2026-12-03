@@ -155,7 +155,7 @@ _USER_OWNED_ARGUMENT_SLOTS = {
     "weather.city.set": frozenset({"location"}),
     "files.mutate": frozenset({"name", "content"}),
     "meeting.prepare": frozenset({"hint"}),
-    "development.manage": frozenset({"goal"}),
+
     # Photo-derived note text is a write effect: the model cannot invent it.
     "photo.action": frozenset({"note_text"}),
     "reminders.manage": frozenset({"title", "duration", "schedule", "on_date", "weekday"}),
@@ -352,12 +352,7 @@ def _argument_shape(capability_id: str) -> dict[str, Any]:
                 "named": ["", *sorted(FOLDER_KEYS)], "name": "one user-supplied subfolder name or empty, never a path"}
     if capability_id in _BASE_ARGUMENT_SHAPES:
         return dict(_BASE_ARGUMENT_SHAPES[capability_id])
-    if capability_id == "development.manage":
-        from modules.developer import TYPED_CONTROLS
-        return {"operation": ["request", *TYPED_CONTROLS], "goal": "verbatim complete development request, request only",
-                "argument_sources": ["goal"], "controls": dict(TYPED_CONTROLS),
-                "reference_slots": "request may select observed file_N attachments; no paths may be supplied",
-                "constraint": "request drafts only in the password-unlocked UI workspace; each control requires its exact original full command; never unlock or apply from a draft request"}
+
     if capability_id == "conversation.table":
         return {"arguments": {}, "constraint": "only reformat the latest assistant answer of this owner as an in-chat table; no file write or inferred business action"}
     from modules.brain_core_map import CORE_INTENTS
@@ -713,9 +708,7 @@ _CAPABILITY_PURPOSES = {
     "desktop.window.op": (
         "focus, minimize, maximize or restore an existing desktop window the user named",
         "action is one of focus/minimize/maximize/restore and target is a bounded 1..120-char name of a window that already exists; Core never creates a window"),
-    "development.manage": (
-        "work the encrypted development workspace: request a draft, or read/run/apply/rollback a typed source control",
-        "operation is a closed control; request carries a bounded goal and zero to ten file_N reference slots; apply/test/rollback only satisfy the exact existing protocol; a model enum never grants final application approval"),
+
     "files.organize": (
         "preview organizing files in an allowed folder into categories; a separate State approval owns the actual moves",
         "operation is the single carry and folder is a key from the closed ORGANIZE_FOLDERS set; Core never sees a path and this contract has no delete power"),
@@ -1259,20 +1252,7 @@ def _action_arguments(*, capability_id: str, supplied: Mapping[str, Any], text: 
                       file_operation_hint: str | None, file_refs: list[Any],
                       owner: str, photo_path: str | None = None,
                       turn_candidates: tuple[Any, ...] = ()) -> tuple[dict[str, Any], tuple[Any, ...]] | None:
-    if capability_id == "development.manage":
-        if set(supplied) - {"operation", "goal"}:
-            return None
-        selected = tuple(by_slot[slot] for slot in slots)
-        if (len(selected) > 10 or any(ref.owner != owner or ref.kind != "file" for ref in selected)
-                or (slots and supplied.get("operation") != "request")):
-            return None
-        if len(file_refs) > len(selected) and any(
-                not _selected_file_candidate_is_grounded(text, ref, file_refs) for ref in selected):
-            return None
-        payload = {"original_text": text, **dict(supplied)}
-        if supplied.get("operation") == "request":
-            payload["reference_paths"] = [ref.provenance.get("path") for ref in selected]
-        return payload, selected
+
     if capability_id == "text.translate":
         if slots or set(supplied) != {"translate"} or not isinstance(supplied["translate"], Mapping):
             return None
@@ -1609,7 +1589,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             photo_path: str | None = None,
             turn_candidates: tuple[Any, ...] = (),
             current_time: str | None = None,
-            development_active: bool = False) -> UnderstandingProposal | None:
+            ) -> UnderstandingProposal | None:
     """Tek bounded çağrı: yalnız zaten uygun ücretsiz bulut rotası, her hatada kapalı durur.
 
     Model kararı üretir (işlem, yetenek, önerilen argüman, sunulan yuva seçimi). Gerçek hedef
@@ -1645,7 +1625,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             "response_schema": _response_schema(offered_capabilities),
             "utterance": text[:2000],
             "current_time": current_time,
-            "development_active": development_active,
+
             "current": {
                 # Legacy lexical hypotheses are intentionally not given to
                 # the semantic model as a suggested answer. Factual pending
@@ -1745,12 +1725,11 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             "rename/move select exactly one file_N; create/undo selects none. For notes.write "
             "select exactly one note_N. For notes.read one selects one note_N; summary may select "
             "one or none. Never invent an ID or slot; clarify absent or ambiguous targets. "
-            "For development.manage request, select zero to ten explicitly selected file_N slots for references; controls use none. "
+
             "All other capabilities use empty reference_slots. For text.translate with origin "
             "assistant/user select an offered recent_turns id and omit text: Core binds the "
             "complete stored source. Inline translation must quote the exact user text. "
-            "development_active is a Core observation of the UI password workspace, never a permission grant; "
-            "when active, explicit source/draft/visual development requests use development.manage rather than unrelated tools. "
+
             "current_time is the observed local clock; temporal reminders must use it rather "
             "than guessing a date. If it is unavailable, clarify time instead of inventing it. "
             "Simple semantic values the schema allows are yours to fill: query, city, number, closed "

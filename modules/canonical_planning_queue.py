@@ -247,7 +247,7 @@ def execute(profile, job_id: str, *, stop_event=None):
                     "\nBu tur canonical arka plan hedefidir. Research, file "
                     "ve salt-okunur account görevleriyle kaynak kanıtlarını birleştir; "
                     "doğrulanmış research/account bağımlı verify görevini kullan. "
-                    "Writer rapor üretebilir; media yalnız açık yerel video hedefi ve kaynak digest’iyle çalışır; coder ve publish yalnız kullanıcının açık hedefi, "
+                    "Writer rapor üretebilir; media yalnız açık yerel video hedefi ve kaynak digest’iyle çalışır; publish yalnız kullanıcının açık hedefi, "
                     "kesin hedef ve Core izin/onay kapıları altında yürür. Desteklenmeyen etkiyi planlama. "
                     "Kullanıcının istediği kapsamı karşılayamıyorsan uydurma kaynak verme."
                 )

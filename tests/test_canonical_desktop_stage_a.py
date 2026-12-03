@@ -287,7 +287,7 @@ class PlannerAdmissionTests(unittest.TestCase):
 
     def test_legacy_planner_enumeration_stays_desktop_free(self):
         from modules import task_plan_contracts
-        self.assertNotIn('"agent":"research|file|finance|computer|writer|browser|coder|verify|account|publish|media|desktop"',
+        self.assertNotIn('"agent":"research|file|finance|computer|writer|browser|verify|account|publish|media|desktop"',
                          task_plan_contracts._SYSTEM)
         self.assertNotIn('|desktop"', task_plan_contracts._SYSTEM)
 

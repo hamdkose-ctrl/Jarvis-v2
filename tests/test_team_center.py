@@ -102,7 +102,7 @@ class TeamTests(unittest.TestCase):
         self.assertFalse(self.bridge.team_verify('goal',job['id'])['ok'])
 
     def test_queue_rejects_external_writes_and_code_and_invalid_repeat(self):
-        for agent,data in [('publish',{'service':'gmail','destination':'a@example.com','subject':'x','text':'x'}),('coder',{'request':'x'})]:
+        for agent,data in [('publish',{'service':'gmail','destination':'a@example.com','subject':'x','text':'x'})]:
             with self.assertRaises(ValueError):self.bridge.team_schedule([{'id':'a','agent':agent,'input':data}],'x',0,300)
         with self.assertRaises(ValueError):self.bridge.team_schedule([{'id':'a','agent':'verify','input':{}}],'x',0,1)
 

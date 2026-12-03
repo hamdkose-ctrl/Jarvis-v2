@@ -269,12 +269,6 @@ def _set_mic(runtime, on: bool) -> bool:
     sıfırlar; yalnız bayrağı değiştirmek aktif dinlemeyi ekranda açık bırakabiliyordu.
     """
     on = bool(on)
-    if on:
-        from modules import developer
-        state = developer.status(runtime._p().slug)
-        if state.get('enabled') and state.get('unlocked'):
-            runtime.hub.publish('system', 'Geliştirme ekranında mikrofon kapalı; yazı veya görsel kullan.')
-            return False
     runtime.engine.flags['mic'] = on
     try:
         if on:

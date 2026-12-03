@@ -22,12 +22,25 @@ from pathlib import Path
 from unittest.mock import patch
 from modules import desktop_agent as agent
 with patch.object(agent, 'STORE', Path(sys.argv[1])), \
-     patch.object(agent, '_PHYSICAL_DESKTOP_CLAIM_ROOT', Path(sys.argv[3])):
-    with agent._desktop_claim() as owned:
-        if not owned:
-            sys.exit(19)
-        Path(sys.argv[2]).write_text('held', encoding='utf-8')
-        time.sleep(30)
+ patch.object(agent, '_PHYSICAL_DESKTOP_CLAIM_ROOT', Path(sys.argv[3])):
+ deadline = time.monotonic() + 7
+ attempts = 0
+ while True:
+  attempts += 1
+  # A just-released cross-process OS handle can stay busy for a
+  # few milliseconds during Windows teardown. Retry the same
+  # physical claim instead of turning that transient window
+  # into a flaky test failure.
+  with agent._desktop_claim() as owned:
+   if owned:
+    Path(sys.argv[2]).write_text('held', encoding='utf-8')
+    time.sleep(30)
+    break
+  if time.monotonic() >= deadline:
+   sys.stderr.write(
+    'desktop claim remained busy after %d attempts' % attempts)
+   sys.exit(19)
+  time.sleep(.05)
 """
 
 

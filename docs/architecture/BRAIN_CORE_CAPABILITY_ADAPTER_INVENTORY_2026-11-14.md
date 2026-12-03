@@ -15,7 +15,7 @@ Bu tablo main@7df1105 tabanındaki 68 kapalı Core capability için üretim map 
 | `conversation.table` | `conversation_table` | `_empty_action_args` | domain/unknown |
 | `desktop.window.op` | `app_action` | `_window_op_args` | domain/unknown |
 | `desktop.windows.list` | `app_action` | `_window_list_args` | domain/unknown |
-| `development.manage` | `development_manage` | `_development_args` | domain/unknown |
+
 | `device.share` | `share_control` | `_share_args` | domain/unknown |
 | `documents.export` | `document_export` | `_empty_action_args` | domain/unknown |
 | `files.folder_analyze` | `folder_analyze` | `_folder_analysis_args` | domain/unknown |

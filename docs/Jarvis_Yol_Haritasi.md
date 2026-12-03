@@ -2,6 +2,13 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+
+### 2026-12-03 — T138: Prosedürel öğrenme ve sınırlı dersler (Faz 3 · BRAIN-03)
+
+- **Ekleme:** Kullanıcının açıkça öğrettiği en fazla 8 prosedür (6 adım) ve yalnız tekrarlanan, doğrulanmış hatalardan en fazla 3 aktif ders. Dersler ve prosedürler yalnız advisory prompt bağlamıdır; izin, alıcı, ödeme veya otonomi kararını değiştirmez.
+- **Ayarlama:** Haftalık rapor sayıları sınırlı ders ayarına girer; yalnız gösterilecek ders sayısı değişir, yedi günde en fazla bir ve toplam üç kez, denetim kaydıyla.
+- **Kanıt:** tests/test_procedures.py 9 + tests/test_lessons.py 11 test OK; komşu öğrenme paketi 146 test OK. Canlı mikrofonlu uçtan uca kabul ölçülmedi.
+
 ### 2026-12-02 — Windows OCR: ilk okumada `winsdk` yüklensin
 
 - **Sorun:** `pc_vision` “winsdk yüklü mü?” diye yalnız `sys.modules`’a bakıyordu. Uygulama
@@ -54,6 +61,12 @@
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
 ### 2026-12-02 — T136: Gerçek read-only benchmark koşucusu (Faz 5 · 611)
+### 2026-12-02 — T137: Geliştirme modu kaldırıldı (Faz 3 · BRAIN-03)
+
+- **Kaldırma:** `development.manage`, coder yeteneği/işçisi, şifreli geliştirme kapısı, `developer.py`, dev UI kısayolları ve dev testleri kaldırıldı.
+- **Davranış:** Kod önerisi yalnız sohbet metnidir; dosya düzenleme, uygulama, test veya geri alma yolu yok. `release_workspace`/updater, telefon ve normal sohbet korunur.
+- **Kanıt:** Tam Python paketi + Architecture Guard + roadmap drift; JavaScript davranış grupları.
+
 
 - **Ekleme:** `bench_run` fixture üzerinde gerçek okumaları koşturup JarvisBench ile puanlıyor
 - **Kanıt:** 4 yeni test; `python -m modules.bench_run` → 4/4 PASS

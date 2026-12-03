@@ -42,7 +42,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_durable_plan_task_requires_explicit_decision_context(self):
         report = self._scan_source(
             "from modules import runtime_execution_gate\n"
-            "runtime_execution_gate.plan_task('coder', {}, approval_verified=False)\n"
+            "runtime_execution_gate.plan_task('writer', {}, approval_verified=False)\n"
         )
         self.assertIn('ARCH-002', {row['rule'] for row in report['blockers']})
 
@@ -96,7 +96,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_gate_module_alias_attribute_call_without_context_is_blocker(self):
         report = self._scan_source(
             "import modules.runtime_execution_gate as gate\n"
-            "gate.plan_task('coder', {}, approval_verified=False)\n"
+            "gate.plan_task('writer', {}, approval_verified=False)\n"
         )
         self.assertIn('ARCH-002', {row['rule'] for row in report['blockers']})
 
@@ -104,7 +104,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         report = self._scan_source(
             "import modules.runtime_execution_gate as gate\n"
             "gate.plan_task(\n"
-            "    'coder', {}, approval_verified=False,\n"
+            "    'writer', {}, approval_verified=False,\n"
             "    domain_invariant=1, domain_authority=2, user_authority=3,\n"
             "    job_authority=4, effect_state=5,\n"
             ")\n"
