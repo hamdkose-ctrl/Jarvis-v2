@@ -140,6 +140,34 @@ class TableOperationTests(unittest.TestCase):
         self.assertEqual(grouped[1],['Vida M8',1260.5])
         self.assertEqual(a.read_bytes(),before)
 
+    def test_merge_preserves_source_named_user_column_and_dedupe_uses_it(self):
+        tables=[
+            ('a.xlsx',['Kaynak dosya','Tutar'],[{'Kaynak dosya':'A','Tutar':10}]),
+            ('b.xlsx',['kaynak dosya','Tutar'],[{'kaynak dosya':'B','Tutar':10},{'kaynak dosya':'A','Tutar':10}]),
+        ]
+        for fallback in (False,True):
+            with patch.object(workbench,'_pandas',return_value=None) if fallback else __import__('contextlib').nullcontext():
+                header,rows=workbench.run_steps([{'op':'merge'},{'op':'dedupe'}],tables)
+                self.assertEqual(header,['Kaynak dosya','Tutar','Kaynak dosya (2)'])
+                self.assertEqual([r['Kaynak dosya'] for r in rows],['A','B'])
+                self.assertEqual([r['Kaynak dosya (2)'] for r in rows],['a.xlsx','b.xlsx'])
+                single_header,single_rows=workbench.run_steps([{'op':'dedupe'}],[('x.xlsx',['Kaynak dosya','Tutar'],[{'Kaynak dosya':'A','Tutar':10},{'Kaynak dosya':'B','Tutar':10}])])
+                self.assertEqual(len(single_rows),2)
+
+    def test_group_temporary_key_cannot_overwrite_real_column(self):
+        table=('x.xlsx',['Malzeme','__k0'],[{'Malzeme':'A','__k0':10},{'Malzeme':'A','__k0':20}])
+        steps=[{'op':'group_sum','by':['Malzeme'],'sum':['__k0']}]
+        self.assertEqual(workbench.run_steps(steps,[table]),(['Malzeme','__k0'],[{'Malzeme':'A','__k0':30}]))
+        with patch.object(workbench,'_pandas',return_value=None):
+            self.assertEqual(workbench.run_steps(steps,[table]),(['Malzeme','__k0'],[{'Malzeme':'A','__k0':30}]))
+
+    def test_load_table_preserves_normalized_duplicate_headers(self):
+        p=self.tmp/'duplicate-headers.xlsx'
+        _xlsx(p,[['Tutar','tutar'],[10,20]])
+        header,rows=workbench.load_table(p)
+        self.assertEqual(header,['Tutar','tutar 2'])
+        self.assertEqual(rows,[{'Tutar':10,'tutar 2':20}])
+
     def test_workbench_cancel_before_publish_leaves_no_output(self):
         from modules import requests_state
         output=self.tmp/'cancelled.xlsx'

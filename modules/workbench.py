@@ -147,9 +147,9 @@ def load_table(path: str) -> tuple[list[str], list[dict]]:
     for i, v in enumerate(list(raw[0]) + [None] * (width - len(raw[0]))):
         name = str(v).strip() if v not in (None, "") else f"Sütun {i + 1}"
         base, n = name, 2
-        while name in seen:
+        while _header(name) in seen:
             name, n = f"{base} {n}", n + 1
-        seen.add(name)
+        seen.add(_header(name))
         header.append(name)
     rows = [dict(zip(header, list(r) + [None] * (width - len(r)))) for r in raw[1:]]
     return header, rows
@@ -194,16 +194,22 @@ def op_merge(tables) -> tuple[list[str], list[dict]]:
             if key not in canon:
                 canon[key] = name
                 header.append(name)
-    header.append("Kaynak dosya")
+    # Keep a user column with the same label; provenance gets its own unique name.
+    provenance = "Kaynak dosya"
+    suffix = 2
+    while _header(provenance) in canon:
+        provenance = f"Kaynak dosya ({suffix})"
+        suffix += 1
+    header.append(provenance)
     rows = []
     for source, h, table_rows in tables:
         for r in table_rows:
-            rows.append({**{canon[_header(k)]: v for k, v in r.items()}, "Kaynak dosya": source})
+            rows.append({**{canon[_header(k)]: v for k, v in r.items()}, provenance: source})
     return header, rows
 
 
-def op_dedupe(header, rows, columns=None):
-    keys = _resolve(header, columns) if columns else [h for h in header if h != "Kaynak dosya"]
+def op_dedupe(header, rows, columns=None, *, provenance=None):
+    keys = _resolve(header, columns) if columns else [h for h in header if h != provenance]
     pd = _pandas()
     if pd is not None and rows:
         marks = pd.DataFrame([[norm_text(r.get(k)) for k in keys] for r in rows])
@@ -227,7 +233,14 @@ def op_group_sum(header, rows, by, sums):
     pd = _pandas()
     if pd is not None and rows:
         frame = pd.DataFrame(rows, columns=header)
-        keys = [f"__k{i}" for i in range(len(by))]
+        keys = []
+        used = set(header)
+        for i in range(len(by)):
+            key = f"__k{i}"
+            while key in used:
+                key += "_"
+            used.add(key)
+            keys.append(key)
         for k, b in zip(keys, by):
             frame[k] = frame[b].map(norm_text)
         for s in sums:
@@ -315,15 +328,17 @@ def plan_steps(instruction: str, tables) -> list[dict]:
 def run_steps(steps, tables):
     if len(tables) == 1 and steps and steps[0]["op"] == "merge":
         steps = steps[1:]
+    provenance = None
     if len(tables) > 1:
         header, rows = op_merge(tables)
+        provenance = header[-1]
         steps = [s for s in steps if s["op"] != "merge"]
     else:
         header, rows = tables[0][1], tables[0][2]
     for s in steps:
         op = s["op"]
         if op == "dedupe":
-            header, rows = op_dedupe(header, rows, [str(c) for c in s.get("columns") or []])
+            header, rows = op_dedupe(header, rows, [str(c) for c in s.get("columns") or []], provenance=provenance)
         elif op == "group_sum":
             header, rows = op_group_sum(header, rows, [str(c) for c in s.get("by") or []], [str(c) for c in s.get("sum") or []])
         elif op == "join_columns":
