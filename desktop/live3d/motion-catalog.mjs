@@ -48,6 +48,7 @@ export const groups = [
         "id": "walk",
         "label": "Yürüme",
         "once": true,
+        "repetitions": 3,
         "file": "walk.fbx"
       },
       {
@@ -65,6 +66,7 @@ export const groups = [
         "id": "wave",
         "label": "Kısa Selamlama",
         "once": true,
+        "repetitions": 3,
         "file": "wave.fbx"
       },
       {
@@ -187,7 +189,7 @@ export const groups = [
       },
       {
         "id": "shift",
-        "label": "Ağırlık Değiştirme",
+        "label": "El Ve Duruş Jesti",
         "once": true,
         "file": "shift.fbx"
       },
@@ -262,17 +264,18 @@ export const groups = [
 export const motions = groups.flatMap(group => group.motions);
 export const names = Object.fromEntries(motions.map(m => [m.id,m.label]));
 export const oneShot = new Set(motions.filter(m=>m.once).map(m=>m.id));
+export const repetitions = Object.fromEntries(motions.map(m=>[m.id,m.repetitions||1]));
 
 // Motion selection is presentation only. Engine state always takes precedence.
 export const stateFace = state => ({listening:'listening',thinking:'thinking',working:'working',speaking:'speaking'}[state] || 'idle');
 export const pageMotion = 'gesture'; // Supplied Arm Gesture.fbx, open hand toward the left pane.
 export const danceMotions = new Set(['hiphop','hiphop_wave','breakdance_uprock','breakdance_ending']);
 const pools = {
- idle:['idle','standing','look_around','holding','shift','pockets','gesture','walk'],
- listening:['standing','holding','shift'],
- thinking:['standing','look_around','holding'],
- working:['work','code','fax','texting'],
- speaking:['talk','talk2','gesture','point','point_sweep','shift'],
+ idle:['idle','standing','look_around','holding','pockets','walk'],
+ listening:['idle','standing','holding'],
+ thinking:['standing','holding','pockets'],
+ working:['work','code','fax'],
+ speaking:['talk','talk2','gesture','point'],
  greeting:['wave','wave_alt'],
  dance:[...danceMotions]
 };
@@ -285,9 +288,10 @@ export class LiveMotion {
   this.pagePending=false;this.previousState=null;
  }
  range(min,max){return min+(max-min)*this.random();}
- pick(group){
-  const candidates=pools[group].filter(id=>!this.disabled.has(id));
-  let bag=this.bags.get(group)||[];
+ pick(group,continuous=false){
+  const candidates=pools[group].filter(id=>!this.disabled.has(id)&&(!continuous||!oneShot.has(id)));
+  const key=group+(continuous?':continuous':'');
+  let bag=this.bags.get(key)||[];
   bag=bag.filter(id=>candidates.includes(id)&&id!==this.motion&&id!==this.lastPicks.get(group));
   if(!bag.length){
    bag=candidates.filter(id=>id!==this.motion&&id!==this.lastPicks.get(group));
@@ -295,12 +299,13 @@ export class LiveMotion {
   }
   const fresh=bag.findIndex(id=>!this.recent.includes(id));
   const next=bag.splice(fresh>=0?fresh:0,1)[0]||null;
-  this.bags.set(group,bag);if(next)this.lastPicks.set(group,next);return next;
+  this.bags.set(key,bag);if(next)this.lastPicks.set(group,next);return next;
  }
  choose(id){
   if(!id||id===this.motion)return null;
   this.motion=id;this.elapsed=0;this.recent.push(id);this.recent=this.recent.slice(-3);
-  this.limit=this.state==='idle'?this.range(id==='idle'?18:7,id==='idle'?32:13):this.range(7,14);
+  const quiet=['idle','standing','holding'].includes(id);
+  this.limit=this.state==='idle'?this.range(quiet?18:7,quiet?32:13):this.range(7,14);
   if(danceMotions.has(id))this.nextDance=this.clock+this.range(100,180);
   return id;
  }
@@ -333,8 +338,9 @@ export class LiveMotion {
  finished(id){
   if(this.mode!=='connected'||id!==this.motion||!oneShot.has(id))return null;
   if(this.state==='greeting')return this.choose('idle');
-  if(this.state==='idle')return this.choose(danceMotions.has(id)?'standing':this.pick('idle'));
-  return this.choose(this.pick(pools[this.state]?this.state:'idle'));
+  if(this.state==='idle')return this.choose(danceMotions.has(id)?'standing':'idle');
+  // Finish a gesture into sustained motion before choosing another gesture.
+  return this.choose(this.pick(pools[this.state]?this.state:'idle',true));
  }
  failed(id,playing){
   this.disabled.add(id);this.motion=playing;this.elapsed=0;this.limit=2;

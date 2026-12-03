@@ -31,7 +31,7 @@ for(const state of ['speaking','listening','thinking','working']){
  assert.equal(stateFace(state),state);
 }
 console.log('PASS: active states have distinct variation, preserve stable audio frames and preempt dances.');
-const cue=new LiveMotion(()=>.4);cue.receive('connected','speaking');cue.present();for(let i=0;i<20;i++)assert.equal(cue.tick(.1),null);assert.notEqual(cue.motion,pageMotion);
+const cue=new LiveMotion(()=>.4);cue.receive('connected','speaking');cue.choose('talk');cue.present();for(let i=0;i<20;i++)assert.equal(cue.tick(.1),null);assert.notEqual(cue.motion,pageMotion);
 assert.equal(cue.receive('connected','idle'),pageMotion);assert.equal(cue.receive('connected','idle'),null);assert.equal(cue.tick(.1),null);assert(cue.finished(pageMotion));
 cue.present();assert.equal(cue.tick(.1),pageMotion);assert(cue.receive('connected','listening'));assert.notEqual(cue.motion,pageMotion);assert.equal(cue.finished(pageMotion),null);
 cue.receive('offline','idle');cue.present();for(let i=0;i<200;i++)assert.equal(cue.tick(.1),null);
@@ -40,3 +40,24 @@ const recover=new LiveMotion(()=>.4);const failed=recover.receive('connected','s
 const done=new LiveMotion(()=>.4);done.receive('connected','working');assert.equal(done.receive('connected','idle'),'victory');assert(done.finished('victory'));
 const greet=new LiveMotion(()=>.2);const hello=greet.receive('connected','greeting');assert(['wave','wave_alt'].includes(hello));assert.equal(greet.finished(hello),'idle');assert.equal(greet.receive('connected','greeting'),null);
 console.log('PASS: failed clips are excluded, completion reaction and single greeting return to rest.');
+
+// Supplied gestures must settle before another expressive action is selected.
+for(const id of ['walk','pockets','gesture','wave','victory',...danceMotions]){
+ const flow=new LiveMotion(()=>.4);flow.receive('connected','idle');flow.choose(id);
+ const rest=flow.finished(id);assert(['idle','standing'].includes(rest),id+' did not return to rest');
+ for(let i=0;i<170;i++)assert.equal(flow.tick(.1),null,'Quiet pause was skipped after '+id);
+}
+const speaker=new LiveMotion(()=>.4);speaker.receive('connected','speaking');speaker.choose('point');
+assert(['talk','talk2'].includes(speaker.finished('point')),'Speaking gestures chained without a sustained speaking clip');
+for(const state of ['listening','thinking','working']){
+ const flow=new LiveMotion(random);flow.receive('connected',state);
+ for(let i=0;i<600;i++){
+  flow.tick(.1);
+  if(oneShot.has(flow.motion)&&flow.elapsed>=6)flow.finished(flow.motion);
+  else if(flow.elapsed>=14)flow.loop(flow.motion);
+  assert(!['raise_hand','shift','point_sweep','gesture','texting'].includes(flow.motion),state+' selected an unrelated gesture');
+  if(state!=='thinking')assert.notEqual(flow.motion,'pockets');
+  if(state!=='idle')assert.notEqual(flow.motion,'look_around');
+ }
+}
+console.log('PASS: expressive clips settle into quiet/speaking motion; listening, thinking and work avoid unrelated gestures.');
