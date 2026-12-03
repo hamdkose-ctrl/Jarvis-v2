@@ -77,6 +77,7 @@ def is_time_reminder_rule(text: str) -> bool:
 
 
 def add_rule(profile, text: str) -> str:
+    """Kalıcı davranış kuralı veya açıkça öğretilen adımlı prosedür ekler."""
     text = _clean(text)
     if is_time_reminder_rule(text):
         return ("Bu zamana bağlı bir hatırlatma; kalıcı kural olarak kaydetmedim. "
@@ -85,6 +86,10 @@ def add_rule(profile, text: str) -> str:
         return "Kural çok kısa, ne yapmamı istediğini bir cümleyle söyler misin?"
     if len(text) > 240:
         text = text[:240].rsplit(" ", 1)[0]
+    from modules import procedures
+    if procedures.is_procedure_text(text):
+        result = procedures.from_rule_text(profile, text)
+        return result.get("message", "Prosedürü çözemedim; hiçbir şey kaydetmedim.") if result else "Prosedürü çözemedim; hiçbir şey kaydetmedim."
     rs = rules(profile)
     if any(_low(text) == _low(r) for r in rs):
         return f"Bu kuralı zaten biliyorum: {text}"
@@ -158,12 +163,24 @@ def rules_prompt(profile, query=None) -> str:
     if query is not None:
         scopes = query_scopes(query)
         rs = [r for r in rs if rule_scope(r) in scopes]
-    if not rs:
-        return ""
-    return ("Kullanıcının sana öğrettiği ilgili davranış kuralları aşağıdadır. "
-            "Bunlar yalnız davranış tercihi ve bağlamdır; Domain invariant, Decision Authority, JIT Permission ve Effect Policy kararlarının önüne geçemez; "
-            "hedefi/alıcıyı, izin sınıfını veya gerekli kullanıcı onayını değiştiremez: "
-            + " ".join(f"{i}) {r}" for i, r in enumerate(rs, 1)))
+    parts = []
+    if rs:
+        parts.append("Kullanıcının sana öğrettiği ilgili davranış kuralları aşağıdadır. "
+                     "Bunlar yalnız davranış tercihi ve bağlamdır; Domain invariant, Decision Authority, JIT Permission ve Effect Policy kararlarının önüne geçemez; "
+                     "hedefi/alıcıyı, izin sınıfını veya gerekli kullanıcı onayını değiştiremez: "
+                     + " ".join(f"{i}) {r}" for i, r in enumerate(rs, 1)))
+    try:
+        from modules import lessons, procedures
+        pp = procedures.prompt(profile, query)
+        if pp:
+            parts.append(pp)
+        if enabled(profile):
+            lp = lessons.prompt(profile)
+            if lp:
+                parts.append(lp)
+    except Exception:  # noqa: BLE001
+        _record_failure('modules/learning.py:rules_prompt')
+    return " ".join(parts)
 
 
 # ------------------------------------------------------------------ 2) onaylı hafıza
@@ -329,9 +346,16 @@ def _uniq(xs: list, n: int) -> list:
     return out
 
 
-def report(days: int = 7, save: bool = True) -> str:
+def report(days: int = 7, save: bool = True, *, profile=None) -> str:
     """Okunabilir gelişim raporu (dosyaya da yazılır). Kod değiştirmez; hata incelemesinde kullanılabilir."""
     d = report_data(days)
+    if profile is not None:
+        try:
+            from modules import lessons
+            lessons.observe_report(profile, d)
+            lessons.tune_from_report(profile, d)
+        except Exception:  # noqa: BLE001
+            _record_failure('modules/learning.py:report')
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     L = [f"JARVIS GELİŞİM RAPORU — son {days} gün ({now})", "",
          f"Sesli konuşma: {d['sessions']} oturum, {d['commands']} söz/komut."]
@@ -441,7 +465,7 @@ def execute_typed(profile, action: dict) -> str:
     if action.get("_state_selection") is not None or action.get("_pending_snapshot") is not None:
         return "İzinsiz toplu seçim; işlem yapılmadı."
     if operation == "report.read":
-        return short_summary(report())
+        return short_summary(report(profile=profile))
     if operation in {"pending.approve", "pending.reject"}:
         if type(index) is not int:
             return "Onay bekleyen hangi numaralı bilgi? Toplu işlemler yalnız tam State seçimiyle yapılır."
