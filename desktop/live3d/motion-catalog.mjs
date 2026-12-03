@@ -272,6 +272,7 @@ export const pageMotion = 'gesture'; // Supplied Arm Gesture.fbx, open hand towa
 export const danceMotions = new Set(['hiphop','hiphop_wave','breakdance_uprock','breakdance_ending']);
 const pools = {
  idle:['idle','standing','look_around','holding','pockets','walk'],
+ ambient:['look_around','pockets','walk'],
  listening:['idle','standing','holding'],
  thinking:['standing','holding','pockets'],
  working:['work','code','fax'],
@@ -285,7 +286,7 @@ export class LiveMotion {
   this.random=random;this.mode='demo';this.state=null;this.motion=null;
   this.elapsed=0;this.clock=0;this.limit=0;this.nextDance=this.range(90,150);
   this.recent=[];this.bags=new Map();this.lastPicks=new Map();this.disabled=new Set();
-  this.pagePending=false;this.previousState=null;
+  this.pagePending=false;this.pageShowing=false;this.idleFollowup=false;this.previousState=null;
  }
  range(min,max){return min+(max-min)*this.random();}
  pick(group,continuous=false){
@@ -311,20 +312,22 @@ export class LiveMotion {
  }
  receive(mode,state){
   if(mode===this.mode&&state===this.state)return null;
-  const before=this.state;this.mode=mode;this.previousState=before;this.state=state;
+  const before=this.state;this.mode=mode;this.previousState=before;this.state=state;this.pageShowing=false;this.idleFollowup=false;
   if(mode!=='connected'){this.pagePending=false;return this.choose('idle');}
   if(state==='idle'&&before==='working')return this.choose('victory');
-  if(state==='idle'&&this.pagePending){this.pagePending=false;return this.choose(pageMotion);}
+  if(state==='idle'&&this.pagePending)return this.takePresentation();
   return this.choose(this.pick(pools[state]?state:'idle'));
  }
- present(){if(this.mode==='connected')this.pagePending=true;}
+ present(){if(this.mode==='connected'&&!this.pageShowing)this.pagePending=true;}
+ takePresentation(){this.pagePending=false;this.pageShowing=true;this.idleFollowup=false;return this.choose(pageMotion);}
  tick(dt){
   if(this.mode!=='connected')return null;
   const elapsed=Math.max(0,Math.min(.1,Number.isFinite(dt)?dt:0));
   this.elapsed+=elapsed;this.clock+=elapsed;
-  if(this.state==='idle'&&this.pagePending){this.pagePending=false;return this.choose(pageMotion);}
+  if(this.state==='idle'&&this.pagePending)return this.takePresentation();
   if(oneShot.has(this.motion))return null;
   if(this.state==='idle'&&this.elapsed>=this.limit){
+   if(this.idleFollowup){this.idleFollowup=false;return this.choose(this.pick('ambient')||this.pick('idle'));}
    if(this.clock>=this.nextDance)return this.choose(this.pick('dance'));
    return this.choose(this.pick('idle'));
   }
@@ -338,11 +341,12 @@ export class LiveMotion {
  finished(id){
   if(this.mode!=='connected'||id!==this.motion||!oneShot.has(id))return null;
   if(this.state==='greeting')return this.choose('idle');
+  if(this.state==='idle'&&id===pageMotion&&this.pageShowing){this.pageShowing=false;this.idleFollowup=true;const next=this.choose('idle');this.limit=this.range(3,5);return next;}
   if(this.state==='idle')return this.choose(danceMotions.has(id)?'standing':'idle');
   // Finish a gesture into sustained motion before choosing another gesture.
   return this.choose(this.pick(pools[this.state]?this.state:'idle',true));
  }
  failed(id,playing){
-  this.disabled.add(id);this.motion=playing;this.elapsed=0;this.limit=2;
+  this.disabled.add(id);this.motion=playing;this.elapsed=0;this.limit=2;this.pageShowing=false;this.idleFollowup=false;
  }
 }
