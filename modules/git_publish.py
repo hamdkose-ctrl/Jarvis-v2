@@ -85,6 +85,15 @@ def local_list() -> dict:
 
 
 def _api(method: str, path: str, payload: dict | None = None) -> dict:
+    from modules import egress_gate
+    operation = (egress_gate.HTTP_REQUEST if str(method).upper() == "GET"
+                 else egress_gate.API_WRITE)
+    try:
+        egress_gate.require(destination="api.github.com", purpose="GitHub yayını",
+                            operation=operation, data_class=egress_gate.CONVERSATION,
+                            body=payload, permission=True)
+    except egress_gate.EgressDenied as exc:
+        raise PermissionError(str(exc)) from exc
     import updater
     token = updater._token()  # aynı DPAPI korumalı kimlik bilgisi; diske açık token yazılmaz
     if not token:
