@@ -154,6 +154,7 @@ class WebStudyExams:
     def study_hoca_start(self,topic,course_id=None):
         from modules import hoca
         p=self._study_dependencies.current_profile()
+        topic=hoca._clip(topic,hoca._TOPIC_MAX)
         current=hoca.active(p)
         if not current or current.get("course_id")!=course_id or current.get("topic")!=topic or hoca.source_stale(p,current):
             current=hoca.start(p,topic,course_id=course_id)

@@ -778,9 +778,11 @@ def _lesson_text(profile, expected=None) -> str:
         return f"Adım {index + 1}/{n}: {title}\n{t['text']}{warning}\n\nKontrol sorusu: {t['question']}\n{_HINT}"
 
 
-def _finished(profile) -> str:
-    weak = weak_topics(profile)
-    tail = ("\nTekrar edeceğin konular: " + ", ".join(w["title"] for w in weak)) if weak else "\nZayıf konu kalmadı."
+def _finished(profile, lesson) -> str:
+    # Completion is about the lesson just finished, not the profile-wide review queue.
+    weak = [w for w in weak_topics(profile)
+            if w.get("course_id") == lesson.get("course_id") and w.get("topic") == lesson.get("topic")]
+    tail = ("\nBu konuda tekrar edeceğin adımlar: " + ", ".join(w["title"] for w in weak)) if weak else "\nBu konuda zayıf adım kalmadı."
     return "Ders bitti." + tail
 
 
@@ -817,7 +819,7 @@ def control_typed(profile, *, operation: str, step: int, question: str,
             return "Dersi bıraktım. İstediğinde 'hoca modu: konu' diye yeniden başlarız."
         if operation == "next":
             if not advance(profile):
-                return _finished(profile)
+                return _finished(profile,lesson)
             target=(lesson,current_step(profile))
         if operation == "give_up" and question:
             return (f"Doğrusu: {give_up(profile)}\nBu adımı zayıf konulara yazdım; "
@@ -832,7 +834,7 @@ def control_typed(profile, *, operation: str, step: int, question: str,
         with _LOCK:
             if active(profile) is not lesson:
                 if lesson.get("done") and _state(profile).get("lesson") is lesson:
-                    return f"{graded['feedback']}\n\n" + _finished(profile)
+                    return f"{graded['feedback']}\n\n" + _finished(profile,lesson)
                 return f"{graded['feedback']}\nDers değişti; yeni dersin anlatımına dokunmadım."
             following=current_step(profile)
         return f"{graded['feedback']}\n\n" + _lesson_text(profile,(lesson,following))

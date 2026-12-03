@@ -884,6 +884,43 @@ class ScopedReviewTests(unittest.TestCase):
         self.assertIn('Organeller',session['next_step'])
 
 
+class LessonCompletionScopeTests(unittest.TestCase):
+    def test_completion_lists_only_weak_steps_for_finished_course_and_topic(self):
+        p=Profile()
+        a=hoca_workspace.add_course(p,'Biyoloji')
+        b=hoca_workspace.add_course(p,'Kimya')
+        for course,topic in ((a,'Hücre'),(a,'Doku'),(b,'Hücre')):
+            with patch.object(hoca.llm,'ask',side_effect=[PLAN,TEACH]):
+                hoca.start(p,topic,course_id=course['id'])
+                hoca.teach(p)
+            hoca.give_up(p,now=0)
+        for row in hoca.weak_topics(p):
+            row['title'] = ('Hedef adım' if row['course_id']==a['id'] and row['topic']=='Hücre'
+                            else 'Başka ders veya konu')
+        with patch.object(hoca.llm,'ask',return_value=PLAN):
+            lesson=hoca.start(p,'Hücre',course_id=a['id'])
+        while lesson['active']<len(lesson['steps'])-1:
+            hoca.advance(p)
+        result=hoca.control_typed(p,operation='next',step=lesson['active'],question='',started=lesson['started'],course_id=a['id'])
+        self.assertIn('Ders bitti.',result)
+        self.assertIn('Hedef adım',result)
+        self.assertNotIn('Başka ders veya konu',result)
+        self.assertEqual(len(hoca.weak_topics(p)),3)
+
+    def test_native_start_normalizes_topic_without_restarting_active_lesson(self):
+        from types import SimpleNamespace
+        from web_study_exams import WebStudyExams
+        p=Profile()
+        with patch.object(hoca.llm,'ask',return_value=PLAN):
+            lesson=hoca.start(p,'Hücre yapısı')
+        bridge=WebStudyExams()
+        with patch.object(WebStudyExams,'_study_dependencies',new=SimpleNamespace(current_profile=lambda:p),create=True),patch.object(hoca,'start',side_effect=AssertionError('same topic must not restart')),patch.object(hoca,'_lesson_text',return_value='Aynı ders') as render:
+            result=bridge.study_hoca_start('Hücre   yapısı')
+        self.assertEqual(result,{'text':'Aynı ders'})
+        self.assertIs(hoca.active(p),lesson)
+        render.assert_called_once_with(p,(lesson,hoca.current_step(p)))
+
+
 class ExactResumeTests(unittest.TestCase):
     def test_paused_course_resumes_exact_step_and_pending_question_without_model(self):
         p=Profile()
