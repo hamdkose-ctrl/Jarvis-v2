@@ -30,3 +30,13 @@ Linux doğrulaması: 202 test, 201 başarılı, 1 Windows DPAPI testi atlandı; 
 ## Geliştirme modu
 
 Şifre korumalı geliştirme modu kaldırıldı; eski `developer_smoke` test grubu ve `development.manage` kabul testleri de kaldırıldı. Yerine kod önerisi üreten sohbet akışı ayrı bir yazma/uygulama yetkisi vermez.
+
+## Prosedürel öğrenme
+
+Açık kullanıcı öğretiminden prosedür ve tekrarlanan rapor hatalarından sınırlı ders testleri:
+
+```powershell
+.venv\Scripts\python.exe -X utf8 -m unittest tests.test_procedures tests.test_lessons -q
+```
+
+Prosedürler yalnız advisory prompt bağlamıdır; izin, alıcı, ödeme veya otonomi kararını değiştirmez. Canlı mikrofonlu uçtan uca kabul ayrıca yapılmalıdır.
