@@ -18,7 +18,7 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 - **"Bitti" kuralı:** Bir faz ya da madde ancak dördü birden sağlanınca "tamamlandı" sayılır: (1) sözleşme / arayüz yazıldı, (2) eski kod göçü tamamlandı, (3) yeni kod kullanıcı akışına bağlandı (yalnız testten çağrılması yetmez), (4) eski kod / legacy kısım kaldırıldı. Merge edilmiş PR tek başına "bitti" değildir. PR açıklaması hangi koşulları kapattığını yazar; durum `docs/Jarvis_Yol_Haritasi.md`'de bu koşullara göre işaretlenir.
 - **Program ledger:** Yeni işe başlamadan önce `docs/architecture/JARVIS_PROGRAM_LEDGER_V1.md` ve güncel açık PR durumunu oku; merge edilmiş işi yeniden açma.
 - **PC watcher:** PC kabulü açık PR'a bağlıdır; `gpt/*`, `codex/*`, `claude/*` ve bakım dalları desteklenir. Sonuç yorumu başarısızsa arşivlenen exact-SHA raporu tekrar yayımlanır, tanı `scripts/pc_test_watcher.py --status`. Windows PID sorgusu salt okunur. Ayrıntı: `docs/PC_TEST_WATCHER.md`.
-- Maskot: `docs/agents/arayuz.md`.
+- Cam araç pencereleri, dosya masası ve durumlara göre çeşitlenen maskot, kaynak kliplerle durum eşleşmeleri ve referans gözleri, giysi renk/doku ayrıntıları ve canlı vektör yüz: `docs/agents/arayuz.md`.
 - **Android'e dokunma:** `android/` ayrı bir sohbette geliştirilir.
 - **Kişisel veri depoya girmez:** `%USERPROFILE%\.jarvis` (ayarlar, kullanıcılar, anahtarlar, günlük), `.venv` ve model dosyaları depoya eklenmez.
 - **Anahtarlar kullanıcıya özeldir:** Her kullanıcı kendi Gemini/Groq anahtarını kullanır, kullanıcılar arasında yedeğe düşülmez (`docs/MIMARI_KURALLAR_v5.7.md`). Ücretli sağlayıcılar otomatik havuza girmez.
@@ -40,7 +40,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - `docs/agents/mail-takvim.md`: Mail, takvim ve hatırlatma (24 bölüm)
 - `docs/agents/haber.md`: Haber araştırması ve kaynaklar (18 bölüm)
 - `docs/agents/gorev-cekirdegi.md`: Görev çekirdeği, hedef yürütücüsü ve araçlar; şehir tercihinde koşul/soru ve kibar reset sınırları ve BRAIN-05 Goal Resolver (29 bölüm)
-- `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (6 bölüm)
+- `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (7 bölüm)
 - `docs/agents/ses-video.md`: Ses ve video (11 bölüm)
 - `docs/agents/pc-masaustu.md`: PC, masaüstü ve tarayıcı kontrolü (12 bölüm)
 - `docs/agents/yerel-git-emniyet-kemeri.md`: Yerel Git commit/push emniyet kemeri (3 bölüm)

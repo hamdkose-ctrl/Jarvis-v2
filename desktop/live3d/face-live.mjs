@@ -1,119 +1,174 @@
 import * as THREE from 'three';
-import {REGION,EYES,EyeMotion,eyeTransform,eyeBasis,H,V} from './face-motion.mjs';
+import {EyeMotion} from './face-motion.mjs';
+import {REGION,FACE_EYES,FACE_MOUTH} from './face-layout.mjs';
 const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 async function bitmap(url){const r=await fetch(url);if(!r.ok)throw new Error(`Göz dokusu: ${url} (HTTP ${r.status})`);return createImageBitmap(await r.blob());}
-export async function createLiveEyes(pairs,gradeRGB){
-  if(!pairs.length||pairs.some(p=>p.original.image.width!==2048||p.original.image.height!==2048||p.original.flipY!==false))throw new Error('Göz UV düzeni eşleşmedi');
-  const [clean,mask,normalClean,mrClean]=await Promise.all(['face_clean','face_eye_mask','face_normal_clean','face_mr_clean'].map(n=>bitmap(`./assets/${n}.png`)));
-  const {x,y,w,h,atlas}=REGION,patch=canvas(w,h),ctx=patch.getContext('2d');
-  const tex=new THREE.CanvasTexture(patch);tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;tex.generateMipmaps=false;tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;
-  const enabled={value:0},colorGrade={value:1},faceTex={value:tex},rect={value:new THREE.Vector4(x/atlas,y/atlas,w/atlas,h/atlas)};
-  const profiles=new Map();
-  for(const [name,map] of [['original',pairs[0].original],['balanced',pairs[0].balanced]]){
-    const base=canvas(w,h),bc=base.getContext('2d',{willReadFrequently:true});bc.drawImage(clean,0,0);
-    if(name==='balanced'){const pixels=bc.getImageData(0,0,w,h),d=pixels.data;for(let i=0;i<d.length;i+=4){gradeRGB(d[i],d[i+1],d[i+2],d,i);}bc.putImageData(pixels,0,0);}
-    const sprites=EYES.map(e=>{const c=canvas(e.w,e.h),sc=c.getContext('2d');sc.drawImage(map.image,e.left,e.top,e.w,e.h,0,0,e.w,e.h);sc.globalCompositeOperation='destination-in';sc.drawImage(mask,e.left-x,e.top-y,e.w,e.h,0,0,e.w,e.h);return c;});profiles.set(name,{base,sprites});
+export async function createLiveEyes(pairs,gradeRGB,model){
+  if(!pairs.length||pairs.some(p=>p.original.image.width!==REGION.atlas||p.original.image.height!==REGION.atlas||p.original.flipY!==false))throw new Error('Göz UV düzeni eşleşmedi');
+  // Correct the source model's baked facial relief once, on a geometry clone.
+  // Exact rest-position checks prevent applying these points to another model.
+  const surfaceResponse=await fetch('./assets/face_surface.json');
+  if(!surfaceResponse.ok)throw new Error('Yüz yüzeyi okunamadı');
+  const surface=await surfaceResponse.json(),meshes=[];
+  model.traverse(o=>{if(o.isSkinnedMesh)meshes.push(o);});
+  const mesh=meshes.find(o=>o.geometry.attributes.position.count===surface.vertices);
+  if(!mesh)throw new Error('Yüz geometrisi eşleşmedi');
+  const source=mesh.geometry.attributes.position;
+  for(const [i,x,y,z] of surface.points){
+    if(i>=source.count||Math.abs(source.getX(i)-x)>1e-5||Math.abs(source.getY(i)-y)>1e-5||Math.abs(source.getZ(i)-z)>1e-5)throw new Error('Yüz yüzeyi kaynak modelle eşleşmedi');
   }
+  const geometry=mesh.geometry.clone();
+  for(const [i,,,,z] of surface.points)geometry.attributes.position.setZ(i,z);
+  geometry.attributes.position.needsUpdate=true;mesh.geometry=geometry;
+  const [clean,normalClean,mrClean]=await Promise.all(['face_clean','face_normal_clean','face_mr_clean'].map(n=>bitmap(`./assets/${n}.png`)));
+  const {x,y,w,h,atlas}=REGION;
+  const profiles=new Map();
+  for(const name of ['original','balanced']){
+    const base=canvas(w,h),bc=base.getContext('2d',{willReadFrequently:true});bc.drawImage(clean,0,0);
+    if(name==='balanced'){const pixels=bc.getImageData(0,0,w,h),d=pixels.data;for(let i=0;i<d.length;i+=4)gradeRGB(d[i],d[i+1],d[i+2],d,i);bc.putImageData(pixels,0,0);}
+    const tex=new THREE.CanvasTexture(base);tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;profiles.set(name,tex);
+  }
+  const balancedPalette={value:1};
+  const enabled={value:1},faceTex={value:profiles.get('original')},rect={value:new THREE.Vector4(x/atlas,y/atlas,w/atlas,h/atlas)};
+  const eyes=FACE_EYES.map(p=>({value:new THREE.Vector2(...p)}));
+  const eyePose=[{value:new THREE.Vector4(1,1,0,0)},{value:new THREE.Vector4(1,1,0,0)}];
+  const mouthCenter={value:new THREE.Vector2(...FACE_MOUTH)},mouthPose={value:new THREE.Vector3(55,7,0)};
   const corrected=new Map();
   for(const {m} of pairs){
     for(const [field,patchImage] of [['normalMap',normalClean],['roughnessMap',mrClean],['metalnessMap',mrClean]]){
       const source=m[field];if(!source)continue;
-      if(source.image.width!==atlas||source.image.height!==atlas||source.flipY!==false)throw new Error('PBR göz haritası eşleşmedi');
+      if(source.image.width!==source.image.height||source.flipY!==false)throw new Error('PBR göz haritası eşleşmedi');
       if(!corrected.has(source)){
-        const c=canvas(atlas,atlas),cc=c.getContext('2d');cc.drawImage(source.image,0,0);cc.drawImage(patchImage,x,y);
+        const factor=source.image.width/atlas,c=canvas(source.image.width,source.image.height),cc=c.getContext('2d');cc.drawImage(source.image,0,0);cc.drawImage(patchImage,x*factor,y*factor,w*factor,h*factor);
         const map=source.clone();map.source=new THREE.Source(c);map.needsUpdate=true;corrected.set(source,map);
       }
     }
   }
-  clean.close();mask.close();normalClean.close();mrClean.close();
+  clean.close();normalClean.close();mrClean.close();
+  const declarations=`uniform float jarvisEyeEnabled;
+    uniform float jarvisBalancedPalette;
+    uniform sampler2D jarvisEyeMap;
+    uniform vec4 jarvisEyeRect;
+    uniform vec2 jarvisEye0,jarvisEye1,jarvisMouth;
+    uniform vec4 jarvisPose0,jarvisPose1;
+    uniform vec3 jarvisMouthPose;
+    varying vec3 vJarvisFacePosition;
+    float jarvisSweatCloth(vec3 rgb,vec3 p){
+      float lightFabric=smoothstep(0.20,0.42,dot(rgb,vec3(0.2126,0.7152,0.0722)));
+      float neutral=1.0-smoothstep(0.08,0.20,max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b)));
+      return smoothstep(0.58,0.62,p.y)*lightFabric*neutral*jarvisBalancedPalette;
+    }
+    vec3 jarvisSweatDetail(vec3 rgb,vec3 p){
+      float cloth=jarvisSweatCloth(rgb,p);
+      // Strengthen existing fabric/stitch shading without brightening white highlights.
+      rgb-=max(vec3(0.55,0.56,0.60)-rgb,vec3(0.0))*0.12*cloth;
+      float pull=(1.0-smoothstep(0.020,0.030,abs(p.x)))
+        *smoothstep(0.952,0.961,p.y)*(1.0-smoothstep(1.024,1.032,p.y))
+        *smoothstep(0.24,0.255,p.z)*jarvisBalancedPalette;
+      // The zipper pull is neutral silver; retain the original etched shading.
+      return mix(rgb,vec3(dot(rgb,vec3(0.2126,0.7152,0.0722))),pull*0.92);
+    }
+    vec3 jarvisLowerClothes(vec3 rgb,vec3 p){
+      float neutral=1.0-smoothstep(0.03,0.12,max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b)));
+      float luminance=dot(rgb,vec3(0.2126,0.7152,0.0722));
+      // Keep off-white toe caps, laces/soles and turquoise inserts intact.
+      float grey=neutral*(1.0-smoothstep(0.26,0.48,luminance))*jarvisBalancedPalette;
+      float legs=1.0-smoothstep(0.30,0.34,abs(p.x));
+      float trousers=smoothstep(0.20,0.24,p.y)*(1.0-smoothstep(0.65,0.70,p.y))*legs;
+      float shoes=(1.0-smoothstep(0.20,0.25,p.y))*legs;
+      vec3 factor=vec3(1.0);
+      factor=mix(factor,vec3(0.58,0.59,0.65),trousers*grey);
+      factor=mix(factor,vec3(0.52,0.54,0.62),shoes*grey);
+      return rgb*factor;
+    }
+    float jarvisStroke(float distance,float radius){
+      float aa=max(fwidth(distance),0.00025);
+      return 1.0-smoothstep(radius-aa,radius+aa,distance);
+    }
+    // Original mascot eye: tall rounded arch with a separate inner light dot.
+    float jarvisEllipse(vec2 p,vec2 radii){
+      float a=length(p/radii),b=length(p/(radii*radii));
+      return b<0.0001?-min(radii.x,radii.y):a*(a-1.0)/b;
+    }
+    vec2 jarvisEye(vec2 p,vec2 center,vec4 pose){
+      vec2 q=p-center;
+      float c=cos(pose.z),s=sin(pose.z);
+      q=mat2(c,-s,s,c)*q;
+      float hw=0.057*pose.y;
+      float arch=(0.078-pose.w*0.0007)*pose.x;
+      float baseline=-arch*0.5;
+      vec2 eq=q-vec2(0.0,baseline);
+      float distance=eq.y>=0.0?abs(jarvisEllipse(eq,vec2(hw,max(arch,0.002))))
+        :min(length(eq-vec2(-hw,0.0)),length(eq-vec2(hw,0.0)));
+      // A collapsed arch is a clean closed eyelid, with no lingering dot.
+      float closed=length(q-vec2(clamp(q.x,-hw,hw),0.0));
+      distance=mix(closed,distance,smoothstep(0.06,0.25,pose.x));
+      float radius=mix(0.003,0.013,smoothstep(0.03,0.6,pose.x));
+      vec2 dotQ=q-vec2(0.028*pose.y,-0.025*pose.x);
+      float dotDistance=jarvisEllipse(dotQ,vec2(0.0065*pose.y,max(0.002,0.0125*pose.x)));
+      float aa=max(fwidth(dotDistance),0.00025);
+      float dotLight=(1.0-smoothstep(-aa,aa,dotDistance))*smoothstep(0.10,0.35,pose.x);
+      float core=max(jarvisStroke(distance,radius),dotLight);
+      float halo=exp(-pow(max(distance-radius,0.0)/0.024,2.0));
+      halo=max(halo,exp(-pow(max(dotDistance,0.0)/0.016,2.0))*smoothstep(0.10,0.35,pose.x));
+      return vec2(core,halo);
+    }
+    vec2 jarvisLips(vec2 p){
+      vec2 q=p-jarvisMouth;
+      float hw=jarvisMouthPose.x*0.0007;
+      float bend=jarvisMouthPose.y*0.003;
+      float opening=jarvisMouthPose.z*0.0022;
+      float cx=clamp(q.x,-hw,hw),u=cx/hw;
+      float arc=length(q-vec2(cx,bend*(u*u-0.5)));
+      float oval=abs(length(q/vec2(hw,max(opening,0.002)))-1.0)*min(hw,max(opening,0.002));
+      float distance=mix(arc,oval,smoothstep(0.003,0.012,opening));
+      return vec2(jarvisStroke(distance,0.0105),exp(-pow(max(distance-0.0105,0.0)/0.018,2.0)));
+    }`;
   for(const {m} of pairs){
     for(const field of ['normalMap','roughnessMap','metalnessMap'])if(corrected.has(m[field]))m[field]=corrected.get(m[field]);
     m.onBeforeCompile=shader=>{
-      shader.uniforms.jarvisColorGrade=colorGrade;shader.uniforms.jarvisEyeEnabled=enabled;shader.uniforms.jarvisEyeMap=faceTex;shader.uniforms.jarvisEyeRect=rect;
-      shader.fragmentShader='uniform float jarvisColorGrade;\nuniform float jarvisEyeEnabled;\nuniform sampler2D jarvisEyeMap;\nuniform vec4 jarvisEyeRect;\n'+shader.fragmentShader;
-      const chunk=THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;',`if (jarvisEyeEnabled > 0.5) {
-        vec2 faceUV=(vMapUv-jarvisEyeRect.xy)/jarvisEyeRect.zw;
-        if (all(greaterThanEqual(faceUV,vec2(0.0))) && all(lessThanEqual(faceUV,vec2(1.0)))) {
-          vec2 edge=min(faceUV,1.0-faceUV);
-          float blend=smoothstep(0.0,0.012,min(edge.x,edge.y));
-          sampledDiffuseColor=mix(sampledDiffuseColor,texture2D(jarvisEyeMap,faceUV),blend);
+      Object.assign(shader.uniforms,{jarvisEyeEnabled:enabled,jarvisBalancedPalette:balancedPalette,jarvisEyeMap:faceTex,jarvisEyeRect:rect,jarvisEye0:eyes[0],jarvisEye1:eyes[1],jarvisPose0:eyePose[0],jarvisPose1:eyePose[1],jarvisMouth:mouthCenter,jarvisMouthPose:mouthPose});
+      // Model-local coordinates follow the imported skin without UV stretching.
+      shader.vertexShader='varying vec3 vJarvisFacePosition;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvJarvisFacePosition=position;');
+      shader.fragmentShader=declarations+'\n'+shader.fragmentShader.replace('void main() {','void main() {\nfloat jarvisInk=0.0;float jarvisHalo=0.0;');
+      const chunk=THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;',`if(jarvisEyeEnabled>0.5){
+        vec2 uv=(vMapUv-jarvisEyeRect.xy)/jarvisEyeRect.zw;
+        if(all(greaterThanEqual(uv,vec2(0.0)))&&all(lessThanEqual(uv,vec2(1.0)))){
+          vec2 edge=min(uv,1.0-uv);
+          sampledDiffuseColor=mix(sampledDiffuseColor,texture2D(jarvisEyeMap,uv),smoothstep(0.0,0.012,min(edge.x,edge.y)));
         }
       }
+      sampledDiffuseColor.rgb=jarvisLowerClothes(sampledDiffuseColor.rgb,vJarvisFacePosition);
+      sampledDiffuseColor.rgb=jarvisSweatDetail(sampledDiffuseColor.rgb,vJarvisFacePosition);
       diffuseColor *= sampledDiffuseColor;`);
-      if(!chunk.includes('jarvisEyeEnabled'))throw new Error('Three.js göz shader uyumsuzluğu');
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',chunk);
-      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,max(roughnessFactor,0.88),jarvisSweatCloth(diffuseColor.rgb,vJarvisFacePosition));').replace('#include <normal_fragment_maps>','vec3 jarvisClothBaseNormal=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(jarvisClothBaseNormal,normal,1.0-0.30*jarvisSweatCloth(diffuseColor.rgb,vJarvisFacePosition)));').replace('#include <map_fragment>',chunk).replace('#include <opaque_fragment>',`
         #ifdef USE_MAP
-          if (jarvisColorGrade > 0.5) {
-            vec2 u=vMapUv;
-            float region=smoothstep(0.76,0.82,u.x)*(1.0-smoothstep(0.97,1.0,u.x))*smoothstep(0.045,0.095,u.y)*(1.0-smoothstep(0.245,0.285,u.y));
-            float peak=max(diffuseColor.g,diffuseColor.b);
-            float cyan=smoothstep(0.025,0.18,min(diffuseColor.g,diffuseColor.b)-diffuseColor.r)*smoothstep(0.04,0.18,peak);
-            float dark=(1.0-smoothstep(0.018,0.09,peak))*(1.0-cyan);
-            outgoingLight *= 1.0-0.40*region*dark;
-            // Mouth-only brightness: local face axes, not a global exposure change.
-            vec2 mouthDelta=u*2048.0-vec2(1892.0,351.0);
-            vec2 mouthLocal=vec2(dot(mouthDelta,vec2(0.219,0.976)),dot(mouthDelta,vec2(0.976,-0.219)));
-            float mouthRegion=(1.0-smoothstep(36.0,43.0,abs(mouthLocal.x)))*(1.0-smoothstep(22.0,29.0,abs(mouthLocal.y)));
-            vec3 displayColor=mix(vec3(0.008,0.48,0.67),vec3(0.008,0.56,0.76),mouthRegion);
-            outgoingLight=mix(outgoingLight,displayColor*(0.82+0.18*clamp(peak,0.0,1.0)),region*cyan*0.93);
-          }
+        if(jarvisEyeEnabled>0.5){
+          vec2 p=vJarvisFacePosition.xy;
+          float plane=smoothstep(0.18,0.24,vJarvisFacePosition.z)
+            *smoothstep(1.13,1.17,p.y)*(1.0-smoothstep(1.53,1.58,p.y))
+            *(1.0-smoothstep(0.29,0.34,abs(p.x)));
+          // Remove every baked mark, including detached UV islands of the old eyes.
+          // White hood fabric stays outside this dark/saturated surface mask.
+          float mask=plane*(1.0-smoothstep(0.18,0.4,diffuseColor.r));
+          vec2 left=jarvisEye(p,jarvisEye0,jarvisPose0),right=jarvisEye(p,jarvisEye1,jarvisPose1);
+          vec2 lips=jarvisLips(p);
+          float mark=max(max(left.x,right.x),lips.x);
+          jarvisInk=mark*mask;jarvisHalo=max(max(left.y,right.y),lips.y)*mask;
+          vec2 sheenQ=(p-vec2(-0.10,1.45))/vec2(0.32,0.24);
+          float sheen=exp(-dot(sheenQ,sheenQ)*2.0);
+          outgoingLight=mix(outgoingLight,vec3(0.002,0.003,0.004)+sheen*vec3(0.008,0.009,0.011),mask);
+        }
         #endif
-        #include <opaque_fragment>`);
-    };m.customProgramCacheKey=()=> 'jarvis-live-face-v20';m.needsUpdate=true;
+        #include <opaque_fragment>`).replace('#include <tonemapping_fragment>','#include <tonemapping_fragment>\ngl_FragColor.rgb+=vec3(0.0,0.055,0.05)*jarvisHalo;gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(0.0,0.98,0.92),jarvisInk);');
+    };m.customProgramCacheKey=()=> 'jarvis-live-face-arch-dot-v5';m.needsUpdate=true;
   }
-  let profile='balanced',last=null;const motion=new EyeMotion(),localSprites=new WeakMap();
-  function draw(p){
-    const key=[profile,...p.eyes.flat().map(v=>v.toFixed(3)),...p.mouth.map(v=>v.toFixed(2))].join(':');if(last===key)return;last=key;
-    const {base,sprites}=profiles.get(profile);ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.drawImage(base,0,0);
-    EYES.forEach((e,i)=>{
-      const [open,width,tilt,arch]=p.eyes[i],sprite=sprites[i];
-      const {h:H,v:V}=eyeBasis(e);
-      ctx.save();ctx.translate(e.x-x,e.y-y);
-      if(Math.abs(arch)<.05){
-        const t=eyeTransform(open,width,tilt,e);ctx.transform(t.a,t.b,t.c,t.d,0,0);ctx.drawImage(sprite,e.left-e.x,e.top-e.y);
-      }else{
-        // Reproject into the eye-local frame only for the curved happy eye.
-        // The eye center stays fixed; no gaze translation is applied.
-        let local=localSprites.get(sprite);if(!local){local=canvas(128,128);const lc=local.getContext('2d');lc.translate(64,64);lc.transform(H[0],V[0],H[1],V[1],0,0);lc.drawImage(sprite,e.left-e.x,e.top-e.y);localSprites.set(sprite,local);}
-        ctx.transform(H[0],H[1],V[0],V[1],0,0);ctx.rotate(tilt);ctx.scale(width*e.widthScale,1);
-        for(let k=0;k<128;k++){const u=(k+.5-64)/(32/e.widthScale);const curve=arch*(Math.max(0,1-u*u)-.65);ctx.drawImage(local,k,0,1,128,k-64,-64*open+curve,1,128*open);}
-      }
-      ctx.restore();
-    });
-    // One crisp mouth line. Keep all surrounding face pixels free of glow.
-    const [rawWidth,curve,opening]=p.mouth;
-    // Preserve expressive curvature/opening, but never shrink the visible mouth below 44 atlas pixels.
-    const mw=Math.max(44,rawWidth);
-    ctx.save();ctx.translate(1892-x,351-y);ctx.transform(H[0],H[1],V[0],V[1],0,0);
-    const mouthColor=profile==='balanced'?'#49e1f2':'#62ebfa';
-    const drawArc=(width,bend)=>{ctx.beginPath();ctx.moveTo(-width/2,0);ctx.quadraticCurveTo(0,2*bend,width/2,0);};
-    ctx.lineCap='round';ctx.lineJoin='round';
-    ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;ctx.strokeStyle=mouthColor;ctx.lineWidth=7.1;
-    if(opening>2.5){
-      ctx.beginPath();
-      ctx.moveTo(-mw/2,0);
-      ctx.quadraticCurveTo(0,2*curve-opening,mw/2,0);
-      ctx.quadraticCurveTo(0,2*curve+opening,-mw/2,0);
-      ctx.closePath();
-      ctx.fillStyle='#0b1013';
-      ctx.fill();
-      // Single visible contour only on the top lip to prevent an inner nested-line look.
-      drawArc(mw,curve-opening*.46);
-      ctx.stroke();
-    }else{
-      drawArc(mw,curve);
-      ctx.stroke();
-    }
-    ctx.restore();
-    tex.needsUpdate=true;enabled.value=1;
-  }
+  const motion=new EyeMotion();
   return {
-    update:dt=>draw(motion.step(dt)),
+    update:dt=>{const p=motion.step(dt);eyePose.forEach((u,i)=>u.value.fromArray(p.eyes[i]));mouthPose.value.fromArray(p.mouth);},
     audio:level=>motion.audio(level),
-    profile:p=>{profile=p;colorGrade.value=p==='balanced'?1:0;last=null;},
-    auto:on=>{motion.setEnabled(on);last=null;},
-    state:mode=>{motion.setMode(mode||'idle');},
+    profile:p=>{faceTex.value=profiles.get(p)||profiles.get('original');balancedPalette.value=p==='balanced'?1:0;},
+    auto:on=>motion.setEnabled(on),state:mode=>motion.setMode(mode||'idle'),
     blink:()=>{if(!motion.enabled)motion.setEnabled(true);motion.blink();},
     doubleBlink:()=>{if(!motion.enabled)motion.setEnabled(true);motion.doubleBlink();},
     wink:side=>{if(!motion.enabled)motion.setEnabled(true);motion.wink(side);},
