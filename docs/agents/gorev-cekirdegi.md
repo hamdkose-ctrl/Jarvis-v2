@@ -1,3 +1,15 @@
+# T145 — Effect/Risk Matrix (3 Aralık 2026)
+
+`effect_risk.assess` etki (`read`/`local_write`/`ui`/`outbound`/`destructive`/`credential`/`unknown`),
+risk (`none`/`low`/`medium`/`high`/`critical`), geri alınabilirlik, dış etki ve onay gereksinimini
+tek yerde belirler. Sandbox dışı yazma, credential/parola ve banka işlemleri `critical`; gönderme/
+yayınlama/ödeme/silme `high` ve onay ister; arama `medium` dış etki, onay istemez; e-posta/telefon/
+IBAN kişisel veridir, credential değildir. `core_policy.decide` bu matrise dayanır ve assessment
+alanlarını sonuca ekler; mevcut `free`/`ask`/`forbid` davranışı korunur. Kanıt: effect_risk 12/12,
+core_policy 7/7, pc_hands 52/52, four_wiring 5/5, architecture OK, tam suite 8070 yeşil. Matris
+desen tabanlıdır; tüm outbound sahipleri bağlı değildir; gerçek onay ekonomisi ve `serbest` yoktur.
+
+---
 # T144 — Egress sınıf ayrımı ve outbox kapısı (3 Aralık 2026)
 
 `privacy.has_credential` credential/secret desenini kişisel veriden ayırır. `egress_gate` kişisel
