@@ -562,6 +562,15 @@ def summary(owner: str | None = None, day: str | None = None) -> str:
         lines.append('')
         lines.append(('Önbellek: ' + f'{len(cache_rows)} çağrıda {cached:,} giriş token sağlayıcı '
                       f'önbelleğinden okundu{share}.').replace(',', '.'))
+    try:
+        from modules import price_book
+        maliyet = price_book.cost_line(data)
+    except Exception:
+        _record_failure('modules/usage_meter.py:maliyet')
+        maliyet = None
+    if maliyet:
+        lines.append('')
+        lines.append(maliyet)
     lines.append('')
     lines.append('En çok çağıran yerler:')
     for source, count in Counter(r['s'] for r in data).most_common(8):

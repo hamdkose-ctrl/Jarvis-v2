@@ -53,6 +53,24 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T136: Gerçek read-only benchmark koşucusu (Faz 5 · 611)
+
+- **Ekleme:** `bench_run` fixture üzerinde gerçek okumaları koşturup JarvisBench ile puanlıyor
+- **Kanıt:** 4 yeni test; `python -m modules.bench_run` → 4/4 PASS
+- **Açık:** aday worker yok; LLM sürücülü uçtan uca koşu kapsam dışı
+### 2026-12-02 — T135: Makbuz kapsamı metriği (Faz 5 · 626)
+
+- **Sorun:** dış etki niyetlerinde doğrulanmış makbuz oranı ölçülmüyordu
+- **Ekleme:** `receipt_coverage.scan/line`; sağlık raporuna "Makbuz kapsamı" satırı
+- **Kanıt:** 6 yeni test; `test_service_health.py` 6/6; muhafız + drift OK
+- **Açık:** kapsam yalnız yerel efekt günlüğü — makbuz üretmeyen dış etki kayda girmez
+### 2026-12-02 — T134: Faz 5 kapanışı (maliyet tahmini + envanter düzeltmesi)
+
+- **Sorun:** Faz 5 envanteri eskiydi; maliyet (603) ve toplu işleme (612) açıktı
+- **Ekleme:** `price_book.py` + kota özetinde tahmini maliyet satırı; envanterde 22 satır kanıtla `VAR`
+- **Karar:** 608 OpenTelemetry / 609 Langfuse alınmaz (bulut telemetri); 612 toplu iş kapsam dışı
+- **Kanıt:** 8 + 2 yeni test; komşular 7/7 + 3/3 + 9/9 + 10/10; muhafız OK
+- **Açık:** maliyet tahmindir ve yalnız kullanıcı fiyat yazarsa hesaplanır; önbellek iskontosu yok
 ### 2026-12-02 — T133: Alt istek ana tura bağlı (Faz 5 parent/child)
 
 - **Sorun:** kota satırı çocuk isteğin hangi kullanıcı turuna ait olduğunu taşımıyordu (envanter 594: YOK)
