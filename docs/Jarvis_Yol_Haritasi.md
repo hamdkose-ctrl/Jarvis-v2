@@ -1,3 +1,21 @@
+### 2026-12-03 — T151: YouTube araması egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `media.youtube` kullanıcı sorgusunu `requests.get` ile doğrudan YouTube'a gönderiyordu;
+arama sorgusu dış etkili bir egress işlemidir ve T143 kapısından geçmiyordu. Sorguya gömülü
+credential veya PII dışarı çıkabilirdi.
+- **Ekleme:** İstekten önce `egress_gate.require_search(query, provider="youtube")` çağrılır.
+Credential `RESTRICTED` olduğu için izinle bile geçmez; e-posta/telefon/IBAN `PRIVATE` olduğu için
+açık izin olmadan reddedilir. Reddedilirse `BrowserOpenResult(ok=False)` döner; `requests.get` ve
+tarayıcı açma hiç çalışmaz. Sıradan sorgu aynı davranışı korur: ilk video varsa izleme sayfası,
+yoksa YouTube arama sayfası açılır.
+- **Bağlama:** Gerçek kullanıcı “YouTube'da X aç” akışı `media.youtube` üzerinden bu kapıya bağlıdır;
+`media.search` yönlendirmesi değişmedi.
+- **Kanıt:** `test_media_egress` 4/4, `test_brain03_level_context_and_site` 13/13,
+`test_brain_03_typed_domain_wiring` 52/52, `test_media_studio` 5/5, `test_media_social` 6/6;
+`architecture_guard` OK; tam suite 8098 test yeşil.
+- **Dürüst sınır:** Tarama desen tabanlıdır; sıradan sorgular izinsiz gider (beklenen). Diğer HTTP
+okuma/yazma, form, upload, webhook yollarının tamamı hâlâ bağlı değildir; approval economy ve
+`serbest` mod yoktur.
 ### 2026-12-03 — T150: Yayın/API yazma gövdesi egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `publish_services._http` Telegram/WhatsApp/Instagram gönderimlerinde kullanıcı

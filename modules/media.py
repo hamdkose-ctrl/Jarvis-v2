@@ -60,6 +60,11 @@ def youtube(query: str, *, browser: str = "default") -> str:
         return BrowserOpenResult(
             f"YouTube'u {name} ile açma isteğini ilettim; sayfanın yüklendiğini doğrulamadım.",
             ok=True)
+    from modules import egress_gate
+    try:
+        egress_gate.require_search(query, provider="youtube")
+    except egress_gate.EgressDenied as exc:
+        return BrowserOpenResult(str(exc), ok=False)
     try:
         html = requests.get("https://www.youtube.com/results", params={"search_query": query},
                             headers=_UA, timeout=6).text
