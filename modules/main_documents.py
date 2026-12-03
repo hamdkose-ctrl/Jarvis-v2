@@ -50,7 +50,7 @@ def file_selection(operation, raw_paths, options=None):
     if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\x00' not in p for p in raw_paths):
         raise ValueError('Geçersiz dosya seçimi.')
     minimum=2 if operation in ('compare','merge') else 1
-    maximum=10 if operation in ('compare',*_WORKBENCH_LABELS) and operation!='ask' else 1
+    maximum=10 if operation in ('compare','ozet',*_WORKBENCH_LABELS) and operation!='ask' else 1
     if not minimum<=len(raw_paths)<=maximum:
         raise ValueError('İşleme uygun sayıda dosya seç.')
     paths=[nxapi.allowed(p) for p in raw_paths]
@@ -61,6 +61,10 @@ def file_selection(operation, raw_paths, options=None):
         supported=docs.SUPPORTED if operation in ('table','ask') else workbench.TABULAR
         if any(p.suffix.lower() not in supported for p in paths):
             raise ValueError('Bu işlem için uygun belge veya Excel/CSV dosyası seç.')
+    if operation=='ozet' and len(paths)>1:
+        from modules import docs
+        if any(p.suffix.lower() not in docs.SUPPORTED for p in paths):
+            raise ValueError('Çoklu özet için metin içeren desteklenen belgeleri seç; görselleri ayrı özetle.')
     if operation=='ocr' and paths[0].suffix.lower()!='.pdf':
         raise ValueError('Yerel OCR için tek bir PDF dosyası seç.')
     result={'operation':operation,'paths':[str(p) for p in paths]}
@@ -182,6 +186,33 @@ def execute_file_selection(runtime, selection):
         runtime._session().last_doc=(result,path,'analiz')
         runtime.kb.remember(runtime.profile,path)
         return result
+    if operation=='ozet' and len(checked['paths'])>1:
+        from pathlib import Path
+        sections=[]
+        successful=[]
+        runtime._session().last_doc=None
+        for path in checked['paths']:
+            requests_state.check()
+            try:
+                result=runtime.docs.summarize(path)
+            except (ValueError,OSError) as exc:
+                requests_state.check()
+                sections.append(f'**{Path(path).name}**\nÖzetlenemedi: {exc}')
+                continue
+            requests_state.check()
+            if not isinstance(result,str) or not result.strip():
+                sections.append(f'**{Path(path).name}**\nÖzetlenemedi: boş yanıt.')
+                continue
+            sections.append(f'**{Path(path).name}**\n{result}')
+            successful.append(path)
+        for path in successful:
+            requests_state.check()
+            runtime.kb.remember(runtime.profile,path)
+        requests_state.check()
+        # The single-document continuation slot cannot represent several sources.
+        return (f'{len(successful)}/{len(checked["paths"])} belge özetlendi.\n\n'
+                +'\n\n'.join(sections)
+                +'\n\nBir belgeyle devam etmek için ilgili dosyayı seç.')
     if operation in _WORKBENCH_LABELS or (operation=='compare' and options):
         from modules import workbench
         requests_state.check()

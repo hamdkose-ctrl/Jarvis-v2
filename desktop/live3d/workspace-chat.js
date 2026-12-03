@@ -10,7 +10,10 @@ function selectedFileIntent(text,selected,commands){
   if(paths.length<2)throw Error('Karşılaştırmak için en az iki farklı dosya seç.');
   return {action:'compare',paths};
  }
- if((text===commands.summary||text==='Ekli dosyaları özetle.')&&paths.length===1)return {action:'do',path:paths[0],operation:'ozet'};
+ if(text===commands.summary||text==='Ekli dosyaları özetle.'){
+  if(paths.length===1)return {action:'do',path:paths[0],operation:'ozet'};
+  return {action:'workbench',operation:'ozet',paths};
+ }
  const tableIntent=(operation,options)=>{
   if(!paths.every(p=>/\.(xlsx|xlsm|csv)$/i.test(p)))throw Error('Bu işlem için Excel veya CSV dosyaları seç.');
   return {action:'workbench',operation,paths,options:{format:'.xlsx',...options}};

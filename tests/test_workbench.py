@@ -461,6 +461,50 @@ class FileCommandTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         main_documents.file_selection('dedupe',[str(a)],{'format':'.xlsx','columns':columns})
 
+    def test_multi_summary_preserves_sources_and_does_not_pin_last_document(self):
+        from modules import main_documents,nxapi,requests_state
+        from unittest.mock import Mock
+        runtime=self.runtime()
+        session=SimpleNamespace(last_doc=('old','old.txt','ozet'))
+        runtime._session=lambda:session
+        runtime.docs=SimpleNamespace(summarize=Mock(side_effect=['Birinci özet',ValueError('Okunamadı'),'Üçüncü özet']))
+        runtime.kb=SimpleNamespace(remember=Mock())
+        with tempfile.TemporaryDirectory() as folder:
+            files=[Path(folder)/name for name in ('a.txt','b.pdf','c.docx')]
+            for p in files:p.write_bytes(b'data')
+            paths=list(map(str,files))
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'):
+                selected=main_documents.file_selection('ozet',paths)
+                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                result=main_documents.execute_file_selection(runtime,selected)
+                self.assertIn('2/3 belge özetlendi',result)
+                self.assertIn('**a.txt**\nBirinci özet',result)
+                self.assertIn('**b.pdf**\nÖzetlenemedi: Okunamadı',result)
+                self.assertIn('**c.docx**\nÜçüncü özet',result)
+                self.assertEqual([c.args[0] for c in runtime.docs.summarize.call_args_list],paths)
+                self.assertEqual([c.args[1] for c in runtime.kb.remember.call_args_list],[paths[0],paths[2]])
+                self.assertIsNone(session.last_doc)
+                with self.assertRaises(ValueError):main_documents.file_selection('ozet',[paths[0],paths[0]])
+                image=Path(folder)/'a.png';image.write_bytes(b'x')
+                with self.assertRaises(ValueError):main_documents.file_selection('ozet',[paths[0],str(image)])
+                with self.assertRaises(ValueError):main_documents.file_selection('ozet',paths,{'format':'.xlsx'})
+
+    def test_multi_summary_cancellation_does_not_read_next_source(self):
+        from modules import main_documents,nxapi,requests_state
+        from unittest.mock import Mock
+        runtime=self.runtime()
+        runtime._session=lambda:SimpleNamespace(last_doc=None)
+        runtime.docs=SimpleNamespace(summarize=Mock(return_value='özet'))
+        runtime.kb=SimpleNamespace(remember=Mock())
+        with tempfile.TemporaryDirectory() as folder:
+            paths=[str(Path(folder)/name) for name in ('a.txt','b.txt')]
+            for p in paths:Path(p).write_text('text',encoding='utf8')
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check',side_effect=[None,requests_state.Cancelled('dur')]):
+                selected=main_documents.file_selection('ozet',paths)
+                with self.assertRaises(requests_state.Cancelled):main_documents.execute_file_selection(runtime,selected)
+            runtime.docs.summarize.assert_called_once_with(paths[0])
+            runtime.kb.remember.assert_not_called()
+
     def test_watcher_native_selection_reuses_domain_validator_and_executor(self):
         from modules import main_documents,watcher,requests_state
         proposal={'operation':'add','folder':'downloads','extensions':['.pdf'],'action':'summary','instruction':''}

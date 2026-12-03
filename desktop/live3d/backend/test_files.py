@@ -59,6 +59,14 @@ class FilesTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.call('workbench',owner='bob',**args)
         with self.assertRaises(ValueError):self.call('workbench',owner='alice',operation='merge',paths=[str(self.out)])
         self.bridge.file_workbench.assert_called_once()
+    def test_multi_summary_uses_one_owner_bound_file_request(self):
+        self.bridge.file_workbench=Mock(return_value='summary')
+        paths=[str(self.a),str(self.b)]
+        result=self.call('workbench',owner='alice',operation='ozet',paths=paths)
+        self.assertEqual(result['rid'],self.rid)
+        self.bridge.file_workbench.assert_called_once_with('ozet',paths,self.rid)
+        self.bridge.send.assert_not_called()
+
     def test_workbench_options_forward_without_reinterpretation(self):
         self.bridge.file_workbench=Mock(return_value='ask')
         options={'question':'Belge ne diyor?'}
