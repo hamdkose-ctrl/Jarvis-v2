@@ -1,3 +1,20 @@
+### 2026-12-03 — T153: Telefon bildirimi egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `notify.send` ntfy'ye başlık ve mesajı doğrudan gönderiyordu; hatırlatma/uyarı metnine
+gömülü credential veya PII dışarı çıkabiliyordu.
+- **Ekleme:** Gönderimden önce `egress_gate.require(destination="ntfy", purpose="telefon bildirimi",
+MESSAGE_SEND, CONVERSATION, body={title,message}, permission=True)` çağrılır. Kullanıcı bildirimi
+kendisi açtığı/istediği için PII açık izinle geçer; credential hiç geçmez. Reddedilirse `send` False
+döner ve `requests.post` çağrılmaz. Kullanıcı hatırlatma, Google izni, finans alarmı ve olay kanalı
+bildirimleri aynı yoldan geçer.
+- **Kanıt:** `test_notify_egress` 3/3, `test_finance_alert_tick` 12/12,
+`test_finance_notification_title` 6/6, `test_phase2_wiring` 25/25,
+`test_delivery_receipt_honesty` 16/16, `test_brain_03_typed_domain_wiring` 52/52;
+`architecture_guard` OK; tam suite 8105 test yeşil.
+- **Düştü:** İşlem türü `MESSAGE_SEND`; ntfy konu adı URL/gövde dışında kalır, tarama başlık/mesaj
+gövdesidir.
+- **Dürüst sınır:** Kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır. Tarama desen
+tabanlıdır; diğer HTTP/form/upload/webhook yolları ve sağlayıcı auth'u bağlı değildir.
 ### 2026-12-03 — T152: Çalışma paneli aramaları egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `studymedia` yan paneli konu metnini Vikipedi/Wikimedia ve YouTube arama API'sine
@@ -49,7 +66,7 @@ her gerçek gönderim kendi kimlik bilgisinden reddedilirdi.
 tam suite 8094 test yeşil.
 - **Dürüst sınır:** Tarama desen tabanlıdır; sağlayıcı auth'u (URL/başlık) bilinçli kapsam dışıdır.
 Outbox dışındaki diğer HTTP/form/upload/webhook yolları hâlâ bağlı değildir; approval economy ve
-`serbest` mod yoktur.
+`serbest` mod yoktur.>>>>>>> e20212da (T153: telefon bildirimini egress kapisina bagla)
 ### 2026-12-03 — T149: Otonomi durdurma görünürlüğü (Faz 3 · OTO-1)
 
 - **Sorun:** Otonomi açık/kapalı ve iş sayıları `summary()` içinde vardı ama makine-okur tek bir

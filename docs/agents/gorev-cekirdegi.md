@@ -1,3 +1,14 @@
+# T153 — Telefon bildirimi egress kapısı (3 Aralık 2026)
+
+`notify.send` gönderimden önce
+`egress_gate.require(destination="ntfy", purpose="telefon bildirimi", MESSAGE_SEND,
+CONVERSATION, body={title,message}, permission=True)` çağırır. Kullanıcı bildirimi kendisi
+açtığı/istediği için PII açık izinle geçer; credential hiç geçmez. Reddedilirse `send` False döner ve
+`requests.post` çağrılmaz. Hatırlatma, Google izni, finans alarmı ve olay kanalı aynı yoldan geçer.
+Kanıt: notify_egress 3/3, finance_alert_tick 12/12, finance_notification_title 6/6, phase2_wiring
+25/25, delivery_receipt_honesty 16/16, brain_03_typed_domain_wiring 52/52, architecture OK, tam suite
+8105 yeşil. Dürüst sınır: kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır; tarama desen
+tabanlıdır; diğer HTTP/form/upload/webhook yolları ve sağlayıcı auth'u bağlı değildir.
 # T152 — Çalışma paneli aramaları egress kapısı (3 Aralık 2026)
 
 `studymedia._get` isteğe bağlı `egress_text` alır; taşımadan önce
@@ -33,7 +44,7 @@ kararına dayalı `permission=True`. Reddedilirse `PermissionError` yükselir ve
 gerçek gönderim kendi kimlik bilgisinden reddedilirdi. Kanıt: publish_egress 4/4, service_work
 22/22, brain_08 21/21, brain_10 25/25, permission_policy 10/10, architecture OK, tam suite 8094
 yeşil. Tarama desen tabanlıdır; outbox dışındaki diğer HTTP/form/upload/webhook yolları bağlı
-değildir; approval economy ve `serbest` yoktur.
+değildir; approval economy ve `serbest` yoktur.>>>>>>> e20212da (T153: telefon bildirimini egress kapisina bagla)
 
 ---
 # T149 — Otonomi durdurma görünürlüğü (3 Aralık 2026)

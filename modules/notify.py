@@ -18,6 +18,15 @@ def new_topic() -> str:
 
 def send(topic: str, title: str, message: str, timeout: float = 8) -> bool:
     """Bildirimi gönderir; başarılıysa True."""
+    from modules import egress_gate
+    try:
+        egress_gate.require(destination="ntfy", purpose="telefon bildirimi",
+                            operation=egress_gate.MESSAGE_SEND,
+                            data_class=egress_gate.CONVERSATION,
+                            body={"title": title, "message": message},
+                            permission=True)
+    except egress_gate.EgressDenied:
+        return False
     try:
         r = requests.post(SERVER, json={"topic": topic, "title": title, "message": message, "priority": 4,
                                         "tags": ["bell"]}, timeout=timeout)
