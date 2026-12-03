@@ -187,6 +187,42 @@ def _approval():
         raise ValueError("onay parmak izi anahtar sırasına bağlı.")
 
 
+def _egress():
+    from modules import egress_gate, privacy_sources
+    normal = egress_gate.check_search("yapay zeka", provider="searxng")
+    if not normal["ok"] or normal["data_class"] != egress_gate.CONVERSATION:
+        raise ValueError("normal arama sorgusu egress kapısından geçmedi.")
+    for text in ("mail a@b.com", "sk-A1b2C3d4E5f6G7h8I9j0K1l2M3n4"):
+        try:
+            egress_gate.require_search(text, provider="searxng")
+        except egress_gate.EgressDenied:
+            pass
+        else:
+            raise ValueError("gizli sorgu dışarı çıktı.")
+    private = privacy_sources.mark_private("note", "özel plan")
+    if egress_gate.check_search("plan", provider="searxng", source_items=[private])["ok"]:
+        raise ValueError("özel kaynak izinsiz dışarı çıktı.")
+    if not egress_gate.check_search("plan", provider="searxng",
+                                    source_items=[private], consent=True)["ok"]:
+        raise ValueError("açık izinli özel sorgu reddedildi.")
+    restricted = privacy_sources.mark_private("credential",
+                                               "sk-A1b2C3d4E5f6G7h8I9j0K1l2M3n4")
+    if egress_gate.check_search("plan", provider="searxng",
+                                source_items=[restricted], consent=True)["ok"]:
+        raise ValueError("RESTRICTED veri dışarı çıktı.")
+    local = egress_gate.check(destination="http://localhost:11434", purpose="model",
+                              operation=egress_gate.MODEL_CALL,
+                              data_class=egress_gate.PRIVATE)
+    if not local["ok"] or not local["local"]:
+        raise ValueError("yerel model egress kapısından geçmedi.")
+    header = egress_gate.check(destination="https://api.example.net", purpose="write",
+                               operation=egress_gate.API_WRITE,
+                               data_class=egress_gate.PUBLIC,
+                               headers={"Authorization": "Bearer x"})
+    if header["ok"] or header["reason_code"] != "EGRESS_CREDENTIAL_HEADER":
+        raise ValueError("credential header egress kapısından geçti.")
+
+
 def _visibility():
     from modules import status_line
     text = status_line.build({"provider": "ollama", "local_model": "qwen2.5:3b"},
@@ -234,6 +270,7 @@ _CHECKS = (
     ("idempotency", "idempotency matrisi", _idempotency),
     ("budget", "bütçe defteri", _budget),
     ("control", "otonomi modu ve durdurma kapısı", _control),
+    ("egress", "risk / gizlilik / egress sözleşmesi", _egress),
     ("degradation", "zarif bozulma", _degradation),
     ("approval", "onay ekonomisi", _approval),
     ("visibility", "asgari görünürlük", _visibility),
