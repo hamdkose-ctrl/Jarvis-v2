@@ -47,7 +47,7 @@ def _completion():
 
 
 def _wake():
-    from modules import runtime_event
+    from modules import runtime_event, wake_sim
     seen = set()
     runtime_event.accept(_event(), _subscription(), seen)
     try:
@@ -65,6 +65,17 @@ def _wake():
         pass
     else:
         raise ValueError("eski generation taze sayıldı.")
+    older = _event()
+    newer = _event()
+    newer["event_id"] = "event-3"
+    newer["occurred_at"] = 101.0
+    paused = wake_sim.simulate([older, newer], _subscription(), paused=True)
+    if paused["counts"]["retained"] != 2 or paused["counts"]["accepted"]:
+        raise ValueError("pause sırasında olaylar birikmedi.")
+    resumed = wake_sim.simulate([], _subscription(), retained=paused["retained"])
+    if (resumed["counts"]["accepted"] != 1 or resumed["counts"]["coalesced"] != 1
+            or resumed["accepted"][0]["event_id"] != "event-3"):
+        raise ValueError("resume birikeni tek değerlendirmeye indirgemedi.")
 
 
 def _receipt():
