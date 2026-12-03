@@ -109,9 +109,19 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
    actions.append(fileButton('Özetle',()=>{input.value='Ekli dosyaları özetle.';input.focus();}),fileButton('Soru Sor',()=>{input.placeholder='Ekli dosya hakkında sorunu yaz…';input.focus();}),fileButton('Çalış',()=>{
     const selected=attachments.filter(f=>f.selected!==false);
     if(selected.length!==1){sayStatus('Çalışmak için tek kaynak seç.');return;}
-    onStudy?.(selected[0],owner);
+    void transferStudy(selected[0]);
    }));files.append(actions);
   }
+ }
+ async function transferStudy(file){
+  if(!active||!owner||checking||busy||mode!=='connected'||!onStudy)return;
+  const who=owner,stamp=epoch;busy=true;paintState();
+  try{
+   if(readTask)await readTask;
+   if(!active||owner!==who||epoch!==stamp||checking||mode!=='connected')return;
+   await onStudy(file,who);
+  }catch(e){if(stamp===epoch&&owner===who)sayStatus(String(e.message||e));}
+  finally{busy=false;paintState();void refresh();}
  }
  async function preview(file){closePreview();if(!active||!owner||checking||mode!=='connected'||busy)return;const who=owner,stamp=epoch,ticket=previewEpoch;const box=document.createElement('aside');box.className='attachment-preview';box.setAttribute('aria-label','Dosya önizlemesi');const close=fileButton('Kapat',closePreview),name=document.createElement('strong'),content=document.createElement('p');name.textContent=file.name;content.textContent='Önizleme hazırlanıyor…';box.append(close,name,content);document.getElementById('workbench').append(box);drawer=box;
  try{const r=await api.request({action:'preview',owner:who,path:file.path});if(stamp!==epoch||ticket!==previewEpoch||owner!==who||!active||mode!=='connected')return;if(!r.ok||r.data?.owner!==who)throw Error(r.error||'Önizleme doğrulanamadı.');if(typeof r.data.image==='string'&&r.data.image.length<29000000&&/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(r.data.image)){const img=document.createElement('img');img.alt=file.name;img.src=r.data.image;content.replaceWith(img);}else content.textContent='Bu dosya türünde görsel önizleme yok. Sorunu sohbetten yazabilirsin.';}catch(e){if(stamp===epoch&&ticket===previewEpoch)content.textContent=String(e.message||e);}}
