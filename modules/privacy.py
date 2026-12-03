@@ -92,6 +92,9 @@ _PATTERNS = [
     ("anahtar", re.compile(r"\b(?:AIza[0-9A-Za-z_\-]{30,}|sk-[A-Za-z0-9_\-]{20,}|gsk_[A-Za-z0-9_\-]{20,}|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9\-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16})\b")),
     ("e-posta", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")),
     ("iban", re.compile(r"\bTR\d{2}(?:\s?\d{4}){5}\s?\d{2}\b", re.I)),
+ ("anahtar", re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----", re.S)),
+ ("anahtar", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+ ("anahtar", re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:\s/@]+:[^@\s/]{6,}@", re.I)),
 ]
 _MASKED_VALUE = r"\[(?:gizli değer|anahtar|e-posta|iban|kart|telefon|kimlik no) gizlendi\]"
 _SECRET_WORD = r"[\w-]*(?:belirteç|belirtec|token|secret|parola|şifre|sifre|password|passwd|api[_-]?key|anahtar)[\w-]*"
@@ -222,7 +225,9 @@ def has_credential(text: str) -> bool:
     try:
         if _BEARER.search(text) or _BASIC.search(text) or _QUERY_KEY.search(text):
             return True
-        if _PATTERNS[0][1].search(text) or _LABELED_SECRET.search(text):
+        if any(pattern.search(text) for label, pattern in _PATTERNS if label == "anahtar"):
+            return True
+        if _LABELED_SECRET.search(text):
             return True
         match = _FLEX_LABELED_SECRET.search(text)
         if match and _flex_labeled(match) != match.group(0):

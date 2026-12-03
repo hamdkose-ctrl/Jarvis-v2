@@ -1,3 +1,18 @@
+### 2026-12-03 — T146: Genişletilmiş credential/secret desenleri (Faz 3 · OTO-2)
+
+- **Sorun:** `privacy._PATTERNS` yalnız API anahtarı, Bearer/Basic, e-posta, IBAN gibi dar desenleri
+tutuyordu. Ham JWT, PEM private key ve parola içeren bağlantı dizeleri `has_credential` tarafından
+görülmüyor; `redact` ve `egress_gate` bu sırları kaçırabiliyordu.
+- **Ekleme:** `privacy._PATTERNS` içine üç `anahtar` deseni eklendi: PEM private key bloğu, ham JWT
+ve `postgresql://kullanıcı:parola@...` biçimli bağlantı dizeleri. `has_credential` artık yalnız
+ilk desene değil tüm `anahtar` desenlerine bakar; e-posta/telefon/IBAN kişisel veri kalır.
+- **Bağlama:** Aynı `privacy` fonksiyonları `redact`, `egress_gate` ve `outbox` tarafından kullanılır;
+yeni desenler mevcut gerçek akışlara ek kanca gerektirmeden girer.
+- **Kanıt:** `test_privacy_credentials` 5/5, `test_egress_gate` 23/23, `test_outbox_daily_cap` 20/20,
+`test_privacy_gorev28` 3/3; `architecture_guard` OK; tam suite 8075 test yeşil.
+- **Dürüst sınır:** Tarama desen tabanlıdır; parçalı/mutasyona uğramış sırlar, yeni sağlayıcı
+biçimleri ve serbest metin içine gizlenmiş anahtarlar kaçabilir. False positive olasılığı vardır;
+gerçek kullanıcı onayı, approval economy ve `serbest` mod yoktur.
 ### 2026-12-03 — T145: Effect/Risk Matrix (Faz 3 · OTO-2)
 
 - **Sorun:** Risk kuralları `core_policy` içinde dağınık anahtar kelime listeleriydi; bir eylemin
