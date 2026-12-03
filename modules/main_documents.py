@@ -73,12 +73,20 @@ def file_selection(operation, raw_paths, options=None):
             result['options']={'question':options['question'].strip()}
         else:
             extra={'by','sum'} if operation=='group_sum' else {'columns','name'} if operation=='join_columns' else set()
+            if operation=='table' and 'instruction' in options:
+                instruction=options['instruction']
+                if (not isinstance(instruction,str) or not instruction.strip()
+                        or len(instruction)>4000 or '\x00' in instruction):
+                    raise ValueError('Belge işlem bilgisi geçersiz.')
+                extra={'instruction'}
             if set(options)!={'format',*extra} or options['format'] not in ('.xlsx','.docx','.pdf'):
                 raise ValueError('Çıktı biçimi veya tablo alanları geçersiz.')
-            if extra:
+            if extra and operation!='table':
                 from modules import workbench
                 workbench.validate_typed_parameters(operation,{k:options[k] for k in extra})
             result['options']=dict(options)
+            if operation=='table' and 'instruction' in options:
+                result['options']['instruction']=options['instruction'].strip()
     return result
 
 
@@ -144,6 +152,7 @@ def file_selection_label(selection):
     action='dosyalarını karşılaştır' if operation=='compare' else _WORKBENCH_LABELS[operation] if operation in _WORKBENCH_LABELS else nxapi.ACTIONS[operation]
     options=selection.get('options',{})
     if operation=='ask':action+=': '+options['question']
+    if operation=='table' and options.get('instruction'):action+=': '+options['instruction']
     return ' '.join('"'+p+'"' for p in selection['paths'])+' '+action
 
 
@@ -176,7 +185,9 @@ def execute_file_selection(runtime, selection):
         try:
             if not options:
                 return workbench.handle(runtime.profile.slug,checked['paths'],label,typed_operation=operation if operation!='table' else None)
-            params={k:v for k,v in options.items() if k!='format'}
+            if operation=='table' and options.get('instruction'):
+                label+=': '+options['instruction']
+            params={k:v for k,v in options.items() if k not in ('format','instruction')}
             return workbench.handle(runtime.profile.slug,checked['paths'],label,options['format'],typed_operation=operation if operation not in ('table','compare') else None,typed_parameters=params or None)
         except ValueError as exc:
             return str(exc)

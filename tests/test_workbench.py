@@ -411,6 +411,26 @@ class FileCommandTests(unittest.TestCase):
                 with self.assertRaises(ValueError):main_documents.file_selection('group_sum',[str(a)])
                 with self.assertRaises(ValueError):main_documents.file_selection('table',[str(a)],{'format':'.exe'})
 
+    def test_table_instruction_preserved_in_selection_history_and_worker(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.pdf';b=Path(folder)/'b.docx'
+            for path in (a,b):path.write_bytes(b'x')
+            paths=[str(a),str(b)]
+            options={'format':'.xlsx','instruction':'Sütunlar: Tarih, Tutar'}
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selected=main_documents.file_selection('table',paths,options)
+                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                self.assertIn(options['instruction'],main_documents.file_selection_label(selected))
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
+                handle.assert_called_once_with('hamdi',paths,'Önemli yerleri tablo yap: Sütunlar: Tarih, Tutar','.xlsx',typed_operation=None,typed_parameters=None)
+                for bad in ('','  ','x'*4001,'a\x00b',123):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        main_documents.file_selection('table',paths,{'format':'.xlsx','instruction':bad})
+                with self.assertRaises(ValueError):
+                    main_documents.file_selection('compare',paths,options)
+                self.assertEqual(handle.call_count,1)
+
     def test_watcher_native_selection_reuses_domain_validator_and_executor(self):
         from modules import main_documents,watcher,requests_state
         proposal={'operation':'add','folder':'downloads','extensions':['.pdf'],'action':'summary','instruction':''}

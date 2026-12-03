@@ -32,3 +32,11 @@ for(const format of ['constructor','__proto__','toString','unknown'])assert.thro
  rpc.reply({id:sent[1].id,ok:true,data:{owner:'alice',queued:false}});assert.equal((await stop).ok,true);
  rpc.reply({id:sent[0].id,ok:true,data:{owner:'alice',rows:[]}});assert.equal((await read).ok,true);
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Explicit document extraction must preserve every selected source and user-supplied field.
+const chooseTable=(text,paths)=>JSON.parse(JSON.stringify(vm.runInContext('selectedFileIntent('+JSON.stringify(text)+','+JSON.stringify(paths.map(path=>({path})))+','+JSON.stringify({table:'table: ',extract:'extract: ',convert:'format: '})+')',ctx)));
+assert.deepEqual(chooseTable('table: Tarih, Tutar',['a.pdf','b.docx']),{action:'workbench',operation:'table',paths:['a.pdf','b.docx'],options:{format:'.xlsx',instruction:'Sütunlar: Tarih, Tutar'}});
+assert.deepEqual(chooseTable('extract: Sözleşme süresi',['a.pdf']),{action:'workbench',operation:'table',paths:['a.pdf'],options:{format:'.xlsx',instruction:'Sözleşme süresi'}});
+assert.throws(()=>chooseTable('table:',['a.pdf']),/sütun/);
+assert.throws(()=>chooseTable('extract: '+ 'x'.repeat(4001),['a.pdf']),/geçersiz/);
+assert.equal(chooseTable('arbitrary question',['a.pdf']),null);

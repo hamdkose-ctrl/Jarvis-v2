@@ -11,6 +11,15 @@ function selectedFileIntent(text,selected,commands){
   return {action:'compare',paths};
  }
  if((text===commands.summary||text==='Ekli dosyaları özetle.')&&paths.length===1)return {action:'do',path:paths[0],operation:'ozet'};
+ for(const key of ['table','extract']){
+  const prefix=commands[key]?.trim();
+  if(!prefix||!text.startsWith(prefix))continue;
+  const detail=text.slice(prefix.length).trim();
+  if(!detail)throw Error(key==='table'?'Tablo için sütun adlarını yaz.':'Çıkarılacak bilgileri yaz.');
+  const instruction=key==='table'?'Sütunlar: '+detail:detail;
+  if(instruction.length>4000||instruction.includes('\0'))throw Error('Belge işlem bilgisi çok uzun veya geçersiz.');
+  return {action:'workbench',operation:'table',paths,options:{format:'.xlsx',instruction}};
+ }
  if(text.startsWith(commands.convert.trim())){
   const format=text.slice(commands.convert.trim().length).trim().toLocaleLowerCase('tr-TR').replace(/^\./,'').replace(/[.!]$/,'');
   const formats={excel:'excel',xlsx:'excel',word:'word',docx:'word',pdf:'pdf'};
