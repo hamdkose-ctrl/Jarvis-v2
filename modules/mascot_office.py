@@ -70,8 +70,8 @@ def _published_file_outputs(owner, rid, *, verify_path=None):
         try:
             raw=proof.get('path')
             path=nxapi.allowed(raw) if isinstance(raw,str) else None
-            if path is None or not path.is_file():
-                continue
+            if path is None or str(path)!=raw or not path.is_file():
+                continue  # A receipt cannot silently follow a path redirected to a different file.
             digest=proof.get('sha256')
             if not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):
                 continue  # Old metadata-only receipts cannot prove the original content.

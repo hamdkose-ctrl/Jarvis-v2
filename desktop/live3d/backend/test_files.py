@@ -124,6 +124,21 @@ class FilesTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.call('open_result',owner='alice',rid=self.rid,path=str(self.a),reveal=False)
         self.bridge.file_open.assert_called_once()
 
+    def test_result_card_ignores_redirected_receipt_path(self):
+        import hashlib
+        target=self.b
+        st=target.stat()
+        proof={'path':str(self.a),'size':st.st_size,'mtime_ns':st.st_mtime_ns,'sha256':hashlib.sha256(target.read_bytes()).hexdigest()}
+        modules.nxapi.allowed=lambda raw:target
+        modules.requests_state.panel_outputs.return_value=[proof]
+        modules.requests_state.request_state=Mock(return_value='done')
+        modules.history.read=Mock(return_value=[{'text':'Done'}])
+        data=self.call('result',owner='alice',rid=self.rid)
+        self.assertEqual(data['outputs'],[])
+        with self.assertRaises(ValueError):
+            self.call('open_result',owner='alice',rid=self.rid,path=str(target),reveal=False)
+        self.bridge.file_open.assert_not_called()
+
     def test_file_requests_can_be_restored_after_reopen(self):
         modules.requests_state.panel_requests=Mock(return_value=[{'rid':self.rid,'state':'queued','name':'a.pdf','operation':'analiz'}])
         self.assertEqual(self.call('results',owner='alice')['requests'][0]['rid'],self.rid)

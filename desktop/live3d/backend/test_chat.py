@@ -72,6 +72,17 @@ class ChatTests(unittest.TestCase):
             p.write_bytes(b'changed size')
             self.assertEqual(self.call(action='read',past=True)['rows'][-1]['outputs'],[])
 
+    def test_history_output_receipt_does_not_follow_redirected_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            original=Path(d)/'old.xlsx';target=Path(d)/'new.xlsx'
+            target.write_bytes(b'output')
+            st=target.stat()
+            proof={'path':str(original),'size':st.st_size,'mtime_ns':st.st_mtime_ns,'sha256':'a'*64}
+            modules.nxapi.allowed=lambda raw:target
+            modules.requests_state.panel_outputs=Mock(return_value=[proof])
+            self.bridge.history.return_value=[{'role':'assistant','source':'dosyalar','rid':self.rid,'text':'Done'}]
+            self.assertEqual(self.call(action='read',past=True)['rows'][0]['outputs'],[])
+
     def test_rpc_dispatch(self):
         messages=[]; done=threading.Event()
         def write(data):messages.append(json.loads(data));done.set()

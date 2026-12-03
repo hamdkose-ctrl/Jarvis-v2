@@ -117,7 +117,10 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
  try{const r=await api.request({action:'preview',owner:who,path:file.path});if(stamp!==epoch||ticket!==previewEpoch||owner!==who||!active||mode!=='connected')return;if(!r.ok||r.data?.owner!==who)throw Error(r.error||'Önizleme doğrulanamadı.');if(typeof r.data.image==='string'&&r.data.image.length<29000000&&/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(r.data.image)){const img=document.createElement('img');img.alt=file.name;img.src=r.data.image;content.replaceWith(img);}else content.textContent='Bu dosya türünde görsel önizleme yok. Sorunu sohbetten yazabilirsin.';}catch(e){if(stamp===epoch&&ticket===previewEpoch)content.textContent=String(e.message||e);}}
  async function openOutput(rowOwner,rid,path,reveal=false){
   if(!active||!owner||owner!==rowOwner||checking||busy||mode!=='connected')return;
-  const who=owner,stamp=epoch;busy=true;paintState();
+  const who=owner,stamp=epoch;
+  if(readTask)await readTask;
+  if(!active||owner!==who||epoch!==stamp||checking||busy||mode!=='connected')return;
+  busy=true;paintState();
   try{const r=await api.request({action:'open_result',owner:who,rid,path,reveal});if(stamp!==epoch||owner!==who||mode!=='connected')return;if(!r.ok||r.data?.owner!==who||r.data?.opened!==true)throw Error(r.error||'Çıktı açılamadı veya değişti.');sayStatus(reveal?'Çıktının klasörü açıldı.':'Çıktı açıldı.');}
   catch(e){if(stamp===epoch)sayStatus(String(e.message||e));}finally{busy=false;paintState();void refresh();}
  }
