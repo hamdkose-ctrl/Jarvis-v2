@@ -1,3 +1,16 @@
+### 2026-12-03 — T141: Tamamlanma doğrulayıcı + bütçe defteri (Faz 3 · OTO-1/OTO-4 ön yatırımı)
+
+- **Sorun:** `done` raporu boş adım listesiyle de üretilebiliyordu; adım/süre bütçesi yalnız
+bellek içi `Budget` sayacıydı ve kalıcı bir hesap defteri yoktu.
+- **Ekleme:** `modules/completion_verifier.py` her `done` raporunda en az bir `done` adım ister;
+kanıtsız `done` → `incomplete` + açık blocker olur. `modules/budget_ledger.py` profilli
+(small 4/360 sn, medium 8/1800 sn, large 16/14400 sn), kalıcı, atomik yazılan bir defter tutar;
+birim adım/süre tüketir ve tek `grace` rezervini yalnız açık çağrıyla açar. `pc_autonomy.execute`
+her koşuda defteri rapora bağlar, adım öncesi kapıyı uygular ve raporu `run_receipt` ile mühürler.
+- **Kanıt:** `test_completion_verifier` 8/8, `test_budget_ledger` 11/11,
+`test_autonomy_completion_budget` 3/3; preflight 8/8 passed; tam suite yeşil.
+- **Dürüst sınır:** Bu bir ön yatırımdır; parent/child bütçe muhasebesi, kota farkındalığı,
+otomatik grace tüketimi ve canlı uyanma döngüsü yoktur. `large` bile OTO-4’ün tamamı değildir.
 ### 2026-12-03 — T140: Uyanma simülasyon koşumu (Faz 3 · OTO-3 ön yatırımı)
 
 - **Sorun:** Pause sırasında olay birikmesi, sınırlı saklama ve resume’da tek değerlendirmeye

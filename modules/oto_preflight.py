@@ -35,7 +35,7 @@ def _job():
 
 
 def _completion():
-    from modules import completion_policy
+    from modules import completion_policy, completion_verifier
     if completion_policy.evaluate_evidence(lambda: None)["decision"] != completion_policy.COMPLETE:
         raise ValueError("deterministik tamamlanma COMPLETE dönmedi.")
     if completion_policy.evaluate_evidence(lambda: (_ for _ in ()).throw(ValueError("eksik")))["decision"] != completion_policy.CONTINUE:
@@ -44,6 +44,12 @@ def _completion():
         raise ValueError("bitmiş iş COMPLETE sınıflanmadı.")
     if completion_policy.job_decision({"state": "approval"}) != completion_policy.WAITING:
         raise ValueError("onay bekleyen iş WAITING sınıflanmadı.")
+    real = completion_verifier.verify({"status": "done", "steps": [{"status": "done"}]})
+    if real["state"] != completion_verifier.COMPLETE:
+        raise ValueError("kanıtlı tamamlanma COMPLETE dönmedi.")
+    fake = completion_verifier.enforce({"status": "done", "text": "", "steps": []})
+    if fake["status"] != "incomplete" or fake["completion"]["state"] != completion_verifier.INCOMPLETE:
+        raise ValueError("kanıtsız done tamamlanma sayıldı.")
 
 
 def _wake():
@@ -135,10 +141,30 @@ def _idempotency():
 
 
 def _budget():
-    from modules import pc_autonomy
+    import tempfile
+    from modules import budget_ledger, pc_autonomy
     budget = pc_autonomy.Budget(remaining=1)
     if not budget.can_step() or budget.can_step():
         raise ValueError("adım bütçesi sınırı uygulanmadı.")
+    with tempfile.TemporaryDirectory() as tmp:
+        ledger = budget_ledger.start("preflight", "small", root=Path(tmp), now=1000.0)
+        for index in range(4):
+            if not ledger.spend(now=1000.0 + index):
+                raise ValueError("bütçe adımı erken reddedildi.")
+        if ledger.can_step(now=1004.0):
+            raise ValueError("bütçe sınırı aşıldı.")
+        if not ledger.can_step(now=1004.0, use_grace=True):
+            raise ValueError("grace rezervi açılmadı.")
+        if not ledger.spend(now=1004.0, use_grace=True):
+            raise ValueError("grace adımı reddedildi.")
+        if ledger.can_step(now=1005.0, use_grace=True):
+            raise ValueError("grace iki kez kullanıldı.")
+        snapshot = ledger.snapshot(now=1005.0)
+        if snapshot["grace_used"] != 1 or snapshot["remaining_steps"] != 0:
+            raise ValueError("bütçe defteri sayacı tutarsız.")
+        timed = budget_ledger.start("preflight-time", "small", root=Path(tmp), now=1000.0)
+        if timed.can_step(now=1361.0):
+            raise ValueError("süre sınırı aşıldı.")
 
 
 def _degradation():

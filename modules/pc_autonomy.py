@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from config import DATA_DIR
-from modules import pc_task, run_receipt
+from modules import budget_ledger, completion_verifier, pc_task, run_receipt
 from modules.diagnostics import record_failure as _record_failure
 
 MAX_STEPS = 6
@@ -29,35 +29,45 @@ BUDGET_MSG = "{limit} sınırına ulaştım; {done} adım tamamlandı, kalanı y
 ASK_MSG = "“{step}” adımı onay istiyor; otonomiyi durdurdum. Onay verirsen devam ederim."
 
 
-def execute(command: str, *, abort=None, budget: "Budget" = None) -> dict:
+def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None) -> dict:
     """Komutu sınırlı otonomiyle yürütür ve rapor döndürür."""
+    started = time.time()
+    if ledger is None:
+        ledger = budget_ledger.start("pc-autonomy", budget_ledger.DEFAULT_PROFILE, now=started)
     plan = pc_task.plan(command)
     if plan["status"] != "ok":
-        return _finish({"status": plan["status"], "text": plan["text"], "steps": [], "command": command})
+        return _finish({"status": plan["status"], "text": plan["text"], "steps": [], "command": command},
+                       ledger=ledger)
     budget = budget or Budget()
-    steps, started = [], time.time()
+    steps = []
     for text, intent, args in plan["steps"]:
+        now = time.time()
         if abort is not None and abort.is_set():
-            return _finish({"status": "stopped", "text": "Durduruldu.", "steps": steps, "command": command})
-        if not budget.can_step() or time.time() - started > MAX_SECONDS:
+            return _finish({"status": "stopped", "text": "Durduruldu.", "steps": steps, "command": command},
+                           ledger=ledger)
+        if not budget.can_step() or now - started > MAX_SECONDS:
             return _finish({"status": "budget",
                             "text": BUDGET_MSG.format(limit=f"{int(MAX_SECONDS)} sn / {MAX_STEPS} adım",
-                                                      done=len(steps)),
-                            "steps": steps, "command": command})
+                                                    done=len(steps)),
+                            "steps": steps, "command": command}, ledger=ledger)
+        if not ledger.can_step(now=now):
+            return _finish({"status": "budget", "text": "Bütçe defteri doldu; kalan adımlar yapılmadı.",
+                            "steps": steps, "command": command}, ledger=ledger)
         tick = time.time()
         result = pc_task.pc_hands.attempt(lambda: pc_task._RUNNERS[intent](args),
                                           window=str(args.get("window") or ""), abort=abort)
         status = result.get("status")
         steps.append({"step": text, "intent": intent, "status": status,
                       "ms": int((time.time() - tick) * 1000), "text": result.get("text", "")[:160]})
+        ledger.record(seconds=max(0.0, time.time() - tick), now=time.time())
         if status == "needs_confirmation":
             return _finish({"status": "paused", "text": ASK_MSG.format(step=text), "steps": steps,
-                            "command": command})
+                            "command": command}, ledger=ledger)
         if status != "done":
             return _finish({"status": "stop", "text": result.get("text", ""), "steps": steps,
-                            "command": command})
+                            "command": command}, ledger=ledger)
     return _finish({"status": "done", "text": f"{len(steps)} adım tamamlandı.", "steps": steps,
-                    "command": command})
+                    "command": command}, ledger=ledger)
 
 
 class Budget:
@@ -73,7 +83,11 @@ class Budget:
         return True
 
 
-def _finish(report: dict) -> dict:
+def _finish(report: dict, *, ledger=None) -> dict:
+    report = dict(report)
+    if ledger is not None:
+        report["budget"] = ledger.snapshot()
+    report = completion_verifier.enforce(report)
     report.setdefault("finished_at", time.strftime("%Y-%m-%d %H:%M:%S"))
     path = None
     try:
