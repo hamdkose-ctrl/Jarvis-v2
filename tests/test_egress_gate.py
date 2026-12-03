@@ -22,6 +22,46 @@ class EgressGateTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 egress_gate.require_search(text, provider="searxng")
 
+    def test_email_is_private_not_restricted(self):
+        denied = egress_gate.check_search("ahmet@example.org", provider="searxng")
+        self.assertFalse(denied["ok"])
+        self.assertEqual(denied["reason_code"], "EGRESS_PRIVATE_CONSENT_REQUIRED")
+        allowed = egress_gate.check_search("ahmet@example.org", provider="searxng",
+                                           consent=True)
+        self.assertTrue(allowed["ok"])
+        self.assertEqual(allowed["data_class"], egress_gate.PRIVATE)
+
+    def test_iban_is_private_not_restricted(self):
+        result = egress_gate.check_search("TR330006100519786457841326", provider="searxng",
+                                           consent=True)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["data_class"], egress_gate.PRIVATE)
+
+    def test_credential_never_leaves_even_with_consent(self):
+        for text in ("sk-A1b2C3d4E5f6G7h8I9j0K1l2M3n4",
+                     "Authorization: Bearer AbCdEf1234567890AbCdEf12"):
+            with self.subTest(text=text):
+                result = egress_gate.check_search(text, provider="searxng", consent=True)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["reason_code"], "EGRESS_RESTRICTED")
+
+    def test_user_approved_message_with_pii_is_allowed(self):
+        result = egress_gate.check(destination="whatsapp", purpose="mesaj",
+                                   operation=egress_gate.MESSAGE_SEND,
+                                   data_class=egress_gate.PRIVATE,
+                                   text="ahmet@example.org", permission=True)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["local"])
+
+    def test_user_approved_message_with_credential_is_blocked(self):
+        result = egress_gate.check(destination="whatsapp", purpose="mesaj",
+                                   operation=egress_gate.MESSAGE_SEND,
+                                   data_class=egress_gate.PRIVATE,
+                                   text="sk-A1b2C3d4E5f6G7h8I9j0K1l2M3n4",
+                                   permission=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason_code"], "EGRESS_RESTRICTED")
+
     def test_private_provenance_requires_explicit_consent(self):
         denied = egress_gate.check_search("plan", provider="searxng",
                                           source_items=[self.private])

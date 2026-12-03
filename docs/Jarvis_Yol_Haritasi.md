@@ -1,3 +1,26 @@
+### 2026-12-03 — T144: Egress sınıf ayrımı + outbox kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** T143 bütün kişisel veriyi `RESTRICTED` sayıyordu; kullanıcı onaylı bir mesajdaki
+e-posta, telefon veya IBAN yanlışlıkla hiç çıkmayacak sınıfa düşebilirdi. Outbox gönderimi
+(bildirim, e-posta, Telegram, WhatsApp, Instagram) bu sözleşmeye bağlı değildi; kullanıcı onaylı
+gönderim yolu T143 kapısından geçmiyordu.
+- **Ekleme:** `privacy.has_credential` yalnız credential/secret desenini ayırır; e-posta/telefon/IBAN
+kişisel veri sayılır. `egress_gate` kişisel veriyi `PRIVATE`, credential'ı `RESTRICTED` sınıfına alır;
+`check` text/URL/body/header içinde özyinelemeli tarar, PII'yi açık izinle geçirir, credential'ı izinle
+bile geçirmez. `redact_for_log` iki sınıfı da maskeler.
+- **Bağlama:** `outbox._dispatch`, bütçe ve atomik sahiplenme öncesinde gönderimi `require` ile
+değerlendirir: mesaj kanalları `message_send`, diğerleri `api_write`; veri sınıfı `PRIVATE`, izin
+zaten alınmış permission kararıdır. Kapı reddederse gönderim `blocked` döner, taşıyıcı çağrılmaz,
+onay tüketilmez ve bütçe slotu harcanmaz.
+- **Kanıt:** `test_egress_gate` 23/23, `test_outbox_daily_cap` 20/20, `test_untrusted_flow_outbox`
+9/9, `test_permission_gate_outbox` 17/17, `test_oto_preflight` 8/8 (preflight 10/10),
+`test_research_providers` 6/6, `test_privacy_gorev28` 3/3; `architecture_guard` OK; tam suite
+8058 test yeşil.
+- **Dürüst sınır:** Outbox ve arama dışındaki model/HTTP/form/upload/message/webhook/API yazma
+çağrılarının tamamı hâlâ bu kapıya bağlı değildir. Core Effect/Risk Matrix yoktur. Taint yalnız
+çağıran `source_items` verirse miras alınır; unlabeled normal sorgu `CONVERSATION` sayılır. Secret
+taraması desen tabanlıdır; yeniden yazılmış/parçalı sırları garanti etmez. `serbest` mod hâlâ
+SER-1 hazır olmadan kapalıdır.
 ### 2026-12-03 — T143: Risk / gizlilik / egress sözleşmesi (Faz 3 · OTO-2 ilk dilim)
 
 - **Sorun:** `privacy.redact`, `privacy_sources` ve `provider_privacy` ayrı ayrı koruma sağlıyordu;
