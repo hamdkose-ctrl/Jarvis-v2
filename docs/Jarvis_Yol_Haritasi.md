@@ -1,3 +1,21 @@
+### 2026-12-03 — T150: Yayın/API yazma gövdesi egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `publish_services._http` Telegram/WhatsApp/Instagram gönderimlerinde kullanıcı
+metnini doğrudan `requests.post` gövdesine koyuyordu. Gönderim yolu outbox'tan geçmediğinde
+gövdedeki credential egress kapısına takılmıyordu.
+- **Ekleme:** `_http`, taşımadan önce `egress_gate.require` çağırır: hedef `yayın servisi`, işlem
+`API_WRITE`, sınıf `CONVERSATION`, gövde `payload`, izin kullanıcı tarafından başlatılan gönderim
+kararına dayalı `permission=True`. Gate reddederse `PermissionError` yükselir ve `requests.post`
+çağrılmaz. E-posta gibi PII açık izinle geçer; credential geçmez.
+- **Bağlama:** Telegram, WhatsApp ve Instagram yayın yolları aynı `_http` fonksiyonundadır. Sağlayıcı
+auth'u URL yolunda veya `Authorization` başlığındadır; bunlar bilinçli olarak taranmaz, aksi hâlde
+her gerçek gönderim kendi kimlik bilgisinden reddedilirdi.
+- **Kanıt:** `test_publish_egress` 4/4, `test_service_work` 22/22, `test_brain_08_approval_recovery`
+21/21, `test_brain_10_results` 25/25, `test_permission_policy` 10/10; `architecture_guard` OK;
+tam suite 8094 test yeşil.
+- **Dürüst sınır:** Tarama desen tabanlıdır; sağlayıcı auth'u (URL/başlık) bilinçli kapsam dışıdır.
+Outbox dışındaki diğer HTTP/form/upload/webhook yolları hâlâ bağlı değildir; approval economy ve
+`serbest` mod yoktur.
 ### 2026-12-03 — T149: Otonomi durdurma görünürlüğü (Faz 3 · OTO-1)
 
 - **Sorun:** Otonomi açık/kapalı ve iş sayıları `summary()` içinde vardı ama makine-okur tek bir

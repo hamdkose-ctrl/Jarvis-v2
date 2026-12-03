@@ -1,3 +1,16 @@
+# T150 — Yayın/API yazma gövdesi egress kapısı (3 Aralık 2026)
+
+`publish_services._http` gönderim gövdesini taşımadan önce `egress_gate.require(API_WRITE)` ile
+tarar; hedef `yayın servisi`, sınıf `CONVERSATION`, izin kullanıcı tarafından başlatılan gönderim
+kararına dayalı `permission=True`. Reddedilirse `PermissionError` yükselir ve `requests.post`
+çağrılmaz. E-posta PII açık izinle geçer; credential geçmez. Telegram/WhatsApp/Instagram aynı
+`_http` yolundadır. Sağlayıcı auth'u URL/başlıkta olduğu için bilinçli taranmaz; aksi hâlde her
+gerçek gönderim kendi kimlik bilgisinden reddedilirdi. Kanıt: publish_egress 4/4, service_work
+22/22, brain_08 21/21, brain_10 25/25, permission_policy 10/10, architecture OK, tam suite 8094
+yeşil. Tarama desen tabanlıdır; outbox dışındaki diğer HTTP/form/upload/webhook yolları bağlı
+değildir; approval economy ve `serbest` yoktur.
+
+---
 # T149 — Otonomi durdurma görünürlüğü (3 Aralık 2026)
 
 `pc_autonomy_queue.stop_gate_status()` salt-okunur durum verir: mode, gate (open/closed), counts
