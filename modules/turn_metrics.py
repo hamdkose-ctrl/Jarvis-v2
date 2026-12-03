@@ -208,6 +208,51 @@ def _duration(ms: int) -> str:
     return f'{ms // 60_000} dk {(ms % 60_000) / 1000:.0f} sn'
 
 
+def _efficiency(data: list[dict], per_turn: dict) -> dict:
+    """Eylem basina ve eylemsiz tur basina token; eslesen kayit yoksa bos sozluk."""
+    known = {str(row.get('rid')) for row in data}
+    matched = {rid: value for rid, value in per_turn.items() if rid in known}
+    if not matched:
+        return {}
+    actions = action_turns = action_tokens = plain_turns = plain_tokens = missing = 0
+    for row in data:
+        count = row.get('n')
+        value = matched.get(str(row.get('rid')))
+        if type(count) is int and count > 0:
+            if value is None:
+                missing += 1
+                continue
+            action_turns += 1
+            actions += count
+            action_tokens += value[1] + value[2]
+        elif value is not None:
+            plain_turns += 1
+            plain_tokens += value[1] + value[2]
+    return {'actions': actions, 'action_turns': action_turns, 'action_tokens': action_tokens,
+            'per_action': (action_tokens / actions) if actions else None,
+            'plain_turns': plain_turns, 'plain_tokens': plain_tokens,
+            'per_plain_turn': (plain_tokens / plain_turns) if plain_turns else None,
+            'action_turns_without_tokens': missing}
+
+
+def efficiency(owner: str = '', day: str | None = None) -> dict:
+    """Tur basina harcanan token'i uretilen eyleme boler; olcum yoksa bos sozluk."""
+    data = rows(owner, day)
+    if not data:
+        return {}
+    try:
+        from modules import usage_meter
+        per_turn = usage_meter.tokens_by_request(owner, day)
+    except Exception:
+        _record_failure('modules/turn_metrics.py:efficiency')
+        return {}
+    return _efficiency(data, per_turn)
+
+
+def _num(value) -> str:
+    return f'{round(value):,}'.replace(',', '.')
+
+
 def summary(owner: str = '', day: str | None = None) -> str:
     day = day or datetime.now(_TR).date().isoformat()
     data = rows(owner, day)
@@ -257,6 +302,18 @@ def summary(owner: str = '', day: str | None = None) -> str:
             tout = sum(value[2] for value in matched.values())
             lines.append(f'Token: {len(matched)} turda {tin:,} giriş + {tout:,} çıkış'.replace(',', '.') +
                          f' ({calls} sağlayıcı çağrısı, sağlayıcı bildirimi; para karşılığı hesaplanmıyor).')
+            eff = _efficiency(data, per_turn)
+            parts = []
+            if eff.get('per_action'):
+                parts.append(f"eylemli {eff['action_turns']} turda {eff['actions']} eylem, "
+                             f"eylem başına {_num(eff['per_action'])} token")
+            if eff.get('per_plain_turn'):
+                parts.append(f"eylemsiz {eff['plain_turns']} turda tur başına {_num(eff['per_plain_turn'])} token")
+            if parts:
+                line = 'Token verimliliği: ' + '; '.join(parts) + '.'
+                if eff.get('action_turns_without_tokens'):
+                    line += f" {eff['action_turns_without_tokens']} eylemli turda token kaydı yok."
+                lines.append(line)
     failures = [row for row in data if row.get('r') == 'hata' and row.get('not')]
     if failures:
         lines.append('Hata nedenleri: ' + ', '.join(sorted({row['not'] for row in failures})))

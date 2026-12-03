@@ -13,7 +13,7 @@ Kurallar:
 from __future__ import annotations
 
 import logging
-
+import sys
 import time
 
 from modules.diagnostics import record_failure as _record_failure
@@ -27,8 +27,29 @@ def _fold(text: str) -> str:
 
 
 log = logging.getLogger("jarvis.pc_vision")
+
+
+def _winsdk_missing() -> bool:
+    """Respect an explicit missing-module sentinel, even if a submodule is cached.
+
+    A module that was never imported is not the same as an explicitly missing
+    module. The old check treated the former as an OCR failure too, so the
+    first live read returned no words until some other code happened to import
+    winsdk. Import lazily once; an explicit None sentinel still wins.
+    """
+    if "winsdk" in sys.modules:
+        return sys.modules["winsdk"] is None
+    try:
+        import winsdk  # noqa: F401
+    except ImportError:
+        return True
+    return False
+
+
 def available() -> bool:
     """OCR bu Python'da kullanılabilir mi? `winsdk` yoksa arıza değil, eksik yetenek."""
+    if _winsdk_missing():
+        return False
     try:
         from winsdk.windows.media.ocr import OcrEngine
     except ImportError:
@@ -70,6 +91,8 @@ def read_screen(bbox: tuple[int, int, int, int] | None = None) -> list[dict]:
 
     bbox = (sol, üst, sağ, alt); verilmezse tüm ekran. Boş liste = okuyamadım."""
 
+    if _winsdk_missing():
+        return []
     try:
         import asyncio
         from PIL import ImageGrab

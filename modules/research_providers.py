@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 
-from modules import public_sources
+from modules import egress_gate, public_sources
 from modules.diagnostics import record_failure as _record_failure
 
 _SEARCH_PROVIDERS = frozenset({"searxng", "duckduckgo", "tavily", "exa", "arxiv"})
@@ -31,10 +31,17 @@ def _limit(limit: int) -> int:
     return limit
 
 
-def search_request(query: str, *, provider: str = "searxng", limit: int = 10) -> dict:
-    """Build a provider request without executing a network call or exposing keys."""
+def search_request(query: str, *, provider: str = "searxng", limit: int = 10,
+                   source_items=(), consent: bool = False) -> dict:
+    """Build a provider request without executing a network call or exposing keys.
+
+    The query is an outbound search operation; ``egress_gate`` scans it for secrets
+    and inherited PRIVATE provenance before any transport can see it.
+    """
     query = _query(query)
     limit = _limit(limit)
+    egress_gate.require_search(query, provider=provider, source_items=source_items,
+                               consent=consent)
     if provider not in _SEARCH_PROVIDERS:
         raise ValueError("Arama sağlayıcısı desteklenmiyor.")
     if provider == "searxng":
@@ -385,14 +392,16 @@ def normalize_results(provider: str, payload: dict, *, limit: int = 10) -> list[
     return normalized
 
 
-def search_all(query: str, *, providers=("searxng", "duckduckgo", "tavily", "exa"), transport, limit: int = 10) -> list[dict]:
+def search_all(query: str, *, providers=("searxng", "duckduckgo", "tavily", "exa"), transport,
+               limit: int = 10, source_items=(), consent: bool = False) -> list[dict]:
     """Run injected read-only provider transports and normalize their candidates."""
     query = _query(query)
     if not callable(transport):
         raise ValueError("Arama taşıyıcısı callable olmalı.")
     output = []
     for provider in providers:
-        request = search_request(query, provider=provider, limit=limit)
+        request = search_request(query, provider=provider, limit=limit,
+                                 source_items=source_items, consent=consent)
         payload = transport(request)
         output.extend(normalize_results(provider, payload, limit=limit))
     return rank_results(output)[:limit]
@@ -647,5 +656,8 @@ class ResearchContext:
 
 
 def weekly_research_request(topic: str) -> dict:
-    return {"query": _query(topic), "window_days": 7, "cadence": "weekly", "source_policy": "cite-and-compare"}
+    topic = _query(topic)
+    egress_gate.require_search(topic, provider="searxng")
+    return {"query": topic, "window_days": 7, "cadence": "weekly",
+            "source_policy": "cite-and-compare"}
 

@@ -4,6 +4,10 @@ protocol.registerSchemesAsPrivileged([{scheme:'jarvisdemo',privileges:{standard:
 const {attachParent,connectParent}=require('./parent-state.cjs');
 const {createOfficeRPC}=require('./office-rpc.cjs');
 const managed=process.argv.includes('--jarvis-parent');
+const {createMascotCoach}=require('./mascot-coach.cjs');
+let coach=createMascotCoach(),coachTimer=null,coachFile='',coachSave=Promise.resolve();
+function saveCoach(preferences){if(!coachFile)return;coachSave=coachSave.catch(()=>{}).then(()=>fs.writeFile(coachFile+'.tmp',JSON.stringify(preferences)+'\n','utf8').then(()=>fs.rename(coachFile+'.tmp',coachFile))).catch(()=>{console.warn('Maskot ipucu tercihi kaydedilemedi.');});}
+
 let stopParent=null,visualReady=false,captureBusy=false,revealPending=false,quickBusy=false,hudGeneration=0,connectionGeneration=0;
 let speechBubble=null,bubbleLoading=false,lastBubbleText='',lastBubbleKind='',lastBubbleBounds='',bubbleFailed=false;
 let parentWire=null;
@@ -24,7 +28,10 @@ function publishLayout(){
   win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:(normalBounds||b).height});
 }
 function setDanceLayout(wide){
-  if(!win||win.isDestroyed()||wide===danceWide)return;
+  if(!win||win.isDestroyed())return;
+  // Keep the held window stable. Only the latest requested layout survives release.
+  if(drag){drag.pendingWide=wide;return;}
+  if(wide===danceWide)return;
   if(menuBounds){const area=screen.getDisplayMatching(menuBounds).workArea;if(wide){normalBounds=menuBounds;menuBounds=danceBounds(menuBounds,area);}else{menuBounds=clamp(normalBounds||menuBounds,area);normalBounds=null;}danceWide=wide;return;}
   drag=null;
   const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;
@@ -50,8 +57,11 @@ function bubbleBounds(b,a){
 }
 function updateSpeechBubble(){try{
  const audible=connection.state==='speaking'&&connection.speech?.text;
- const kind=audible?'speech':'reply';
- const text=!captureBusy&&connection.mode==='connected'&&connection.visible!==false&&visualReady&&!menuBounds&&!danceWide&&win&&!win.isDestroyed()&&win.isVisible()?(audible||connection.reply?.text):'';
+ const available=!captureBusy&&connection.mode==='connected'&&connection.visible!==false&&visualReady&&!menuBounds&&!danceWide&&win&&!win.isDestroyed()&&win.isVisible()?true:false;
+ const occupied=!!(audible||connection.reply?.text);
+ const tip=coach.tick(available&&!occupied&&connection.state==='idle'&&!drag&&!dropBusy&&!quickBusy&&![workspace,officeWindow,settingsWindow,phoneWindow].some(w=>w&&!w.isDestroyed()&&w.isVisible?.()));
+ const kind=audible?'speech':connection.reply?.text?'reply':'tip';
+ const text=available?(audible||connection.reply?.text||tip):'';
  if(!text){const hadText=!!lastBubbleText;lastBubbleText='';if(speechBubble&&!speechBubble.isDestroyed()){if(speechBubble.isVisible())speechBubble.hide();if(hadText&&!bubbleLoading)speechBubble.webContents.send('demo:caption','');}return;}
  if(bubbleFailed)return;
  if(!speechBubble||speechBubble.isDestroyed()){
@@ -61,21 +71,30 @@ function updateSpeechBubble(){try{
    created.loadURL('jarvisdemo://local/bubble.html').then(()=>{if(speechBubble===created){bubbleLoading=false;updateSpeechBubble();}}).catch(()=>{bubbleFailed=true;created.destroy();});return;
  }
  if(bubbleLoading)return;
+ speechBubble.setIgnoreMouseEvents(kind!=='tip');
  const b=win.getBounds(),bounds=bubbleBounds(b,screen.getDisplayMatching(b).workArea),key=JSON.stringify(bounds);if(key!==lastBubbleBounds){speechBubble.setBounds(bounds,false);lastBubbleBounds=key;}
  if(lastBubbleText!==text||lastBubbleKind!==kind){speechBubble.webContents.send('demo:caption',text,kind);lastBubbleText=text;lastBubbleKind=kind;}
  if(!speechBubble.isVisible())speechBubble.showInactive();
+ if(kind==='tip')coach.presented();
 }catch{bubbleFailed=true;if(speechBubble&&!speechBubble.isDestroyed())speechBubble.destroy();}}
 const send=(id)=>{if(win&&!win.isDestroyed())win.webContents.send('demo:motion',id);};
 const trusted=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 app.whenReady().then(async()=>{
+  if(typeof app.getPath==='function')try{const dir=app.getPath('userData');await fs.mkdir(dir,{recursive:true});coachFile=path.join(dir,'mascot-coach.json');let preferences={};try{preferences=JSON.parse(await fs.readFile(coachFile,'utf8'));}catch{}coach=createMascotCoach({preferences:preferences&&typeof preferences==='object'?preferences:{},onChange:saveCoach});}catch{coach=createMascotCoach();}
+  coachTimer=setInterval(updateSpeechBubble,1000);coachTimer.unref?.();
+  ipcMain.on('demo:coach',(e,action,value)=>{
+    if(!speechBubble||speechBubble.isDestroyed()||e.sender!==speechBubble.webContents||e.senderFrame!==speechBubble.webContents.mainFrame||!speechBubble.isVisible()||!lastBubbleText||lastBubbleKind!=='tip')return;
+    if(action==='dismiss')coach.dismiss();else if(action==='disable')coach.setEnabled(false);else if(action==='hold'&&typeof value==='boolean')coach.hold(value);else return;
+    updateSpeechBubble();
+  });
   if(managed)parentWire=await connectParent();
   const {groups,motions}=await import('./motion-catalog.mjs');
   const motionFiles=new Set(motions.filter(m=>m.file).map(m=>`assets/${m.file}`));
-  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.glb':'application/octet-stream','.fbx':'application/octet-stream','.png':'image/png','.svg':'image/svg+xml'};
+  const mime={'.json':'application/json; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.glb':'application/octet-stream','.fbx':'application/octet-stream','.png':'image/png','.svg':'image/svg+xml','.woff':'font/woff'};
   protocol.handle('jarvisdemo',async request=>{try{
     const u=new URL(request.url);if(u.hostname!=='local'||request.method!=='GET')return new Response('Forbidden',{status:403});
     const name=decodeURIComponent(u.pathname).slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(name)||name.split('/').some(s=>s==='..'||s==='.'))return new Response('Forbidden',{status:403});
-    const allowed=['design-system.css','design-system.js','assets/jarvis-mark.svg','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-motion.mjs','assets/face_clean.png','assets/face_eye_mask.png','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
+    const allowed=['design-system.css','design-system.js','assets/jarvis-mark.svg','assets/mascot-preview.png','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/layout.mjs','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-layout.mjs','face-motion.mjs','assets/face_clean.png','assets/face_surface.json','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
     if(!allowed)return new Response('Not found',{status:404});
     return new Response(await fs.readFile(path.join(__dirname,name)),{headers:{'content-type':mime[path.extname(name)]||'application/octet-stream','Cache-Control':'no-store'}});
   }catch{return new Response('Not found',{status:404});}});
@@ -89,14 +108,14 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:talk',e=>{if(trusted(e)&&managed&&connection.mode==='connected')sendParent('talk');});
   ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};});
   ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;win.setPosition(drag.bounds.x+dx,drag.bounds.y+dy);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
-  ipcMain.on('demo:drag-end',e=>{if(trusted(e))drag=null;});
+  ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;if(typeof pending==='boolean')setDanceLayout(pending);});
   ipcMain.on('demo:dance-layout',(e,wide)=>{if(trusted(e)&&typeof wide==='boolean')setDanceLayout(wide);});
   ipcMain.on('demo:status',(e,s)=>{if(trusted(e)&&typeof s==='string')diagnostic=s.slice(0,350);});
   // The radial HUD contains only quick commands and shortcuts. Full chat is in the shared workspace.
   ipcMain.on('demo:menu',e=>{if(!trusted(e))return;drag=null;if(menuBounds){closeHUD();return;}openHUD();});
   function openHUD(){if(menuBounds)return;hudGeneration++;
     const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;menuBounds=b;
-    const {width,height}=compactDimensions(area);
+    const width=Math.min(740,area.width),height=Math.min(500,area.height);
     const sceneCenter=width/2;
     win.setBounds(clamp({width,height,x:b.x+b.width/2-sceneCenter,y:b.y+b.height/2-height/2},area),false);
     win.webContents.send('demo:hud',true);updateSpeechBubble();
@@ -104,6 +123,7 @@ app.whenReady().then(async()=>{
   function showNativeChat(){if(!win||win.isDestroyed())return;if(captureBusy){revealPending=true;return;}void openWorkspace('chat');}
   function closeHUD(){if(!menuBounds)return;hudGeneration++;const old=menuBounds;menuBounds=null;win.webContents.send('demo:hud',false);win.setBounds(clamp(old,screen.getDisplayMatching(old).workArea),false);publishLayout();updateSpeechBubble();}
   ipcMain.on('demo:hud-close',e=>{if(trusted(e))closeHUD();});
+  function presentPage(){if(visualReady&&win&&!win.isDestroyed())win.webContents.send('demo:presentation');}
   async function openWorkspace(kind,entries=[],tab=null,extra={}){
     if(kind==='files'){kind='chat';if(!entries.length&&!extra.attachment&&!extra.quick)extra={...extra,quick:{action:'pick'}};}
     if(!win||win.isDestroyed()||captureBusy)return false;
@@ -111,7 +131,7 @@ app.whenReady().then(async()=>{
     const area=screen.getDisplayMatching(win.getBounds()).workArea;
     const dims=compactDimensions(area);
     if(!workspace||workspace.isDestroyed()){
-      workspace=new BrowserWindow({...dims,minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#06151e',title:'JARVIS',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'workspace-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      workspace=new BrowserWindow({...dims,minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'workspace-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       workspace.webContents.setWindowOpenHandler(()=>({action:'deny'}));
       workspace.webContents.on('will-navigate',e=>e.preventDefault());
       const created=workspace;
@@ -119,14 +139,14 @@ app.whenReady().then(async()=>{
       workspaceLoading=created.loadURL('jarvisdemo://local/workspace.html?view='+kind);
     }
     const target=workspace;
-    try{await workspaceLoading;if(target.isDestroyed())return false;const state={mode:connection.mode,state:connection.state,...(connection.owner?{owner:connection.owner}:{})};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});target.show();target.focus();return true;}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS',String(err));}return false;}
+    try{await workspaceLoading;if(target.isDestroyed())return false;const state={mode:connection.mode,state:connection.state,...(connection.owner?{owner:connection.owner}:{})};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);presentPage();target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});target.show();target.focus();return true;}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS',String(err));}return false;}
   }
   async function openOffice(){
     if(!win||win.isDestroyed())return;
     closeHUD();
     if(!officeWindow||officeWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
-      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#06151e',title:'JARVIS / Ajanlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'office-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS / Ajanlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'office-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       officeWindow=created;
       created.webContents.setWindowOpenHandler(()=>({action:'deny'}));
       created.webContents.on('will-navigate',e=>e.preventDefault());
@@ -134,7 +154,7 @@ app.whenReady().then(async()=>{
       officeLoading=created.loadURL('jarvisdemo://local/office/index.html');
     }
     const target=officeWindow;
-    try{await officeLoading;if(!target.isDestroyed()){target.show();target.focus();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ajanlar',String(err));}}
+    try{await officeLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ajanlar',String(err));}}
   }
   const officeTrusted=e=>officeWindow&&!officeWindow.isDestroyed()&&e.sender===officeWindow.webContents&&e.senderFrame===officeWindow.webContents.mainFrame;
   ipcMain.handle('demo:office-map',e=>{if(!officeTrusted(e))return {ok:false};void openWorkspace('daily',[],4);return {ok:true};});
@@ -158,12 +178,12 @@ app.whenReady().then(async()=>{
     closeHUD();
     if(!settingsWindow||settingsWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
-      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#0b1520',title:'JARVIS / Ayarlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'settings-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS / Ayarlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'settings-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       settingsWindow=created;created.webContents.setWindowOpenHandler(()=>({action:'deny'}));created.webContents.on('will-navigate',e=>e.preventDefault());
       created.on('closed',()=>{if(settingsWindow===created){settingsWindow=null;settingsLoading=null;}});
       settingsLoading=created.loadURL('jarvisdemo://local/settings.html');
     }
-    const target=settingsWindow;try{await settingsLoading;if(!target.isDestroyed()){target.show();target.focus();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ayarlar',String(err));}}
+    const target=settingsWindow;try{await settingsLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ayarlar',String(err));}}
   }
   const settingsTrusted=e=>settingsWindow&&!settingsWindow.isDestroyed()&&e.sender===settingsWindow.webContents&&e.senderFrame===settingsWindow.webContents.mainFrame;
   ipcMain.handle('demo:settings',(e,args)=>{if(!settingsTrusted(e)||!args||typeof args!=='object'||args.action==='phone_run'||args.section==='phone')return {ok:false,error:'Geçersiz ayar isteği.'};return officeRPC.call('settings',args);});
@@ -171,24 +191,25 @@ app.whenReady().then(async()=>{
     if(!settingsTrusted(e)||!args||typeof args!=='object')return {ok:false,error:'Geçersiz ayar isteği.'};
     if(args.action==='size'&&sizes.some(x=>x[1]===args.value))setMascotSize(args.value);
     else if(args.action==='top'&&typeof args.value==='boolean'){top=args.value;win.setAlwaysOnTop(top);if(speechBubble&&!speechBubble.isDestroyed())speechBubble.setAlwaysOnTop(top);}
+    else if(args.action==='coach'&&typeof args.value==='boolean'){coach.setEnabled(args.value);updateSpeechBubble();}
     else if(args.action==='phone'){void openPhone();}
     else if(args.action==='daily'){void openWorkspace('daily');}
     else if(args.action==='vision'){void openWorkspace('daily',[],5);}
     else if(args.action==='usage'){void openWorkspace('daily',[],6);}
     else if(args.action==='chat'){if(!managed||connection.mode!=='connected')return {ok:false,error:'Ana sistem bağlı değil.'};showNativeChat();}
     else if(args.action!=='read')return {ok:false,error:'Geçersiz ayar.'};
-    return {ok:true,data:{size:sizeScale,top,connected:managed&&connection.mode==='connected'}};
+    return {ok:true,data:{size:sizeScale,top,coach:coach.preferences().enabled,connected:managed&&connection.mode==='connected'}};
   });
   async function openPhone(){
     closeHUD();
     if(!phoneWindow||phoneWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
-      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#0b1520',title:'JARVIS / Telefon',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'phone-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS / Telefon',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'phone-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       phoneWindow=created;created.webContents.setWindowOpenHandler(()=>({action:'deny'}));created.webContents.on('will-navigate',e=>e.preventDefault());
       created.on('closed',()=>{if(phoneWindow===created){phoneWindow=null;phoneLoading=null;}});
       phoneLoading=created.loadURL('jarvisdemo://local/phone.html');
     }
-    const target=phoneWindow;try{await phoneLoading;if(!target.isDestroyed()){target.show();target.focus();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Telefon',String(err));}}
+    const target=phoneWindow;try{await phoneLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Telefon',String(err));}}
   }
   const phoneTrusted=e=>phoneWindow&&!phoneWindow.isDestroyed()&&e.sender===phoneWindow.webContents&&e.senderFrame===phoneWindow.webContents.mainFrame;
   ipcMain.handle('demo:phone',(e,args)=>{
@@ -234,6 +255,7 @@ app.whenReady().then(async()=>{
     finally{quickBusy=false;}
   });
   ipcMain.handle('demo:workspace-talk',e=>{if(!workspaceTrusted(e)||connection.mode!=='connected'||!managed)return {ok:false,error:'JARVIS motoru bağlı değil.'};sendParent('talk');return {ok:true};});
+  ipcMain.on('demo:page-presented',(e,kind)=>{if(workspaceTrusted(e)&&['chat','study','daily'].includes(kind))presentPage();});
   ipcMain.handle('demo:workspace-route',(e,kind)=>{if(!workspaceTrusted(e)||!['chat','team','settings'].includes(kind))return {ok:false};if(kind==='chat'){return openWorkspace('chat').then(ok=>({ok}));}workspace.hide();if(kind==='team')void openOffice();else void openSettings();return {ok:true};});
   ipcMain.handle('demo:daily',async(e,args)=>{
     if(!workspaceTrusted(e)||!args||!['read','event_add','event_text','event_delete','task_add','task_toggle','task_delete','task_clear','note_add','note_image','note_delete','contact_add','contact_delete','whatsapp','map_read','map_policy','vision_read','vision_share','vision_preview','vision_capture','pc_command','news','stop_task','reflection'].includes(args.action))return {ok:false,error:'Geçersiz günlük isteği.'};
@@ -286,8 +308,8 @@ app.whenReady().then(async()=>{
     }catch(err){return {ok:false,error:String(err.message||err)};}finally{filePicking=false;}
   });
   ipcMain.on('demo:workspace',(e,kind)=>{
-    if(!trusted(e)||!menuBounds||!['chat','files','study','daily','team','settings','phone','vision','messages','news'].includes(kind))return;
-    if(kind==='team')void openOffice();else if(kind==='settings')void openSettings();else if(kind==='phone')void openPhone();else if(['vision','messages','news'].includes(kind))void openWorkspace('daily',[],kind==='vision'?5:kind==='news'?7:3);else void openWorkspace(kind);
+    if(!trusted(e)||!menuBounds||!['chat','files','study','daily','team','settings','phone','vision','messages'].includes(kind))return;
+    if(kind==='team')void openOffice();else if(kind==='settings')void openSettings();else if(kind==='phone')void openPhone();else if(['vision','messages'].includes(kind))void openWorkspace('daily',[],kind==='vision'?5:3);else void openWorkspace(kind);
   });
   ipcMain.on('demo:file-drop',async(e,paths)=>{
     if(!trusted(e)||dropBusy||!Array.isArray(paths)||!paths.length)return;
@@ -338,6 +360,7 @@ app.whenReady().then(async()=>{
     {label:'Göz ve yüz ifadeleri',enabled:!managed,submenu:[{label:'Doğal kırpma / otomatik ifadeler',click:()=>send('eyes_auto')},{label:'Tamamen sabit gözler',click:()=>send('eyes_fixed')},{type:'separator'},{label:'Tüm ifadeleri dene',click:()=>send('eyes_demo')},{label:'Göz kırpma',click:()=>send('eyes_blink')},{label:'Çift kırpma',click:()=>send('eyes_double')},{label:'Tek göz kırpma',submenu:[{label:'Birinci göz',click:()=>send('eyes_wink_left')},{label:'İkinci göz',click:()=>send('eyes_wink_right')}]},{type:'separator'},{label:'Mutlu',click:()=>send('eyes_happy')},{label:'Üzgün',click:()=>send('eyes_sad')},{label:'Şaşkın',click:()=>send('eyes_surprised')},{label:'Odaklanmış',click:()=>send('eyes_focus')},{label:'Uykulu',click:()=>send('eyes_sleepy')},{label:'Utangaç',click:()=>send('eyes_shy')},{label:'Konuşma',click:()=>send('eyes_talk')}]},
     {label:'Boyut',submenu:sizes.map(([label,scale])=>({label:`${label} (%${Math.round(scale*100)})`,type:'radio',checked:sizeScale===scale,click:()=>setMascotSize(scale)}))},
     {label:'Her zaman üstte',type:'checkbox',checked:top,click:item=>{top=item.checked;win.setAlwaysOnTop(top);if(speechBubble&&!speechBubble.isDestroyed())speechBubble.setAlwaysOnTop(top);}},
+    {label:'Kullanım İpuçları',type:'checkbox',checked:coach.preferences().enabled,click:item=>{coach.setEnabled(item.checked);updateSpeechBubble();}},
     {label:'Tanılama',click:()=>dialog.showMessageBox(win,{type:'info',title:'JARVIS 3D',message:diagnostic+'\nBağlantı: '+connection.mode+' / '+connection.state+(connection.error?'\n'+connection.error:'')})},
     {label:'Kapat',click:()=>{if(managed)sendParent('hide');else app.quit();}}
   ]).popup({window:win});});
@@ -347,5 +370,5 @@ app.whenReady().then(async()=>{
     stopParent=attachParent(parentWire,publishState,()=>app.quit(),officeRPC.reply,showNativeChat);
   }
 }).catch(e=>{dialog.showErrorBox('JARVIS 3D',String(e));app.quit();});
-app.on('before-quit',()=>{officeRPC.clear('JARVIS Kapanıyor.');parentWire?.destroy();});
+app.on('before-quit',()=>{clearInterval(coachTimer);officeRPC.clear('JARVIS Kapanıyor.');parentWire?.destroy();});
 app.on('window-all-closed',()=>app.quit());

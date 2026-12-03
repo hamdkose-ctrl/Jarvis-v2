@@ -5,6 +5,7 @@ import shutil
 import sys
 from config import DATA_DIR
 from modules import service_store, publish_services
+from modules.diagnostics import record_failure as _record_failure
 
 
 def _file(path):
@@ -55,5 +56,13 @@ def report(owner):
            'Windows SAPI seçilebilir; paketleri ve ses üretimi denenmedi.' if sys.platform=='win32' and backend in ('auto','sapi') else
            'yerel motor/model eksik veya seçim geçersiz; buluta geçilmez.')
     lines.append('Anlatım: '+state)
+    try:
+        from modules import receipt_coverage
+        makbuz = receipt_coverage.line(owner)
+    except Exception:
+        _record_failure('modules/service_health.py:makbuz')
+        makbuz = None
+    if makbuz:
+        lines.append(makbuz)
     lines.append('Gönderim için kesin hedef yetkisi ayrıca gerekir. Kontrol ağ çağrısı yapmaz, ayar veya yetki değiştirmez.')
     return '\n'.join(lines)

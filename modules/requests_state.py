@@ -47,7 +47,7 @@ def _save():
         except sqlite3.Error as exc:
             raise OSError('İstek kimlikleri güvenli arşivlenemedi.') from exc
     omitted = set(archived)
-    rows = [{'user':k[0], 'rid':k[1], 'state':v['state'], **({'panel':v['panel']} if 'panel' in v else {}), **({'outputs':v['outputs']} if 'outputs' in v else {})} for k,v in _records.items() if k not in omitted]
+    rows = [{'user':k[0], 'rid':k[1], 'state':v['state'], **({'parent': v['parent']} if v.get('parent') else {}), **({'panel':v['panel']} if 'panel' in v else {}), **({'outputs':v['outputs']} if 'outputs' in v else {})} for k,v in _records.items() if k not in omitted]
     tmp = _journal.with_suffix('.tmp')
     tmp.write_text(json.dumps(rows), encoding='utf-8')
     os.replace(tmp, _journal)
@@ -123,7 +123,7 @@ def request_identity(owner):
     if key[0]!=owner:raise PermissionError('Model isteği başka kullanıcının runtime bağlamında.')
     return key[1]
 
-def register(user, rid, seconds=90, *, execution_seconds=None, panel=None):
+def register(user, rid, seconds=90, *, execution_seconds=None, parent=None, panel=None):
     """Register one request; optional queued wait is separate from its turn budget.
 
     A spoken/text request may sit behind a long foreground task. The wait
@@ -141,6 +141,8 @@ def register(user, rid, seconds=90, *, execution_seconds=None, panel=None):
             return False
         # Completed/cancelled identifiers remain tombstones: retries never apply again.
         record = {'state': 'queued', 'deadline': time.monotonic()+seconds}
+        if isinstance(parent, str) and parent:
+            record['parent'] = parent[:120]
         if execution_seconds is not None:
             record['execution_seconds'] = execution_seconds
         if panel is not None:
@@ -244,14 +246,26 @@ def known(user, rid) -> bool:
         return (user, rid) in _records or _archived((user, rid))
 
 
-def register_background(user, rid, seconds=90):
+def register_background(user, rid, seconds=90, *, parent=None):
     """Queue cancellable work atomically with the parent's cancellation check."""
     with _lock:
-        parent = _current.get()
-        if parent is not None and parent[0] != user:
+        parent_now = _current.get()
+        if parent_now is not None and parent_now[0] != user:
             raise ValueError('Arka plan görevi istek kullanıcısına ait olmalı.')
+        if parent is None and parent_now is not None:
+            parent = parent_now[1]
         check()
-        return register(user, rid, seconds)
+        return register(user, rid, seconds, parent=parent)
+
+
+def parent_of(user, rid):
+    """Cocuk istegin bagli oldugu ebeveyn istek kimligi; yoksa None."""
+    if not isinstance(user, str) or not isinstance(rid, str) or not rid:
+        return None
+    with _lock:
+        record = _records.get((user, rid))
+    parent = record.get('parent') if isinstance(record, dict) else None
+    return parent if isinstance(parent, str) and parent else None
 
 
 def cancel(user, rid):

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import release_guard as guard
 import launcher
-from modules import developer as dev, release_workspace as workspace
+from modules import release_workspace as workspace
 
 
 class SafeReleaseTests(unittest.TestCase):
@@ -83,8 +83,7 @@ class SafeReleaseTests(unittest.TestCase):
             with self.subTest(name=name):
                 with self.assertRaises(ValueError), workspace.candidate(self.root, {name: b'changed'}):
                     pass
-                with patch.object(dev, 'PROJECT', self.root), self.assertRaises(ValueError):
-                    dev._path(name)
+
 
     def test_binary_asset_rollback_restores_original_bytes_and_removes_added_file(self):
         asset = self.root / 'logo.png'; asset.write_bytes(b'old\x00image')
@@ -246,88 +245,6 @@ class SafeReleaseTests(unittest.TestCase):
                                    'menu_new_behavior.js':'new required test'})
         self.assertEqual(own['test_original.py'],'weakened test');self.assertNotIn('test_removed.py',own)
 
-
-class CandidateDeveloperTests(unittest.TestCase):
-    def test_failed_candidate_tests_never_touch_installed_sources_even_temporarily(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,JARVIS_DATA_DIR=folder+'/data'):
-            root=Path(folder)/'project';root.mkdir();source=root/'example.py';source.write_text('value = 1\n')
-            with patch.object(dev,'PROJECT',root),patch.object(dev,'STORE',Path(folder)/'state'),patch.object(dev,'_AUTH',set()):
-                dev.unlock('alice','test-pass');dev.enable('alice');state=dev._load('alice')
-                dev._stage(state,'example.py','value = 2\n');dev._save('alice',state)
-                def check(candidate,python):
-                    self.assertEqual(source.read_text(),'value = 1\n')
-                    self.assertEqual((candidate/'example.py').read_text(),'value = 2\n')
-                    return False,'failed'
-                with patch.object(dev,'_test',side_effect=check),patch.object(dev,'_atomic',wraps=dev._atomic) as write:
-                    response=dev.handle('alice','değişiklikleri uygula')
-                self.assertIn('değiştirilmedi',response)
-                self.assertFalse(any(call.args[0]==source for call in write.call_args_list))
-                self.assertIsNone(guard.pending(root))
-
-    def test_manual_edit_during_test_prevents_install_and_preserves_edit(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,JARVIS_DATA_DIR=folder+'/data'):
-            root=Path(folder)/'project';root.mkdir();source=root/'example.py';source.write_text('value = 1\n')
-            with patch.object(dev,'PROJECT',root),patch.object(dev,'STORE',Path(folder)/'state'),patch.object(dev,'_AUTH',set()):
-                dev.unlock('alice','test-pass');dev.enable('alice');state=dev._load('alice')
-                dev._stage(state,'example.py','value = 2\n');dev._save('alice',state)
-                def check(*args):source.write_text('value = 99\n');return True,'OK'
-                with patch.object(dev,'_test',side_effect=check):response=dev.handle('alice','değişiklikleri uygula')
-                self.assertIn('test sırasında değişmiş',response);self.assertEqual(source.read_text(),'value = 99\n')
-                self.assertIsNone(guard.pending(root))
-
-    def test_png_reference_is_staged_and_undone_as_bytes(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,JARVIS_DATA_DIR=folder+'/data'):
-            root=Path(folder)/'project';root.mkdir();asset=root/'logo.png';asset.write_bytes(b'old-image')
-            with patch.object(dev,'PROJECT',root),patch.object(dev,'STORE',Path(folder)/'state'),patch.object(dev,'_AUTH',set()):
-                dev.unlock('alice','test-pass');dev.enable('alice');state=dev._load('alice')
-                ref=dev._folder('alice')/'references'/'example.png';ref.parent.mkdir();ref.write_bytes(b'new-image')
-                state['references'].append({'id':'example','kind':'image','name':'example.png'})
-                dev._stage_asset('alice',state,'logo.png','example');dev._save('alice',state)
-                self.assertEqual(asset.read_bytes(),b'old-image')
-                with patch.object(dev,'_test',return_value=(True,'OK')):dev.handle('alice','değişiklikleri uygula')
-                self.assertEqual(asset.read_bytes(),b'new-image')
-                dev.handle('alice','son geliştirmeyi geri al');self.assertEqual(asset.read_bytes(),b'old-image')
-
-    def test_interrupted_user_undo_is_journaled_before_source_changes_and_recovers(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, JARVIS_DATA_DIR=folder + '/data'):
-            root = Path(folder) / 'project';root.mkdir()
-            first, second = root / 'first.py', root / 'second.txt'
-            first.write_bytes(b'value = 1\n');second.write_bytes(b'old')
-            with patch.object(dev, 'PROJECT', root), patch.object(dev, 'STORE', Path(folder) / 'state'), patch.object(dev, '_AUTH', set()):
-                dev.unlock('alice', 'test-pass');dev.enable('alice')
-                state = dev._load('alice')
-                dev._stage(state, 'first.py', 'value = 2\n');dev._stage(state, 'second.txt', 'new');dev._save('alice', state)
-                with patch.object(dev, '_test', return_value=(True, 'OK')):
-                    dev.handle('alice', 'değişiklikleri uygula')
-                original_atomic = guard.atomic
-                def interrupted(path, data):
-                    if Path(path) == first:
-                        self.assertEqual(guard.pending(root)['status'], 'rolling_back')
-                    if Path(path) == second:
-                        raise OSError('interrupted second write')
-                    return original_atomic(path, data)
-                with patch.object(guard, 'atomic', side_effect=interrupted), self.assertRaises(OSError):
-                    dev.handle('alice', 'son geliştirmeyi geri al')
-                self.assertEqual(first.read_bytes(), b'value = 1\n')
-                self.assertEqual(second.read_bytes(), b'new')
-                self.assertEqual(guard.pending(root)['status'], 'rolling_back')
-                self.assertTrue(guard.recover(root))
-                self.assertEqual(second.read_bytes(), b'old')
-                self.assertIsNone(guard.pending(root))
-                self.assertEqual(set(dev._load('alice')['draft']), {'first.py', 'second.txt'})
-
-    def test_undo_rejects_journal_owned_by_another_user_before_writing(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, JARVIS_DATA_DIR=folder + '/data'):
-            root = Path(folder) / 'project';root.mkdir();source = root / 'example.py';source.write_bytes(b'value = 1\n')
-            with patch.object(dev, 'PROJECT', root), patch.object(dev, 'STORE', Path(folder) / 'state'), patch.object(dev, '_AUTH', set()):
-                dev.unlock('alice', 'test-pass');dev.enable('alice');state = dev._load('alice')
-                dev._stage(state, 'example.py', 'value = 2\n');dev._save('alice', state)
-                with patch.object(dev, '_test', return_value=(True, 'OK')):
-                    dev.handle('alice', 'değişiklikleri uygula')
-                item = guard.pending(root);item['owner'] = 'bob';guard.update(root, item, item['status'])
-                with self.assertRaisesRegex(ValueError, 'bu kullanıcıya ait değil'):
-                    dev.handle('alice', 'son geliştirmeyi geri al')
-                self.assertEqual(source.read_bytes(), b'value = 2\n')
 
 
 class InstallationPreflightTests(unittest.TestCase):

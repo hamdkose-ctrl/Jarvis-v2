@@ -1,6 +1,6 @@
 # Geliştirme ortamı (Claude Code araçları)
 
-Bu rehber, Jarvis'i başka bir bilgisayarda aynı düzenle geliştirmeye devam etmek içindir. Uygulamanın içindeki geliştirme modu için bkz. [GELISTIRME_MODU.md](GELISTIRME_MODU.md). Çalışma kuralları [AGENTS.md](../AGENTS.md) dosyasındadır.
+Bu rehber, Jarvis'i başka bir bilgisayarda aynı düzenle geliştirmeye devam etmek içindir. Şifre korumalı geliştirme modu kaldırıldı; Jarvis artık proje dosyası düzenlemez veya kod uygulamaz. Çalışma kuralları [AGENTS.md](../AGENTS.md) dosyasındadır.
 
 ## Git durumu (önemli)
 

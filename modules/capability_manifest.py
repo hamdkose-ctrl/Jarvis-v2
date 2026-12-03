@@ -34,7 +34,7 @@ _TASK_POLICIES = {
     'desktop': ('physical', 'physical_effect', 'ask_required', 'conditional', 'required'),
     'writer': ('local_reversible', 'local_reversible', 'ask_required', 'safe', 'none'),
     'browser': ('local_destructive', 'external_write', 'ask_required', 'conditional', 'required'),
-    'coder': ('local_destructive', 'local_destructive', 'ask_required', 'conditional', 'required'),
+
     'verify': ('read', 'read_only', 'execute', 'safe', 'none'),
 }
 

@@ -25,7 +25,7 @@ DEFAULTS = [
     {'id':'finance','name':'Finans ve raporlama','tags':['finans','fatura','bütçe','maliyet','gelir'], 'tools':['research','document','writer','data','capability','verify']},
     {'id':'social','name':'Sosyal medya','tags':['sosyal medya','instagram','youtube','telegram','yorum'], 'tools':['account','research','writer','media','publish','data','monitor','capability','verify']},
     {'id':'store','name':'Mağaza ve müşteri işleri','tags':['mağaza','stok','sipariş','müşteri','satış'], 'tools':['research','document','account','writer','data','capability','verify']},
-    {'id':'development','name':'Yazılım ve test','tags':['kod','python','javascript','yazılım','test'], 'tools':['coder','verify']},
+
     {'id':'production','name':'Belge ve medya üretimi','tags':['belge','rapor','video','görsel','ses'], 'tools':['document','writer','media','verify']},
     {'id':'operations','name':'Bilgisayar ve operasyon','tags':['bilgisayar','uygulama','ekran','kamera','sistem'], 'tools':['action','application','desktop','observe','sharing','system','diagnose','schedule','verify']},
 ]

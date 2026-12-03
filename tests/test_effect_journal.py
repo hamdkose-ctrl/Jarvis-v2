@@ -41,5 +41,5 @@ class EffectJournalTests(unittest.TestCase):
         from modules import effect_recovery_runtime
         self.assertTrue(effect_recovery_runtime.required('publish'))
         self.assertTrue(effect_recovery_runtime.required('browser'))
-        self.assertTrue(effect_recovery_runtime.required('coder'))
+
         self.assertFalse(effect_recovery_runtime.required('writer'))

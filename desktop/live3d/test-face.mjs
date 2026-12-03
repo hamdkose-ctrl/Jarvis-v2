@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {EyeMotion,eyeTransform,EYES,eyeBasis,EXPRESSIONS,expressionForMotion,MOUTHS,mouthPose} from './face-motion.mjs';
+import {EyeMotion,EXPRESSIONS,expressionForMotion,MOUTHS,mouthPose} from './face-motion.mjs';
 const m=new EyeMotion(()=>.5);m.nextBlink=Infinity;
 const sample=n=>Array.from({length:n},()=>m.step(1/30));
 const closed=(p,i)=>p.eyes[i][0]<.08;
@@ -11,13 +11,8 @@ for(const mode of ['happy','sad','surprised','thinking','sleepy','shy','speaking
 m.setMode('happy');assert.deepEqual(sample(12).at(-1).eyes,EXPRESSIONS.happy);m.setMode('idle');assert.deepEqual(sample(12).at(-1).eyes,EXPRESSIONS.idle);
 m.demo();p=sample(430);for(const mode of ['happy','sad','surprised','thinking','sleepy','shy','speaking'])assert(p.some(x=>JSON.stringify(x.eyes)===JSON.stringify(EXPRESSIONS[mode])),mode);assert(p.every(x=>x.x===0&&x.y===0));
 m.setEnabled(false);assert.deepEqual(m.step(.1).eyes,EXPRESSIONS.idle);m.setEnabled(true);m.setMode('speaking');assert(sample(1800).every(x=>x.x===0&&x.y===0));assert(m.blinks.length<=2);
-for(const [a,w,r] of [[1,1,0],[.03,1,0],[.65,.98,.34]]){const t=eyeTransform(a,w,r);assert(Math.abs(t.a*t.d-t.b*t.c-a*w)<1e-9);assert.equal(t.dx,0);assert.equal(t.dy,0);}
 assert.equal(expressionForMotion('happy'),'happy');assert.equal(expressionForMotion('sad'),'sad');assert.equal(expressionForMotion('idle'),'idle');
-console.log('PASS: centered eyes, single/double blink, both winks, seven expressions, demo, auto mode, neutral reset, transform.');
-
-for(const eye of EYES){const {h,v}=eyeBasis(eye);assert(Math.abs(h[0]*v[0]+h[1]*v[1])<1e-10);for(const [open,width,tilt] of [[1,1,0],[.03,1,0],[.64,.98,.34]]){const t=eyeTransform(open,width,tilt,eye);assert(Math.abs(t.a*t.d-t.b*t.c-open*width*eye.widthScale)<1e-9);assert.equal(t.dx,0);assert.equal(t.dy,0);}}
-assert(Math.abs(.06877*EYES[0].widthScale-.06681*EYES[1].widthScale)<.0001);
-console.log('PASS: per-eye axes, equalized rest-mesh widths and fixed centers.');
+console.log('PASS: centered eyes, single/double blink, both winks, seven expressions, demo, auto mode, neutral reset.');
 
 const face=new EyeMotion(()=>.5);face.nextBlink=Infinity;
 for(const mode of ['happy','sad','surprised','thinking','sleepy','shy']){face.show(mode);for(let i=0;i<12;i++)face.step(1/30);assert.deepEqual(face.mouth(),MOUTHS[mode]);for(let i=0;i<100;i++)face.step(1/30);assert.deepEqual(face.mouth(),MOUTHS.idle);}
@@ -34,3 +29,21 @@ const distinct=new EyeMotion(()=>.5);distinct.nextBlink=Infinity;
 for(const mode of ['listening','thinking','working']){distinct.setMode(mode);for(let i=0;i<12;i++)distinct.step(1/30);assert.deepEqual(distinct.shape(),EXPRESSIONS[mode]);assert.deepEqual(distinct.mouth(),MOUTHS[mode]);assert.equal(distinct.step(0).x,0);assert.equal(distinct.step(0).y,0);}
 assert.notDeepEqual(EXPRESSIONS.listening,EXPRESSIONS.thinking);assert.notDeepEqual(EXPRESSIONS.working,EXPRESSIONS.thinking);
 console.log('PASS: distinct centered listening/thinking/working expressions.');
+
+// A source-model-specific facial correction must never affect the body or hands.
+const {readFileSync}=await import('node:fs');
+const glb=readFileSync(new URL('./assets/model_glb.glb',import.meta.url));
+const jsonLength=glb.readUInt32LE(12),gltf=JSON.parse(glb.subarray(20,20+jsonLength));
+const binaryOffset=28+jsonLength;
+const primitive=gltf.meshes[0].primitives[0],accessor=gltf.accessors[primitive.attributes.POSITION],view=gltf.bufferViews[accessor.bufferView];
+const surface=JSON.parse(readFileSync(new URL('./assets/face_surface.json',import.meta.url)));
+assert.equal(surface.vertices,accessor.count);
+assert(surface.points.length>0&&surface.points.length<accessor.count*.1);
+assert.equal(new Set(surface.points.map(p=>p[0])).size,surface.points.length);
+for(const [i,x,y,z,nextZ] of surface.points){
+ assert(Number.isInteger(i)&&i>=0&&i<accessor.count);
+ assert(Math.abs(x)<.32&&y>1.15&&y<1.56&&z>.20,'Correction escaped the facial surface');
+ assert(Number.isFinite(nextZ)&&Math.abs(nextZ-z)<.02,'Excessive facial correction');
+ for(const [axis,value] of [x,y,z].entries())assert(Math.abs(glb.readFloatLE(binaryOffset+(view.byteOffset||0)+(accessor.byteOffset||0)+i*12+axis*4)-value)<1e-5,'Correction belongs to a different model');
+}
+console.log('PASS: facial surface corrections match the supplied mesh, stay inside the head and preserve body/hand vertices.');

@@ -22,7 +22,7 @@ def _action(kind: str, data: dict) -> dict:
     elif kind == 'account':
         target = str(data.get('service', 'account'))
         via = 'browser'
-    elif kind in {'writer', 'media', 'coder', 'verify'}:
+    elif kind in {'writer', 'media', 'verify'}:
         target = str(data.get('filename') or kind)
         via = 'file'
     elif kind == 'desktop':
@@ -80,7 +80,7 @@ def before_tool(kind: str, data: dict, *, allow_prepare: bool = False, **context
     """The shared pre-worker gate; every uncertainty stops the tool.
 
     ``allow_prepare`` lets an ask-required worker run only its own approval
-    preparation step (publish/browser/coder); a domain or authority block
+    preparation step (publish/browser); a domain or authority block
     still stops it.
     """
     try:

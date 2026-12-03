@@ -579,30 +579,27 @@ def main(runtime, ui=None):
                             if clarification is not None:
                                 out = clarification
                             else:
-                                from modules import developer
-                                development = developer.status(runtime.profile.slug)
+
                                 with brain_entry.bind(entry):
-                                    if development['enabled'] and development['unlocked']:
-                                        out = developer.handle(runtime.profile.slug, '"' + kept + '" ' + (question or 'Bu görseli geliştirme referansı olarak incele.'), runtime.emit)
-                                    elif not question:
-                                        awaiting_question = True
-                                        runtime._pending_photo[runtime.profile.slug] = {
-                                            "path": kept,
-                                            "t": runtime.time.time(),
-                                            "origin_request_id": rid,
-                                        }
-                                        out = ("Fotoğrafı aldım. Ne yapayım? “Analiz et”, “çevir”, “not olarak kaydet” de "
-                                               "ya da fotoğrafla ilgili sorunu yaz.")
-                                    else:
-                                        runtime.emit("state", "thinking")
-                                        from modules import brain_core_wire
-                                        wire = core_brain_adapter.handoff_json(
-                                            runtime, entry.to_handoff_json(), runtime.handle, question,
-                                        )
-                                        result = brain_core_wire.decode_result(
-                                            wire, owner=owner, request_id=rid,
-                                        )
-                                        out, feedback = result["output"], result["feedback"]
+                                        if not question:
+                                            awaiting_question = True
+                                            runtime._pending_photo[runtime.profile.slug] = {
+                                                "path": kept,
+                                                "t": runtime.time.time(),
+                                                "origin_request_id": rid,
+                                            }
+                                            out = ("Fotoğrafı aldım. Ne yapayım? “Analiz et”, “çevir”, “not olarak kaydet” de "
+                                                   "ya da fotoğrafla ilgili sorunu yaz.")
+                                        else:
+                                            runtime.emit("state", "thinking")
+                                            from modules import brain_core_wire
+                                            wire = core_brain_adapter.handoff_json(
+                                                runtime, entry.to_handoff_json(), runtime.handle, question,
+                                            )
+                                            result = brain_core_wire.decode_result(
+                                                wire, owner=owner, request_id=rid,
+                                            )
+                                            out, feedback = result["output"], result["feedback"]
                             fb = feedback or brain_entry.photo_feedback(entry, awaiting_question=awaiting_question)
                             fb_status = fb["result_status"] if isinstance(fb, dict) else fb.result_status
                             fb_reason = fb.get("reason_code") if isinstance(fb, dict) else fb.reason_code

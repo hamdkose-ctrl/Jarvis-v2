@@ -24,7 +24,7 @@ assert(!entry.includes('workspace-sidebar'));
 assert(!entry.includes('workspace-top'));
 assert.match(consoleCode,/id="team-agents"[\s\S]*id="home-workspace"[\s\S]*id="page"/);
 for(const route of ['home','chat','vision','team','study','tools','settings']) test.go(route);
-assert.deepEqual(visited,['home','home','vision','team','study','tools','settings']);
+assert.deepEqual(visited,['home','chat','vision','team','study','tools','settings']);
 assert.doesNotMatch(source,/PAGES\.(chat|files)\s*=|id="(clist|fdet|dockhost)"/);
 assert.doesNotMatch(css,/\.chatp\b|\.fgrid\b|\.filelist\b/);
 test.go('menu');assert.equal(test.S.page,'home');

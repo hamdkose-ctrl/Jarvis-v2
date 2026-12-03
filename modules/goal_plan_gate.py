@@ -161,7 +161,7 @@ def _read_only_manifest(capability_id: str) -> dict | None:
     return spec
 
 
-_SCHEDULED_EFFECTS = frozenset({'task.writer', 'task.coder', 'task.publish', 'task.media', 'task.browser', 'task.desktop'})
+_SCHEDULED_EFFECTS = frozenset({'task.writer', 'task.publish', 'task.media', 'task.browser', 'task.desktop'})
 
 
 def _scheduled_manifest(capability_id: str) -> dict | None:
@@ -197,8 +197,7 @@ def _effect_node_allowed(plan: dict, node: dict) -> bool:
         # standalone root; every sensitive op still pauses for its own Core
         # card inside the existing browser engine.
         return not deps and node['input'].get('mode') in ('readonly', 'interactive')
-    if kind == 'task.coder':
-        return not deps
+
     if kind == 'task.desktop':
         # One physical desktop at a time; a desktop effect never chains on
         # another node's output inside the same canonical plan.

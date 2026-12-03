@@ -1,3 +1,160 @@
+### 2026-12-03 — T147: Model çağrısı egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `egress_gate.MODEL_CALL` tanımlıydı ama gerçek model taşıma yolunda çağrılmıyordu.
+`llm._send_provider` prompt/system/geçmişi doğrudan sağlayıcıya gönderiyordu; kimlik bilgisi
+`privacy.redact` ile maskeleniyor olsa da maskeleme atlanırsa veya yeni taşıma eklenirse sır
+çıkabilirdi.
+- **Ekleme:** `llm._send_provider` taşımadan önce tek seferlik `egress_gate.require` çağırır;
+`prompt`, `system` ve geçmiş gövdesi credential/secret için taranır. Sağlayıcı gizlilik/rota izni
+zaten `smart_router` üzerinden alındığı için `permission=True` verilir; kimlik bilgisi izinle bile
+geçmez ve `LocalModelError` ile taşıyıcı hiç çağrılmaz. Ollama yerel olsa da credential almaz;
+e-posta/telefon/IBAN gibi kişisel veri model çağrısında ayrıca engellenmez.
+- **Bağlama:** Gemini, Groq, Cloudflare ve Ollama taşımalarının hepsi aynı `_send_provider`
+fonksiyonundan geçer; gerçek kullanıcı model akışı artık kapıya bağlıdır.
+- **Kanıt:** `test_model_egress` 5/5, `test_egress_gate` 23/23, `test_provider_privacy` 23/23,
+`test_provider_privacy_ttl` 5/5, `test_brain_model_understanding` 40/40,
+`test_failure_classification_backoff` 11/11, `test_durable_work_regressions` 5/5;
+`architecture_guard` OK; tam suite 8080 test yeşil.
+- **Dürüst sınır:** Tarama credential/secret desen tabanlıdır; `permission=True` gerçek kullanıcı
+onayının yerine geçmez (rota izni `smart_router`/provider privacy'de aranır). HTTP/form/upload/
+message/webhook/API yazma yollarının tamamı hâlâ kapıya bağlı değildir; approval economy ve
+`serbest` mod yoktur.
+### 2026-12-03 — T146: Genişletilmiş credential/secret desenleri (Faz 3 · OTO-2)
+
+- **Sorun:** `privacy._PATTERNS` yalnız API anahtarı, Bearer/Basic, e-posta, IBAN gibi dar desenleri
+tutuyordu. Ham JWT, PEM private key ve parola içeren bağlantı dizeleri `has_credential` tarafından
+görülmüyor; `redact` ve `egress_gate` bu sırları kaçırabiliyordu.
+- **Ekleme:** `privacy._PATTERNS` içine üç `anahtar` deseni eklendi: PEM private key bloğu, ham JWT
+ve `postgresql://kullanıcı:parola@...` biçimli bağlantı dizeleri. `has_credential` artık yalnız
+ilk desene değil tüm `anahtar` desenlerine bakar; e-posta/telefon/IBAN kişisel veri kalır.
+- **Bağlama:** Aynı `privacy` fonksiyonları `redact`, `egress_gate` ve `outbox` tarafından kullanılır;
+yeni desenler mevcut gerçek akışlara ek kanca gerektirmeden girer.
+- **Kanıt:** `test_privacy_credentials` 5/5, `test_egress_gate` 23/23, `test_outbox_daily_cap` 20/20,
+`test_privacy_gorev28` 3/3; `architecture_guard` OK; tam suite 8075 test yeşil.
+- **Dürüst sınır:** Tarama desen tabanlıdır; parçalı/mutasyona uğramış sırlar, yeni sağlayıcı
+biçimleri ve serbest metin içine gizlenmiş anahtarlar kaçabilir. False positive olasılığı vardır;
+gerçek kullanıcı onayı, approval economy ve `serbest` mod yoktur.
+### 2026-12-03 — T145: Effect/Risk Matrix (Faz 3 · OTO-2)
+
+- **Sorun:** Risk kuralları `core_policy` içinde dağınık anahtar kelime listeleriydi; bir eylemin
+etkisi, geri alınabilirliği, dış etkisi ve onay gereksinimi tek yapıda değildi. `decide` yalnız
+`free`/`ask`/`forbid` döndürüyordu; Brain/Core aynı eylem için gerekçeyi yeniden üretmek zorundaydı.
+- **Ekleme:** `modules/effect_risk.py` tek Effect/Risk Matrix: `READ`, `LOCAL_WRITE`, `UI`,
+`OUTBOUND`, `DESTRUCTIVE`, `CREDENTIAL`, `UNKNOWN` etkileri; `none`/`low`/`medium`/`high`/`critical`
+riskleri; `reversible`, `external`, `requires_approval` ve gerekçe. Sandbox dışı yazma, credential/
+parola ve banka işlemleri `critical`; gönderme/yayınlama/ödeme/silme `high` ve onay ister; arama
+sorgusu `medium` dış etki, onay istemez; e-posta/telefon/IBAN kişisel veridir, credential değildir.
+- **Bağlama:** `core_policy.decide` artık kararını bu matrise dayandırır ve `effect`/`risk`/
+`reversible`/`external`/`requires_approval` alanlarını aynı sonuçta döndürür. Mevcut `free`/`ask`/
+`forbid` davranışı korunur; `pc_hands` aynı yoldan etkilenir.
+- **Kanıt:** `test_effect_risk` 12/12, `test_core_policy` 7/7, `test_pc_hands` 52/52,
+`test_four_wiring` 5/5; `architecture_guard` OK; tam suite 8070 test yeşil.
+- **Dürüst sınır:** Matrix desen tabanlıdır; yeniden yazılmış/parçalı sırları garanti etmez. Model/
+HTTP/form/upload/message/webhook/API yazma yollarının tamamı hâlâ matrise veya egress kapısına bağlı
+değildir; yalnız `core_policy` üzerinden gelen etkiler ve outbox gönderimi bağlıdır. Gerçek kullanıcı
+onayı/approval economy bağı yoktur; `serbest` mod SER-1 hazır olmadan kapalıdır.
+### 2026-12-03 — T144: Egress sınıf ayrımı + outbox kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** T143 bütün kişisel veriyi `RESTRICTED` sayıyordu; kullanıcı onaylı bir mesajdaki
+e-posta, telefon veya IBAN yanlışlıkla hiç çıkmayacak sınıfa düşebilirdi. Outbox gönderimi
+(bildirim, e-posta, Telegram, WhatsApp, Instagram) bu sözleşmeye bağlı değildi; kullanıcı onaylı
+gönderim yolu T143 kapısından geçmiyordu.
+- **Ekleme:** `privacy.has_credential` yalnız credential/secret desenini ayırır; e-posta/telefon/IBAN
+kişisel veri sayılır. `egress_gate` kişisel veriyi `PRIVATE`, credential'ı `RESTRICTED` sınıfına alır;
+`check` text/URL/body/header içinde özyinelemeli tarar, PII'yi açık izinle geçirir, credential'ı izinle
+bile geçirmez. `redact_for_log` iki sınıfı da maskeler.
+- **Bağlama:** `outbox._dispatch`, bütçe ve atomik sahiplenme öncesinde gönderimi `require` ile
+değerlendirir: mesaj kanalları `message_send`, diğerleri `api_write`; veri sınıfı `PRIVATE`, izin
+zaten alınmış permission kararıdır. Kapı reddederse gönderim `blocked` döner, taşıyıcı çağrılmaz,
+onay tüketilmez ve bütçe slotu harcanmaz.
+- **Kanıt:** `test_egress_gate` 23/23, `test_outbox_daily_cap` 20/20, `test_untrusted_flow_outbox`
+9/9, `test_permission_gate_outbox` 17/17, `test_oto_preflight` 8/8 (preflight 10/10),
+`test_research_providers` 6/6, `test_privacy_gorev28` 3/3; `architecture_guard` OK; tam suite
+8058 test yeşil.
+- **Dürüst sınır:** Outbox ve arama dışındaki model/HTTP/form/upload/message/webhook/API yazma
+çağrılarının tamamı hâlâ bu kapıya bağlı değildir. Core Effect/Risk Matrix yoktur. Taint yalnız
+çağıran `source_items` verirse miras alınır; unlabeled normal sorgu `CONVERSATION` sayılır. Secret
+taraması desen tabanlıdır; yeniden yazılmış/parçalı sırları garanti etmez. `serbest` mod hâlâ
+SER-1 hazır olmadan kapalıdır.
+### 2026-12-03 — T143: Risk / gizlilik / egress sözleşmesi (Faz 3 · OTO-2 ilk dilim)
+
+- **Sorun:** `privacy.redact`, `privacy_sources` ve `provider_privacy` ayrı ayrı koruma sağlıyordu;
+  ancak arama sorgusu, URL/body/header gibi outbound işlemler için tek karar noktası yoktu. Secret
+  taşıyan bir arama sorgusu veya private-derived içerik transport'a ulaşabilirdi.
+- **Ekleme:** `modules/egress_gate.py` tek outbound karar sözleşmesi: `PUBLIC` / `CONVERSATION` /
+  `PRIVATE` / `RESTRICTED`, işlem türleri, `check`/`require`, `EgressDenied`, en kısıtlayıcı taint,
+  yerel hedef ayrımı, private remote için açık izin, sağlayıcı politikası ve hedef/URL/body/header/
+  metin üzerinde özyinelemeli secret taraması. Authorization/Cookie gibi credential header'ları
+  reddedilir; `redact_for_log` credential ve kişisel veriyi maskeler.
+- **Bağlama:** `research_providers.search_request`, `search_all` ve `weekly_research_request` sorguyu
+  transport'a vermeden önce kapıdan geçirir; `source_items` ve `consent` parametreleri eklendi.
+  `oto_preflight` onuncu kontrol olarak normal arama, secret sorgu, private kaynak, açık izin,
+  RESTRICTED, yerel model ve credential header yollarını sınar.
+- **Kanıt:** `test_egress_gate` 18/18, `test_research_providers` 6/6, `test_oto_preflight` 8/8;
+  preflight 10/10 passed; `architecture_guard` OK; tam suite yeşil.
+- **Dürüst sınır:** Bu OTO-2'nin tamamı değildir. Core Effect/Risk Matrix yoktur; model/HTTP/form/
+  upload/message/webhook çağrılarının tamamı henüz bu kapıya bağlı değildir, bugün yalnız arama
+  isteği üretimi bağlıdır. `PRIVATE` izni çağıran tarafın `consent=True` kararıdır; gerçek kullanıcı
+  onayı/approval economy bağı yoktur. Taint yalnız çağıran `source_items` verirse miras alınır;
+  unlabeled normal sorgu `CONVERSATION` sayılır. Secret taraması desen tabanlıdır ve yeniden
+  yazılmış/parçalı sırları garanti etmez. `serbest` mod hâlâ SER-1 hazır olmadan kapalıdır.
+### 2026-12-03 — T142: Otonomi modu + kuyruk durdurma/devam/iptal (Faz 3 · OTO-1 ilk dilim)
+
+- **Sorun:** Otonomi yalnız `enabled` boolean’ıydı; kalıcı kuyruk işlerinin duraklatma/devam/iptal
+kontrolü ve modelin serbest mod kapısı yoktu. Kullanıcı "otonomi duraklat ..." diyemiyordu.
+- **Ekleme:** `pc_autonomy_queue` artık `off`/`otonom` modu tutar; eski `enabled` alanı migration ile
+okunur, varsayılan kapalıdır. `serbest` modu `SER-1` hazır olmadan `blocked` döner. Kuyruk işleri
+kalıcı kimlik alır; `pause_goal`/`resume_goal`/`cancel_goal` yalnız bekleyen veya duraklatılmış
+işlerde çalışır, iptal terminaldir. `otonomi duraklat|devam|iptal <iş>` hızlı komutları bağlandı.
+`pc_autonomy.execute` plan başlamadan ve her adım sonrası durdurma kapısını yoklar; kuyruk koşusu
+mod kapalıysa adım sınırında durur. `oto_preflight` dokuzuncu kontrol olarak modu ve durdurma
+kapısını sınar.
+- **Kanıt:** `test_autonomy_control` 7/7, `test_pc_autonomy_queue` 9/9, `test_pc_autonomy` 9/9,
+`test_fast_commands` 30/30, `test_oto_preflight` 8/8; preflight 9/9 passed; tam suite yeşil.
+- **Dürüst sınır:** Bu OTO-1’in tamamı değildir; otomatik uyanma yoktur, durdurma kapısı yalnız
+adım sınırında çalışır (çalışan tek adımı ortasından kesmez), parent/child bütçe muhasebesi, kotaya
+göre bekleme ve `serbest` mod yoktur. Mevcut
+`canonical_goal_control` pause/resume/cancel yolu ayrı kalır; kuyruk kontrolü onun yerine geçmez.
+### 2026-12-03 — T141: Tamamlanma doğrulayıcı + bütçe defteri (Faz 3 · OTO-1/OTO-4 ön yatırımı)
+
+- **Sorun:** `done` raporu boş adım listesiyle de üretilebiliyordu; adım/süre bütçesi yalnız
+bellek içi `Budget` sayacıydı ve kalıcı bir hesap defteri yoktu.
+- **Ekleme:** `modules/completion_verifier.py` her `done` raporunda en az bir `done` adım ister;
+kanıtsız `done` → `incomplete` + açık blocker olur. `modules/budget_ledger.py` profilli
+(small 4/360 sn, medium 8/1800 sn, large 16/14400 sn), kalıcı, atomik yazılan bir defter tutar;
+birim adım/süre tüketir ve tek `grace` rezervini yalnız açık çağrıyla açar. `pc_autonomy.execute`
+her koşuda defteri rapora bağlar, adım öncesi kapıyı uygular ve raporu `run_receipt` ile mühürler.
+- **Kanıt:** `test_completion_verifier` 8/8, `test_budget_ledger` 11/11,
+`test_autonomy_completion_budget` 3/3; preflight 8/8 passed; tam suite yeşil.
+- **Dürüst sınır:** Bu bir ön yatırımdır; parent/child bütçe muhasebesi, kota farkındalığı,
+otomatik grace tüketimi ve canlı uyanma döngüsü yoktur. `large` bile OTO-4’ün tamamı değildir.
+### 2026-12-03 — T140: Uyanma simülasyon koşumu (Faz 3 · OTO-3 ön yatırımı)
+
+- **Sorun:** Pause sırasında olay birikmesi, sınırlı saklama ve resume’da tek değerlendirmeye
+indirgeme yalnız gerçek uyanma döngüsünde görülebiliyordu; OTO-3 öncesi deterministik kanıt yoktu.
+- **Ekleme:** `modules/wake_sim.py` mevcut `runtime_event` sahibini sentetik olaylarla sınar;
+pause’ta biriktirir, `MAX_RETAINED` ile en yeniyi tutar, resume’da aynı kaynak/generation/version
+grubunu tek olaya indirger. Preflight’ın uyanma kontrolü artık bu yolu da çalıştırır.
+- **Kanıt:** `tests/test_wake_sim.py` 10/10 OK; `oto_preflight` 8/8 passed; `architecture_guard` OK.
+- **Dürüst sınır:** Bu bir simülasyon koşumudur; canlı wake controller, timer/event üretimi veya
+GoalState reducer bağlantısı değildir. OTO-3 başlamadı; `duplicate wake != duplicate reasoning`
+yalnız harness düzeyinde doğrulandı.
+### 2026-12-03 — T139: OTO ön yatırım hazırlık denetimi + çalışma makbuzu (Faz 3 · BRAIN-03)
+
+- **Sorun:** OTO-1 öncesi sekiz ön yatırım (tamamlanma, uyanma, makbuz, idempotency, bütçe,
+bozulma, onay, görünürlük) tek komutla ölçülmüyordu; `pc_autonomy` raporunda rapor gövdesini
+bağlayan bir makbuz yoktu.
+- **Ekleme:** `modules/run_receipt.py` rapor gövdesini durum/zaman/adım sayısıyla SHA-256
+digestine bağlar; `pc_autonomy._finish` her raporu mühürler. `modules/oto_preflight.py` sekiz
+sınıfı mevcut üretim sahipleriyle sınar, hatayı koşuyu durdurmadan raporlar;
+`scripts/oto_preflight.py --json` operatör çıktısı verir.
+- **Kanıt:** `tests/test_run_receipt.py` 6/6 + `tests/test_oto_preflight.py` 8/8 OK;
+`architecture_guard` OK; CLI `passed 8/8`.
+- **Dürüst sınır:** Bu bir hazırlık ölçümüdür, otonom yürütme değildir. Makbuz mühürü
+kötü niyetli yeniden hesaplamayı engellemez; yalnız sonradan değişikliği yakalar. OTO-1…3,
+canlı mikrofonlu M-2 ve WhatsApp GUI kabulü hâlâ ayrı ve ölçülmedi.
+
+
 ### 2026-12-02 — Native Çalışma ve Dosyalar: açık bağlam, ilk düzeltme
 
 - Çalışma ekranı son belgeyi kendiliğinden seçmez; belge/sayfa değişince eski yanıt temizlenir. Genel öğretmen/uygulamalı çalışma eski konu kilidi ve ilgisiz kitap/sınav kayıtlarını taşımaz. Devam/sadeleştirme düğmeleri önceki görünür yanıtı açık bağlam olarak geçirir. PDF sayfa/alan sorusunda yalnız seçilen görsel ve aynı sayfa konuşması kullanılır. Kaynaktan çalışma seçim ister.
@@ -124,6 +281,37 @@
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.
 - `Breathing Idle`, `Happy Idle`, `Talking (1)` ve modelin başını eğdiği yerleşik klip, dokulu GLB’den 160×206 şeffaf WebP olarak üretildi. Boşta bekleme hareketleri art arda aynı klibi seçmez.
+
+### 2026-12-03 — T138: Prosedürel öğrenme ve sınırlı dersler (Faz 3 · BRAIN-03)
+
+- **Ekleme:** Kullanıcının açıkça öğrettiği en fazla 8 prosedür (6 adım) ve yalnız tekrarlanan, doğrulanmış hatalardan en fazla 3 aktif ders. Dersler ve prosedürler yalnız advisory prompt bağlamıdır; izin, alıcı, ödeme veya otonomi kararını değiştirmez.
+- **Ayarlama:** Haftalık rapor sayıları sınırlı ders ayarına girer; yalnız gösterilecek ders sayısı değişir, yedi günde en fazla bir ve toplam üç kez, denetim kaydıyla.
+- **Kanıt:** tests/test_procedures.py 9 + tests/test_lessons.py 11 test OK; komşu öğrenme paketi 146 test OK. Canlı mikrofonlu uçtan uca kabul ölçülmedi.
+
+### 2026-12-02 — Windows OCR: ilk okumada `winsdk` yüklensin
+
+- **Sorun:** `pc_vision` “winsdk yüklü mü?” diye yalnız `sys.modules`’a bakıyordu. Uygulama
+  `winsdk`’yi daha önce import etmediyse ilk canlı OCR çağrısı, paket kurulu olsa bile boş
+  dönüyordu. Canlı okuma bu yüzden “WhatsApp ekranını okuyamadım” diyordu.
+- **Yapılan:** `_winsdk_missing` önce açık `None` sentinel’ini korur; anahtar hiç yoksa paketi
+  tembelce bir kez import eder. Böylece gerçek eksiklik ile “henüz import edilmedi” ayrılır.
+- **Kanıt:** `tests.test_ocr_yok` 6/6 OK. Canlı WhatsApp okuması düzeltmeden sonra
+  “WhatsApp son gelen mesaj: 2c şaft son drum” döndürdü; mesaj uydurulmadı, mail’e düşülmedi.
+- **Dürüst sınır:** Gerçek mikrofonlu M-2 turu ve canlı gönderim kabulü hâlâ ölçülmedi.
+### 2026-12-02 — WhatsApp: sohbeti doğrula, son mesajı oku
+
+- **Sorun:** Gönderim, sohbet gerçekten açılmadan yazma alanına tıklıyordu; “son mesajı oku” ise
+  açık sohbet yokken yalnız hata veriyordu. WhatsApp ana penceresi küçük/ekran dışında kalınca
+  yanlış pencere (GDI+ hook) seçilebiliyordu.
+- **Yapılan:** `whatsapp_ui` yalnız gerçek WhatsApp penceresini seçip görünür hale getirir; sohbeti
+  başlıkla doğrular, eşleşmeyen sohbete yazmaz. `send_pending` önce sohbeti açar. `whatsapp_vision`
+  açık sohbet yoksa son sohbeti açar ve ancak doğrulanmış başlıkta okur; mail’e düşmez. Brain’in boş
+  bıraktığı `message.read` argümanları kapalı `channel=whatsapp`, `scope=last` sözleşmesinden tamamlanır.
+- **Kanıt:** 78 odaklı WhatsApp/Brain testi OK; `modules.architecture_guard` OK. Tam suite 7970 testte
+  yalnız Windows geçici klasör kilidi kaynaklı 1 hata verdi; aynı test tek başına geçti.
+- **Dürüst sınır:** Gerçek mikrofonlu sesli tur M-2 kabulü hâlâ ölçülmedi; canlı gönderim ve
+  “son mesajı oku” kabulü ayrı adımda doğrulanmalı.
+
 ### 2026-12-01 — WhatsApp: gözlenen adlardan kişi çözümü ve son mesaj okuma
 
 - **Sorun:** “bitaneme” rehberde yok diye kişi hiç aranmıyordu; “son mesajı oku” için de bir yol
@@ -151,6 +339,75 @@
   muhafız testindeki dosya adı da buna göre güncellendi. `understand()`,
   `apply_model_understanding` ve `_looks_like_location_answer` yerinde bırakıldı: ilk ikisi
   davranış/giriş noktası, sonuncusu sözlük değil konum yanıtı algoritmasıdır.
+### 2026-12-02 — T136: Gerçek read-only benchmark koşucusu (Faz 5 · 611)
+### 2026-12-02 — T137: Geliştirme modu kaldırıldı (Faz 3 · BRAIN-03)
+
+- **Kaldırma:** `development.manage`, coder yeteneği/işçisi, şifreli geliştirme kapısı, `developer.py`, dev UI kısayolları ve dev testleri kaldırıldı.
+- **Davranış:** Kod önerisi yalnız sohbet metnidir; dosya düzenleme, uygulama, test veya geri alma yolu yok. `release_workspace`/updater, telefon ve normal sohbet korunur.
+- **Kanıt:** Tam Python paketi + Architecture Guard + roadmap drift; JavaScript davranış grupları.
+
+
+- **Ekleme:** `bench_run` fixture üzerinde gerçek okumaları koşturup JarvisBench ile puanlıyor
+- **Kanıt:** 4 yeni test; `python -m modules.bench_run` → 4/4 PASS
+- **Açık:** aday worker yok; LLM sürücülü uçtan uca koşu kapsam dışı
+### 2026-12-02 — T135: Makbuz kapsamı metriği (Faz 5 · 626)
+
+- **Sorun:** dış etki niyetlerinde doğrulanmış makbuz oranı ölçülmüyordu
+- **Ekleme:** `receipt_coverage.scan/line`; sağlık raporuna "Makbuz kapsamı" satırı
+- **Kanıt:** 6 yeni test; `test_service_health.py` 6/6; muhafız + drift OK
+- **Açık:** kapsam yalnız yerel efekt günlüğü — makbuz üretmeyen dış etki kayda girmez
+### 2026-12-02 — T134: Faz 5 kapanışı (maliyet tahmini + envanter düzeltmesi)
+
+- **Sorun:** Faz 5 envanteri eskiydi; maliyet (603) ve toplu işleme (612) açıktı
+- **Ekleme:** `price_book.py` + kota özetinde tahmini maliyet satırı; envanterde 22 satır kanıtla `VAR`
+- **Karar:** 608 OpenTelemetry / 609 Langfuse alınmaz (bulut telemetri); 612 toplu iş kapsam dışı
+- **Kanıt:** 8 + 2 yeni test; komşular 7/7 + 3/3 + 9/9 + 10/10; muhafız OK
+- **Açık:** maliyet tahmindir ve yalnız kullanıcı fiyat yazarsa hesaplanır; önbellek iskontosu yok
+### 2026-12-02 — T133: Alt istek ana tura bağlı (Faz 5 parent/child)
+
+- **Sorun:** kota satırı çocuk isteğin hangi kullanıcı turuna ait olduğunu taşımıyordu (envanter 594: YOK)
+- **Ekleme:** `requests_state.register_background` ebeveyni kaydeder, `parent_of()` okur;
+  `usage_meter` satırına `parent` yazılır
+- **Kanıt:** 4 + 2 yeni test; komşular 7/7 + 3/3 + 9/9 + 10/10; muhafız OK
+- **Açık:** bağ yalnız istek kaydı/kota satırında; kapsayan istek yoksa ebeveyn boş kalır
+### 2026-12-02 — T132: Aynı cevap satırı çiftlenmez
+
+- **Sorun:** aynı "Cevap: …" satırı iki kez yazılınca kartta model iki kez basılıyor, 8 satırlık
+  pencereden gerçek geçiş satırı düşebiliyordu
+- **Ekleme:** `llm.note_route` en son satırla birebir aynıysa eklemiyor; `take_route()` sözleşmesi aynı
+- **Kanıt:** kırmızı-before `Lists differ`; sonra 3/3 OK; komşular 83/83 + 3/3 + 5/5 + 8/8 + 10/10
+- **Açık:** yalnız ardışık tekrar bastırılıyor; araya satır girerse iki kayıt görünür
+### 2026-12-02 — T131: Yedek geçiş kaydı yönlendiriciye bağlandı
+
+- **Sorun:** T130 yazma yolunu ekledi ama çağıran yoktu; `active_model()` hep ilk modeli dönüyordu
+- **Ekleme:** `smart_router._remember_route_model(spec)` — yalnız başarılı denemeden sonra,
+  hata yutularak `llm._remember_fallback` çağrılır
+- **Kanıt:** kırmızı-before `0 != 1`; sonra 3/3 OK; komşular 11/11 + 14/14 + 20/20 + 3/3 + 10/10
+- **Açık:** testler yapıyı ölçer, uçtan uca davranışı değil; "aktif" yalnız son başarılı model
+### 2026-12-02 — T130: Yedek geçiş kaydı kalıcı ve tek kayıt
+
+- **Sorun:** `_fallback_states` anahtarını okuyan var, **yazan** yoktu; ilk yazan kod da kullanıcı
+  model sırası değişince eski anahtarları biriktirir ve bayat geçişi yeni sıraya taşırdı
+- **Ekleme:** `llm._remember_fallback(key, idx)` — kilit altında yazar, aynı kullanıcının diğer
+  anahtarlarını siler (kullanıcı başına tek kayıt)
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 13/13 + 3/3 + 4/4 + 10/10; muhafız OK
+- **Açık:** hâlâ çağıran yok; tetikleyici bağlantısı sonraki adım, `active_model()` davranışı aynı
+### 2026-12-02 — T129: Cevabı veren model ayrıca tutuluyor
+
+- **Sorun:** model adı yalnız iz metninde yaşıyordu; `take_route()` izi temizleyince "son
+  cevabı hangi model verdi" cevapsız kalıyordu (#577/#588 bu bilgiye dayanıyor)
+- **Ekleme:** `llm._route_model` (iş parçacığına özel) + `llm.route_model()`; `note_route`
+  adı `" · "` ayırıcısından yazar; `take_route()` davranışı değişmedi
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 83/83 + 13/13 + 10/10 + 8/8 + 5/5 + 10/10
+- **Açık:** arayüz henüz göstermiyor; ad iz metninden ayrıştırılıyor
+### 2026-12-02 — T128: Bağlantı hatasında sınırlı tekrar
+
+- **Sorun:** tek `requests.post` çağrısı; bir kopma isteği hemen öldürüyordu. `failure_policy`
+  içindeki `MAX_RETRIES`/`backoff_sleep` hazırdı ama **hiç çağrılmıyordu** (#573/#574 yarım)
+- **Ekleme:** `llm._post_with_retry` — yalnız `RequestException` için, `MAX_RETRIES` sınırıyla,
+  denemeler arasında `backoff_sleep`; HTTP yanıtında tekrar yok
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 4/4 + 6/6 + 5/5 + 3/3 + 3/3 + 10/10
+- **Açık:** 5xx/429 otomatik tekrarı yok; yanıtı yolda kaybolan istek ikinci kez gidebilir
 - **Ölçülen:** `tests.test_architecture_guard` 36/36; PR dalında 360 odaklı Brain testi OK. Tam doğrulama
   (`Jarvis-v2-watcher` venv, `-X utf8 -m modules.validation`) exit 0, "Tüm test grupları başarılı."
   `scripts/brain_acceptance.py compare` exit 0: 465/465 senaryo, `135 accepted + 44 better +
@@ -161,6 +418,86 @@
   kaldırmak davranışı düşürürdü. Ayrıca sistem `py -3.14`'ünde `pypdf`/`reportlab` yok; tam koşu
   bu iki paketi taşıyan watcher venv'i ile alındı. Canlı model/ağ kabulü ve gerçek PC uçtan uca
   turu bu refactor'un kapsamı dışındadır.
+### 2026-12-02 — T127: Retry-After HTTP-tarihi biçimi
+
+- **Sorun:** 429 beklemesi `Retry-After` başlığını yalnız saniye sanıyordu; tarih biçimi
+  gelince sessizce 60 saniyeye düşüyordu (sunucu 5 sn dediyse de 5 dk dediyse de aynı)
+- **Ekleme:** `llm._retry_after_seconds` (sayı ya da HTTP-tarihi → saniye);
+  `_limit_seconds` bunu kullanır, 5–3600 sözleşmesi korunur
+- **Kanıt:** kırmızı-before `60 != 20`, `60 != 5`, `60 != 3600`; sonra 6/6 OK;
+  komşular 4/4 + 4/4 + 5/5 + 3/3 + 3/3 + 10/10; muhafız OK
+- **Açık:** retry politikası (kaç deneme) hâlâ eksik; bu yalnız süreyi düzeltir
+### 2026-12-02 — T126: Kırpma olayının boyutu kota satırına yazılıyor
+
+- **Sorun:** 413 kırpma kayıtları `0` boyutla yazılıyordu; "kırpıldı" görünüyor ama
+  **ne kadar** gönderildiği kayıtta yoktu
+- **Ekleme:** `413-trim` ve `413-trim-agresif` kayıtları artık `usage_meter.size(...)`
+  yazıyor; davranış değişmedi, yalnız kayıt anlamlı sayı taşıyor
+- **Kanıt:** kırmızı-before `AssertionError: 0 not greater than 0`; sonra 3/3 OK;
+  komşular 5/5 + 3/3 + 10/10
+- **Açık:** `size()` karakter yaklaşımıdır; canlıdaki eski kayıtlar sıfır boyutlu kalır
+### 2026-12-02 — T125: İki kademeli 413 kırpması
+
+- **Sorun:** T124 tek kademeydi: koruyan kırpma sonrası gövde hâlâ büyükse istek hata veriyordu
+- **Ekleme:** `_trim_after_413_aggressive` (sistem + son 2 mesaj) yalnız ikinci 413’te,
+  sonuç daha küçükse bir kez denenir; `413-trim-agresif` etiketi kota satırına yazılır
+- **Kanıt:** kırmızı-before `ProviderRequestLimitError` (3. gönderim yok); sonra 2/2 OK;
+  `test_groq_413_split.py` gönderim beklentisi 2 → 3 güncellendi; komşular 5/5 + 3/3 + 10/10
+- **Açık:** agresif kırpma bilgiyi feda eder; gerçek 413’te canlı doğrulama yok
+### 2026-12-02 — T124: 413 kırpması istek yoluna bağlandı
+
+- **Sorun:** T123’ün bilgi koruyan kırpması yazıldı ama 413 işleyicisi hâlâ taban
+  `trim_for_request_limit`’i çağırıyordu; iyileştirme canlıda devrede değildi
+- **Ekleme:** `llm._trim_after_413` sarmalayıcısı → `context_trim.trim_preserving`; 413
+  yolu bunu kullanıyor, taban fonksiyon ölçüm için duruyor
+- **Kanıt:** kırmızı-before `AttributeError`; sonra 3/3 OK; komşular 5/5 + 7/7 + 8/8 + 10/10; muhafız OK
+- **Açık:** gövde büyük (4 → 7 mesaj), 413 yine olabilir; sayılar hâlâ kaybedilebilir
+### 2026-12-02 — T123: Bilgi koruyan kırpma (Faz 5)
+
+- **Sorun:** T122 ölçümü 413 kırpmasının bilginin yalnız %22’sini koruduğunu gösterdi;
+  kullanıcının önceki mesajdaki dosya yolu kayboluyordu
+- **Ekleme:** `modules/context_trim.py` — `trim_preserving` (yol/kod tutanaklı eski mesajı
+  geri ekler, sonuç her zaman küçük), `compare_trim` (tabanla yan yana ölçüm)
+- **Kanıt:** kırmızı-before `ImportError` + sayı-gürültüsü hatası; sonra 7/7 OK; ölçüm
+  %22 → %56 korunum (yol kaybı 5 → 2), gövde 4 → 7 mesaj
+- **Açık:** istek yoluna **bağlanmadı**; sayılar hâlâ kaybediliyor; gövde %75 büyük
+### 2026-12-02 — T122: Sıkıştırma kalitesi ölçümü (Faz 5)
+
+- **Sorun:** 413 sonrası kırpma gövdeyi küçültüyordu ama **ne kaybettiği** ölçülmüyordu;
+  envanterde "bağlam sıkıştırma değerlendirmesi: YOK" duruyordu
+- **Ekleme:** `modules/compression_eval.py` — `extract` (yol/kod/sayı), `evaluate`,
+  `compare_facts`, `summarize`; sonuç `tam`/`kismi`/`zayif`/`bos`/`atlandi`
+- **Kanıt:** kırmızı-before `ImportError`; sonra `test_compression_eval.py` 8/8 OK;
+  gerçek `trim_for_request_limit` ile 12 mesaj: `%22 bilgi korundu (4/18)`, kayıp sayi 9, yol 5
+- **Açık:** yalnız sayı/yol/kod ölçer, anlam ölçmez; model tabanlı özetleme yok
+### 2026-12-02 — T121: A/B çalışan karşılaştırması (Faz 5)
+
+- **Sorun:** aynı iş iki yapılandırmaya verildiğinde hangisinin daha iyi olduğu ölçülmüyordu;
+  envanterde "A/B worker karşılaştırması: YOK" satırı duruyordu
+- **Ekleme:** `modules/worker_ab_eval.py` — `stats`, sabit sıralı `compare` (başarı →
+  ortanca süre → token), aynı iş listesini iki kolda koşturan `run_pair`, tek satır `summary`
+- **Kanıt:** kırmızı-before `ImportError`; sonra `test_worker_ab_eval.py` 7/7 OK; muhafız OK
+- **Açık:** otomatik seçici değil (yalnız ölçüm); karar sırası sabit; `ms` ağ dahil süredir
+### 2026-12-02 — T120: LLM izi — çağrı süresi ve model bazlı iz (Faz 5)
+
+- **Sorun:** kota satırında sağlayıcı/model/sonuç vardı, **süre** yoktu; “hangi model ne
+  kadar yavaş” cevapsızdı, tur süresiyle model süresi karışıyordu
+- **Ekleme:** `capture_attempt` başlangıç anı; `record()` satıra `ms`; `trace()` ile
+  `sağlayıcı|model` bazında çağrı/ok/hata/ortanca süre/token; özette `ortanca 1,2 sn`
+- **Kanıt:** kırmızı-before `ms` yok + `ortanca` yok; sonra `test_llm_trace.py` 4/4 OK;
+  komşular 7/7+3/3+9/9+30/30+6/6+5/5+10/10+10/10; muhafız OK
+- **Açık:** `ms` deneme→kayıt süresidir (ağ dahil), saf model düşünme süresi değil;
+  yakalama dışı çağrılarda süre yok; dış tracing servisi değil
+### 2026-12-02 — T119: Token verimliliği (Faz 5)
+
+- **Sorun:** “tur kaç token harcadı” vardı, “eylem başına kaç token” yoktu; token kaydı
+  olmayan eylemli turlar sessiz boşluktu
+- **Ekleme:** `turn_metrics.efficiency()` (eylem başına + eylemsiz tur başına token,
+  kapsama boşluğu alanı), `summary()` içinde “Token verimliliği” satırı
+- **Ölçüm:** 1 Aralık 13.180 token/eylem (2 eylem), 13.080/tur (10 tur), 1 kapsama boşluğu;
+  2 Aralık 13.254/eylem, 19.364/tur, 1 boşluk
+- **Kanıt:** kırmızı-before `AttributeError ... efficiency`, sonra 4/4 OK; komşular 9/9+5/5+2/2+5/5+7/7+10/10
+- **Açık:** eylem sayısı yalnız `note_action` çağıran yollarda; örnek küçük (2 eylemli tur); para yok
 ### 2026-12-02 — T118: Tekrar koşu değerlendirmesi (Faz 5)
 
 - **Sorun:** “Repeated-run evaluation: YOK”; tek koşu “geçti” demek yeterli değil
@@ -660,3 +997,17 @@ Hamdi'nin tek PR talimatıyla, main `1cc32a858b42fc90001f01d1638c5e55691572b1` �
 
 **VOICE #625 aynı PR son kod incelemesi (14 Kasım 2026):** Main `62988cd` (#626/#627) normal merge ile alındı; ortak Scheduler cleanup testi ve Brain/B08 sınırları korundu. İki tanı NameError'ı/ölü barge slotu, iptal sonrasında canlı orta konuşmanın gözlemden düşmesi, geç wake'in sonraki konuşmayı kesmesi, başka owner kuyruğunun etkilenmesi, shutdown ikinci-capture ve kayıt sürerken yeni output başlaması aynı mevcut ses sahibinde kapatıldı. Yeni output capture lock'ını sadece başlangıç bariyeri olarak bekler; playback sırasında tutmaz, owner/TTL/cancel sonrasında yeniden doğrulanır. 11 yeni regresyon + ilgili 192 test PASS; yeni kaynak için full validation, exact-head Windows CI ve gerçek PC watcher kabulü ayrıca alınır. Belge: `docs/architecture/VOICE_625_REVIEW_2026-11-14.md`. Bu kod kapsamı fiziksel ses/duyma/p95-p99 veya genel effectful background DAG kapanışı değildir.
 
+
+### 2 Aralık 2026 — Native masaüstü hibrit tasarım adayı
+
+Ortak palet/başlık/marka/kart sözleşmesi yazıldı; beş renk gerçek native pencerelere bağlandı. Sohbet ekleri ve iki alanlı çalışma mevcut owner-bound servislere bağlı; günlük/ayar/telefon/uzman sunumu sadeleşti; eski dosya gezgini renderer ve ayrı sekmesi kaldırıldı. Kaynak/test kapsamı `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`; gerçek Windows/cihaz/model ve Hamdi görsel kabulü bekliyor, ürün maddesi tamamlandı işaretlenmedi.
+
+
+### 3 Aralık — Cam Araç Görünümlerinin Yeniden Kurulması
+
+Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı açık cam tasarım sistemiyle yenileniyor. Eski koyu/kompakt sunum katmanları temizlendi; kaynak/sohbet/cihaz/ayar sahipleri ve izin denetimleri korundu. Çalışmada kaynak ve anlatım yan yana, günlükte program/görev/not birlikte; teknik seçenekler açılır bölümlerde. Kod göçü ve kullanıcı akışları kaynakta bağlıdır. Gerçek Windows görünümü, cihazlar ve insan görsel kabulü henüz açık olduğundan bu kayıt tam faz kabulü değildir.
+
+### 3 Aralık — Maskotta Seyrek Kullanım İpuçları
+
+- Kaynakta bağlı: mevcut masaüstü baloncuğunda 30–60 dakika arayla kısa kullanım eğitimi, 18–30 saniye okunma süresi ve fare üzerinde bekletme. Gerçek yanıt/iş/araç penceresi önceliği, tekrar önleme ve yerel kalıcı kapatma ayarı aynı UI sahibindedir. Eski konuşma baloncuğu yolu korunur; ikinci bildirim/sohbet/model sahibi kurulmadı.
+- Kaynak göçü ve kullanıcı bağlantısı mevcut; yeni SHA CI/PC watcher, gerçek Windows ve kullanıcı kabulü ayrıca bekler.

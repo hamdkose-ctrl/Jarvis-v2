@@ -82,10 +82,8 @@ def core_plan(entry: EntryResult) -> tuple[str, dict[str, object]] | None:
     if semantic is None or semantic.request_kind is not RequestKind.CAPABILITY:
         return None
     arguments = semantic.arguments
-    if semantic.capability_hint == "development.manage":
-        # Approval source is the immutable Core entry, never a model field.
-        arguments = {**arguments, "original_text": entry.text}
     plan = brain_core_map.core_plan(semantic.capability_hint, arguments)
+
     if plan is not None and plan[0] == "document_export":
         artifacts = [ref for ref in entry.active_context.active_artifacts
                      if ref.owner == entry.owner and ref.kind == "artifact"
@@ -156,11 +154,7 @@ def core_plan(entry: EntryResult) -> tuple[str, dict[str, object]] | None:
                    if ref.owner == entry.owner and ref.kind == "file"}
         if plan[1].get("path") not in allowed:
             return None
-    if plan is not None and plan[0] == "development_manage":
-        allowed = {ref.provenance.get("path") for ref in semantic.references
-                   if ref.owner == entry.owner and ref.kind == "file"}
-        if any(path not in allowed for path in plan[1].get("reference_paths", ())):
-            return None
+
     if plan is not None and plan[0] == "translate" and not _translate_source_is_brains(entry, plan[1]):
         return None
     return plan

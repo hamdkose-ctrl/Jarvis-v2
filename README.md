@@ -8,9 +8,9 @@ Sesli işlem ve PC pencere kontrolü güncellemesi: [kullanım ve kurulum](docs/
 
 # Güncel değişiklik
 
-Şifreli, sohbet üzerinden çalışan geliştirme modu eklendi. Görsel/dosya referansı, kalıcı taslak ve konuşma bağlamı, açık kullanıcı onayı, test ve geri alma içerir. Kullanım: [GELISTIRME_MODU](docs/GELISTIRME_MODU.md). Eski kurulumun üzerine kopyalayıp `baslat.bat` ile açın.
+Şifre korumalı geliştirme modu kaldırıldı. Jarvis artık proje dosyası düzenlemez, kod uygulamaz, test çalıştırmaz veya geri alma yapmaz; kod önerisi yalnızca sohbet metni olarak kalır. Eski kurulumun üzerine kopyalayıp `baslat.bat` ile açın.
 
-# JARVIS V5 — Tek Ana Kod / Çoklu Kullanıcı
+# JARVIS V2 — Tek Ana Kod / Çoklu Kullanıcı
 
 Main ayrıştırması: [42 satırlık giriş, 9 iş modülü ve ortak çalışma bağlamı](docs/MAIN_MODULER_20261009.md).
 
@@ -51,7 +51,7 @@ Dokümanlar `docs/`, işlem scriptleri `scripts/` altındadır. Kök dizindeki b
 
 ## Smart Router ve görev ajanları
 
-Ücretsiz havuz, görev planı, gerçek Playwright tarayıcı işlemleri ve PC/ses tanılama için [kullanım ve kurulum](docs/SMART_ROUTER_AJANLAR.md). Mevcut geliştirme modu, görselleri ve geri alma korunur.
+Ücretsiz havuz, görev planı, gerçek Playwright tarayıcı işlemleri ve PC/ses tanılama için [kullanım ve kurulum](docs/SMART_ROUTER_AJANLAR.md). Kod önerisi yalnızca sohbet metnidir; dosya değişikliği veya otomatik uygulama yoktur.
 
 Son inceleme ve düzeltmeler: [Genel kontrol · 7 Ekim 2026](docs/GENEL_KONTROL_20261007.md).
 

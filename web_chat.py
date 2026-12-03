@@ -5,43 +5,7 @@ import binascii
 
 class WebChat:
 
-    def development_status(self) -> dict:
-        from modules import developer
-        return developer.status(self._runtime._p().slug)
 
-    def development_unlock(self, password: str) -> dict:
-        from modules import developer
-        return developer.unlock(self._runtime._p().slug, password)
-
-    def development_enable(self) -> dict:
-        from modules import developer
-        previous = bool(self._runtime.engine.flags.get('mic', True))
-        result = developer.enable(self._runtime._p().slug)
-        if result.get('ok'):
-            if not hasattr(self, '_development_previous_mic'):
-                self._development_previous_mic = previous
-            # Geliştirme ekranında sesli giriş ve uyandırma devre dışı;
-            # yazı ve görsel ekleme kullanılmaya devam eder.
-            self._runtime._set_mic(False)
-        return result
-
-    def development_disable(self) -> dict:
-        from modules import developer
-        result = developer.disable(self._runtime._p().slug)
-        if result.get('ok'):
-            if hasattr(self, '_development_previous_mic'):
-                previous=self._development_previous_mic
-                del self._development_previous_mic
-                self._runtime._set_mic(previous)
-        return result
-
-    def development_password_change(self, old_password: str, new_password: str) -> dict:
-        from modules import developer
-        return developer.change_password(self._runtime._p().slug, old_password, new_password)
-
-    def development_export(self) -> dict:
-        from modules import developer
-        return developer.export(self._runtime._p().slug)
 
     def recent(self, limit: int=40) -> list:
         """Bu oturumun son konuşmaları (motor günlüğü)."""

@@ -12,7 +12,7 @@ def check():
     requests_state.check()
     tools={name:shutil.which(name) for name in ('ffmpeg','ffprobe')}
     missing=[name for name,path in tools.items() if not path]
-    if missing:return {'ok':False,'text':'Eksik video araçları: '+', '.join(missing)+'. Windows için scripts/video_kurulum.bat çalıştırılabilir; ardından Jarvis yeniden başlatılmalı.'}
+    if missing:return {'ok':False,'text':'Eksik video araçları: '+', '.join(missing)+'. Windows için kurulum.bat [6/9] video araçları adımı Evet ile çalıştırılabilir; ardından Jarvis yeniden başlatılmalı.'}
     try:
         for name in tools:
             subprocess.run([tools[name],'-version'],capture_output=True,timeout=5,check=True)

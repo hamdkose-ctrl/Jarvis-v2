@@ -92,6 +92,9 @@ _PATTERNS = [
     ("anahtar", re.compile(r"\b(?:AIza[0-9A-Za-z_\-]{30,}|sk-[A-Za-z0-9_\-]{20,}|gsk_[A-Za-z0-9_\-]{20,}|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9\-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16})\b")),
     ("e-posta", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")),
     ("iban", re.compile(r"\bTR\d{2}(?:\s?\d{4}){5}\s?\d{2}\b", re.I)),
+ ("anahtar", re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----", re.S)),
+ ("anahtar", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+ ("anahtar", re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:\s/@]+:[^@\s/]{6,}@", re.I)),
 ]
 _MASKED_VALUE = r"\[(?:gizli değer|anahtar|e-posta|iban|kart|telefon|kimlik no) gizlendi\]"
 _SECRET_WORD = r"[\w-]*(?:belirteç|belirtec|token|secret|parola|şifre|sifre|password|passwd|api[_-]?key|anahtar)[\w-]*"
@@ -132,6 +135,9 @@ _MIXED_TOKEN = re.compile(r"(?<!\S)\S{16,}(?!\S)")
 def _secret_token(raw: str, min_len: int) -> str | None:
     token = re.split(r"[=\"'`]", raw.strip(_TOKEN_TRIM))[-1].strip(_TOKEN_TRIM)
     if len(token) < min_len or not token:
+        return None
+    # E-posta adresi kişisel veridir; credential/secret sayılmaz.
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", token):
         return None
     low = token.casefold()
     if low.startswith(("http://", "https://", "www.")) or "://" in token or "/" in token or "\\" in token:
@@ -210,6 +216,34 @@ def redact(text: str, force: bool = False) -> str:
     # Telefon/kimlik kalkınca görünür olan bitişik kart da ilk çağrıda maskelenir.
     text = _CARD.sub(card, text)
     return text
+
+
+def has_credential(text: str) -> bool:
+    """Yalnız credential/secret deseni var mı? E-posta/telefon/IBAN kişisel veri sayılır, secret sayılmaz."""
+    if not isinstance(text, str) or not text:
+        return False
+    try:
+        if _BEARER.search(text) or _BASIC.search(text) or _QUERY_KEY.search(text):
+            return True
+        if any(pattern.search(text) for label, pattern in _PATTERNS if label == "anahtar"):
+            return True
+        if _LABELED_SECRET.search(text):
+            return True
+        match = _FLEX_LABELED_SECRET.search(text)
+        if match and _flex_labeled(match) != match.group(0):
+            return True
+        for candidate in _MIXED_TOKEN.finditer(text):
+            token = candidate.group(0)
+            masked = redact(token, force=True)
+            if masked != token and masked.startswith(("[e-posta", "[iban", "[kart",
+                                                       "[telefon", "[kimlik")):
+                continue
+            if _secret_token(token, 16):
+                return True
+    except Exception:
+        _record_failure('modules/privacy.py:has_credential')
+        return False
+    return False
 
 
 # ---------------------------------------------------------------- denetim kaydı

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
-from modules import diagnostics, privacy, developer, nxapi, conversion
+from modules import diagnostics, privacy, nxapi, conversion
 from modules.document_conversion import Content
 from modules.exam_conversion import Question
 
@@ -18,11 +18,7 @@ class RepairTests(unittest.TestCase):
         with patch.object(privacy.sys,'platform','win32'),patch.object(privacy,'_dpapi',side_effect=OSError('failure')):
             with self.assertRaises(OSError):privacy.protect('fixture-only')
 
-    def test_command_cannot_enable_authenticated_development(self):
-        with tempfile.TemporaryDirectory() as td,patch.object(developer,'STORE',Path(td)),patch.object(developer,'_AUTH',{'alice'}):
-            result=developer.handle('alice','geliştirme modunu aç')
-            self.assertIn('arayüz düğmesinden',result)
-            self.assertFalse(developer.status('alice')['enabled'])
+
 
     def test_file_refresh_really_bypasses_cache(self):
         # Önbellek boşaltmanın üretim yolu yoktur: arayüz "yenile"yi list_files(force=True)
@@ -45,11 +41,3 @@ class RepairTests(unittest.TestCase):
                 self.assertEqual(wb['Sorular']['F2'].data_type,'s')
                 self.assertIn('CalismaSorulari',wb['Çalışma'].tables)
             finally:wb.close()
-
-    def test_development_exit_preserves_disabled_microphone(self):
-        from web_chat import WebChat
-        with tempfile.TemporaryDirectory() as td,patch.object(developer,'STORE',Path(td)),patch.object(developer,'_AUTH',{'alice'}):
-            flags={'mic':False};runtime=SimpleNamespace(engine=SimpleNamespace(flags=flags),_p=lambda:SimpleNamespace(slug='alice'),_set_mic=lambda on:flags.update(mic=on))
-            bridge=WebChat();bridge._runtime=runtime
-            bridge.development_enable();bridge.development_enable();bridge.development_disable()
-            self.assertFalse(flags['mic'])

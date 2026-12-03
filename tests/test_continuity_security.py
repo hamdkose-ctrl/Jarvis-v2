@@ -153,14 +153,6 @@ class RequestTests(unittest.TestCase):
             with self.r.activate('a','id'):pass
 
 class UpdateTests(unittest.TestCase):
-    def test_pending_development_blocks_update_before_download_or_source_checks(self):
-        import updater as u
-        import release_guard as guard
-        for status in ('applying', 'rolling_back', 'awaiting_start', 'confirmed'):
-            with self.subTest(status=status), patch.object(guard, 'pending', return_value={'status': status}), patch.object(u, '_protected_local_changes') as local, patch.object(u, '_get') as get:
-                with self.assertRaisesRegex(RuntimeError, 'geliştirmeyi tamamla'):
-                    u.apply({'sha': 'candidate'})
-                local.assert_not_called();get.assert_not_called()
 
     def test_unknown_base_stops_before_download(self):
         import updater as u

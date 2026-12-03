@@ -112,23 +112,9 @@ Tarayıcı ajanı ve Chromium kurulum.bat ile birlikte hazırlanır. Gezinme, t�
 
 PC / Ses kontrolünü veya Araçlar → Sistem Taraması’nı aç. “Aygıt bulundu” sonucu, gerçek mikrofon kaydının ya da pencere işleminin başarılı olduğuna tek başına kanıt değildir.
 
-## 08. Şifre Korumalı Geliştirme Modu — Tarif Et → Taslağı Gör → Onayla
+## 08. Geliştirme Modu — Kaldırıldı
 
-### Elle Giriş
-
-Sohbet ekranındaki Şifre Korumalı Geliştirme Modu düğmesine basıp şifreni gir. Bu alan yalnız elle giriş içindir; geliştirme ekranında ses kullanılmaz.
-
-### Yazı Ve Görsel
-
-Değişikliği yazıyla tarif et ve gerekirse ekran görüntüsü ekle. Örnek: “Bu kartları eşit genişlikte yap; düğmelerin arası açılsın.” Taslağı incele, takip mesajıyla revize ettir. Tasarım önizlemesi SVG olabilir; fotoğraf üretimi değildir.
-
-### Son Karar Sende
-
-Şifre yalnız giriş sağlar. Taslak, Uygula ile son onay verene kadar sisteme yazılmaz. Uygulama akışında yedek ve test adımları vardır; Geri Al son uygulamayı geri getirmek içindir. Kaynak değişikliklerini görmek için yeniden başlatma gerekebilir.
-
-### Normal Sohbete Dön
-
-Normal Sohbet düğmesiyle geliştirmeden çık. Dosyaları Al ile hazırlanmış çıktıları dışa aktarabilirsin. GitHub’a yükleme ayrı bir açık istektir; geliştirme onayı otomatik yayın anlamına gelmez.
+Şifre korumalı geliştirme modu 2026-12-02 itibarıyla kaldırıldı. Jarvis artık proje dosyası düzenlemez, kod uygulamaz, test çalıştırmaz veya geri alma yapmaz. Kod önerisi istersen yalnızca sohbet metni olarak yanıtlanır; hiçbir dosyaya yazılmaz.
 
 ## 09. Telefon Bağlantısı — Masaüstüne Telefondan Ulaş
 

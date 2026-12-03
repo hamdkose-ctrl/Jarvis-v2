@@ -569,6 +569,43 @@ def trim_for_request_limit(msgs: list[dict], keep: int = 4) -> list[dict] | None
     return system + rest[-keep:]
 
 
+def _trim_after_413(msgs: list[dict], keep: int = 4) -> list[dict] | None:
+    """413 sonrası gövdeyi küçültür: bilgi koruyan kırpma (T123).
+
+    Taban kırpma son `keep` mesajı tutup gerisini atıyordu; bu sarmalayıcı
+    `modules/context_trim.trim_preserving` ile yolu/kodu olan eski mesajı korur.
+    Sözleşme aynı: kırpma gerekmiyorsa `None` döner.
+    """
+    from modules import context_trim
+    return context_trim.trim_preserving(msgs, keep=keep)
+
+
+def _trim_after_413_aggressive(msgs: list[dict]) -> list[dict] | None:
+    """İkinci 413 için sert kırpma: sistem + son 2 mesaj, eski mesaj eklenmez.
+
+    İlk kırpma bilgiyi korumak için gövdeyi büyütür; hâlâ 413 gelirse istek
+    sığdırmak bilgi korumadan önce gelir. Kırpma gerekmiyorsa `None`.
+    """
+    from modules import context_trim
+    return context_trim.trim_preserving(msgs, keep=2, max_extra=0)
+
+
+def _post_with_retry(url: str, **kwargs):
+    """Geçici bağlantı hatasında aynı isteği sınırlı kez tekrarlar (T128).
+
+    Yalnız `requests.RequestException` (kopma, zaman aşımı) tekrarlanır; HTTP
+    yanıtı geldiyse (4xx/5xx) tekrar edilmez — kararı çağıran verir.
+    """
+    attempts = max(1, int(failure_policy.MAX_RETRIES or 1))
+    for attempt in range(1, attempts + 1):
+        try:
+            return requests.post(url, **kwargs)
+        except requests.RequestException:
+            if attempt >= attempts:
+                raise
+            failure_policy.backoff_sleep(attempt)
+
+
 def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | None = None) -> str:
     """One Groq transport attempt for the router-decided model."""
     key = user_groq_key(current_user())
@@ -596,12 +633,20 @@ def _groq(messages: list[dict], system: str, max_tokens: int, *, model: str | No
         # 413 iki hastalıktır (T2): (1) gövde istek sınırını aşıyor → kırpma çözüm;
         # (2) modelin **tüm TPM'i** tek istekle aşılıyor → kırpma çözüm değil.
         # Metinde TPM geçiyorsa kırpma denemesi yapılmaz; gövde sanılıp yanlış çözüm denenmez.
+        trimmed = None
         if not re.search(r'\bTPM\b|tokens per minute', getattr(r, 'text', '') or '', re.I):
-            trimmed = trim_for_request_limit(msgs)
+            trimmed = _trim_after_413(msgs)
             if trimmed is not None:
-                usage_meter.record('groq', model, 0, 0, '413-trim')
+                usage_meter.record('groq', model, usage_meter.size(trimmed), 0, '413-trim')
                 r = requests.post(_GROQ_URL, headers=headers,
                                   json={**body, 'messages': trimmed}, timeout=transport_timeouts(5, 30))
+    if r.status_code == 413 and trimmed is not None:
+        tight = _trim_after_413_aggressive(msgs)
+        if tight is not None and len(tight) < len(trimmed):
+            usage_meter.record('groq', model, usage_meter.size(tight), 0, '413-trim-agresif')
+            r = requests.post(_GROQ_URL, headers=headers,
+                              json={**body, 'messages': tight},
+                              timeout=transport_timeouts(5, 30))
     if r.status_code == 413:
         # Groq also uses 413 when one request exceeds its model's entire TPM
         # capacity. Preserve that finding without a raw body or provider cooldown.
@@ -741,13 +786,35 @@ _fallback_states = {}
 _rate_limited = {}
 
 
-def _limit_seconds(daily: bool, retry_after=None) -> int:
+def _retry_after_seconds(retry_after) -> float:
+    """Retry-After: saniye ("12") ya da HTTP-tarihi ("Wed, 02 Dec 2026 15:00:00 GMT")."
+    """
+    text = str(retry_after or '').strip()
+    if not text:
+        return 0
     try:
-        wait = int(float(retry_after))
+        return float(text)
     except (TypeError, ValueError):
-        wait = 0
+        pass
+    try:
+        from datetime import timezone
+        from email.utils import parsedate_to_datetime
+        target = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        return 0
+    if target is None:
+        return 0
+    if target.tzinfo is None:
+        target = target.replace(tzinfo=timezone.utc)
+    return target.timestamp() - time.time()
+
+
+def _limit_seconds(daily: bool, retry_after=None) -> int:
+    wait = _retry_after_seconds(retry_after)
     if wait > 0:
-        return max(5, min(wait, 3600))
+        return max(5, min(int(wait), 3600))
+    if wait < 0 or (_retry_after_seconds(retry_after) == 0 and str(retry_after or '').strip()[:1].isdigit()):
+        return 5
     return 3600 if daily else 60
 
 
@@ -784,6 +851,17 @@ def model_names(owner=None):
     return user_models.get(owner if owner is not None else current_user(), _MODELS)
 
 
+def _remember_fallback(key, idx: int) -> None:
+    """Yedek modele gecis durumunu saklar; kullanicinin model sirasi degisince eski durum silinir (T130).
+
+    Ayni kullanicinin tek aktif kaydi kalir: eski anahtarlar birikirse `_fallback_states`
+    sinirsiz buyur ve eski siraya ait bayat gecis yeni siraya uygulanir.
+    """
+    owner = key[0] if isinstance(key, tuple) and key else None
+    with _fallback_lock:
+        for old in [k for k in _fallback_states if k != key and isinstance(k, tuple) and k and k[0] == owner]:
+            _fallback_states.pop(old, None)
+        _fallback_states[key] = (int(idx), time.time())
 def active_model(owner=None):
     owner = owner if owner is not None else current_user()
     names = model_names(owner)
@@ -814,6 +892,8 @@ LAST_SEC: dict = {}
 
 
 _LABELS = {"gemini": "Gemini", "groq": "Groq", "cloudflare": "Cloudflare", "ollama": "Ollama (yerel)",'custom':'Özel API'}
+# Cevap veren modelin adi, iz satirlari temizlendikten sonra da kalsin diye ayrica tutulur (T129).
+_route_model = threading.local()
 _route = threading.local()   # bu iş parçacığındaki isteğin model izi; yalnız sağlayıcı/model adı, metin yok
 
 
@@ -831,9 +911,13 @@ def _local_unavailable(error: BaseException) -> str | None:
 
 
 def note_route(text: str, ok: bool) -> None:
+    if ok:
+        _route_model.name = str(text or "").rsplit("·", 1)[-1].strip() or None
     notes = getattr(_route, "notes", None)
     if notes is None:
         notes = _route.notes = []
+    if notes and notes[-1] == (text, ok):
+        return  # yanit veren model sonradan ikinci kez "cevap" diye eklenince ciftlenmesin (T132)
     notes.append((text, ok))
     del notes[:-8]
 
@@ -842,6 +926,11 @@ def discard_success_routes():
     """A completed classification/model call is not a completed user goal."""
     _route.notes=[row for row in (getattr(_route,'notes',None) or []) if not row[1]]
     _route.model=None
+
+
+def route_model():
+    """Son cevabi veren modelin adi; hic cevap alinmadiysa None."""
+    return getattr(_route_model, "name", None)
 
 
 def take_route() -> list[tuple[str, bool]]:
@@ -952,6 +1041,15 @@ def _send(prompt: str, system: str, max_tokens: int, history, route=None,*,profi
 
 def _send_provider(name: str, prompt: str, system: str, max_tokens: int, history, *, model: str) -> str:
     """One provider, one attempt: transport only. No cross-provider fallback (the Router owns that)."""
+    from modules import egress_gate
+    try:
+        egress_gate.require(destination=name, purpose="model çağrısı",
+                            operation=egress_gate.MODEL_CALL,
+                            data_class=egress_gate.CONVERSATION,
+                            body={"prompt": prompt, "system": system, "history": history},
+                            permission=True)
+    except egress_gate.EgressDenied as exc:
+        raise LocalModelError(str(exc)) from exc
     if name != 'ollama' and history:
         history = [types.Content(role=h.role,parts=[types.Part(text=privacy.redact(p.text)) for p in h.parts if getattr(p,'text',None)]) for h in history]
     if name == "groq":

@@ -718,7 +718,7 @@
 }
 .jarvis-console .study-compact .study-question-row .pri { margin-inline-start: auto; }
 
-.jarvis-console #chat :is(#dev-status,#qrow) {
+.jarvis-console #chat #qrow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -727,7 +727,7 @@
   padding: 6px 10px;
   border-top: 1px solid var(--edge);
 }
-.jarvis-console #dev-status b { color: var(--text); }
+
 .jarvis-console #chat #qrow .qchip {
   border-color: var(--edge);
   background: var(--panel);

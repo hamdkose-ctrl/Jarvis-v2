@@ -18,7 +18,7 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 - **"Bitti" kuralı:** Bir faz ya da madde ancak dördü birden sağlanınca "tamamlandı" sayılır: (1) sözleşme / arayüz yazıldı, (2) eski kod göçü tamamlandı, (3) yeni kod kullanıcı akışına bağlandı (yalnız testten çağrılması yetmez), (4) eski kod / legacy kısım kaldırıldı. Merge edilmiş PR tek başına "bitti" değildir. PR açıklaması hangi koşulları kapattığını yazar; durum `docs/Jarvis_Yol_Haritasi.md`'de bu koşullara göre işaretlenir.
 - **Program ledger:** Yeni işe başlamadan önce `docs/architecture/JARVIS_PROGRAM_LEDGER_V1.md` ve güncel açık PR durumunu oku; merge edilmiş işi yeniden açma.
 - **PC watcher:** PC kabulü açık PR'a bağlıdır; `gpt/*`, `codex/*`, `claude/*` ve bakım dalları desteklenir. Sonuç yorumu başarısızsa arşivlenen exact-SHA raporu tekrar yayımlanır, tanı `scripts/pc_test_watcher.py --status`. Windows PID sorgusu salt okunur. Ayrıntı: `docs/PC_TEST_WATCHER.md`.
-- Maskot: `docs/agents/arayuz.md`.
+- 30–60 dakikalık yerel maskot ipuçları (`mascot-coach.cjs`), dengeli izometrik ofis (`office/layout.mjs`), gerçek WebGL'de görünür SVG tabela; tek cam tasarım sistemiyle yeniden kurulan sekiz araç görünümü, native başlık çubuğu, dosya masası ve durumlara göre çeşitlenen maskot, kaynak kliplerle durum eşleşmeleri ve referans gözleri, giysi renk/doku ayrıntıları ve canlı vektör yüz: `docs/agents/arayuz.md`.
 - **Android'e dokunma:** `android/` ayrı bir sohbette geliştirilir.
 - **Kişisel veri depoya girmez:** `%USERPROFILE%\.jarvis` (ayarlar, kullanıcılar, anahtarlar, günlük), `.venv` ve model dosyaları depoya eklenmez.
 - **Anahtarlar kullanıcıya özeldir:** Her kullanıcı kendi Gemini/Groq anahtarını kullanır, kullanıcılar arasında yedeğe düşülmez (`docs/MIMARI_KURALLAR_v5.7.md`). Ücretli sağlayıcılar otomatik havuza girmez.
@@ -40,7 +40,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - `docs/agents/mail-takvim.md`: Mail, takvim ve hatırlatma (24 bölüm)
 - `docs/agents/haber.md`: Haber araştırması ve kaynaklar (18 bölüm)
 - `docs/agents/gorev-cekirdegi.md`: Görev çekirdeği, hedef yürütücüsü ve araçlar; şehir tercihinde koşul/soru ve kibar reset sınırları ve BRAIN-05 Goal Resolver (29 bölüm)
-- `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (5 bölüm)
+- `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (8 bölüm)
 - `docs/agents/ses-video.md`: Ses ve video (11 bölüm)
 - `docs/agents/pc-masaustu.md`: PC, masaüstü ve tarayıcı kontrolü (12 bölüm)
 - `docs/agents/yerel-git-emniyet-kemeri.md`: Yerel Git commit/push emniyet kemeri (3 bölüm)
@@ -80,7 +80,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - `clarify` ve 2–5 typed action birlikte benimsenir. Core doğrular; bağımlılık domain başarısı ister. Ayrıntı: `docs/agents/gorev-cekirdegi.md`.
 
 - **BRAIN-03 (#613):** Serbest dil nötr gözlem → tek model → Core → worker yolundadır. CHAT veya model hatası raw fallback açmaz. Exact State/Fast/UI/makro/PC/admin korunur; eski `understand` karakterizasyon ve talimatsız fotoğraf metadatasıdır. Ayrıntı görev çekirdeği alan notlarında.
-- **BRAIN-03 geliştirme alanı:** `development.manage` şifreli UI sahibine typed request/control verir; request hiçbir zaman apply/undo komutu olarak yorumlanmaz. Kontrolün özgün metni Core entry'den gelir, ek yolları owner file slotlarından bağlanır. Görev silme mevcut State onayını, tema mevcut UI ayar sahibini kullanır.
+- **Geliştirme modu (kaldırıldı):** Şifre korumalı `development.manage`, `developer.py`, coder işçisi ve dev UI 2026-12-02 itibarıyla kaldırıldı. Kod önerisi yalnızca sohbet metnidir; dosya düzenleme/uygulama/test/geri alma yoktur. Kaldırılan şifreli UI taslak/uygula/geri al akışı ve `development.manage` typed istek/apply yolu artık mevcut değildir.
 - **BRAIN-03 parite/bağlam:** Model kataloğundaki her Core yeteneğinin alan sözleşmesi olmalı; `freeform` eksik tarif kabul edilmez. Gerçek dosya/not/konuşma kimlikleri ve saat Core gözleminden bağlanır. Hatırlatma değişimi exact snapshot + State onayı ister; çalan tekrarın snooze'u sonraki normal tekrarı bozmaz, eski ses kuyruğu geçersizleşir. Masaüstü soru cevabı aynı job/soru ve aktif PC sahibine bağlıdır. Ayrıntı ilgili alan dosyaları ve final envanterdedir; canlı kabul ayrı ve açıktır.
 - **Not sıra numarası:** `N numaralı`, `N.`, sıra sözcüğü ve `son not` güncel Profile liste konumudur; ortak kayıt kimliği değildir. `#ID`/`id: ID` kimlik gösterir. Sıra metadata'sı eski ActiveContext'ten taşınmaz; bütçe yüzünden gözlenmeyen hedef tahmin edilmez. Operasyonu yine tek model/Core seçer.
 
@@ -127,7 +127,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 
 - Tek pencere: `web_window.open_window` açılışı `_window_lock` ile seri hale getirir; pencere başlığı/SSE henüz oluşmadan tepsi/küçük Jarvis tekrar çağırırsa 15 saniyelik açılış rezervasyonu ikinci tarayıcı penceresini engeller. Görünür pencereye "show" başarı döndürür ve öne getirir. İşletim sistemi süreç kilidi `instance.py` içinde ayrıca korunur.
 
-- Tek paket kurulum: `scripts/kurulum.bat`, çekirdek kilit + `requirements-bundle.txt` eklerini aynı pip çözümlemesinde kurar; Chromium, Hey Jarvis ve Whisper small hazırlanıp doğrulanmadan çalışan `.venv` değişmez. Ek paket kilidi çalışan PC'den üretilir. `scripts/kurulum_ekleri.py` ayar/anahtar değiştirmez, özel Python eklentilerini import etmeden raporlar.
+- Tek paket kurulum: `scripts/kurulum.bat`, çekirdek kilit + `requirements-bundle.txt` eklerini aynı pip çözümlemesinde kurar; Chromium, Hey Jarvis ve Whisper small hazırlanıp doğrulanmadan çalışan `.venv` değişmez. Ek paket kilidi çalışan PC'den üretilir. `scripts/kurulum_ekleri.py` ayar/anahtar değiştirmez, özel Python eklentilerini import etmeden raporlar. Hedefli onarım aynı betikten `--video-only` ve `--hooks-only` ile yapılır.
 - Temizlik yalnız bilinen eski arayüz/atölye dosyaları ve kaynak ağaçlarının Python/linter önbelleklerini kaldırır. `.venv`, Android, `.claude`, kullanıcı verileri, anahtarlar, modeller ve günlükler korunur. Kurulum başında Jarvis kapalı olmalıdır.
 
 - İsteğe bağlı yerel STT: `modules/local_stt.py`, `local_stt_enabled` (kapalı), `local_stt_model` (small/base). İlk sürüm yalnız masaüstü Konuş düğmesinde; etkinleşme/değişen mikrofon akışı yeniden başlatma gerektirir. Yerel denemede VoiceSession Gemini Live ve arka plan uyandırmayı başlatmaz. Whisper'ın sessizlikte uydurduğu cümleler (ör. "Altyazı M.K.") `local_stt._fabricated` ile süzülür (kalıp listesi + `no_speech_prob`/`avg_logprob`/`compression_ratio` eşikleri); süzülünce sonuç boştur, komut gitmez. Kayıt bitince arayüz "thinking" durumuna geçer (`voice.listen(on_captured=)`); anlaşılmazsa Gemini yolundaki gibi "Anlayamadım" söylenir, ses yine buluta gitmez. Ayarlar › Özel kelimeler (`stt_words`) yerelde de Whisper'a `initial_prompt` olur (`local_stt.hint_prompt`, en çok ~200 karakter); modelin ipucunu çıktıya geri yazması süzülür. `local_stt_beam` (1-5, varsayılan 5; Ayarlar › Ses › Yerel ses hızı) hız/doğruluk dengesidir ve yeniden başlatma gerektirmez. Açılışta `local_stt.preload` yalnız ayar açık ve model zaten inmişse modeli arka planda belleğe alır; indirme ve ağ yoktur.
@@ -166,58 +166,13 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 
 - 28 Ekim haber/araştırma kapanışı (PR #439): haber completion eşiği `news_pipeline.enough_evidence` içindedir; dosyalı kurtarmanın ayrı tohum/katalog sayım hattı kaldırıldı. Mühürlü pipeline snapshot'ı normal runtime gate ve WorkerResult fence üzerinden teslim edilir. Araştırma claim'inde değer, ölçüm kapsamı ve referans dönemi kaynakla bağlanır; model hatasında ek claim çağrıları kesilir. Ayrıntı/kalan canlı kabul: `docs/agents/haber.md` ve `docs/BEKLEYEN_ISLER.md`. Tam Windows ve normal Jarvis kabulü olmadan kapanmış sayılmaz.
 
-- PR #439 tam Windows doğrulaması 0785750'de 3.287 testte 1 FAIL/2 ERROR verdi: kaldırılan geography bypass argümanı, eski HTTP taşıyıcı taklidi ve haber devamında gereksiz model beklentisi. Regresyonlar yeni gerçek sözleşmeye bağlanır; coğrafya/HTTPS/kota korumaları geri alınmaz. Yeni head'in Windows ve PC sonucu ayrıca beklenir.
-
-- PR #439 haber keşfi: query sıralaması generic haber/komut sözcükleriyle HTML makale önceliğini bozamaz; domain_tools ortak model_free_news.terms kullanır. Pipeline ret nedenlerini sınırlı özet olarak saklar; kabul raporu aday/okunan/pencere-dışı sayısını, makale retlerini ve kaynak hata nedenlerini gösterir. Bu tanı alanları completion veya retry yetkisi değildir.
-
-- PR #439 --news kabulü artık üç zorunlu gerçek akışı çalıştırır: genel sohbet, Türkiye AI sohbeti ve Türkiye AI dosyası. Ortak news_chat_resume ancak üçü de geçerse passed olur. Model denemeleri bloke edilip sayılır; kota yolu zorlanır; hedef ve dosya deposu geçici/yöreye yalıtılır. Hiçbiri ücretli/model çağrısı veya gerçek kullanıcı dosyası yazımı başlatamaz.
-
-- PR #439 konu keşfi: query puanlaması public_sources.entries içinde 50-link kesiminden önce yapılır; domain_tools ikinci/sonradan sıralama otoritesi taşımaz. Generic haber isteği HTML makale önceliğini korur. Pipeline kaydı en fazla 12 redakte URL/ret çifti ve ayrı anahtarsız keşif durumunu saklar; tanı alanları başarı veya ek retry yetkisi değildir.
-
-- PR #439 gerçek sayfa teşhisi: farklı SEO/H1 başlığı olan NewsArticle ancak açık URL kimliği + tek eşleşen canonical + DOM'da gerçek articleBody çıpası ile bağlanır. mainEntityOfPage nesnesindeki url/@id tanınır; çelişkili/yabancı referans reddedilir. meta name=datePublished yayın tarihi kabul edilir; dateModified yayın yerine geçmez. Tam sayfa HTML/izleme verileri depoya alınmaz.
-
-
-- PR #439 yayıncı taraması takip düzeltmesi: URL kontrol karakterleri reddedildikten sonra yalnız çevre ASCII boşlukları temizlenir. Galeri/dizin yolları ilk adaylardan geriye sıralanır; konu skoru ve bilinmeyen yollar korunur. HTTP şema kimliği yalnız HTTPS nihai yanıt adresiyle host/standart port/path/query eşitliğinde metadata olarak karşılaştırılır, HTTP indirilmez. Geçerli çelişkili canonical reddedilir; farklı başlık için eski canonical+gövde çıpası şartı sürer. Kota/model/okuma bütçesi artırılmaz.
-
-
-- PR #439 ajans okuyucuları: ANKA aynı metinli yinelenen H1'leri yalnız tek şema başlığı ve nihai HTTPS adresine bağlı kimlikle birleştirir. İHA tek haber widget'ı, eşleşen canonical, tek H1/gövde ve widget içindeki tek yayın tarihini ister; bozuk JSON'u onarmaz. İLKHA tek haber kapsayıcısı içindeki h3/gövde/tarih ve nihai URL ile eşleşen paylaşım adresini kullanır. CMS'nin System.String[] og:url alanı kimlik sayılmaz; diğer çelişkili açık og:url reddedilir. Model/okuma/kota bütçeleri değişmez.
-
-
-- PR #439 --news: news_external_discovery ayrı canlı tanıdır. Katalog sayısı sıfıra zorlanır; gerçek anahtarsız arama/üretim makale okuyucusu kullanılır. Katalog dışı en az bir doğrulanmış makale yoksa failed olur. Bu tek kaynak keşif kanıtıdır, iki yayıncı tamamlanma kabulü değildir. Mevcut üç senaryolu news_chat_resume korunur. Yeni head için Windows/PC sonucu beklenir.
-
-
-- PR #439 dış arama tanısı: DDG challenge/engel ve tanınmayan HTML artık gerçek sonuç-yok sayılmaz; sabit public_search_blocked/public_search_unrecognized nedeni üretilir. Açık no-results işareti boş sonuç kalır. news_external_discovery kalıcı raporunda redakte pipeline reason görünür. Yeni sağlayıcı/retry/model çağrısı/kota artışı yok. 4 yeni taşıyıcı-taklitli test + 105 odaklı test geçti; gerçek PC yanıtının engel mi şema değişimi mi olduğu henüz doğrulanmadı, yeni head kabulü beklenir.
-
-
-- PR #439 Windows #855: 3321 testte tek FAIL, RecoveryPipelineEvidenceTests sabit 2026-10-21 haberi 29 Ekim'de 7 günlük pencereden çıktığı için düşmüştür. Bu wiring testi istanbul_today() tarihli feed ve receipt kullanır; üretim freshness kuralı değiştirilmez. Sözdizimi kontrol edildi; yeni exact-head tam CI/PC kabulü beklenir.
-
-
-- PR #439 haber dış keşfi: search_news_public önce DDG'yi dener; hata halinde yalnız bir Bing News RSS fallback yapar. Gerçek boş DDG sonucu, PermissionError ve Cancelled fallback başlatmaz. Bing wrapper yalnız www.bing.com/news/apiclick.aspx üzerindeki tek url parametresini açar; hedef public_sources.address ve gerçek makale doğrulamasından geçer. RSS başlık/tarihi kanıt değildir; DTD/entity/büyük RSS reddedilir. Genel search_public değişmez. Proxy tanısı canlı taşıyıcı kabulü değildir.
-
-
-- PR #439 Windows #858 tek FAIL: broad-catch diagnostic ilk işlem olmalı. search_news_public except bloğunda kayıt iptal kontrolünün önüne taşındı; izin/iptal propagation ve fallback bütçesi korunur. AST diagnostic kontrolü ve 4 fallback regresyonu geçti; yeni exact CI/PC sonucu beklenir.
-
-
-- PR #439 haber dış keşfi: DDG gerçek boş sonucu da tek Bing yedeğini çalıştırır; aynı sağlayıcı retry yoktur. Bing kullanılabilir URL üretmezse public_news_rss_empty içinde RSS item sayısı raporlanır; sessiz empty/neden=yok durumu kaldırılır. İzin/iptal ve makale kanıtı şartları değişmez. 5 fallback testi geçti; canlı neden henüz ayrılmadı, yeni exact kabul beklenir.
-
-
-- PR #439 haber arama sorgusu: news_search_query yalnız haber araması için son-N-zaman penceresini ve rapor/dosya komut sözcüklerini ayırır. Konu/coğrafya ve açık tarih yılı korunur; konu yoksa güncel haberler kullanılır. Asıl kullanıcı isteği doğrulama/completion otoritesi olarak değişmez. Aynı RSS ucunda görev cümlesi 0, güncel haberler 10, Türkiye yapay zeka 12 öğe verdi (proxy tanısı, iş-PC transport kabulü değil). Önce 4 eksik-helper regresyonu düştü; sonra 9 sorgu/fallback testi + 105 mevcut odaklı test geçti. Yeni exact Windows ve PC kabulü beklenir.
-
-
-- PR #439 dış keşif kabul ayrıntısı en fazla 8 adayın redakte URL, canonical publisher_key ile katalog içi/dışı, verification ve ret nedenini gösterir. Acceptance eşiği korunur; üretim arama/okuma sayısı artmaz. Yerel taklitli ret-sınıflandırma kontrolü geçti; a80e1db iş PC sonucunda 8 aday/8 deneme/0 katalog-dışı doğrulama görüldü, kök ret nedenleri henüz bilinmiyor. Yeni exact kabul beklenir.
-
-
-- PR #439 dış aday seçimi: external_candidates açık kategori/etiket/haberleri yollarını okuma öncesi ayırır; canonical publisher_key başına en fazla bir aday, toplam en fazla 8 seçer. MSN alan adı tümden engellenmez. Arama sonucunun provider alanları public_discovery ve kabul ayrıntısında görünür. Tarih/kimlik/gövde doğrulaması değişmez. 3 yeni seçim regresyonu + 105 odaklı test geçti. 1e4db51 canlı örnekleri 3 dizin/2 eski haber/2 HTTP429/1 gövde reddiydi; yeni exact Windows/PC kabulü beklenir. Arama tarih filtresi henüz eklenmedi.
-
-
-- PR #439 Bing haber keşfi orijinal istek penceresi <=7 gün ise qft zaman ipucu (gün/hafta) ve sortbydate=1 gönderir. Bu filtre destek/etkinliği henüz canlı doğrulanmadı; proxy denemesi timeout verdi. RSS pubDate açıkça pencere dışındaysa aday atlanır; tarih eksik/geçersizse makale okuyucu karar verir, RSS kanıt değildir. Tarihsel yıl isteğine yakın-zaman filtresi eklenmez. Yalnız news_external_discovery kabulünün searcher adaptörü katalog içi yayıncıları dışlar; production araştırma katalog içini dışlamaz. 8 fallback testi + 105 odaklı test geçti; yeni exact Windows/PC sonucu beklenir.
+- PR #439 haber keşfi/kabul ayrıntıları: `docs/agents/haber.md`.
 
 - Haber kabul tanısı: son-rapor dosyası başka PR ile değişebilir. Watcher reports/<exact-sha>.json arşivini silmeden korur; arşiv yazılamazsa worktree silinmez. --news kabulü eski watcher altında da LOCALAPPDATA/Jarvis/pc-acceptance/news-reports içine yalnız redakte haber kontrollerini zaman damgası ve kod parmak iziyle yazar. Kod parmak izi commit SHA kanıtı değildir. PR tanısı 300 karakterde kesilmez; başarısız dış keşif kontrolü de gösterilir. Bu kayıt iyileştirmesi Türkiye AI canlı arızasını çözülmüş saymaz; yeni exact kabul beklenir.
 
 - Hoca açık web araştırması ilk okunamayan kaynağı atlar; aynı ortak research_providers araması/okuyucusu kullanılır. En fazla 10 aday okunur; izin ve iptal hataları başka adaya geçmez. Ek model veya arama sağlayıcısı çağrısı eklenmez.
 
 - Yerel model seçimi ve kabul kuralları: `docs/agents/guncelleme-ci-kota.md` (#434).
-
 
 - Yerel model kabulü gerçek kurulu listeye bağlıdır; belirli bir model adı veya boyutu şart değildir.
 
@@ -228,3 +183,9 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - Brain model kararı, çıktı/teşhis, learning/Git/update: `docs/agents/gorev-cekirdegi.md`. Kullanıcı/makro: alan notu.
 
 - BRAIN-05: goal_intent CAS asıldır. BRAIN-07: Core/journal bağlanır; tam kanıtlı sonuç kurtarılır; Gmail indeksli okuma yalnız Core-kabul+project edilmiş listeye bağlanır.
+
+- Masaüstü tasarım sistemi + logo (2 Aralık 2026): görünüm sahibi `desktop/live3d/design-system.js/css`; paletler yalnız `jarvisdemo://local` deposunda. Native HUD tam sayfa zemini taşımaz. Ayrıntı: `docs/agents/arayuz.md`, `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`.
+
+- Maskot sürüklemesi: tutulan pencerede otomatik hareket ölçüsü değişmez; beden geçici durur, göz/ses sürer. Ekranı gösterme sonrası kısa dinlenme ve kaynak ambient hareketi: `docs/agents/arayuz.md`.
+
+- Masaüstü kalite kontrolü ve ölçümlerin sınırları: `docs/DESKTOP_QUALITY_REVIEW_2026-12-03.md`. Ofis duraklatması yalnız simülasyonu durdurur; kamera/dirty kare çalışır, hareketsiz/gizli GPU çizimi yoktur; kaynaklar kapanışta bir kez bırakılır.

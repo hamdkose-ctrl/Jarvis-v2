@@ -1,3 +1,101 @@
+# T147 — Model çağrısı egress kapısı (3 Aralık 2026)
+
+`llm._send_provider` prompt/system/geçmişi taşımadan önce `egress_gate.require(MODEL_CALL)` ile
+tarar. Rota/gizlilik izni `smart_router` tarafından zaten alındığı için `permission=True` verilir;
+kimlik bilgisi izinle bile geçmez ve `LocalModelError` ile taşıyıcı çağrılmaz. Ollama yerel olsa da
+credential almaz; e-posta/telefon/IBAN model çağrısında ayrıca engellenmez. Gemini/Groq/Cloudflare/
+Ollama aynı `_send_provider` yolundan geçer. Kanıt: model_egress 5/5, egress 23/23,
+provider_privacy 23/23, provider_privacy_ttl 5/5, brain_model_understanding 40/40,
+failure_classification_backoff 11/11, durable_work_regressions 5/5, architecture OK, tam suite 8080
+yeşil. Tarama desen tabanlıdır; `permission=True` gerçek kullanıcı onayı yerine geçmez; HTTP/form/
+upload/message/webhook/API yazma yollarının tamamı bağlı değildir; approval economy ve `serbest`
+yoktur.
+
+---
+# T146 — Genişletilmiş credential/secret desenleri (3 Aralık 2026)
+
+`privacy._PATTERNS` PEM private key, ham JWT ve parola içeren bağlantı dizelerini `anahtar` olarak
+tanır; `has_credential` tüm `anahtar` desenlerini tarar. E-posta/telefon/IBAN kişisel veri kalır.
+Aynı desenler `redact`, `egress_gate` ve `outbox` gerçek akışlarında kullanılır. Kanıt:
+privacy_credentials 5/5, egress 23/23, outbox 20/20, privacy_gorev28 3/3, architecture OK, tam suite
+8075 yeşil. Tarama desen tabanlıdır; parçalı/mutasyona uğramış sırları ve yeni sağlayıcı biçimlerini
+garanti etmez; gerçek onay ekonomisi ve `serbest` yoktur.
+
+---
+# T145 — Effect/Risk Matrix (3 Aralık 2026)
+
+`effect_risk.assess` etki (`read`/`local_write`/`ui`/`outbound`/`destructive`/`credential`/`unknown`),
+risk (`none`/`low`/`medium`/`high`/`critical`), geri alınabilirlik, dış etki ve onay gereksinimini
+tek yerde belirler. Sandbox dışı yazma, credential/parola ve banka işlemleri `critical`; gönderme/
+yayınlama/ödeme/silme `high` ve onay ister; arama `medium` dış etki, onay istemez; e-posta/telefon/
+IBAN kişisel veridir, credential değildir. `core_policy.decide` bu matrise dayanır ve assessment
+alanlarını sonuca ekler; mevcut `free`/`ask`/`forbid` davranışı korunur. Kanıt: effect_risk 12/12,
+core_policy 7/7, pc_hands 52/52, four_wiring 5/5, architecture OK, tam suite 8070 yeşil. Matris
+desen tabanlıdır; tüm outbound sahipleri bağlı değildir; gerçek onay ekonomisi ve `serbest` yoktur.
+
+---
+# T144 — Egress sınıf ayrımı ve outbox kapısı (3 Aralık 2026)
+
+`privacy.has_credential` credential/secret desenini kişisel veriden ayırır. `egress_gate` kişisel
+veriyi `PRIVATE`, credential'ı `RESTRICTED` sayar; `check` text/URL/body/header içinde özyinelemeli
+tarar, PII'yi açık izinle geçirir, credential'ı izinle bile geçirmez. `outbox._dispatch` bütçe ve
+atomik sahiplenme öncesinde gönderimi `require` ile değerlendirir; reddederse `blocked` döner,
+taşıyıcı çağrılmaz, onay tüketilmez. Kanıt: egress 23/23, outbox 20/20, untrusted 9/9, permission
+17/17, preflight 8/8 (10/10), tam suite 8058 yeşil. Model/HTTP/form/upload/message/webhook/API
+yazma yollarının tamamı, Effect/Risk Matrix ve gerçek onay ekonomisi hâlâ yoktur; `serbest` kapalıdır.
+
+---
+# T143 — Risk / gizlilik / egress sözleşmesi (3 Aralık 2026)
+
+`egress_gate` tek outbound karar noktasıdır: hedef + amaç + veri sınıfı + işlem + izin. Sınıflar
+`PUBLIC` / `CONVERSATION` / `PRIVATE` / `RESTRICTED`; en kısıtlayıcı taint korunur. `RESTRICTED`
+hiçbir dış hedefe çıkmaz; `PRIVATE` yalnız yerel hedefe veya açık `consent` ile gider; credential
+header'ları ve hedef/URL/body/header içindeki desenli sırlar reddedilir. Taint, çağıran
+`source_items` verdiyse miras alınır; unlabeled normal sorgu `CONVERSATION` sayılır. `search_request`,
+`search_all` ve `weekly_research_request` transport öncesi kapıyı çalıştırır. `oto_preflight` on
+kontrolle bu yolu sınar. Effect/Risk Matrix, diğer outbound sahiplerinin bağlanması, gerçek kullanıcı
+onayı bağı ve desen dışı sırların garantisi yoktur; OTO-2 tamamlanmadı. `serbest` mod hâlâ kapalıdır.
+
+---
+# T142 — Otonomi modu ve kuyruk kontrolü (3 Aralık 2026)
+
+`pc_autonomy_queue` `off`/`otonom` modu tutar; eski `enabled` migration ile okunur, varsayılan
+kapalıdır. `serbest` SER-1 hazır olmadan açılmaz. Kuyruk işleri kalıcı kimlik alır ve
+`pause_goal`/`resume_goal`/`cancel_goal` ile yönetilir; iptal terminaldir. "otonomi duraklat|devam|iptal
+<iş>" hızlı komutları bağlıdır. `pc_autonomy.execute` plan öncesi ve her adım sonrası durdurma
+kapısını yoklar; preflight dokuz kontrolle modu ve adım sınırı kapısını sınar. Otomatik uyanma,
+çalışan tek adımı ortasından kesen müdahale, parent/child bütçe muhasebesi ve `serbest` mod yoktur;
+OTO-1 tamamlanmadı.
+
+---
+# T141 — Tamamlanma doğrulayıcı ve bütçe defteri (3 Aralık 2026)
+
+`completion_verifier` kanıtsız `done` raporunu `incomplete` + blocker’a çevirir; `pc_autonomy`
+her koşuda bunu uygular ve rapor `run_receipt` ile mühürlenir. `budget_ledger` profilli, kalıcı,
+atomik bir defterdir (small/medium/large); adım ve süre tüketir, tek grace rezervini yalnız açık
+`use_grace=True` ile açar. `pc_autonomy.execute` defteri rapora bağlar ve dolmuş defterle yeni adım
+başlatmaz. Parent/child muhasebesi, kota farkındalığı ve otomatik grace tüketimi yoktur; OTO-4
+başlamadı.
+
+---
+# T140 — Uyanma simülasyon koşumu (3 Aralık 2026)
+
+`modules/wake_sim.simulate` mevcut `runtime_event.accept` sözleşmesini sentetik olaylarla
+koşar: pause sırasında olay kabul etmez, sınırlı biriktirir, resume’da aynı kaynak/generation/
+version grubunu en yeni olayda birleştirip tek değerlendirmeye indirger. Bu bir harness’tır;
+GoalState, Scheduler, timer veya canlı wake döngüsü kurmaz, yetki üretmez. OTO-3 hâlâ başlamadı.
+
+---
+# T139 — OTO ön yatırım hazırlık denetimi (3 Aralık 2026)
+
+`modules/run_receipt.build/verify` bir çalışma raporunu durum, bitiş zamanı ve adım sayısıyla
+SHA-256 mührüne bağlar; `pc_autonomy._finish` her raporu yazmadan önce mühürler. Mühür yetki,
+onay veya tamamlanma üretmez ve kötü niyetli yeniden hesaplamayı engellemez; yalnız sonradan
+değişikliği yakalar. `modules/oto_preflight.run` sekiz ön yatırımı mevcut üretim sahipleriyle
+sınar ve tek bir başarısızlıkta koşuyu durdurmaz; `scripts/oto_preflight.py --json` operatör
+çıktısıdır. OTO-1 hâlâ başlamadı; canlı mikrofonlu M-2 ve WhatsApp GUI kabulü ölçülmedi.
+
+---
 # BRAIN-10 — kanıt ve teslim sınırı (14 Kasım 2026)
 
 Expected worker kind ve owner doğrulaması mevcut completion/dependency/resume kapılarına bağlıdır. Yerel PC sonucu native owner/id/target/goal/verified-history snapshot ve özetiyle gelir; yalnız done metni yeterli değildir. Snapshot geçmiş native kanıtıdır, şu anki masaüstü durumunu yeniden ölçmez. Task journal owner'ı yeni kayıtta yazılır; eski kayıt yalnız doğrulanmış owner dizininden okunurken bağlanır, eski raw-byte CAS fence korunur, read sırasında disk migration yapılmaz. Salt-okunur render veya UI incomplete görünümü lifecycle geçişi, yeni deneme veya onay sağlamaz. Canonical Core-accepted digest/plan/audit bağı ve frozen text yeniden üretimi korunur. `docs/agents/persona.md` ve BRAIN-10 tek PR planı asıldır.

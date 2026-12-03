@@ -3,19 +3,18 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from modules import validation, developer, git_publish
+from modules import validation, git_publish
 
 class ValidationTests(unittest.TestCase):
     def setUp(self):
         data_dir = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(validation.os.environ, {'JARVIS_DATA_DIR': data_dir}))
 
-    def test_developer_and_github_use_same_runner_and_fail_closed(self):
+    def test_github_release_uses_fail_closed_runner(self):
         with patch.object(validation, 'run_checks', return_value=(False, 'missing JS')) as run:
-            self.assertEqual(developer._test(), (False, 'missing JS'))
             with self.assertRaisesRegex(RuntimeError, 'missing JS'):
                 git_publish._release_tests()
-            self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 1)
 
     def test_missing_node_prevents_partial_success(self):
         with patch.object(validation.shutil, 'which', return_value=None), patch.object(validation.Path, 'is_file', return_value=False), patch.object(validation.subprocess, 'run') as run:

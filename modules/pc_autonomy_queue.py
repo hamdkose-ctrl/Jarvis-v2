@@ -13,6 +13,7 @@ Kurallar:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -25,6 +26,10 @@ from modules.diagnostics import record_failure as _record_failure
 QUEUE_FILE = DATA_DIR / "autonomy" / "queue.json"
 DAILY_STEP_BUDGET = 20
 DISABLED = "Otonomi kapalı; kuyruktaki işleri çalıştırmadım."
+MODE_OFF = "off"
+MODE_OTONOM = "otonom"
+MODE_SERBEST = "serbest"
+MODES = (MODE_OFF, MODE_OTONOM)
 QUEUED = "“{goal}” kuyruğa eklendi."
 NOTHING = "Sırası gelen iş yok."
 
@@ -50,15 +55,38 @@ def _save(state: dict) -> None:
         _record_failure("modules/pc_autonomy_queue.py:_save")
 
 
+def mode() -> str:
+    """Etkin otonomi modu; eski `enabled` alanı varsa ona düşer."""
+    state = _load()
+    value = state.get("mode")
+    if value in MODES:
+        return value
+    return MODE_OTONOM if state.get("enabled") else MODE_OFF
+
+
 def enabled() -> bool:
-    return bool(_load().get("enabled"))
+    return mode() == MODE_OTONOM
+
+
+def set_mode(value: str) -> dict:
+    if value == MODE_SERBEST:
+        return {"status": "blocked", "text": "Serbest mod SER-1 hazır olmadan açılmaz."}
+    if value not in MODES:
+        raise ValueError("Otonomi modu geçersiz.")
+    state = _load()
+    state["mode"] = value
+    state["enabled"] = value == MODE_OTONOM
+    _save(state)
+    return {"status": "ok", "text": "Otonomi açıldı." if enabled() else "Otonomi kapatıldı.",
+            "mode": value}
 
 
 def set_enabled(flag: bool) -> dict:
-    state = _load()
-    state["enabled"] = bool(flag)
-    _save(state)
-    return {"status": "ok", "text": "Otonomi açıldı." if flag else "Otonomi kapatıldı."}
+    return set_mode(MODE_OTONOM if flag else MODE_OFF)
+
+def _goal_id(text: str, due: float) -> str:
+    seed = text + chr(0) + f"{due:.6f}" + chr(0) + str(time.time_ns())
+    return "g" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:10]
 
 
 def enqueue(goal: str, *, when: float | None = None) -> dict:
@@ -67,14 +95,63 @@ def enqueue(goal: str, *, when: float | None = None) -> dict:
     if not text:
         return {"status": "empty", "text": "Hangi işi kuyruğa ekleyeceğimi söylemedin."}
     state = _load()
-    state.setdefault("goals", []).append({"goal": text, "due": when or time.time(), "status": "waiting"})
+    due = when or time.time()
+    goal_id = _goal_id(text, due)
+    state.setdefault("goals", []).append({"id": goal_id, "goal": text, "due": due, "status": "waiting"})
     _save(state)
-    return {"status": "queued", "text": QUEUED.format(goal=text[:60])}
-
+    return {"status": "queued", "text": QUEUED.format(goal=text[:60]), "goal_id": goal_id}
 
 def pending() -> list[dict]:
     return [g for g in _load().get("goals", []) if g.get("status") in ("waiting", "paused")]
 
+
+def _find(state: dict, ref: str):
+    text = str(ref or "").strip()
+    if not text:
+        return None, "Hangi işi kastediyorsun?"
+    for goal in state.get("goals", []):
+        if goal.get("id") == text:
+            return goal, ""
+    matches = [g for g in state.get("goals", [])
+               if text.casefold() in str(g.get("goal") or "").casefold()]
+    if len(matches) == 1:
+        return matches[0], ""
+    if not matches:
+        return None, "Eşleşen otonomi işi yok."
+    return None, "Birden çok iş eşleşti; iş kimliğini ver."
+
+
+def _status_change(ref, *, allowed, target, success, blocked):
+    state = _load()
+    goal, error = _find(state, ref)
+    if goal is None:
+        return {"status": "not_found", "text": error}
+    current = goal.get("status")
+    if current == target:
+        return {"status": "already", "text": "Bu iş zaten " + target + ".", "goal_id": goal.get("id")}
+    if current not in allowed:
+        return {"status": "blocked", "text": blocked, "goal_id": goal.get("id")}
+    goal["status"] = target
+    _save(state)
+    return {"status": "ok", "text": success, "goal_id": goal.get("id")}
+
+
+def pause_goal(ref) -> dict:
+    return _status_change(ref, allowed=("waiting",), target="paused",
+                          success="Otonomi işi duraklatıldı.",
+                          blocked="Yalnız bekleyen iş duraklatılabilir.")
+
+
+def resume_goal(ref) -> dict:
+    return _status_change(ref, allowed=("paused",), target="waiting",
+                          success="Otonomi işi devam edecek.",
+                          blocked="İptal edilmiş iş geri alınmaz; yalnız duraklatılmış iş devam eder.")
+
+
+def cancel_goal(ref) -> dict:
+    return _status_change(ref, allowed=("waiting", "paused"), target="cancelled",
+                          success="Otonomi işi iptal edildi.",
+                          blocked="Bitmiş veya başarısız iş iptal edilmez.")
 
 def _roll_day(state: dict) -> dict:
     today = time.strftime("%Y-%m-%d")
@@ -96,7 +173,8 @@ def run_due(*, abort=None, now: float | None = None) -> dict:
                  if g.get("status") == "waiting" and float(g.get("due") or 0) <= moment), None)
     if goal is None:
         return {"status": "idle", "text": NOTHING}
-    result = pc_autonomy.execute(goal["goal"], abort=abort)
+    result = pc_autonomy.execute(goal["goal"], abort=abort,
+                                 stop=lambda: mode() != MODE_OTONOM)
     goal["status"] = {"done": "done", "paused": "paused"}.get(result["status"], "failed")
     goal["last"] = {"status": result["status"], "text": result.get("text", "")[:200],
                     "report": result.get("report", "")}
@@ -110,9 +188,11 @@ def summary() -> str:
     rows = state.get("goals", [])
     waiting = sum(1 for g in rows if g.get("status") == "waiting")
     paused = sum(1 for g in rows if g.get("status") == "paused")
-    return (f"Otonomi {'açık' if state.get('enabled') else 'kapalı'}; {waiting} bekleyen, "
-            f"{paused} onay bekleyen iş; bugün {state.get('spent_today', 0)}/{DAILY_STEP_BUDGET} adım.")
-
+    cancelled = sum(1 for g in rows if g.get("status") == "cancelled")
+    mode_text = "açık" if enabled() else "kapalı"
+    spent = state.get("spent_today", 0)
+    return (f"Otonomi {mode_text} ({mode()}); {waiting} bekleyen, "
+            f"{paused} onay bekleyen, {cancelled} iptal; bugün {spent}/{DAILY_STEP_BUDGET} adım.")
 
 # --- Periyodik döngü (otonomi saati) --------------------------------------
 TICK_SECONDS = 120.0

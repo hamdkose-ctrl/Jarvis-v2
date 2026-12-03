@@ -37,7 +37,7 @@ class OfficialMigrationTests(MigrationFixture):
         self.assertEqual((self.old/'api.py').read_text(),'value=1\n')
         self.assertFalse(workspace._OFFICIAL_RELEASE.get())
 
-    def test_developer_draft_cannot_replace_existing_contract(self):
+    def test_failing_candidate_cannot_replace_existing_contract(self):
         with patch('modules.validation.run_checks',side_effect=self.check):
             ok,log=workspace.validate(self.new,self.old)
         self.assertFalse(ok);self.assertIn('FAIL',log)

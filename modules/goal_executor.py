@@ -52,7 +52,7 @@ Araç yanıtı başarısızsa nedenini incele, farklı girdi/araç/yöntem dene;
 Bir sağlayıcı/araç bulunamazsa diğer araçları birleştir. Araştırma web sayfası, salt-okuma browser araması veya belgelerle; browser input mode zorunludur ve bu araçta yalnız readonly geçerlidir,
 rapor dosyası writer ile, sohbet raporu complete ile, hesap işleri account/publish ile, medya media ile; uygulama/system ayarı application ve action kataloğuyla yapılır. Fiziksel masaüstü görevi (desktop) bu araç listesinde değildir; yalnız canonical Scheduler hedefi olarak yürür.
 Rapor dosyası writer aracının filename alanıyla kaydedilir; yazılı kısa video media scenes/caption/duration ile üretilir.
-Bu iki iş için Python kodu, coder veya geliştirme alanı gerekmez. Örnek: media input={"scenes":[{"caption":"İstanbul","duration":3}],"layout":"landscape"}.
+Bu iki iş için Python kodu veya geliştirme alanı gerekmez. Örnek: media input={"scenes":[{"caption":"İstanbul","duration":3}],"layout":"landscape"}.
 Finans/store CSV hesapları ve günlük kaynak kuru data; haber/duyuru bağlantıları data input={"operation":"headlines","url":"https://kurumun-gercek-duyuru-dizini","query":"araştırma konusu"} ile keşfedilir.
 Kaynak adresi bilinmiyorsa veya research soruyu yanıtlamıyorsa kurumun haber/duyuru dizinindeki gerçek bağlantıları bu araçla bul; makale adresi uydurma. Başlık listesi içerik kanıtı değildir: ilgili bağlantıyı research ile okuyup doğrula.
 Anahtarsız kaynak seçenekleri data operation=sources ile okunur. Haber araştırmasında known_news_sources içindeki isteğin kapsamına göre seçilmiş yayıncı dizinlerini data.headlines ile doğrudan oku; yalnız gerçek sayfanın ilan ettiği RSS/Atom akışları kullanılır. Bir kaynak sonuç vermiyorsa kullanıcı kapsamındaki sıradaki kaynağı dene. Yalnız belirli kurum istenmişse kapsamı genişletme. Varsayılan haber/gündem aralığı son 7 gündür; kullanıcı istemedikçe 30/90 güne genişletme. Başlık ve indeks tarihi makale kanıtı değildir; tekil sayfada research doğrulaması şarttır. Başlıkta AI geçmese de sınırlı dijital dönüşüm adayları gövdede konu içerebilir. Kaynak seçimi/veri toplama için yeni model veya API anahtarı gerekmez. Eski news_search işlemi kaldırıldı; kullanma.
@@ -64,8 +64,7 @@ Kaynak takibi monitor, yeni API/MCP referansı arama ve resmî belge değerlendi
 Servis adayı bulunması çalışan hesap/izin veya ücretsiz kullanım değildir. Genel GET bağlantısı somut kullanıcı onayı gerektirir.
 Takip kaydı yalnız kullanıcının kesin URL ve açık izleme isteğiyle oluşturulur. Kaynak bildirimi, tarih/kapsamı yorumlanmış kesin karar değildir.
 Uzman araç/teslim/önkoşul sözleşmeleri capability operation=specialists ile okunabilir. Eksik bağlantıda gerçek veri/dosya/izin ihtiyacını açıkça belirt; sonucu uydurma.
-Katalogda tek araç yok diye işi bırakma; mevcut araçları birleştir. Kaynak geliştirme gerekiyorsa coder taslak/test üretir;
-test sonucu üretmeden veya açık uygulama yetkisi olmadan kaynağı değiştirmiş sayma. Shell, sınırsız Python, kurulum veya fiziksel donanım değiştirme aracı yoktur.
+Katalogda tek araç yok diye işi bırakma; mevcut araçları birleştir. Shell, sınırsız Python, kurulum veya fiziksel donanım değiştirme aracı yoktur.
 Ücretli modele/hesaba geçme. Hedef dışı ayar, veri silme veya gönderim ekleme. Model izin veremez; araç onay bekliyorsa dur.
 Bir sonuç gerçek kanıtla tamamlanınca {"action":"complete","goal":0,"evidence":["s1",...]}.
 Gerekli bilgi yalnız kullanıcıdaysa action=ask ve question alanında gerçek, somut soruyu yaz; "Eksik somut bilgi" gibi yer tutucu yazma veya kullanıcı isteğini geri tekrarlama. Erişilebilir bilgiyi önce araçlarla bul. Şifre/anahtar isteme; bağlantı gerekiyorsa mevcut ayar sayfasını belirt.
@@ -727,13 +726,8 @@ def _record(runtime,job,step,approval=None):
         job['state']='approval';job['waiting']=step['id'];job['approval_at']=time.time()
     elif output['state']!='done' and not goal_tools.replay_safe(step['tool'],step['input']):
         safe_initial_browser=step['tool']=='browser' and approval is None
-        safe_code=False
-        if step['tool']=='coder':
-            from modules import developer
-            safe_code=developer.code_retry_safe(job['owner'],step['input']['request'])
-            step['retry_safe']=safe_code
         safe_open=step['tool']=='application' and output.get('retry_safe') is True
-        if not safe_initial_browser and not safe_code and not safe_open and step['started']:
+        if not safe_initial_browser and not safe_open and step['started']:
             job['state']='review';job['blocker']='İşlemin etkisi kesinleşmedi; sonucu kontrol etmeden ikinci işlem başlatılmadı.'
     _save(job)
     runtime.emit('activity','Hedef adımı '+('tamamlandı' if output['state']=='done' else output['state']),
@@ -844,14 +838,9 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
                 recovered=_reconcile(runtime,job,step)
                 if recovered and recovered['state']=='done':
                     goal_tools.verify(recovered,job['owner'],kind=step['tool'],data=step['input']);job['outputs'][step['id']]=recovered;step['state']='done';_save(job);continue
-                safe_code=False
-                if step['tool']=='coder':
-                    from modules import developer
-                    safe_code=developer.code_retry_safe(job['owner'],step['input']['request'])
-                if not safe_code:
-                    job['state']='review';job['blocker']='Kesilen dış işlemin sonucu belirsiz; tekrar uygulanmadı.';_save(job);return render(job)
-                step['retry_safe']=True
-            step['state']='failed';job['outputs'][step['id']]={'state':'failed','text':'İşlem kesildi; farklı yöntemle veya güvenli yeni denemeyle sürdür.'}
+
+                job['state']='review';job['blocker']='Kesilen dış işlemin sonucu belirsiz; tekrar uygulanmadı.';_save(job);return render(job)
+
     for ident,output in job['outputs'].items():
         if output.get('state')!='done':continue
         try:
@@ -1043,9 +1032,7 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
                     immediate=bool(previous and previous[-1]['id']==job['steps'][-1]['id'] and previous[-1]['state']=='done')
                     replay=goal_tools.replay_safe(kind,data)
                     if previous and previous[-1].get('started') is False:replay=True
-                    if kind=='coder' and previous and previous[-1].get('retry_safe'):
-                        from modules import developer
-                        replay=developer.code_retry_safe(job['owner'],data['request'])
+
                     if previous and (not replay or immediate or len(previous)>=3):
                         raise ValueError('Aynı işlem tekrarlanmadı. Önceki sonucu kullan veya farklı yöntem seç.')
                     if len(job['steps'])-started_steps>=24 or len(job['steps'])>=96:
@@ -1227,11 +1214,7 @@ def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expec
                           'ikinci bir yürütme başlatılmadı.')
         if job and job['state']=='review' and job['steps']:
             step=job['steps'][-1];output=job['outputs'].get(step['id'],{})
-            if (step['tool']=='coder' and step['state']=='failed' and output.get('state')=='failed' and
-                output.get('text')=='Önce sohbetten parolalı geliştirme modunu aç.'):
-                step['started']=False;job['state']='paused';job.pop('blocker',None)
-                job.setdefault('feedback',[]).append('Önceki coder adımı başlamadan kilit nedeniyle reddedildi. Kayıtlı hedefleri koru; rapor için writer, video için media ile sürdür.')
-                _save(job)
+
         approved_this_turn=False
         if resume or approve:
             if not job:return 'Sürdürülecek kayıtlı hedef yok.'
@@ -1582,7 +1565,7 @@ def status_summary(job):
     pending_step = next((s for s in original.get('steps', ())
                          if isinstance(s,dict) and s.get('id')==pending_id
                          and s.get('state')=='approval'
-                         and s.get('tool') in ('coder','publish','writer','browser')),None)
+                         and s.get('tool') in ('publish','writer','browser')),None)
     if pending_step is not None:
         target = pending_step.get('input',{}).get('destination')
         proposal = pending_step.get('_canonical_approval_proposal')

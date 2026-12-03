@@ -299,14 +299,7 @@ def _build_context(runtime: Any, owner: str, request_id: str,
     from datetime import datetime
     clock = getattr(runtime, "datetime", datetime)
     now = clock.now().astimezone().isoformat(timespec="seconds")
-    from modules import developer
-    try:
-        development = developer.status(owner)
-    except (ValueError, OSError):
-        _record_failure("modules/brain_entry.py:development_observation")
-        development = {}
-    active = replace(active, current_time=now, development_active=(
-        development.get("enabled") is True and development.get("unlocked") is True))
+    active = replace(active, current_time=now)
     active = _with_app_target_evidence(active, runtime)
     active = _with_recipient_evidence(active, runtime)
     # An ephemeral Workbench job is a canonical owner-scoped artifact by
