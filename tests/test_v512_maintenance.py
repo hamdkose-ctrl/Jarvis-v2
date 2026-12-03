@@ -69,6 +69,21 @@ class V512MaintenanceTests(unittest.TestCase):
         # Kurulum, pip'i doğrudan sanal ortamın python'u ile çağırır: "...python.exe -m pip install -r ...lock.txt"
         self.assertRegex(bat, r"pip install -r \"?[^\n]*requirements\.lock\.txt")
 
+    def test_installer_collects_optional_setup_steps(self):
+        bat = (ROOT / "scripts" / "kurulum.bat").read_text(encoding="utf-8")
+        self.assertIn("call :video_tools", bat)
+        self.assertIn("--video-only", bat)
+        self.assertIn("--hooks-only", bat)
+        self.assertIn("Gyan.FFmpeg", bat)
+        self.assertIn("install_git_hooks.py", bat)
+        self.assertIn("choice /C EH", bat)
+        self.assertIn("echo [6/9] Video araclari", bat)
+        self.assertIn("echo [9/9]", bat)
+        self.assertNotIn("video_kurulum.bat", bat)
+        self.assertNotIn("git_hooks_kur.bat", bat)
+        self.assertFalse((ROOT / "scripts" / "video_kurulum.bat").exists())
+        self.assertFalse((ROOT / "scripts" / "git_hooks_kur.bat").exists())
+
     def test_publish_can_commit_deletions_without_force(self):
         src = (ROOT / "modules" / "git_publish.py").read_text(encoding="utf-8")
         self.assertIn('"sha": None', src)

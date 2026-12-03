@@ -14,7 +14,7 @@ Gmail bağlıyken: `scripts\v2_kontrol.bat --gmail --skip-suite`. İlk okunmamı
 
 Windows masaüstünde: `scripts\v2_kontrol.bat --desktop --narration --skip-suite`. Hesap Makinesi açılır ve 12 + 7 = 19 görevi mevcut UIA motoruyla denenir. Yerel anlatım geçici WAV üretir, hoparlörde çalmaz. Hesap Makinesi ve WAV üretiminin başarılı olması mikrofon, ses kalitesi veya diğer uygulamaların kabulü değildir.
 
-Son kullanıcı PC denemesinde kamera, 12 + 7 = 19 ve SAPI WAV üretimi geçti. Ekran komutunu `ekran paylasımını aç` ile yeniden dene; bu yazım artık tanınır. `PC görevi ayrıntıları` adımları ve bu çalışma turunun süresini gösterir. Süre ölçümü hız iyileşmesi kanıtı değildir. Son PC'de FFmpeg/FFprobe eksik olduğundan `scripts\video_kurulum.bat` ardından Jarvis'i yeniden açıp `video araçlarını kontrol et` çalıştır.
+Son kullanıcı PC denemesinde kamera, 12 + 7 = 19 ve SAPI WAV üretimi geçti. Ekran komutunu `ekran paylasımını aç` ile yeniden dene; bu yazım artık tanınır. `PC görevi ayrıntıları` adımları ve bu çalışma turunun süresini gösterir. Süre ölçümü hız iyileşmesi kanıtı değildir. Son PC'de FFmpeg/FFprobe eksik olduğundan `kurulum.bat` yeniden çalıştırılıp [6/9] video araçları adımında Evet seçilir; ardından Jarvis yeniden açılıp `video araçlarını kontrol et` çalıştırılır.
 
 ## 3. Elle yapılacak donanım ve hesap kontrolleri
 
