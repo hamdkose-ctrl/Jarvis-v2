@@ -1,3 +1,13 @@
+# T142 — Otonomi modu ve kuyruk kontrolü (3 Aralık 2026)
+
+`pc_autonomy_queue` `off`/`otonom` modu tutar; eski `enabled` migration ile okunur, varsayılan
+kapalıdır. `serbest` SER-1 hazır olmadan açılmaz. Kuyruk işleri kalıcı kimlik alır ve
+`pause_goal`/`resume_goal`/`cancel_goal` ile yönetilir; iptal terminaldir. "otonomi duraklat|devam|iptal
+<iş>" hızlı komutları bağlıdır. Preflight dokuz kontrolle mode ve durdurma kapısını sınar. Otomatik
+uyanma, çalışan işi kesen yeni stop gate, parent/child bütçe muhasebesi ve `serbest` mod yoktur;
+OTO-1 tamamlanmadı.
+
+---
 # T141 — Tamamlanma doğrulayıcı ve bütçe defteri (3 Aralık 2026)
 
 `completion_verifier` kanıtsız `done` raporunu `incomplete` + blocker’a çevirir; `pc_autonomy`
