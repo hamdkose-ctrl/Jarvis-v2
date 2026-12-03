@@ -1,3 +1,23 @@
+### 2026-12-03 — T148: Özel API bağlantısı egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `provider_protocols._request` özel/owner-bound API bağlantılarında gövdeyi doğrudan
+`requests.request` taşımasına veriyordu. `smart_router` sağlayıcı gizlilik rotasını uygulasa da
+gövdedeki credential/secret egress kapısından geçmiyordu; `_send_provider` dışında kalan gerçek
+model yolu buydu.
+- **Ekleme:** `_request`, taşımadan önce `egress_gate.require` çağırır: hedef `base_url`, işlem
+`MODEL_CALL`, veri sınıfı `CONVERSATION`, gövde `body`; izin `smart_router`/provider privacy
+kararına dayandığı için `permission=True`. Gate reddederse `ProtocolError` (`EGRESS_* kodlu`)
+yükselir ve `requests.request` hiç çağrılmaz. Yerel bağlantı da credential almaz; e-posta gibi PII
+açık izinle geçebilir.
+- **Bağlama:** Özel API sohbeti, görsel doğrulaması ve `smart_router` üzerinden gelen tüm özel
+bağlantı taşımaları aynı `_request` yolundan geçer. Sağlayıcının kendi `Authorization` başlığı
+kasıtlı olarak gate'e verilmez; aksi hâlde her gerçek çağrı kendi kimlik bilgisinden reddedilirdi.
+- **Kanıt:** `test_provider_protocols_egress` 4/4, `test_router_connections` 12/12,
+`test_paid_providers` 11/11, `test_router_physical_attempts` 5/5; `architecture_guard` OK;
+tam suite 8085 test yeşil.
+- **Dürüst sınır:** Tarama desen tabanlıdır; sağlayıcı auth başlığı bilinçli olarak kapsam dışıdır.
+HTTP/form/upload/message/webhook/API yazma yollarının tamamı hâlâ gate'e bağlı değildir; approval
+economy ve `serbest` mod yoktur.
 ### 2026-12-03 — T147: Model çağrısı egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `egress_gate.MODEL_CALL` tanımlıydı ama gerçek model taşıma yolunda çağrılmıyordu.
