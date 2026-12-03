@@ -1,3 +1,13 @@
+# T141 — Tamamlanma doğrulayıcı ve bütçe defteri (3 Aralık 2026)
+
+`completion_verifier` kanıtsız `done` raporunu `incomplete` + blocker’a çevirir; `pc_autonomy`
+her koşuda bunu uygular ve rapor `run_receipt` ile mühürlenir. `budget_ledger` profilli, kalıcı,
+atomik bir defterdir (small/medium/large); adım ve süre tüketir, tek grace rezervini yalnız açık
+`use_grace=True` ile açar. `pc_autonomy.execute` defteri rapora bağlar ve dolmuş defterle yeni adım
+başlatmaz. Parent/child muhasebesi, kota farkındalığı ve otomatik grace tüketimi yoktur; OTO-4
+başlamadı.
+
+---
 # T140 — Uyanma simülasyon koşumu (3 Aralık 2026)
 
 `modules/wake_sim.simulate` mevcut `runtime_event.accept` sözleşmesini sentetik olaylarla
