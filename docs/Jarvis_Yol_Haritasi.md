@@ -1,3 +1,18 @@
+### 2026-12-03 — T139: OTO ön yatırım hazırlık denetimi + çalışma makbuzu (Faz 3 · BRAIN-03)
+
+- **Sorun:** OTO-1 öncesi sekiz ön yatırım (tamamlanma, uyanma, makbuz, idempotency, bütçe,
+bozulma, onay, görünürlük) tek komutla ölçülmüyordu; `pc_autonomy` raporunda rapor gövdesini
+bağlayan bir makbuz yoktu.
+- **Ekleme:** `modules/run_receipt.py` rapor gövdesini durum/zaman/adım sayısıyla SHA-256
+digestine bağlar; `pc_autonomy._finish` her raporu mühürler. `modules/oto_preflight.py` sekiz
+sınıfı mevcut üretim sahipleriyle sınar, hatayı koşuyu durdurmadan raporlar;
+`scripts/oto_preflight.py --json` operatör çıktısı verir.
+- **Kanıt:** `tests/test_run_receipt.py` 6/6 + `tests/test_oto_preflight.py` 8/8 OK;
+`architecture_guard` OK; CLI `passed 8/8`.
+- **Dürüst sınır:** Bu bir hazırlık ölçümüdür, otonom yürütme değildir. Makbuz mühürü
+kötü niyetli yeniden hesaplamayı engellemez; yalnız sonradan değişikliği yakalar. OTO-1…3,
+canlı mikrofonlu M-2 ve WhatsApp GUI kabulü hâlâ ayrı ve ölçülmedi.
+
 ### Masaüstü maskottan günlük kullanım
 
 - Maskot konuşma, yazma, kısa sonuç, dosya bulma ve görev onayı/iptali için ana masaüstü girişidir. Windows’ta kart kurulumu doğrulandıktan sonra konsol isteğe bağlı açılır.

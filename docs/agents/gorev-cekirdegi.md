@@ -1,3 +1,13 @@
+# T139 — OTO ön yatırım hazırlık denetimi (3 Aralık 2026)
+
+`modules/run_receipt.build/verify` bir çalışma raporunu durum, bitiş zamanı ve adım sayısıyla
+SHA-256 mührüne bağlar; `pc_autonomy._finish` her raporu yazmadan önce mühürler. Mühür yetki,
+onay veya tamamlanma üretmez ve kötü niyetli yeniden hesaplamayı engellemez; yalnız sonradan
+değişikliği yakalar. `modules/oto_preflight.run` sekiz ön yatırımı mevcut üretim sahipleriyle
+sınar ve tek bir başarısızlıkta koşuyu durdurmaz; `scripts/oto_preflight.py --json` operatör
+çıktısıdır. OTO-1 hâlâ başlamadı; canlı mikrofonlu M-2 ve WhatsApp GUI kabulü ölçülmedi.
+
+---
 # BRAIN-10 — kanıt ve teslim sınırı (14 Kasım 2026)
 
 Expected worker kind ve owner doğrulaması mevcut completion/dependency/resume kapılarına bağlıdır. Yerel PC sonucu native owner/id/target/goal/verified-history snapshot ve özetiyle gelir; yalnız done metni yeterli değildir. Snapshot geçmiş native kanıtıdır, şu anki masaüstü durumunu yeniden ölçmez. Task journal owner'ı yeni kayıtta yazılır; eski kayıt yalnız doğrulanmış owner dizininden okunurken bağlanır, eski raw-byte CAS fence korunur, read sırasında disk migration yapılmaz. Salt-okunur render veya UI incomplete görünümü lifecycle geçişi, yeni deneme veya onay sağlamaz. Canonical Core-accepted digest/plan/audit bağı ve frozen text yeniden üretimi korunur. `docs/agents/persona.md` ve BRAIN-10 tek PR planı asıldır.
