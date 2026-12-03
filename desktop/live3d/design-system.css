@@ -116,3 +116,146 @@ body.hud-open,#hud-root,#hud-root .hud-scene{background:transparent!important;ba
 #hud-root .hud-scene{border:0;box-shadow:none;border-radius:0}
 .compact-ui>footer,.compact-ui :is(.form-help,.form-body>p,.section-head small),.office-ui #clock,.phone-ui :is(.qr-head,#expiry){text-transform:capitalize}
 body.hud-open #stage canvas{filter:none}
+
+/* The desktop window is an overlay. Its controls retain contrast on any wallpaper. */
+#hud-root .hud-orb {
+  width: clamp(108px, 15.5cqw, 138px); height: clamp(32px, 5cqw, 44px);
+  aspect-ratio: auto; flex-direction: row; justify-content: flex-start; gap: 10px;
+  border-radius: 24px; padding: 3px 12px 3px 3px; background: #19243bf5; color: white;
+  border: 1px solid #64718a; box-shadow: 0 3px 10px #060b1730;
+}
+#hud-root .hud-orb svg {
+  width: clamp(26px, 4.2cqw, 36px); height: clamp(26px, 4.2cqw, 36px);
+  padding: 8px; border-radius: 50%; background: var(--icon-color); color: #121d31;
+  fill: none; stroke-width: 1.9; filter: none; box-shadow: none;
+}
+#hud-root .hud-orb[data-key=daily] { --icon-color: #ffcd74 }
+#hud-root .hud-orb[data-key=phone] { --icon-color: #77bdff }
+#hud-root .hud-orb[data-key=settings] { --icon-color: #ffa3c9 }
+#hud-root .hud-orb:hover { filter: brightness(1.16) }
+#hud-root .hud-composer { left: 32%; right: 8%; bottom: 9%; }
+#hud-root .hud-state { left: 55%; background: #19243bf5; color: white; }
+#hud-root .hud-notice:not([hidden]) { width: fit-content; margin: auto; padding: 6px 12px; background: #19243b; color: white; border-radius: 12px; }
+
+/* Amber, ocean, forest and violet keep their accent identity on the same paper surface. */
+body.compact-ui:not(.office-ui) {
+  --action: #603bc5; --ui-bg: #f1f1f6; --ui-panel: #ffffff; --ui-input: #fafafd;
+  --ui-raised: #f3f2fa; --ui-text: #22243a; --ui-muted: #535d71; --ui-line: #cbd0dc;
+  --ui-accent: var(--action); --ui-secondary: var(--action); --ui-coral: #ab461e;
+  color-scheme: light; background: var(--ui-bg) !important; color: var(--ui-text);
+}
+:root[data-palette=ocean] body.compact-ui:not(.office-ui) { --action: #0065ae }
+:root[data-palette=forest] body.compact-ui:not(.office-ui) { --action: #087351 }
+:root[data-palette=ember] body.compact-ui:not(.office-ui) { --action: #a3401b }
+:root[data-palette=violet] body.compact-ui:not(.office-ui) { --action: #88299e }
+.compact-ui:not(.office-ui)>header {
+  height: 58px; padding: 0 20px; background: #fff; box-shadow: none;
+  border-bottom: 1px solid var(--ui-line);
+}
+.compact-ui:not(.office-ui)>footer { background: #f7f8fb; color: var(--ui-muted); }
+.compact-ui:not(.office-ui) :is(.panel,.phone-card,.group,.daily-card,.section-card,.advanced) {
+  background: var(--ui-panel); border-color: var(--ui-line); box-shadow: 0 2px 6px #26294808;
+}
+.compact-ui:not(.office-ui) :is(.primary,.conversation-send,#study-form button,[data-sa=quiz-answer],[data-da=whatsapp]) {
+  background: var(--action); border-color: var(--action); color: white; box-shadow: none;
+}
+.compact-ui:not(.office-ui) :is(.primary,.conversation-send,#study-form button,[data-sa=quiz-answer],[data-da=whatsapp]):hover:not(:disabled) {
+  background: color-mix(in srgb,var(--action) 86%,black); color: white;
+}
+.compact-ui:not(.office-ui) :is(.primary,.conversation-send,#study-form button) svg { color: inherit; }
+.compact-ui:not(.office-ui) :is(.status,.notice,.guide-content,.phone-guide,.phone-guide summary,.group-title,.form-body,.search,.qr-dialog,.section-body,.compact-head,.daily-overview) {
+  background: var(--ui-input); color: var(--ui-text); border-color: var(--ui-line);
+}
+.compact-ui:not(.office-ui) :is(.status.live,.section-icon,.mini-tag,.qr-head p,.record,.connection,.qr-item,#connection,#owner,.notice,.form-help) { color: var(--ui-muted); }
+.workspace-ui .conversation-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:6px 12px; padding:8px 16px; background:white; }
+.workspace-ui .conversation-actions { margin-left:auto; }
+.workspace-ui .conversation-tools { display:flex; padding:0; border:0; }
+.workspace-ui .conversation-tools button { background:var(--ui-raised); color:var(--action); }
+.workspace-ui .conversation-log { background:#f5f5fa; padding:clamp(12px,2vw,28px) max(44px,calc((100% - 740px)/2)); }
+.workspace-ui .conversation-message { background:white; box-shadow:0 2px 8px #24244409; color:var(--ui-text); }
+.workspace-ui .conversation-message.user { background:color-mix(in srgb,var(--action) 10%,white); border-color:color-mix(in srgb,var(--action) 23%,white); }
+.workspace-ui #conversation-form { background: white; padding:10px clamp(12px,4vw,48px); }
+.workspace-ui #conversation-input { box-shadow:none; min-height:44px; }
+.workspace-ui #conversation-files,.workspace-ui .attachment-preview { background:white; }
+.workspace-ui .attachment-chip { box-shadow:none; }.attachment-chip .file-type { color:white; }
+.workspace-ui #app.study {
+  display:flex; flex-direction:column; flex-wrap:nowrap; align-items:stretch; justify-content:flex-start;
+  gap:14px; padding:16px max(18px,calc((100% - 850px)/2)); overflow:auto; background:var(--ui-bg);
+}
+.workspace-ui #app.study .study-mode {
+  min-height:42px; flex:0 0 auto; flex-wrap:wrap; gap:10px; padding:0;
+  background:none; border:0; box-shadow:none; z-index:3;
+}
+.study-mode .study-shortcuts { flex:1 1 auto; min-height:0; gap:5px; order:0; }
+.study-mode .study-shortcuts button { font-weight:600; }.study-mode .study-shortcuts details { margin-left:4px; }
+.study-mode .study-shortcuts details>nav { bottom:auto; top:28px; z-index:5; }
+.study-mode .source-menu { margin-left:auto; }
+.study-mode .source-menu summary,.daily-create>summary { color:var(--action); font-weight:650; cursor:pointer; }
+.study-sheet {
+  background:white; border:1px solid var(--ui-line); box-shadow:0 8px 26px #3633510a; border-radius:16px;
+  flex:1 1 auto; min-height:240px; min-width:0; display:flex; flex-direction:column; overflow:hidden;
+}
+.study-sheet .docbar { display:flex; align-items:center; min-height:48px; padding:8px 16px; background:#f9f8fd; color:var(--ui-text); }
+.study-sheet .docbar select { max-width:50%; }.study-sheet .docbar button { padding:4px 9px; }
+.study-reading,.study-sheet .section-body { overflow:auto; flex:1; min-height:0; padding:20px clamp(18px,4vw,52px); }
+.workspace-ui .study-sheet .docscroll { display:block; padding:0; background:white; color:var(--ui-text); overflow:visible; font-size:16px; line-height:1.65; }
+.study-sheet .docscroll p { margin:0 0 12px; }.study-sheet .docscroll img { height:auto; }
+.workspace-ui .study-sheet .answer { background:color-mix(in srgb,var(--action) 7%,white); color:var(--ui-text); margin-top:16px; border-left:3px solid var(--action); border-radius:8px; padding:12px 16px; font-size:15px; line-height:1.6; }
+.study-sheet .answer p { margin:6px 0; }.study-sheet .answer b { color:var(--action); }
+.study-sheet .study-helpers { padding:5px 16px; color:var(--ui-muted); }
+.study-sheet .study-form { padding:10px 16px; background:white; }
+.study-sheet .section-body { line-height:1.5; }.study-sheet h2 { margin:4px 0 12px; font-size:23px; }
+.quiz-card { margin:16px 0; border-top:1px solid var(--ui-line); }.quiz-card h3 { font-size:21px; line-height:1.4; }
+.quiz-card fieldset { border:0; margin:12px 0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:7px; }
+.quiz-card label.quiz-choice { display:flex; align-items:center; gap:9px; padding:10px; margin:0; background:var(--ui-input); border:1px solid var(--ui-line); border-radius:10px; color:var(--ui-text); text-transform:none; cursor:pointer; }
+.quiz-choice input { accent-color:var(--action); }.quiz-card label:has(:checked){ outline:2px solid var(--action); }
+.quiz-card>button { margin-right:8px; }
+.workspace-ui .compact-head .daily-create { padding:0; border:0; order:2; margin-left:auto; position:relative; }
+.workspace-ui .daily-create[open] .daily-fields { position:absolute; right:0; top:25px; width:min(350px,74vw); background:white; border:1px solid var(--ui-line); border-radius:12px; box-shadow:0 10px 24px #2223; z-index:5; padding:16px; display:grid; grid-template-columns:1fr; }
+.workspace-ui .daily-overview>div { padding-left:16px; }.workspace-ui .daily-overview>div b { font-size:20px; }
+.workspace-ui .daily-card h3 { border-bottom:1px solid var(--ui-line); padding-bottom:8px; }
+.workspace-ui .daily-record { border-color:var(--ui-line); background:transparent; }
+.settings-ui .shell aside { background:#f7f7fc; }.settings-ui .shell main { background:var(--ui-bg); }
+.settings-ui .appearance-sample { display:flex; align-items:center; gap:12px; margin:14px 14px 2px; padding:12px 18px; border-radius:12px; background:linear-gradient(110deg,#19223e,#323457); color:white; border-left:5px solid var(--action); }
+.appearance-sample img { width:46px; height:46px; }.appearance-sample b { font-size:20px; }.appearance-sample span { margin-left:auto; }
+.phone-ui .phone-dashboard .pair { padding:20px; border-left:4px solid var(--action); background:linear-gradient(110deg,#fff,color-mix(in srgb,var(--action) 8%,white)); }
+.phone-ui .phone-dashboard .pair h2 { font-size:23px; }.phone-ui .phone-actions { flex-wrap:wrap; }
+.phone-ui .phone-guide summary,.phone-ui .card-title h2 { color:var(--ui-text); }
+@media(max-width:780px) {
+ .study-mode .study-shortcuts { gap:3px; }.study-mode .study-shortcuts button { padding:6px 8px; }
+ .workspace-ui #app.study { padding:10px; gap:8px; }.compact-ui:not(.office-ui)>header { padding:4px 10px; }
+}
+/* Date and actions form a single agenda, with times aligned for scanning. */
+.workspace-ui .daily-overview { display:flex; align-items:center; justify-content:space-between; padding:18px 20px; flex-wrap:wrap; gap:8px; }
+.workspace-ui .daily-overview>div { background:none; border:0; }
+.workspace-ui .daily-overview>div b { font-size:clamp(18px,2vw,26px); color:var(--ui-text); }
+.workspace-ui .daily-overview .day-metrics { display:flex; gap:8px; }
+.workspace-ui .daily-overview .day-metrics button { display:grid; gap:1px; justify-items:start; background:#fff; color:var(--ui-text); border-color:var(--ui-line); }
+.workspace-ui .daily-overview small { color:var(--ui-muted); }
+.workspace-ui .agenda-entry { display:flex; gap:12px; align-items:center; padding:10px 0; border-bottom:1px solid var(--ui-line); }
+.agenda-entry time { font-weight:700; color:var(--action); font-variant-numeric:tabular-nums; }
+.agenda-entry strong { padding-left:12px; border-left:3px solid #f29c57; overflow-wrap:anywhere; }
+.agenda-entry button { margin-left:auto; }
+.settings-ui .shell .rows,.settings-ui .shell .record,.phone-ui .phone-advanced,.settings-ui details,.phone-ui details,.compact-ui:not(.office-ui) .palette-menu { background:white; color:var(--ui-text); }
+.settings-ui nav button[aria-current=true],.settings-ui summary,.phone-ui summary,.phone-ui .phone-advanced>summary,.phone-ui .section-icon,.phone-ui .mini-tag { color:var(--action); }
+.compact-ui:not(.office-ui) .palette-menu { margin-bottom:0; border:0; }
+.settings-ui .search input { width:100%; }
+.phone-ui .section-icon,.phone-ui .mini-tag { background:var(--ui-raised); }
+.phone-ui .phone-card.pair { position:relative; padding-right:120px; overflow:hidden; }
+.phone-ui .phone-card.pair::after {
+ content:''; position:absolute; right:32px; top:24px; width:60px; height:100px; border-radius:15px;
+ border:4px solid var(--action); background:url('assets/jarvis-mark.svg') center/44px no-repeat,linear-gradient(135deg,#252a4f,#333960);
+ transform:rotate(8deg); box-shadow:5px 8px 0 color-mix(in srgb,var(--action) 14%,transparent); pointer-events:none;
+}
+.phone-ui .phone-advanced,.phone-ui .phone-guide,.settings-ui .appearance-sample,.settings-ui .group { flex-shrink:0; }
+.phone-ui .qr-dialog,.phone-ui .qr-item { background:white; color:var(--ui-text); }
+.workspace-ui .daily-grid .vision-stage { background:#26354c; color:white; }
+.workspace-ui .vision-placeholder small,.workspace-ui .vision-placeholder svg { color:#c5dcff; }
+.workspace-ui .vision-state.live { background:#ffe3ca;color:#7a3300; }
+.workspace-ui .conversation-head #conversation-owner { color:var(--ui-muted); }
+.workspace-ui .study-reading .docscroll h2 { color:var(--ui-text); }
+.workspace-ui .study-sheet .section-body h2 { color:var(--ui-text); font-size:23px; }
+.workspace-ui .study-sheet .section-body .study-text { line-height:1.65; }
+.workspace-ui .study-sheet .answer .study-text { margin-top:5px; }
+.workspace-ui #app .study-shortcuts [aria-pressed=true] { background:var(--action); color:white; box-shadow:none; }
+.workspace-ui #app .study-mode summary { padding:6px; }

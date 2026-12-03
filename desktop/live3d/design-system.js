@@ -15,7 +15,7 @@
  window.JarvisDesign={palettes,read,choose,controls,titleCase};apply(read());
  window.addEventListener('storage',e=>{if(e.key===key)apply(read());});window.addEventListener('focus',()=>apply(read()));
  document.addEventListener('DOMContentLoaded',()=>{
-  const host=document.querySelector('body>header')||document.querySelector('.hud-scene');
+  const host=document.querySelector('body>header');
   if(host){const wrap=document.createElement('details');wrap.className='palette-menu';const summary=document.createElement('summary');summary.textContent='Renk';summary.setAttribute('aria-label','Renk seçenekleri');wrap.append(summary,controls());host.append(wrap);
    document.addEventListener('pointerdown',e=>{if(wrap.open&&!wrap.contains(e.target))wrap.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape')wrap.open=false;});}
   apply(read());

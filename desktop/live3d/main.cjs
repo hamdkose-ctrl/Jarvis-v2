@@ -284,8 +284,8 @@ app.whenReady().then(async()=>{
     }catch(err){return {ok:false,error:String(err.message||err)};}finally{filePicking=false;}
   });
   ipcMain.on('demo:workspace',(e,kind)=>{
-    if(!trusted(e)||!menuBounds||!['chat','files','study','daily','team','settings','phone','vision','messages','news'].includes(kind))return;
-    if(kind==='team')void openOffice();else if(kind==='settings')void openSettings();else if(kind==='phone')void openPhone();else if(['vision','messages','news'].includes(kind))void openWorkspace('daily',[],kind==='vision'?5:kind==='news'?7:3);else void openWorkspace(kind);
+    if(!trusted(e)||!menuBounds||!['chat','files','study','daily','team','settings','phone','vision','messages'].includes(kind))return;
+    if(kind==='team')void openOffice();else if(kind==='settings')void openSettings();else if(kind==='phone')void openPhone();else if(['vision','messages'].includes(kind))void openWorkspace('daily',[],kind==='vision'?5:3);else void openWorkspace(kind);
   });
   ipcMain.on('demo:file-drop',async(e,paths)=>{
     if(!trusted(e)||dropBusy||!Array.isArray(paths)||!paths.length)return;
