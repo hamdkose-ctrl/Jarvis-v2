@@ -1,3 +1,13 @@
+# T146 — Genişletilmiş credential/secret desenleri (3 Aralık 2026)
+
+`privacy._PATTERNS` PEM private key, ham JWT ve parola içeren bağlantı dizelerini `anahtar` olarak
+tanır; `has_credential` tüm `anahtar` desenlerini tarar. E-posta/telefon/IBAN kişisel veri kalır.
+Aynı desenler `redact`, `egress_gate` ve `outbox` gerçek akışlarında kullanılır. Kanıt:
+privacy_credentials 5/5, egress 23/23, outbox 20/20, privacy_gorev28 3/3, architecture OK, tam suite
+8075 yeşil. Tarama desen tabanlıdır; parçalı/mutasyona uğramış sırları ve yeni sağlayıcı biçimlerini
+garanti etmez; gerçek onay ekonomisi ve `serbest` yoktur.
+
+---
 # T145 — Effect/Risk Matrix (3 Aralık 2026)
 
 `effect_risk.assess` etki (`read`/`local_write`/`ui`/`outbound`/`destructive`/`credential`/`unknown`),
