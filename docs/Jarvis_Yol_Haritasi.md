@@ -1,3 +1,22 @@
+### 2026-12-04 — T156: Kuyruk iptali/duraklatması çalışan işte de terminal (Faz 3 · OTO-1)
+
+- **Sorun:** `run_due` işi `waiting` durumunda çalıştırıyordu; `otonomi iptal <iş>` veya
+  `otonomi duraklat <iş>` çalışma sırasında durum yazsa da dönen geç sonuç `run_due` sonunda
+  `done`/`paused` ile eziyordu. “İptal terminaldir” sözü çalışan işte tutmuyordu; ayrıca bütçe
+  kapısı nedeniyle duran iş `failed` görünüyordu.
+- **Ekleme:** Kuyruk okuma/yazma işlemleri tek süreç içi `_LOCK` ile sıralanır. `run_due` seçilen
+  işe `started` zamanı yazar, çalışma sırasında `stop` geri çağrısı mod kapısına ek olarak tam o
+  kimliğin kalıcı durumunu yoklar; iş artık `waiting`/`running` değilse sonraki adım başlatılmaz.
+  Dönen sonuç terminal `cancelled` durumunu ezemez; `paused` durumu da korunur ve `resume_goal`
+  ile devam eder. Geç sonuç yalnız `last` altında denetim için saklanır. Mod kapanmasıyla duran iş
+  artık `paused` olur (bütçe tüketimine rağmen iş kaybolmaz).
+- **Kanıt:** `test_pc_autonomy_queue` 12/12, `test_autonomy_control` 7/7,
+  `test_autonomy_status` 5/5, `test_pc_autonomy` 9/9; `architecture_guard` ve yol haritası
+  sapma kontrolü ayrıca koşulur.
+- **Dürüst sınır:** Çalışan sağlayıcı/UI çağrısı ortasından kesilmez; iptal bir sonraki güvenli
+  adım sınırında etkili olur. Süreç çökerse `started` alanı kalır ve iş yine `waiting` sayılır;
+  TTL/lease ve otomatik uyanma yoktur, `serbest` mod kapalıdır.
+
 ### 2026-12-03 — T155: Cloudflare sohbet gövdesi egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `cloudflare_chat.chat` kullanıcı satırlarını `requests.post` ile doğrudan

@@ -64,6 +64,60 @@ class Queue(unittest.TestCase):
             self.assertEqual(q.run_due()["status"], "idle")
         self.assertEqual(run.call_count, 0)
 
+    def test_cancel_during_run_is_terminal_and_late_result_cannot_reopen(self):
+        q.set_enabled(True)
+        ident = q.enqueue("uzun iş")["goal_id"]
+        seen = {}
+
+        def fake_execute(command, *, abort=None, stop=None, **_):
+            seen["before"] = stop()
+            self.assertEqual(q.cancel_goal(ident)["status"], "ok")
+            seen["after"] = stop()
+            return {"status": "done", "text": "geç sonuç", "steps": [1], "report": "r.json"}
+
+        with patch.object(q.pc_autonomy, "execute", side_effect=fake_execute):
+            result = q.run_due()
+        self.assertEqual(seen, {"before": False, "after": True})
+        self.assertEqual(result["status"], "cancelled")
+        state = self._state()
+        self.assertEqual(state["goals"][0]["status"], "cancelled")
+        self.assertEqual(state["goals"][0]["last"]["status"], "done")
+        self.assertEqual(state["spent_today"], 1)
+        with patch.object(q.pc_autonomy, "execute") as run:
+            self.assertEqual(q.run_due()["status"], "idle")
+        self.assertEqual(run.call_count, 0)
+
+    def test_pause_during_run_is_preserved_and_resumable(self):
+        q.set_enabled(True)
+        ident = q.enqueue("duraklatılacak iş")["goal_id"]
+        seen = {}
+
+        def fake_execute(command, *, abort=None, stop=None, **_):
+            seen["before"] = stop()
+            self.assertEqual(q.pause_goal(ident)["status"], "ok")
+            seen["after"] = stop()
+            return {"status": "done", "text": "geç sonuç", "steps": [1]}
+
+        with patch.object(q.pc_autonomy, "execute", side_effect=fake_execute):
+            self.assertEqual(q.run_due()["status"], "paused")
+        self.assertEqual(seen, {"before": False, "after": True})
+        state = self._state()
+        self.assertEqual(state["goals"][0]["status"], "paused")
+        self.assertEqual(state["goals"][0]["last"]["status"], "done")
+        self.assertEqual(q.resume_goal(ident)["status"], "ok")
+        self.assertEqual(self._state()["goals"][0]["status"], "waiting")
+
+    def test_mode_stop_leaves_the_job_resumable_not_failed(self):
+        q.set_enabled(True)
+        ident = q.enqueue("yarıda kalan iş")["goal_id"]
+        with patch.object(q.pc_autonomy, "execute",
+                          return_value={"status": "stopped", "text": "Durduruldu.", "steps": [1]}):
+            self.assertEqual(q.run_due()["status"], "paused")
+        state = self._state()
+        self.assertEqual(state["goals"][0]["status"], "paused")
+        self.assertEqual(state["spent_today"], 1)
+        self.assertEqual(q.resume_goal(ident)["status"], "ok")
+
     def test_summary_is_honest_when_disabled(self):
         self.assertIn("kapalı", q.summary())
 
