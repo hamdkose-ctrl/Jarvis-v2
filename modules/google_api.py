@@ -8,6 +8,9 @@ Kurulum (bir kez):
   4) İndirdiğin dosyayı  ~/.jarvis/google_credentials.json  adıyla kaydet.
   5) python -m pip install google-api-python-client google-auth-oauthlib
 İlk komutta tarayıcı açılır, izni sen onaylarsın; şifren Jarvis'e hiç verilmez. İzin dosyası ~/.jarvis/google_token.json.
+
+Tüm Gmail/Takvim/Görevler REST çağrıları (keşif dahil) merkezi egress kapısından
+geçer. OAuth token yenileme/ilk izin akışı bu taşımanın dışındadır.
 """
 from __future__ import annotations
 from modules.diagnostics import record_failure as _diagnostic_failure
@@ -28,7 +31,7 @@ def _record_failure(context, *, credential_error=False):
         _diagnostic_failure(context)
 
 from config import DATA_DIR
-from modules import mail_brief
+from modules import egress_gate, mail_brief
 
 CRED = DATA_DIR / "google_credentials.json"
 TOKEN = DATA_DIR / "google_token.json"
@@ -194,6 +197,46 @@ def health() -> list[str]:
 
 
 _SERVICE_HTTP_TIMEOUT_SECONDS = 20
+_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _gate_authorized_client(client, *, service: str):
+    """AuthorizedHttp istemcisinin her isteğini tek egress kapısına bağlar.
+
+    build aynı istemci nesnesini kullanır; bu yüzden keşif ve tüm REST
+    çağrıları kapıdan geçer. Testlerde olduğu gibi request taşımayan bir
+    sahte istemci gelirse dokunmadan döndürülür.
+    """
+    original = getattr(client, "request", None)
+    if not callable(original):
+        return client
+
+    def request(uri, method="GET", *args, **kwargs):
+        body = kwargs.get("body")
+        if body is None and args:
+            body = args[0]
+        operation = (egress_gate.API_WRITE
+                     if str(method or "GET").upper() in _WRITE_METHODS
+                     else egress_gate.HTTP_REQUEST)
+        egress_gate.require(
+            destination=str(uri), purpose=f"Google {service}",
+            operation=operation, data_class=egress_gate.PRIVATE,
+            body=body, permission=True,
+        )
+        return original(uri, method, *args, **kwargs)
+
+    client.request = request
+    return client
+
+
+def _authorized_http(creds, *, service: str):
+    """Sınırlı süreli, egress kapısına bağlı yetkili Google REST taşıması."""
+    import httplib2
+    from google_auth_httplib2 import AuthorizedHttp
+    client = AuthorizedHttp(
+        creds, http=httplib2.Http(timeout=_SERVICE_HTTP_TIMEOUT_SECONDS),
+    )
+    return _gate_authorized_client(client, service=service)
 
 
 def _service(name: str, version: str, interactive: bool = False):
@@ -202,15 +245,12 @@ def _service(name: str, version: str, interactive: bool = False):
     Unbounded httplib2 socket reads can strand a canonical worker indefinitely
     after its Core deadline. The OS resource lease still fences late results;
     this underlying transport bound also releases a hung request's socket.
-    Credentials are resolved through the existing per-user token contract.
+    Credentials are resolved through the existing per-user token contract; every
+    discovery and REST request then passes the central egress gate.
     """
-    import httplib2
-    from google_auth_httplib2 import AuthorizedHttp
     from googleapiclient.discovery import build
     creds = _creds(interactive=interactive)
-    client = AuthorizedHttp(
-        creds, http=httplib2.Http(timeout=_SERVICE_HTTP_TIMEOUT_SECONDS),
-    )
+    client = _authorized_http(creds, service=name)
     return build(name, version, http=client, cache_discovery=False)
 
 
@@ -219,15 +259,12 @@ def tasks_service(interactive: bool = False):
 
     An effect-capable provider is NOT given execution or retry authority here;
     this only removes the previously unbounded httplib2 socket wait. The
-    existing authorization and permission gates stay responsible for writes.
+    existing authorization and permission gates stay responsible for writes;
+    every REST request also passes the central egress gate.
     """
-    import httplib2
-    from google_auth_httplib2 import AuthorizedHttp
     from googleapiclient.discovery import build
     creds = _creds(TASKS_TOKEN, TASKS_SCOPES, interactive)
-    client = AuthorizedHttp(
-        creds, http=httplib2.Http(timeout=_SERVICE_HTTP_TIMEOUT_SECONDS),
-    )
+    client = _authorized_http(creds, service="Tasks")
     return build("tasks", "v1", http=client, cache_discovery=False)
 
 

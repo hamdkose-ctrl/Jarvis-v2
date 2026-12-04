@@ -1,3 +1,18 @@
+# T166 — Google REST taşıması egress kapısında (4 Aralık 2026)
+
+Üç `AuthorizedHttp` kurulumu (`google_api._service`, `google_api.tasks_service`,
+`publish_services.google_service`) `_authorized_http` / `_gate_authorized_client`
+üzerinden merkezi kapıya bağlandı. GET/HEAD/OPTIONS `HTTP_REQUEST`,
+POST/PUT/PATCH/DELETE `API_WRITE`; `PRIVATE`, `permission=True`, gövde kapıya
+verilir. Keşif isteği dahil kapı reddederse ağ çağrısı başlamaz. Kanıt:
+`test_google_egress_gate` 7/7; Google ağ 6/6, brain08 21/21, publish 17/17; tam
+paket 8.326 OK. Dürüst sınır: OAuth token yenileme/ilk izin `_creds` içinde kapı
+dışında; httplib2 redirect hedefi yeniden değerlendirilmez; `permission=True`
+çağrı başına UI onayı değil hesap iznidir; `gizli`/`yerel` modda API kapalıdır
+ama token yenilemesi denenebilir.
+
+---
+
 # T165 — Gizlilik modu tek egress kapısında (4 Aralık 2026)
 
 `egress_gate` yerel olmayan hedeflerde `privacy.mode()` kararını uygular:
