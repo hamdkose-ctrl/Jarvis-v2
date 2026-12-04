@@ -1,3 +1,19 @@
+### 2026-12-03 — T152: Çalışma paneli aramaları egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `studymedia` yan paneli konu metnini Vikipedi/Wikimedia ve YouTube arama API'sine
+doğrudan gönderiyordu; kullanıcı/çalışma içeriğine gömülü credential veya PII dışarı çıkabiliyordu.
+- **Ekleme:** `_get` isteğe bağlı `egress_text` alır ve taşımadan önce
+`egress_gate.require_search(..., provider=host)` çağırır. Vikipedi/Wikimedia aramaları ve YouTube
+`q` sorgusu konuyla bağlanır; özet sayfası ve servis anahtarı taşıyan listede çekme yolu bilinçli
+olarak kapı dışındadır (public veri, sağlayıcı auth'u). Credential `RESTRICTED` olduğu için izinle
+bile geçmez; e-posta/telefon/IBAN `PRIVATE` olduğu için açık izinsiz reddedilir. Reddedilirse panel
+boş kalır; `requests.get` çağrılmaz.
+- **Bağlama:** Çalışma ekranının gerçek yan panel yolu `_wiki_images`, `_wiki_summary` ve `_youtube`
+üzerinden bu kapıya bağlıdır.
+- **Kanıt:** `test_studymedia_egress` 4/4; `architecture_guard` OK; tam suite 8102 test yeşil.
+- **Dürüst sınır:** Kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır. Wikimedia özet
+sayfası ve YouTube `videos` popüler liste yolu bilinçli kapı dışıdır; tarama desen tabanlıdır. Diğer
+HTTP/form/upload/webhook yolları bağlı değildir.
 ### 2026-12-03 — T151: YouTube araması egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `media.youtube` kullanıcı sorgusunu `requests.get` ile doğrudan YouTube'a gönderiyordu;

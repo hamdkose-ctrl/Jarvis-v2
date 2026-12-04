@@ -1,3 +1,16 @@
+# T152 — Çalışma paneli aramaları egress kapısı (3 Aralık 2026)
+
+`studymedia._get` isteğe bağlı `egress_text` alır; taşımadan önce
+`egress_gate.require_search(..., provider=host)` çağırır. Vikipedi/Wikimedia aramaları ve YouTube `q`
+sorgusu konuyla bağlanır; özet sayfası ve servis anahtarı taşıyan popüler liste yolu bilinçli kapı
+dışındadır (public veri, sağlayıcı auth'u). Credential RESTRICTED olduğu için izinle bile geçmez;
+e-posta/telefon/IBAN PRIVATE olduğu için açık izinsiz reddedilir. Reddedilirse panel boş kalır;
+`requests.get` çağrılmaz. Kanıt: studymedia_egress 4/4, architecture OK, tam suite 8102 yeşil. Dürüst
+sınır: kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır; özet sayfası ve popüler liste
+bilinçli kapı dışıdır; tarama desen tabanlıdır; diğer HTTP/form/upload/webhook yolları bağlı
+değildir.
+
+---
 # T151 — YouTube araması egress kapısı (3 Aralık 2026)
 
 `media.youtube` istekten önce `egress_gate.require_search(query, provider="youtube")` çağırır.
