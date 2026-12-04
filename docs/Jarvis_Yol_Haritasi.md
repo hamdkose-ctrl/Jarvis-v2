@@ -1,3 +1,34 @@
+### 2026-12-04 — T170: Otonomi durdurmayı adım ortasına taşı (Faz 3 · OTO-1)
+
+- **Sorun:** Durdurma yalnız adım sınırlarında okunuyordu. Bir adımın içindeki
+  `time.sleep` çağrıları (pencere bekleme, Enter sonrası, tıklama sonrası)
+  saniyelerce sürüyor; Esc/duraklat/iptal bu süre boyunca görünmüyordu. Kuyruk
+  yalnız adım bitince `stop()` ile yoklanıyordu. `pc_task._RUNNERS`
+  lambdaları `abort` almadığı için adım ortası jetonu runner'a da ulaşamıyordu.
+- **Ekleme:** `pc_autonomy.CancelToken` tek okuma noktası oldu: `abort`
+  anında, `should_stop` en çok 0,5 sn aralıkla okunur; ilk True kalıcıdır,
+  okuma hatası fail-closed durdurur. `pc_hands._pause` 50 ms'lik dilimlerle
+  bekler ve her dilimde `is_set()` yoklar; pencere/Enter/tıklama/kopyalama
+  beklemeleri buna geçti. `pc_task` runner'ları `abort`u `_invoke` ile
+  yalnız gerektiğinde geçirir; eski çağrı biçimleri korunur. Kuyruk
+  `still_allowed` ile adım ortasında yalnız okuma yapar; çalışma izini en çok
+  dakikada bir yeniler, böylece gerçek uzun bir UI/model çağrısı ölü süreç
+  sanılmaz. `stop()`un yan etkisi adım sınırlarında kalır.
+- **Karar:** A) iş parçacığını zorla öldürmek — yarıda kalan UI eyleminin
+  etkisi bilinmez, reddedildi; B) işbirlikçi jeton + kısa bekleme dilimleri —
+  seçildi; C) yalnız kuyruk sonucunu geç işaretlemek — kullanıcı saniyelerce
+  beklerdi, yetersiz.
+- **Kanıt:** `test_pc_autonomy_cancel` 23/23; PC/otonomi hedefli 132/132;
+  `architecture_guard` OK; tam paket **8.373 test OK (skipped=5)**.
+- **Dürüst sınır:** İşletim sistemi/UI çağrısının kendisi (ör. `pyautogui.press`,
+  `find_window`) syscall ortasında kesilemez; iptal ancak o çağrı dönünce veya
+  bir sonraki kısa beklemede etkili olur. Zorla sonlandırma yoktur. Kuyruk
+  yoklaması 0,5 sn, kira yenileme 60 sn aralıklıdır. `serbest` modu bu
+  değişiklikle açılmaz; ödeme/model gibi dış çağrıların kendi zaman aşımları
+  ayrıca geçerlidir.
+
+---
+
 ### 2026-12-04 — T169: Google OAuth token yenilemesini egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** T166 yalnız Gmail/Takvim/Görevler REST isteklerini kapıya bağlamıştı.
