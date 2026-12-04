@@ -48,3 +48,14 @@ Bu düzeltmeyle 12 üst düzey masaüstü/belge grubu ve 70 Chromium kontrolü g
 - Native confirm/çalışma zamanı bilgi soruları ortak cam HTML dialoguna taşındı. Varsayılan odak Vazgeç; onay, profil/bağlantı bağlamı ve native istek cevapları tekrar doğrulanır. Gizleme, Escape, odak kaybı ve değiştirme iptaldir. OS dosya seçimi ve arayüz kurulamayan başlangıç hatası native kalır.
 - 12 üst düzey masaüstü/belge grubu (29 Node masaüstü grubu dahil) ve 99 dosyalı dağıtım geçti. Yeni gerçek main testi tek görünür pencere, son yükleme seçimi, yeniden kullanım, yakalama geri dönüşü ve bildirim cevap sınırlarını doğruladı.
 - `scripts/check_glass_dialogs.cjs` Telefon’daki gerçek düğmede onaydan önce istek gitmediğini, eski profil onayının yürütülmediğini, dört araçta tek kutu, beş palet, güvenli metin ve Escape/Enter/odak/menü iptalini doğruladı. `scripts/check_desktop_design.cjs` 70 kontrolü yeniden geçti; sıfır JS hatası. Ekran görüntüleri gerçek HTML/CSS/JS ve açık test taşıyıcısından, fiziksel Windows kabulü değildir.
+
+## 4 Aralık — Çalışma Ve Sohbet Okuma Alanı
+
+Çalışma belgesi dar alanda kırpılıyor, büyük düğmeler ve alttaki geçmiş şeridi okuma yüksekliğini azaltıyordu. Ortak pencere ekran çalışma alanına sığacak şekilde 1280×840 açılır. Çalışmada %60 kaynak payı ve sürüklenebilir ayırıcı; her iki görünümde sayfaya/genişliğe sığdırma, yerinde yakınlaştırma ve belge odağı vardır. İşlem düğmeleri küçültüldü, geçmiş üst sıraya alındı. Yanıt sonrası aynı sayfanın okuma konumu ve seçili bölgesi korunur.
+
+Sohbetin dar, sabit dosya önizlemesi genişletilebilir okuma alanına taşındı. Mesaj gönderimi önizlemeyi kapatmaz; uzun yanıtlar otomatik kısaltılmaz. Ekran/PC ve Mesajlar dosya önizlemesi açıkken geçici gizlenir; kapatınca mevcut panel geri gelir. Dosya seçimleri/işlemleri, kullanıcı ve geç yanıt çitleri korunur.
+
+- Zorunlu 12 masaüstü/belge grubu geçti: 21 izole Python, 30 Node masaüstü grubu ve 100 dosyalı dağıtım/tekrar dağıtım. Belge alan notları ayrıca 9 kontrolden geçti.
+- `scripts/check_desktop_design.cjs`: 70 Chromium kontrolü geçti; minimum 740×520 pencere ve diğer araçların görünümü dahil.
+- `scripts/check_workspace_room.cjs`: 28 gerçek DOM kontrolü geçti. Portre sayfanın tamamen sığması, klavye/sürükleme, yakınlaştırırken ve yanıt alırken okuma yeri, seçimin kaynak kimliği/normalize koordinatı, üç pencere boyutu, belge odağı/geri dönüş, açık belgeyle mesaj ve geçici panel geri dönüşü ölçüldü.
+- Görüntüler çalışan kaynak arayüzden örnek belge/mesaj taşıyıcısıyla alındı. Fiziksel Windows, gerçek kullanıcı belgesi, DPI ve kullanıcı görsel kabulü ayrıca açık.

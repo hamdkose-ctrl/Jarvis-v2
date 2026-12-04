@@ -16,4 +16,5 @@ function danceBounds(b,area){
   return clamp({x:b.x+(b.width-width)/2,y:b.y+(b.height-height)/2,width,height},area);
 }
 function compactDimensions(area){return {width:Math.min(1040,area.width),height:Math.min(690,area.height)};}
-module.exports={compactDimensions,dimensions,clamp,resizeNormal,danceBounds};
+function workspaceDimensions(area){return {width:Math.min(1280,area.width),height:Math.min(840,area.height)};}
+module.exports={workspaceDimensions,compactDimensions,dimensions,clamp,resizeNormal,danceBounds};

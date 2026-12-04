@@ -1039,3 +1039,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Masaüstünde tek araç görünümü ve geç yükleme sırası bağlandı; pencere/taslaklar korunarak diğer araçlar gizlenir. Çalışan uygulamadaki native onay/bilgi kutuları ortak cam modalına taşındı, eski confirm yolu kaldırıldı. İptal, profil değişimi ve mevcut Core sahipleri korunur.
 - Kaynak geçişi kullanıcı akışında; gerçek Windows, yeni SHA CI/PC ve kullanıcı görsel kabulü ayrıca bekler.
+
+### 4 Aralık — Çalışma Ve Sohbette Geniş Okuma Alanı
+
+- Kaynak akışına bağlandı: ekran alanına sığan 1280×840 ortak pencere, sürüklenebilir belge/anlatım ve belge/sohbet ayırıcıları, sayfa/genişlik sığdırma, yerinde yakınlaştırma ve tek belge odağı. Çalışmada büyük düğme/boşluk ve alttaki geçmiş şeridi emekli; sohbetin sabit dar önizlemesi ile uzun yanıtı otomatik kırpan yol kaldırıldı. Aynı sayfadaki yanıt sonrasında okuma konumu/seçim ve mesaj gönderirken önizleme korunur.
+- Yerel kaynak regresyonu ve gerçek Chromium görünümüyle ölçülür; motor/izin/veri sahipleri değişmedi. Yeni SHA CI/PC watcher, fiziksel Windows/DPI ve kullanıcı görsel kabulü ayrıca açık.
