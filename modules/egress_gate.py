@@ -12,12 +12,17 @@ outbound işlemin sözleşmeye uygunluğunu değerlendirir; karar fail-closed:
 * Kaynak izi (taint) korunur: PUBLIC + PRIVATE birleşimi PRIVATE, secret ile
   birleşimi RESTRICTED olur.
 
-Log/denetim tarafı için ``redact_for_log`` kullanılır; credential hiçbir
-rapor/URL/query/header içine yazılmaz.
+Log/denetim tarafı için `redact_for_log` kullanılır; credential hiçbir
+rapor/URL/query/header içine yazılmaz. Son 30 karar `recent` ile yalnız
+bellekten okunur; tam URL, sorgu ve istek gövdesi saklanmaz.
 """
 from __future__ import annotations
 
+import threading
+from collections import deque
+from datetime import datetime
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 from modules import privacy, privacy_sources
 from modules.diagnostics import record_failure as _record_failure
@@ -43,6 +48,9 @@ OPERATIONS = frozenset({MODEL_CALL, HTTP_REQUEST, SEARCH_QUERY, FORM_SUBMIT,
 _LOCAL_HOSTS = frozenset({"ollama", "local", "localhost", "127.0.0.1", "::1"})
 _AUTH_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie",
                            "x-api-key", "api-key", "x-auth-token", "x-access-token"})
+_AUDIT_MAX = 30
+_AUDIT = deque(maxlen=_AUDIT_MAX)
+_AUDIT_LOCK = threading.Lock()
 
 
 class EgressDenied(ValueError):
@@ -158,11 +166,11 @@ def classify(items: Iterable[object] = (), *, fallback: str = CONVERSATION) -> s
     return strictest(current, route_class)
 
 
-def check(*, destination: str, purpose: str, operation: str,
-          data_class: str = PRIVATE, data_items: Iterable[object] = (),
-          text: object = None, url: object = None, body: object = None,
-          headers: object = None,
-          permission=None, provider_policy=None) -> dict:
+def _evaluate(*, destination: str, purpose: str, operation: str,
+              data_class: str = PRIVATE, data_items: Iterable[object] = (),
+              text: object = None, url: object = None, body: object = None,
+              headers: object = None,
+              permission=None, provider_policy=None) -> dict:
     """Tek outbound işlemi değerlendirir; sonucu sözlük olarak döndürür."""
     wanted = str(operation or "")
     if wanted not in OPERATIONS:
@@ -199,7 +207,7 @@ def check(*, destination: str, purpose: str, operation: str,
         try:
             allowed = bool(permission() if callable(permission) else permission)
         except Exception:
-            _record_failure("modules/egress_gate.py:check")
+            _record_failure("modules/egress_gate.py:_evaluate")
             return _deny("EGRESS_PERMISSION_INVALID", "Egress izni doğrulanamadı.", current)
         if not allowed:
             return _deny("EGRESS_PRIVATE_CONSENT_REQUIRED",
@@ -208,7 +216,7 @@ def check(*, destination: str, purpose: str, operation: str,
         try:
             policy = provider_policy() if callable(provider_policy) else provider_policy
         except Exception:
-            _record_failure("modules/egress_gate.py:check")
+            _record_failure("modules/egress_gate.py:_evaluate")
             return _deny("EGRESS_POLICY_INVALID", "Sağlayıcı politikası doğrulanamadı.", current)
         if not isinstance(policy, dict) or policy.get("ok") is not True:
             code = policy.get("reason_code") if isinstance(policy, dict) else None
@@ -216,6 +224,20 @@ def check(*, destination: str, purpose: str, operation: str,
             return _deny(code or "EGRESS_POLICY_DENIED",
                          reason or "Sağlayıcı politikası izin vermiyor.", current)
     return _allow(current, local=local)
+
+
+def check(*, destination: str, purpose: str, operation: str,
+          data_class: str = PRIVATE, data_items: Iterable[object] = (),
+          text: object = None, url: object = None, body: object = None,
+          headers: object = None,
+          permission=None, provider_policy=None) -> dict:
+    """Değerlendirir ve son kararı kısa, redakte edilmiş oturum izine yazar."""
+    result = _evaluate(destination=destination, purpose=purpose, operation=operation,
+                       data_class=data_class, data_items=data_items, text=text,
+                       url=url, body=body, headers=headers, permission=permission,
+                       provider_policy=provider_policy)
+    _remember(destination=destination, purpose=purpose, operation=operation, result=result)
+    return result
 
 
 def require(**kwargs) -> dict:
@@ -252,3 +274,53 @@ def redact_for_log(text: object) -> str:
     except Exception:
         _record_failure("modules/egress_gate.py:redact_for_log")
         return "[gizli değer gizlendi]"
+
+
+def _audit_text(value: object, limit: int) -> str:
+    return redact_for_log(value)[:limit]
+
+
+def _audit_destination(destination: object) -> str:
+    """Hedefin yalnız ana makine adını bırakır; yol, sorgu ve kimlik yazılmaz."""
+    raw = str(destination or "").strip()
+    if "://" in raw:
+        try:
+            host = urlsplit(raw).hostname or ""
+        except ValueError:
+            host = ""
+    else:
+        host = raw.split("/", 1)[0].split("?", 1)[0]
+    return _audit_text(host, 80) or "[hedef yok]"
+
+
+def _remember(*, destination: object, purpose: object, operation: object,
+              result: dict) -> None:
+    """Son kararı yalnız bellekte tutar; istek gövdesi, sorgu ve credential yoktur."""
+    try:
+        row = {
+            "at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "operation": _audit_text(operation, 40),
+            "destination": _audit_destination(destination),
+            "purpose": _audit_text(purpose, 80),
+            "data_class": result.get("data_class") if result.get("data_class") in CLASSES else PRIVATE,
+            "ok": bool(result.get("ok")),
+            "local": bool(result.get("local")),
+            "reason_code": _audit_text(result.get("reason_code") or "", 64),
+            "reason": _audit_text(result.get("reason") or "", 120),
+        }
+        with _AUDIT_LOCK:
+            _AUDIT.append(row)
+    except Exception:
+        _record_failure("modules/egress_gate.py:_remember")
+
+
+def recent(limit: int = 20) -> list[dict]:
+    """Son egress kararlarını yeniden eskiye döndürür; yalnız bu oturumun belleği."""
+    try:
+        wanted = int(limit)
+    except (TypeError, ValueError):
+        wanted = 20
+    wanted = max(1, min(wanted, _AUDIT_MAX))
+    with _AUDIT_LOCK:
+        rows = list(_AUDIT)[-wanted:]
+    return [dict(row) for row in reversed(rows)]
