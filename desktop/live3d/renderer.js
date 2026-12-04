@@ -14,6 +14,7 @@ let eyeMode='idle',eyeError='',eyesEnabled=true;
 let mixer,model,action,current='rest',wanted='wave',ready=false,fps=0,bindInfo='',requestId=0;
 let jarvisMode='demo',jarvisState=null,mouthLevel=0,mouthAt=-Infinity;
 const liveMotion=new LiveMotion();
+let modelPointerHit=()=>false;
 const activeActions=new Set();
 let fade=null,danceWide=false;
 function useDanceLayout(wide){if(danceWide!==wide){danceWide=wide;api.setDanceLayout(wide);}}
@@ -86,8 +87,29 @@ for(const m of materials){
 const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}));
 try{liveEyes=await createLiveEyes(pairs,gradeRGB,model);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
 applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=.45;light.intensity=2.4;fill.intensity=.35;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.envMapIntensity=.65;p.m.needsUpdate=true;}report();};
+const pointerRay=new THREE.Raycaster(),pointerNDC=new THREE.Vector2(),pointerMeshes=[];
+model.traverse(source=>{
+ if(!source.isMesh)return;
+ // CPU-only collision proxy: reuse geometry/materials, skin each vertex once per probe.
+ // It is never added to the rendered scene and allocates no GPU resources.
+ const vertices=new Float64Array(source.geometry.attributes.position.count*3),vertex=new THREE.Vector3();
+ const proxy=new THREE.SkinnedMesh(source.geometry,source.material);
+ proxy.getVertexPosition=(index,target)=>target.fromArray(vertices,index*3);
+ pointerMeshes.push({source,proxy,vertices,vertex});
+});
+modelPointerHit=(x,y)=>{
+ const b=renderer.domElement.getBoundingClientRect();if(x<b.left||x>=b.right||y<b.top||y>=b.bottom)return false;
+ pointerNDC.set((x-b.left)/b.width*2-1,1-(y-b.top)/b.height*2);pointerRay.setFromCamera(pointerNDC,camera);
+ const proxies=[];
+ for(const {source,proxy,vertices,vertex} of pointerMeshes){
+  if(!source.visible)continue;
+  for(let i=0;i<vertices.length/3;i++)source.getVertexPosition(i,vertex).toArray(vertices,i*3);
+  proxy.matrixWorld.copy(source.matrixWorld);proxy.computeBoundingSphere();proxies.push(proxy);
+ }
+ return pointerRay.intersectObjects(proxies,false).some(hit=>!(Array.isArray(hit.object.material)?hit.object.material:[hit.object.material]).every(m=>m.visible===false||m.opacity===0));
+};
 applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('finished',onMotionFinished);mixer.addEventListener('loop',onMotionLoop);ready=true;message.hidden=true;
-const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;const held=press?.moved===true;if(!held){advanceFade(dt);mixer.update(dt);if(current===pageMotion&&liveMotion.pageOpen&&liveMotion.pageShowing&&jarvisState==='idle'&&action?.time>=pageHoldSeconds&&!action.paused){action.time=pageHoldSeconds;action.paused=true;mixer.update(0);}}const next=reducedMotion.matches||held?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
+const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;const held=press?.moved===true;if(!held){advanceFade(dt);mixer.update(dt);if(current===pageMotion&&liveMotion.pageOpen&&liveMotion.pageShowing&&jarvisState==='idle'&&action?.time>=pageHoldSeconds&&!action.paused){action.time=pageHoldSeconds;action.paused=true;mixer.update(0);}}const next=reducedMotion.matches||held?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(lastPointer&&performance.now()-lastPointerSample>=80)refreshPointerHit();if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
 await switchMotion(wanted);
  // Draw the first real frame explicitly instead of waiting for a hidden window's RAF.
@@ -180,9 +202,39 @@ api.onMotion(id=>{if(id.startsWith('eyes_')){
   report();return;}
 if(id==='color_original'||id==='color_balanced'){colorProfile=id==='color_original'?'original':'balanced';applyProfile?.();return;}if(jarvisMode==='demo')void switchMotion(id);});
 let press=null,dragFrame=null;
+let lastPointer=null,pointerFrame=null,pointerValue=null,lastPointerSample=0,uiPointerHeld=false;
+function pointerHitAt(x,y){
+ if(!Number.isFinite(x)||!Number.isFinite(y))return false;
+ if(document.querySelector('dialog[open]'))return true;
+ const target=document.elementFromPoint(x,y);if(!target)return false;
+ if(target.closest('button,input,textarea,select,summary,.hud-composer,.jarvis-dialog'))return true;
+ return !liveMotion.pageOpen&&modelPointerHit(x,y);
+}
+function refreshPointerHit(){
+ if(!api.pointerHit)return;
+ lastPointerSample=performance.now();
+ const hit=!!press||uiPointerHeld||!!lastPointer&&pointerHitAt(lastPointer.x,lastPointer.y);
+ if(hit!==pointerValue){pointerValue=hit;api.pointerHit(hit);}
+}
+function queuePointerHit(point){
+ if(!api.pointerHit)return;
+ if(point&&Number.isFinite(point.x)&&Number.isFinite(point.y))lastPointer=point;
+ if(pointerFrame===null)pointerFrame=requestAnimationFrame(()=>{pointerFrame=null;refreshPointerHit();});
+}
+if(api.pointerHit){
+ // Electron forwards mousemove while the native window ignores mouse input.
+ document.addEventListener('mousemove',e=>queuePointerHit({x:e.clientX,y:e.clientY}),{passive:true});
+ document.addEventListener('mouseleave',()=>{lastPointer=null;refreshPointerHit();});
+ document.addEventListener('pointerdown',e=>{if(e.button===0&&e.target.closest('button,input,textarea,select,summary,.hud-composer,.jarvis-dialog')){uiPointerHeld=true;refreshPointerHit();}},true);
+ for(const name of ['pointerup','pointercancel'])document.addEventListener(name,e=>{uiPointerHeld=false;lastPointer={x:e.clientX,y:e.clientY};refreshPointerHit();},true);
+ window.addEventListener('blur',()=>{uiPointerHeld=false;lastPointer=null;refreshPointerHit();});
+ api.onPointerProbe?.(point=>{pointerValue=null;queuePointerHit(point);});
+ api.onHUD?.(()=>{pointerValue=null;queuePointerHit();});
+ api.pointerHit(false);
+}
 function flushDrag(){if(dragFrame!==null){cancelAnimationFrame(dragFrame);dragFrame=null;}if(press?.moved)api.moveDrag();}
-stage.addEventListener('pointerdown',e=>{if(e.button!==0||document.body.classList.contains('hud-open'))return;press={x:e.screenX,y:e.screenY,moved:false,id:e.pointerId};stage.setPointerCapture(e.pointerId);api.startDrag();});
+stage.addEventListener('pointerdown',e=>{if(e.button!==0||document.body.classList.contains('hud-open'))return;press={x:e.screenX,y:e.screenY,moved:false,id:e.pointerId};stage.setPointerCapture(e.pointerId);api.startDrag();refreshPointerHit();});
 stage.addEventListener('pointermove',e=>{if(!press||press.id!==e.pointerId)return;if(Math.hypot(e.screenX-press.x,e.screenY-press.y)>5)press.moved=true;if(press.moved&&dragFrame===null)dragFrame=requestAnimationFrame(()=>{dragFrame=null;if(press?.moved)api.moveDrag();});});
-function end(e,click){if(!press||press.id!==e.pointerId)return;const moved=press.moved;flushDrag();press=null;api.endDrag();if(click&&!moved){if(jarvisMode==='demo')void switchMotion(wanted==='talk'||wanted==='talk2'?'idle':'talk');else if(jarvisMode==='connected')api.talk();}}
+function end(e,click){if(!press||press.id!==e.pointerId)return;const moved=press.moved;flushDrag();press=null;api.endDrag();refreshPointerHit();if(click&&!moved){if(jarvisMode==='demo')void switchMotion(wanted==='talk'||wanted==='talk2'?'idle':'talk');else if(jarvisMode==='connected')api.talk();}}
 stage.addEventListener('pointerup',e=>end(e,true));stage.addEventListener('pointercancel',e=>end(e,false));stage.addEventListener('lostpointercapture',e=>end(e,false));stage.addEventListener('contextmenu',e=>{e.preventDefault();api.menu();});
 init().catch(failure);
