@@ -66,7 +66,7 @@ body.compact-ui .palette-menu .palette-options button{min-height:34px;justify-co
 .workspace-ui .conversation-more{position:relative}
 .workspace-ui .conversation-more>summary{padding:7px;min-width:32px;justify-content:center;font-weight:750}
 .workspace-ui .conversation-more>summary::after{display:none}
-.workspace-ui .conversation-more>.conversation-tools{position:absolute;right:0;top:38px;z-index:30;padding:7px;display:grid;gap:5px;min-width:175px;border:1px solid white;border-radius:13px;background:#eef6fff5;box-shadow:0 10px 25px #294b7338}
+.workspace-ui .conversation-more>.conversation-tools{position:absolute;left:0;right:auto;top:38px;z-index:30;padding:7px;display:grid;gap:5px;min-width:175px;border:1px solid white;border-radius:13px;background:#eef6fff5;box-shadow:0 10px 25px #294b7338}
 .workspace-ui .conversation-more button{font-size:13px;justify-content:flex-start;background:transparent;border-color:transparent;box-shadow:none;min-height:35px}
 .workspace-ui .conversation-log{display:flex;flex:1;flex-direction:column;gap:20px;min-height:0;overflow:auto;padding:24px clamp(18px,5vw,54px);background:none}
 .workspace-ui .conversation-message{position:relative;align-self:flex-start;max-width:min(84%,780px);min-width:100px;margin-left:39px;padding:13px 17px;border:1px solid #ffffffed;border-radius:5px 17px 17px;background:linear-gradient(145deg,#f9fcffcf,#e4edfcbb);box-shadow:0 3px 8px #365b7c19;line-height:1.6;font-size:15px;overflow-wrap:anywhere}
