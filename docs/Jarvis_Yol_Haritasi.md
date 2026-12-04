@@ -1,3 +1,41 @@
+### 2026-12-04 — T168: Edge TTS taşımasını egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** Edge TTS iki taşıma kullanıyordu: `voice_edge_warm._connect` içinde
+  `aiohttp` WebSocket ve soğuk yolda `voice_edge._stream` içinde
+  `edge_tts.Communicate`. İkisi de merkezi `egress_gate` kararını atlıyordu;
+  `gizli` modda çevrimiçi ses seçiliyse metin buluta gidebiliyordu. Envanter
+  tarayıcısı `aiohttp.ClientSession`, `.ws_connect` ve `edge_tts.Communicate`
+  çağrılarını görmediği için bu açık yeşil testlerle saklanıyordu.
+- **Ekleme:** Sıcak bağlantı `HTTP_REQUEST` / `PUBLIC` olarak `audit=False` ile
+  kapıya bağlandı; karar `edge_tts` içe aktarımından ve `aiohttp.ClientSession`
+  açılışından önce verilir. Gerçek metin gönderimi `_turn_locked` içinde
+  `MESSAGE_SEND` / `CONVERSATION` olarak SSML gövdesiyle denetlenir; soğuk yol
+  `_stream` de aynı sınıfla metni kapıya verir. `audit=False` yalnız yaklaşık
+  4 saniyelik bağlantı yoklaması içindir; metin kararları son-30 halkasına
+  yazılır. `gizli` modda Edge sesleri artık `VOICE_PRIVACY_ONLINE_DISABLED`,
+  `yerel` modda `VOICE_PRIVACY_LOCAL_ONLY` ile en başta reddedilir; kullanıcıya
+  "Gizli modda çevrimiçi ses buluta gönderilmez; ses tercihin korundu, yanıt
+  yalnız yazılı gösterildi." bildirilir. Yerel Piper/Windows sesi etkilenmez;
+  sessiz yedek ses seçilmez, yanıt yazılı kalır. Kapı reddi Edge adaptöründe
+  `EdgeVoiceUnavailable` olarak tiplenir, genel "ısınma hatası" sayılmaz.
+  Envanter tarayıcısı üç taşıma biçimini de görür.
+- **Karar:** A) yalnız bağlantıyı kapılamak — sıcak metin yine giderdi;
+  B) bağlantı + gerçek gönderim + çalışma zamanı ön reddi — seçildi;
+  C) Edge yerine otomatik Piper — ses kimliğini değiştirirdi, reddedildi.
+- **Kanıt:** `test_voice_edge_egress` 6/6; `test_egress_inventory` 6/6;
+  `test_voice_runtime_bridge` 66/66; mevcut `test_voice_edge`,
+  `test_voice_edge_warm` ile birlikte hedefli 107/107. Tam paket: **8.343 test OK (skipped=5)**.
+- **Dürüst sınır:** Mod değişmeden önce açılmış sıcak WebSocket proaktif
+  kapatılmaz; sonraki her metin gönderimi kapıda reddedilir ve veri gitmez,
+  ancak TCP soketi TTL/kapatma gelene kadar açık kalabilir. Bağlantı kararı
+  `audit=False` olduğu için güvenlik halkasında görünmez; gönderim kararları
+  görünür. `permission=True` çağrı başına etkileşimli onay değil işlem iznidir.
+  Envanter yalnız doğrudan Python çağrılarını görür; kütüphane içi taşıma
+  görünmezliği sürer. Bu dilim `gizli` modda çevrimiçi sesi kapatır; bu bilinçli
+  politika uygulamasıdır, geri alınabilir bir ses tercihi değildir.
+
+---
+
 ### 2026-12-04 — T167: Ham TCP internet yoklamalarını egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** `web.Sampler._ping`, `diagnose.check_internet` ve

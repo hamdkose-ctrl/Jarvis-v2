@@ -3,9 +3,10 @@
 This is not an independent speech loop: synthesis and playback run only in the
 coordinator's dedicated worker, snapshot one immutable VoiceSpec per request and
 cooperate with its cancellation Event. Edge voices are online, so the lane's
-privacy gate refuses egress in local-only mode instead of substituting another
-physical identity. No automatic download, no voice switch on error, no forced
-thread kill. Real Windows speaker output is accepted separately on the PC.
+privacy gate refuses egress in local-only and hidden modes instead of
+substituting another physical identity. No automatic download, no voice switch
+on error, no forced thread kill. Real Windows speaker output is accepted
+separately on the PC.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ import wave
 from pathlib import Path
 from typing import Callable
 
+from modules import egress_gate
 from modules.diagnostics import record_failure as _record_failure
 from modules.voice_core import VoiceSpec
 from modules import mascot_audio_meter
@@ -282,6 +284,8 @@ def _warm_audio(name: str, text: str, rate: str, pitch: str) -> bytes:
         _lg.getLogger("jarvis").info(
             "voice_warm %s chars=%d", "hit" if out else "miss", len(text))
         return out or b""
+    except egress_gate.EgressDenied as exc:
+        raise EdgeVoiceUnavailable("Edge speech blocked by privacy policy.") from exc
     except Exception:
         _record_failure("modules/voice_edge.py:warm")
         return b""
@@ -468,6 +472,8 @@ class EdgeSynthesizer:
                 self._stream(name, text, rate, pitch, cancel), timeout=self.timeout_seconds))
         except EdgeVoiceUnavailable:
             raise
+        except egress_gate.EgressDenied as exc:
+            raise EdgeVoiceUnavailable("Edge speech blocked by privacy policy.") from exc
         except asyncio.TimeoutError as exc:
             _record_failure("modules/voice_edge.py:timeout")
             raise EdgeVoiceUnavailable("Edge speech service timed out.") from exc
@@ -490,6 +496,15 @@ class EdgeSynthesizer:
         remote request is not claimed to stop or stop billing instantly on the
         server: only local consumption and the physical output worker are bounded.
         """
+        from modules.voice_edge_warm import EDGE_DESTINATION
+        egress_gate.require(
+            destination=EDGE_DESTINATION,
+            purpose="Edge TTS sentezi",
+            operation=egress_gate.MESSAGE_SEND,
+            data_class=egress_gate.CONVERSATION,
+            body=text,
+            permission=True,
+        )
         import edge_tts
 
         stream = edge_tts.Communicate(text, name, rate=rate, pitch=pitch).stream()

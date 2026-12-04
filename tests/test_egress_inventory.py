@@ -30,6 +30,14 @@ def _is_direct_call(node):
         if (isinstance(func.value, ast.Name) and func.value.id == "socket"
                 and func.attr == "create_connection"):
             return True
+        if (isinstance(func.value, ast.Name) and func.value.id == "aiohttp"
+                and func.attr == "ClientSession"):
+            return True
+        if func.attr == "ws_connect":
+            return True
+        if (isinstance(func.value, ast.Name) and func.value.id == "edge_tts"
+                and func.attr == "Communicate"):
+            return True
         if func.attr in {"HTTPSConnectionPool", "HTTPConnectionPool"}:
             return True
         if (isinstance(func.value, ast.Attribute)
@@ -95,6 +103,19 @@ class EgressInventoryTests(unittest.TestCase):
         source = ("import socket\n"
                   "def f():\n"
                   "    socket.create_connection(('1.1.1.1', 443))\n")
+        self.assertEqual(scan_source("x.py", source), {"x.py::f"})
+
+    def test_scanner_finds_aiohttp_websocket(self):
+        source = ("import aiohttp\n"
+                  "async def f():\n"
+                  "    session = aiohttp.ClientSession()\n"
+                  "    await session.ws_connect('wss://example.org')\n")
+        self.assertEqual(scan_source("x.py", source), {"x.py::f"})
+
+    def test_scanner_finds_edge_tts_transport(self):
+        source = ("import edge_tts\n"
+                  "def f():\n"
+                  "    edge_tts.Communicate('x', 'y').stream()\n")
         self.assertEqual(scan_source("x.py", source), {"x.py::f"})
 
     def test_scanner_recognises_gate(self):
