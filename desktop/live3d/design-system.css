@@ -42,6 +42,10 @@ body.compact-ui>header .status,body.compact-ui>header .connection{margin-left:au
 body.compact-ui>header .status::before{background:var(--glow-end)}
 body.compact-ui>header #refresh{min-height:30px;padding:3px 8px;font-size:12px;box-shadow:none;background:transparent;border:0}
 body.compact-ui>footer{min-height:24px;flex:none;padding:3px 17px 6px;background:transparent;border:0;display:flex;gap:12px;justify-content:space-between;font-size:10px;color:var(--ui-muted)}
+body.compact-ui>footer{align-items:flex-start;max-height:70px;overflow:hidden}
+body.compact-ui>footer>span{min-width:0;max-height:54px;overflow:auto;overflow-wrap:anywhere;user-select:text}
+body.compact-ui>footer [role=status]{flex:1}
+.workspace-ui>footer #status{text-align:right}
 body.compact-ui>footer .version{display:none}
 .palette-menu{position:relative;z-index:80;font-size:12px;-webkit-app-region:no-drag}
 body.compact-ui>header>.palette-menu{margin-left:auto;flex:none}
@@ -54,7 +58,7 @@ body.compact-ui .palette-menu .palette-options button{min-height:34px;justify-co
 .workspace-nav{position:relative;margin-left:auto;z-index:70;font-size:12px;-webkit-app-region:no-drag}
 .workspace-nav>summary{padding:5px 10px;min-height:30px;border:1px solid #ffffffb0;border-radius:11px;background:#f6faff70}
 .workspace-nav .switch{position:absolute;right:0;top:35px;width:180px;display:grid;gap:6px;padding:8px;margin:0;background:#ecf4fff5;border:1px solid white;border-radius:15px;box-shadow:0 12px 24px #234b7b35}
-.workspace-ui .top-right{display:none}
+.workspace-ui .top-right{display:flex;gap:6px;min-width:0}.workspace-ui .top-right button{min-height:30px;padding:4px 8px;font-size:12px}
 /* Conversation: a single clear toolbar and an anchored composer. */
 .workspace-ui #workbench{display:flex;flex:1;min-height:0;padding:0 12px 6px;gap:12px;overflow:hidden}
 .workspace-ui #chat-pane{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;padding:0;background:linear-gradient(140deg,#f0f7ff70,#dce9fc60);position:relative}
