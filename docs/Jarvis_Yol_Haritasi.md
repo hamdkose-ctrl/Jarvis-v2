@@ -1,3 +1,35 @@
+### 2026-12-04 — T169: Google OAuth token yenilemesini egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** T166 yalnız Gmail/Takvim/Görevler REST isteklerini kapıya bağlamıştı.
+  `google_api._creds`, süresi dolmuş token'ı `creds.refresh(Request())` ile
+  doğrudan yeniliyordu; `google_auth_httplib2.AuthorizedHttp` de 401/expired
+  durumunda kendi iç `_request` nesnesiyle Google token uç noktasına gidiyordu.
+  Bu iki yol `egress_gate` kararını atlıyor, `gizli`/`yerel` modda bile ağ ve
+  credential değişimi denemesi yapabiliyordu.
+- **Ekleme:** `_OAuthEgressRequest`, google-auth'ın token yenileme çağrısını
+  ağdan önce `API_WRITE` / `PRIVATE` olarak kapıya verir. Hedef
+  `destination_allowlist` ile yalnız üç Google token uç noktasına sınırlanır;
+  liste dışı hedef `EGRESS_DESTINATION_NOT_ALLOWED` ile reddedilir. Redirect
+  kapalıdır; allowlist dışına yönlendirme ile çıkılamaz. Hem
+  `_creds` doğrudan refresh yolu hem `AuthorizedHttp._request` sarılır.
+  `EgressDenied` `PermissionError`'a çevrilmez; `health()` gizli/yerel modda
+  yanlış “izin çalışmıyor” uyarısı üretmez.
+- **Karar:** A) token yenilemeyi kapı dışında bırakmak — gizli modda sızıntı
+  yolu kalırdı; B) iki refresh yolunu da kapılamak + hedef allowlist — seçildi;
+  C) gizli modda Google'ı tamamen kapatmak — mevcut `privacy.blocked('web')`
+  davranışını genişletir, bu dilimin konusu değil; reddedildi.
+- **Kanıt:** `test_google_egress_gate` 13/13, `test_egress_gate` 24/24,
+  `test_google_network_unavailable` ve `test_brief_and_google_permissions`
+  ile hedefli 58/58; `architecture_guard` OK. Tam paket: **8.350 test OK (skipped=5)**.
+- **Dürüst sınır:** Google'ın ilk tarayıcı izin akışı (`InstalledAppFlow`) hâlâ
+  bu taşımanın dışındadır; token yenileme gövdesi kapıya verilmez çünkü bu,
+  credential'ın kendi sağlayıcısına yaptığı zorunlu değişimdir. Allowlist tam
+  URL eşleşmesidir; özel/enterprise token uç noktaları reddedilir. `AuthorizedHttp._request`
+  özel bir google-auth alanıdır; sürüm değişirse ayrıca doğrulanmalıdır.
+  Kütüphane içi diğer taşımaların görünürlüğü sürer.
+
+---
+
 ### 2026-12-04 — T168: Edge TTS taşımasını egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** Edge TTS iki taşıma kullanıyordu: `voice_edge_warm._connect` içinde

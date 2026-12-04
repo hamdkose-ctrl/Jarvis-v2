@@ -7,6 +7,7 @@ outbound işlemin sözleşmeye uygunluğunu değerlendirir; karar fail-closed:
 * RESTRICTED yalnız credential/secret/parola içindir; hiçbir dış hedefe çıkmaz.
 * PRIVATE kişisel veri (e-posta, telefon, IBAN, kart, T.C. no ve özel kaynak
   içeriği) yalnız yerel hedefe veya açık izinle dış hedefe çıkar.
+* Hedef allowlist ile sınırlanabilir; liste dışı hedef ağ çağrısından önce reddedilir.
 * PUBLIC etiketi ``privacy_sources.mark_public`` ile üretilmiş olmalıdır;
   düz metin/dict etiketi PUBLIC sayılmaz.
 * Kaynak izi (taint) korunur: PUBLIC + PRIVATE birleşimi PRIVATE, secret ile
@@ -198,7 +199,8 @@ def _evaluate(*, destination: str, purpose: str, operation: str,
               data_class: str = PRIVATE, data_items: Iterable[object] = (),
               text: object = None, url: object = None, body: object = None,
               headers: object = None,
-              permission=None, provider_policy=None) -> dict:
+              permission=None, provider_policy=None,
+              destination_allowlist: Iterable[str] | None = None) -> dict:
     """Tek outbound işlemi değerlendirir; sonucu sözlük olarak döndürür."""
     wanted = str(operation or "")
     if wanted not in OPERATIONS:
@@ -212,6 +214,16 @@ def _evaluate(*, destination: str, purpose: str, operation: str,
     if dest_class == RESTRICTED:
         return _deny("EGRESS_SECRET_IN_PAYLOAD", "Hedef adresi gizli değer taşıyor.", PRIVATE)
     current = strictest(current, dest_class)
+    if destination_allowlist is not None:
+        try:
+            allowed = {str(item).strip().rstrip("/") for item in destination_allowlist}
+        except Exception:
+            _record_failure("modules/egress_gate.py:_evaluate_allowlist")
+            return _deny("EGRESS_DESTINATION_ALLOWLIST_INVALID",
+                         "Egress hedef allowlist'i okunamadı.", current)
+        if str(destination).strip().rstrip("/") not in allowed:
+            return _deny("EGRESS_DESTINATION_NOT_ALLOWED",
+                         "Hedef izinli egress listesinde değil.", current)
     if data_items:
         current = strictest(current, classify(data_items, fallback=current))
     current = strictest(current, _payload_class(text), _payload_class(url),
@@ -261,7 +273,9 @@ def check(*, destination: str, purpose: str, operation: str,
           data_class: str = PRIVATE, data_items: Iterable[object] = (),
           text: object = None, url: object = None, body: object = None,
           headers: object = None,
-          permission=None, provider_policy=None, audit: bool = True) -> dict:
+          permission=None, provider_policy=None,
+          destination_allowlist: Iterable[str] | None = None,
+          audit: bool = True) -> dict:
     """Değerlendirir ve son kararı kısa, redakte edilmiş oturum izine yazar.
 
     `audit=False` yalnız yüksek frekanslı, içeriksiz bağlantı yoklamaları
@@ -270,7 +284,8 @@ def check(*, destination: str, purpose: str, operation: str,
     result = _evaluate(destination=destination, purpose=purpose, operation=operation,
                        data_class=data_class, data_items=data_items, text=text,
                        url=url, body=body, headers=headers, permission=permission,
-                       provider_policy=provider_policy)
+                       provider_policy=provider_policy,
+                       destination_allowlist=destination_allowlist)
     if audit:
         _remember(destination=destination, purpose=purpose, operation=operation, result=result)
     return result
