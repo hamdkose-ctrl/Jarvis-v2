@@ -2,3 +2,27 @@
 .status{display:flex;align-items:center;gap:7px}.status::before{content:'';width:7px;height:7px;border-radius:50%}
 .settings-ui aside{overflow:auto}.settings-ui nav button{width:100%}.settings-ui .row{flex:none}.settings-ui p{margin:0;line-height:1.5}.input-wrap{display:flex;align-items:center;gap:6px;min-width:0}.input-wrap input{width:100%;min-width:55px}.provider-icon{flex:none}
 .settings-ui .advanced{margin-bottom:12px}.settings-ui .advanced summary{list-style:none}.settings-ui .summary-text{min-width:0}.settings-ui .form-field input,.settings-ui .form-field select,.settings-ui .form-field textarea{width:100%}.settings-ui .form-body textarea{min-height:75px;resize:vertical}.settings-ui .form-field{min-width:0}.settings-ui .record{width:100%;min-width:0;display:grid;gap:8px}.settings-ui .record-actions{align-items:center;justify-content:flex-end}.settings-ui .record-edit{width:100%;display:flex;align-items:center;gap:7px}.settings-ui .record-edit .form-field{flex:1;min-width:0}.settings-ui .record-text{white-space:pre-wrap;overflow-wrap:anywhere}.settings-ui .error{color:#a03e46}.settings-ui .notice p{margin:0}
+
+/* Keep dense forms in the reading column; main is the sole vertical scroller. */
+body.settings-ui .shell main{container-type:inline-size;scrollbar-gutter:stable;scroll-padding-top:90px}
+body.settings-ui .section-head{position:sticky;top:-10px;z-index:2;align-items:flex-start;flex-wrap:wrap;padding:10px 8px;border:1px solid #ffffffd9;border-radius:13px;background:linear-gradient(135deg,#edf8ff,#dce9f9);box-shadow:0 3px 8px #456f9b12}
+body.settings-ui .section-head>div{flex:1;min-width:0}
+body.settings-ui .right{min-width:0}
+body.settings-ui .input-wrap{max-width:100%}
+body.settings-ui .input-wrap input{flex:1;width:0;min-width:0}
+body.settings-ui .input-wrap button{flex:none}
+body.settings-ui .form-body{grid-template-columns:minmax(0,1fr)}
+body.settings-ui .form-body>*{min-width:0;max-width:100%}
+body.settings-ui .summary-text{overflow-wrap:anywhere}
+body.settings-ui .form-check{display:flex;align-items:flex-start;gap:8px;line-height:1.5}
+body.settings-ui .form-check input{margin:1px 0 0}
+body.settings-ui>footer{align-items:flex-start;max-height:70px}
+body.settings-ui #feedback{flex:1;min-width:0;max-height:54px;overflow:auto;overflow-wrap:anywhere;user-select:text}
+@container (max-width:450px){
+ body.settings-ui .row:has(.input-wrap),body.settings-ui .row:has(select){flex-wrap:wrap;align-items:flex-start}
+ body.settings-ui .row:has(.input-wrap)>.row-label,body.settings-ui .row:has(select)>.row-label{flex-basis:100%}
+ body.settings-ui .row:has(.input-wrap)>.right,body.settings-ui .row:has(select)>.right{width:100%;max-width:100%}
+ body.settings-ui .row .input-wrap,body.settings-ui .row select{width:100%}
+ body.settings-ui .appearance-sample{gap:10px;padding:10px}
+ body.settings-ui .appearance-sample>img{width:60px;height:100px;flex:none}
+}
