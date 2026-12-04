@@ -1,6 +1,6 @@
 'use strict';
 const {contextBridge,ipcRenderer}=require('electron');
-contextBridge.exposeInMainWorld('jarvisOffice',{
+contextBridge.exposeInMainWorld('jarvisOffice',{onHidden:fn=>ipcRenderer.on('demo:surface-hidden',()=>fn()),
  map:()=>ipcRenderer.invoke('demo:office-map'),
  download:args=>ipcRenderer.invoke('demo:office-download',args),
  request:(op,args)=>ipcRenderer.invoke('demo:office-request',op,args),

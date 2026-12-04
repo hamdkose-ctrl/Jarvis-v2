@@ -21,7 +21,8 @@
   if(host){const wrap=document.createElement('details');wrap.className='palette-menu';const summary=document.createElement('summary');summary.textContent='Renk';summary.setAttribute('aria-label','Renk seçenekleri');wrap.append(summary,controls());host.append(wrap);
    document.addEventListener('pointerdown',e=>{if(wrap.open&&!wrap.contains(e.target))wrap.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape')wrap.open=false;});}
   // Close only navigation disclosures, never a form while the user is typing.
-  const menus='.workspace-nav,.conversation-more,.source-menu,.study-history';
+  const menus='.workspace-nav,.conversation-more,.source-menu,.study-history,.palette-menu,.file-toolbar details';
+  document.addEventListener('toggle',e=>{if(e.target.matches?.(menus)&&e.target.open)document.querySelectorAll(menus).forEach(d=>{if(d!==e.target)d.open=false;});},true);
   document.addEventListener('click',e=>{if(e.target.closest('button'))e.target.closest(menus)?.removeAttribute('open');});
   document.addEventListener('pointerdown',e=>{document.querySelectorAll(menus).forEach(d=>{if(d.open&&!d.contains(e.target))d.open=false;});});
   document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll(menus).forEach(d=>d.open=false);});

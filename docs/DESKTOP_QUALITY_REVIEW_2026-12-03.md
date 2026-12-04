@@ -41,3 +41,10 @@ Bu düzeltmeyle 12 üst düzey masaüstü/belge grubu ve 70 Chromium kontrolü g
 ## Seyrek Maskot İpuçları
 
 İlk gösterim dahil 30–60 dakika aralık, 18–30 saniye okuma ve fare üzerinde bekletme eklendi. Aynı baloncuk ve mevcut gerçek yanıt önceliği kullanılır. Kapatma tercihi ve görülen sabit ipucu kimlikleri yerelde kalır. Bu eklemede 12 üst düzey masaüstü/belge grubu (28 Node masaüstü grubu dahil) ve 98 dosyalı dağıtım doğrulandı. `scripts/check_mascot_coach.cjs` 10 ipucunun tamamının gerçek 324×186 baloncuğa sığmasını, hover/Anladım/kapatma, konuşmaya dönüş, güvenli metin ve Ayarlar anahtarını doğruladı. Fiziksel Windows kabulü ayrıca açıktır.
+
+## 4 Aralık — Tek Görünür Yüzey Ve Temalı Onay
+
+- Native araç pencereleri ana süreçte tek seçime bağlandı. Önbellekteki pencereler/taslaklar korunur; diğer araçlar gizlenir. Eski asenkron yükleme ve ekran yakalama geri dönüşü yeni seçimin üstüne çıkmaz.
+- Native confirm/çalışma zamanı bilgi soruları ortak cam HTML dialoguna taşındı. Varsayılan odak Vazgeç; onay, profil/bağlantı bağlamı ve native istek cevapları tekrar doğrulanır. Gizleme, Escape, odak kaybı ve değiştirme iptaldir. OS dosya seçimi ve arayüz kurulamayan başlangıç hatası native kalır.
+- 12 üst düzey masaüstü/belge grubu (29 Node masaüstü grubu dahil) ve 99 dosyalı dağıtım geçti. Yeni gerçek main testi tek görünür pencere, son yükleme seçimi, yeniden kullanım, yakalama geri dönüşü ve bildirim cevap sınırlarını doğruladı.
+- `scripts/check_glass_dialogs.cjs` Telefon’daki gerçek düğmede onaydan önce istek gitmediğini, eski profil onayının yürütülmediğini, dört araçta tek kutu, beş palet, güvenli metin ve Escape/Enter/odak/menü iptalini doğruladı. `scripts/check_desktop_design.cjs` 70 kontrolü yeniden geçti; sıfır JS hatası. Ekran görüntüleri gerçek HTML/CSS/JS ve açık test taşıyıcısından, fiziksel Windows kabulü değildir.

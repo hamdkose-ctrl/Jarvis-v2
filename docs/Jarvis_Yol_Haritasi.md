@@ -1034,3 +1034,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kart ızgarası ve büyük giriş paneli emekli; maskotun çevresinde altı küçük düğme, ince komut çubuğu ve gerçek durumlu ses/mikrofon kontrolleri bağlandı. Tek saydam menü sahibidir; GLB/FBX ve diğer araç ekranları korunur. Beş boyutta gerçek model tarayıcı regresyonu ve zorunlu masaüstü paketiyle doğrulanır.
 - Kaynak düzeltmesi kullanıcı akışında; yeni SHA CI/PC ve fiziksel Windows/kullanıcı görsel kabulü ayrıca bekler.
+
+### 4 Aralık — Tek Görünür Menü Ve Temalı Onay
+
+- Masaüstünde tek araç görünümü ve geç yükleme sırası bağlandı; pencere/taslaklar korunarak diğer araçlar gizlenir. Çalışan uygulamadaki native onay/bilgi kutuları ortak cam modalına taşındı, eski confirm yolu kaldırıldı. İptal, profil değişimi ve mevcut Core sahipleri korunur.
+- Kaynak geçişi kullanıcı akışında; gerçek Windows, yeni SHA CI/PC ve kullanıcı görsel kabulü ayrıca bekler.
