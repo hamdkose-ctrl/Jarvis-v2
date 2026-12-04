@@ -3,8 +3,9 @@
 `egress_gate` yerel olmayan hedeflerde `privacy.mode()` kararını uygular:
 `yerel` hiçbir uzak çağrıya izin vermez; `gizli` web işlemlerini kapatır.
 `gizli` modda `MODEL_CALL` açık kalır (bulut metni maskelenir sözleşmesi);
-`yerel` modda model çağrısı da kapalıdır. Loopback serbesttir; mod okunamazsa
-fail-closed `EGRESS_PRIVACY_MODE_UNKNOWN`. Kanıt: `test_egress_privacy_mode`
+`yerel` modda model çağrısı da kapalıdır. Loopback serbesttir;
+`privacy.mode()` hata verirse fail-closed `EGRESS_PRIVACY_MODE_UNKNOWN`; ayar
+dosyası okunamazsa mevcut `privacy` davranışı geçerlidir (mod `normal`). Kanıt: `test_egress_privacy_mode`
 10/10, `test_egress_gate` 23/23, `test_egress_audit` 4/4; etkilenen dokuz
 test dosyası yeşil. Dürüst sınır: gizli modda model metninin maskelendiğini
 kapı doğrulamaz; `public_sources` kendi kapısını kullanır; LAN uzak sayılır;

@@ -8,8 +8,10 @@
   uzak çağrıya izin vermez; `gizli` web işlemlerini (HTTP, arama, form, upload,
   mesaj, webhook, API yazma) reddeder. `gizli` modda `MODEL_CALL` açık kalır
   çünkü mevcut sözleşme bulut metnini maskeler; `yerel` modda o da kapalıdır.
-  Loopback hedefler iki modda da serbesttir. Mod okunamazsa karar fail-closed:
-  `EGRESS_PRIVACY_MODE_UNKNOWN`.
+  Loopback hedefler iki modda da serbesttir. `privacy.mode()` çağrısı hata
+  verirse karar fail-closed: `EGRESS_PRIVACY_MODE_UNKNOWN`. Ayar dosyası
+  okunamazsa mevcut `privacy` davranışı geçerlidir ve mod `normal` sayılır;
+  bu PR o davranışı değiştirmez.
 - **Kanıt:** `test_egress_privacy_mode` 10/10; `test_egress_gate` 23/23 ve
   `test_egress_audit` 4/4 (mod normal sabitlenerek deterministik); etkilenen
   oto-preflight, font, wakeword, updater, sosyal okuma, outlook, süreklilik,

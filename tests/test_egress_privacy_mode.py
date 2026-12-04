@@ -62,7 +62,7 @@ class EgressPrivacyModeTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason_code"], "EGRESS_PRIVACY_MODE_LOCAL")
 
-    def test_unreadable_mode_fails_closed(self):
+    def test_mode_error_fails_closed(self):
         with mock.patch.object(egress_gate.privacy, "mode", side_effect=OSError("bozuk")):
             result = egress_gate.check(destination="https://api.example.net",
                                        purpose="okuma", operation=egress_gate.HTTP_REQUEST,
