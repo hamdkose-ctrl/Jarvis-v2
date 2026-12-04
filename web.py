@@ -37,7 +37,7 @@ import psutil                                                    # noqa: E402
 
 import config                                                    # noqa: E402
 import main as engine                                            # noqa: E402
-from modules import (agents, browser, google_api, history, kb, llm, media, notify, plugins, privacy, richtext, study, tasks,   # noqa: E402
+from modules import (agents, browser, egress_gate, google_api, history, kb, llm, media, notify, plugins, privacy, richtext, study, tasks,   # noqa: E402
                      vision, voice, weather)
 from modules import when as whenmod                              # noqa: E402
 from modules.personalization import list_users                   # noqa: E402
@@ -1157,6 +1157,13 @@ _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 _fonts_ready = threading.Event()
 
 
+def _egress_asset(url: str) -> None:
+    """Yazı tipi varlığı herkese açık bir indirmedir; gizli değer taşıyamaz."""
+    egress_gate.require(destination=url, purpose="arayüz yazı tipi",
+                        operation=egress_gate.HTTP_REQUEST,
+                        data_class=egress_gate.PUBLIC)
+
+
 def _fetch_fonts() -> None:
     """Google Fonts'tan yalnızca latin ve latin-ext parçalarını indirip yerelde saklar (internet yoksa varsayılan fontlar kullanılır)."""
     try:
@@ -1165,6 +1172,7 @@ def _fetch_fonts() -> None:
         if out.exists():
             return
         import requests
+        _egress_asset(_FONT_URL)
         css = requests.get(_FONT_URL, headers={"User-Agent": _UA}, timeout=8).text
         blocks = re.findall(r"/\*\s*([\w-]+)\s*\*/\s*(@font-face\s*\{.*?\})", css, re.S)
         keep = []
@@ -1180,6 +1188,7 @@ def _fetch_fonts() -> None:
                 fn = f"f{len(got):02d}-{subset}.woff2"
                 fp = FONT_DIR / fn
                 if not fp.exists():
+                    _egress_asset(url)
                     fp.write_bytes(requests.get(url, headers={"User-Agent": _UA}, timeout=10).content)
                 got[url] = fn
             keep.append(block.replace(url, f"/fonts/{got[url]}"))

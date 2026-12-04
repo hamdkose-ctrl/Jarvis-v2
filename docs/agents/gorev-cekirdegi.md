@@ -1,3 +1,17 @@
+# T163 — Kalan egress sahipleri ve envanter (4 Aralık 2026)
+
+Font ve uyandırma modeli indirmeleri `PUBLIC / HTTP_REQUEST` olarak
+`egress_gate.require` üzerinden geçer. `tests/test_egress_inventory.py`
+üretimdeki doğrudan Python çağrılarını AST ile tarar; kapıdan geçmeyen ve
+gerekçeli istisna olmayan yeni bir çağrı testi düşürür. Onaylı istisnalar:
+`public_sources.fetch` (kendi DNS-pinli kapısı), Google API/OAuth istemci
+taşıması, LAN yazıcısı, loopback Ollama yolları. Kanıt: yeni testler 7/7,
+`test_wakeword_models` 5/5, mimari kapı ve yol haritası kontrolü OK. Dürüst
+sınır: envanter kütüphane içi taşımayı ve Node/browser istemcisini kapsamaz;
+çağrı başına etkileşimli onay, approval economy ve `serbest` yoktur.
+
+---
+
 # T162 — Güncelleme indirmeleri egress kapısında (4 Aralık 2026)
 
 `updater.py:_get` her GitHub commit/zipball indirmesini `HTTP_REQUEST` ve
