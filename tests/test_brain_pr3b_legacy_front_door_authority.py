@@ -474,7 +474,7 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
             answer = self.with_fence("cevap: eğim")
             self.assertIn("Doğrusu: Eğim", answer)
             self.ctx._study_intent.assert_not_called()
-            grade.assert_called_once_with(self.ctx.profile, "eğim")
+            grade.assert_called_once_with(self.ctx.profile, "eğim", expected=(self.ctx.profile.data["hoca"]["lesson"], self.LESSON["pending"], self.LESSON["steps"][1]))
             give_up.assert_not_called()
             grade.reset_mock()
             skipped = self.with_fence("bilmiyorum")
@@ -500,7 +500,7 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
 
     def test_an_active_lesson_question_loses_nothing_to_the_fence(self):
         # Ölçülen kapının hükmü: aktif derste serbest açıklama sorusuna Hoca yanıt üretmiyor
-        # (`hoca.handle` yalnız kontrol/cevap/zayıf konu sözcüklerinde yanıt verir). O yüzden
+        # (Brain State Gate yalnız açık kontrol/cevap/zayıf konu sözlerini alır). O yüzden
         # çit bir kazanç taşımaz: taban ve tepe aynı kullanıcıya görünen sonuç.
         for text in ("bu adımı biraz daha açıklar mısın?", "burada ne yapmam gerekiyor?",
                      "fotosentez nedir"):
@@ -1026,7 +1026,7 @@ class RepoWideAuthorityGuardTests(unittest.TestCase):
         "quick_parse": set(),
         "selfctl.handle": set(),
         "_file_command": {"modules/brain_precedence.py", "modules/engine_commands.py",
-                          "modules/engine_tools.py", "modules/main_documents.py"},
+                          "modules/engine_tools.py"},  # typed file panel no longer invokes raw parser
         "windows_settings": set(),
         # Normal diagnostic requests must have a single bounded full-sentence owner.
         "diagnose.run": {"modules/engine_intents.py", "web.py"},

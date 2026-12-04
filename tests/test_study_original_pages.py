@@ -55,6 +55,55 @@ class OriginalPageTests(unittest.TestCase):
         self.assertEqual(mt.preview(self.profile, 2)['image_id'], view['image_id'])
         mt.clear(self.profile); self.assertFalse(saved.exists())
 
+    def test_math_modified_pdf_rejects_old_selection_and_implicit_followup(self):
+        with patch.object(mt.llm,'ask_image',return_value=self.reply):
+            mt.solve(self.profile,'',str(self.path))
+        view=mt.preview(self.profile,2)
+        saved=study._dir(self.profile)/'math'/self.profile.data['study']['math_attachment']['pdf']
+        writer=PdfWriter()
+        writer.add_blank_page(width=300,height=100)
+        writer.add_blank_page(width=100,height=300)
+        with saved.open('wb') as stream:
+            writer.write(stream)
+        with self.assertRaisesRegex(ValueError,'PDF kaynağı değişti'):
+            mt.preview(self.profile,2)
+        for selection in (None,{'image_id':view['image_id'],'page':2,'full_page':True}):
+            with patch.object(mt.llm,'ask_image') as model, self.assertRaisesRegex(ValueError,'PDF kaynağı değişti'):
+                mt.solve(self.profile,'Anlat',selection=selection)
+            model.assert_not_called()
+
+    def test_fresh_math_question_does_not_send_or_retain_old_pdf(self):
+        with patch.object(mt.llm,'ask_image',return_value=self.reply):
+            mt.solve(self.profile,'Önceki PDF sorusu',str(self.path))
+        saved=study._dir(self.profile)/'math'/self.profile.data['study']['math_attachment']['pdf']
+        with patch.object(mt.llm,'ask',return_value=self.reply) as model, patch.object(mt.llm,'ask_image') as image:
+            mt.solve(self.profile,'2x + 4 = 10',fresh=True)
+            image.assert_not_called()
+            prompt=json.loads(model.call_args.args[0].split('\n')[0])
+            self.assertEqual(prompt['attachment'],{})
+            self.assertEqual(prompt['previous'],[])
+        self.assertEqual(self.profile.data['study']['math_attachment'],{})
+        self.assertFalse(saved.exists())
+        self.assertEqual(len(self.profile.data['study']['math_turns']),2)
+
+    def test_math_history_keeps_only_the_active_pdf_area(self):
+        with patch.object(mt.llm, 'ask_image', return_value=self.reply):
+            mt.solve(self.profile, 'İlk sayfanın özel sorusu', str(self.path))
+        view=mt.preview(self.profile,2)
+        area={'image_id':view['image_id'],'page':2,'box':[0,0,.5,1]}
+        with patch.object(mt.llm,'ask_image',return_value=self.reply) as model:
+            mt.solve(self.profile,'İkinci sayfanın sol kısmı',selection=area)
+            self.assertNotIn('İlk sayfanın özel sorusu',model.call_args.args[1])
+            mt.solve(self.profile,'Daha basit anlat',selection=area)
+            self.assertIn('İkinci sayfanın sol kısmı',model.call_args.args[1])
+            mt.solve(self.profile,'Neden?',selection=None)
+            self.assertIn('İkinci sayfanın sol kısmı',model.call_args.args[1])
+            self.assertEqual(json.loads(model.call_args.args[1].split('\n')[0])['scope'],'selection')
+            self.assertEqual(self.profile.data['study']['math_scope'],{'page':2,'box':[0,0,.5,1]})
+            mt.solve(self.profile,'Sağ kısmı anlat',selection={**area,'box':[.5,0,1,1]})
+            self.assertNotIn('İkinci sayfanın sol kısmı',model.call_args.args[1])
+        self.assertEqual(len(self.profile.data['study']['math_turns']),2)
+
     def test_source_keeps_original_bytes_and_removal_cleans_copy(self):
         with patch.object(study, '_read_isolated', return_value='Denklem ve üs hesaplarını açıklayan ders içeriği.\fİkinci sayfanın ders içeriği.'):
             item = study.add(self.profile, str(self.path))
@@ -62,12 +111,42 @@ class OriginalPageTests(unittest.TestCase):
         self.assertEqual(saved.read_bytes(), self.original)
         view = sp.source(self.profile, item['id'], 2)
         self.assertTrue(view['source_page']); self.assertNotIn('text', view)
-        self.assertEqual(view['image_id'], 'source:1:2')
+        self.assertEqual(view['image_id'], sp.source(self.profile, item['id'], 2)['image_id'])
+        self.assertNotEqual(view['image_id'], sp.source(self.profile, item['id'], 1)['image_id'])
         with patch.object(study.llm, 'ask_image', return_value='Seçili kısmın açıklaması.') as model:
             study.ask_source(self.profile, 'Yalnız bu kısmı anlat', 1, selection={'image_id': view['image_id'], 'page': 2, 'box': [0, 0, .5, 1]})
             self.assertIn('Sayfa: 2', model.call_args.args[1])
             self.assertIn('Yalnız seçili kırpılmış alanı', model.call_args.args[1])
+        with patch.object(study.llm,'ask_image',return_value='Yeni alan') as model:
+            study.ask_source(self.profile,'Sağ tarafı anlat',1,selection={'image_id':view['image_id'],'page':2,'box':[.5,0,1,1]})
+            self.assertNotIn('Yalnız bu kısmı anlat',model.call_args.args[1])
         study.remove(self.profile, 1); self.assertFalse(saved.exists())
+
+    def test_old_source_page_selection_rejects_replaced_pdf_before_model(self):
+        with patch.object(study,'_read_isolated',return_value='Özgün ders metni.'):
+            study.add(self.profile,str(self.path))
+        view=sp.source(self.profile,1,2)
+        target=study._dir(self.profile)/'1.source.pdf'
+        writer=PdfWriter()
+        writer.add_blank_page(width=300,height=100)
+        writer.add_blank_page(width=100,height=300)
+        with target.open('wb') as stream:
+            writer.write(stream)
+        self.assertNotEqual(view['image_id'],sp.source(self.profile,1,2)['image_id'])
+        with patch.object(study.llm,'ask_image') as model, self.assertRaisesRegex(ValueError,'sayfa değişti'):
+            study.ask_source(self.profile,'Anlat',1,selection={'image_id':view['image_id'],'page':2,'full_page':True})
+        model.assert_not_called()
+
+    def test_source_page_key_is_owner_and_generation_bound(self):
+        with patch.object(study,'_read_isolated',return_value='Özgün ders metni.'):
+            study.add(self.profile,str(self.path))
+        view=sp.source(self.profile,1,2)
+        other=SimpleNamespace(slug='bob',data={},save=lambda:None,_new_id=lambda:1)
+        with patch.object(study,'_read_isolated',return_value='Özgün ders metni.'):
+            study.add(other,str(self.path))
+        self.assertNotEqual(view['image_id'],sp.source(other,1,2)['image_id'])
+        self.profile.data['study']['source_generation']=1
+        self.assertNotEqual(view['image_id'],sp.source(self.profile,1,2)['image_id'])
 
     def test_study_source_id_collision_never_overwrites_existing_artifacts(self):
         with patch.object(study, '_read_isolated',
@@ -185,7 +264,14 @@ class OriginalPageTests(unittest.TestCase):
     def test_existing_original_without_metadata_flag_still_renders(self):
         self.legacy_source()
         (study._dir(self.profile)/'1.source.pdf').write_bytes(self.original)
-        self.assertTrue(sp.source(self.profile, 1)['source_page'])
+        view=sp.source(self.profile,1,2)
+        self.assertTrue(view['source_page'])
+        with patch.object(study.llm,'ask_image',return_value='Sayfa açıklaması') as model:
+            # This legacy fixture stores a progress dict in other tests; use a valid list here.
+            self.profile.data['study']['progress']=[]
+            reply=study.ask_source(self.profile,'Anlat',1,'source',{'image_id':view['image_id'],'page':2,'full_page':True})
+            self.assertIn('Kaynak: old.pdf · Sayfa 2',reply['text'])
+            model.assert_called_once()
 
     def test_wrong_original_and_foreign_profile_leave_record_unchanged(self):
         item = self.legacy_source()
@@ -210,6 +296,22 @@ class OriginalPageTests(unittest.TestCase):
         with patch.object(sp, 'pdf_page', side_effect=changed), self.assertRaises(ValueError):
             sp.restore_original(self.profile, 1, str(self.path))
         self.assertFalse((study._dir(self.profile)/'1.source.pdf').exists())
+
+    def test_restore_metadata_commit_holds_profile_lock(self):
+        from modules.personalization import _LOCK
+        from concurrent.futures import ThreadPoolExecutor
+        self.legacy_source()
+        def save():
+            def attempt():
+                acquired=_LOCK.acquire(timeout=.1)
+                if acquired:
+                    _LOCK.release()
+                return acquired
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                self.assertFalse(pool.submit(attempt).result(timeout=2))
+        self.profile.save=save
+        with patch.object(study,'_read_isolated',return_value='Denklem hesaplarının ders içeriği.'):
+            self.assertTrue(sp.restore_original(self.profile,1,str(self.path))['ok'])
 
     def test_restore_existing_original_never_overwrites_a_foreign_file(self):
         import hashlib

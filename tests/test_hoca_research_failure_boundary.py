@@ -82,11 +82,12 @@ class HocaResearchBoundaryTests(unittest.TestCase):
     def test_research_source_reaches_only_existing_lesson_worker(self):
         runtime = self.runtime()
         source = {"url": "https://example.test/source", "text": "source text" * 12}
+        lesson={"topic":"fotosentez","steps":[{"title":"Giriş"},{"title":"Devam"}],"active":0,"done":False}
         with patch("config.load_settings", return_value={"hoca_enabled": True}), \
              patch("modules.requests_state.check"), \
              patch.object(hoca, "_research_source", return_value=source) as research, \
-             patch.object(hoca, "start",
-                          return_value={"topic": "fotosentez", "steps": [{}, {}]}) as start, \
+             patch.object(hoca, "start", return_value=lesson) as start, \
+             patch.object(hoca, "active", return_value=lesson), \
              patch.object(hoca, "_lesson_text", return_value="Kontrol sorusu"):
             reply = self.run_research(runtime)
         research.assert_called_once_with("fotosentez")

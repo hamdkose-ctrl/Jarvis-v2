@@ -49,6 +49,23 @@ def _speak_isolated(runtime, voice_session, text, **kwargs):
         return False
 
 
+def _queued_speech_current(runtime, event):
+    """Do not speak a queued Hoca narration after its observed scope changes."""
+    profile=runtime.pc_profile()
+    if len(event)>2 and event[2]!=profile.slug:
+        return False
+    identity=event[3] if len(event)>3 else None
+    if isinstance(identity,dict) and 'hoca_scope' in identity:
+        try:
+            from modules import hoca,llm
+            with llm.owner_context(profile.slug):
+                hoca.speech_text(profile,event[1],identity['hoca_scope'])
+        except Exception:
+            _record_failure('modules/engine_loop.py:stale_hoca_speech')
+            return False
+    return True
+
+
 def _emit_idle_if_silent(runtime, voice_session):
     """Emit truthful idle only after the single speaker's physical stop proof."""
     try:
@@ -458,7 +475,7 @@ def main(runtime, ui=None):
                 print(f"[{event[1]}]")
                 continue
             if kind in ("say", "say_slow"):
-                if len(event) > 2 and event[2] != runtime.pc_profile().slug:
+                if not _queued_speech_current(runtime,event):
                     continue
                 # A notice may name the result it announces: ('say', text, owner,
                 # {event_id/goal_id/state_version/...}). Text without an owner is a
@@ -467,6 +484,10 @@ def main(runtime, ui=None):
                 runtime.pause_listening.set()
                 try:
                     with runtime.audio_lock:
+                        if not _queued_speech_current(runtime,event):
+                            continue
+                        if isinstance(identity,dict) and 'hoca_scope' in identity:
+                            identity=None  # not a GoalState speech receipt
                         _speak_isolated(runtime, voice_session, event[1], slow=(kind == "say_slow"),
                                             shown=len(event) > 2, identity=identity)
                 finally:
@@ -609,6 +630,7 @@ def main(runtime, ui=None):
 
             _, cmd, source, user, runtime._cur_rid = (tuple(event) + (None, None))[:5]
             runtime._cur_source = source
+            file_selection=event[5] if source=='dosyalar' and len(event)==6 else None
             owner = runtime.slugify(user or runtime.pc_profile().name)
             if runtime.requests_state.is_cancelled(owner, runtime._cur_rid):
                 # A request can expire while a different foreground turn
@@ -642,7 +664,7 @@ def main(runtime, ui=None):
                     # answer. The answer writes only the existing ExecutionRecord;
                     # it cannot invoke Brain, model, worker or direct fanout.
                     from modules import canonical_goal_flow
-                    explicit_read = canonical_goal_flow.read_result_command(owner, cmd)
+                    explicit_read = ('__file_panel__',file_selection) if source=='dosyalar' else canonical_goal_flow.read_result_command(owner, cmd)
                     if explicit_read is None:
                         # Exact user-confirmed foreground handoff for a task
                         # whose first canonical plan was unsupported. The
@@ -715,7 +737,7 @@ def main(runtime, ui=None):
                         runtime._record_failure("modules/engine_loop.py:prewarm")
                     try:
                         t_cmd = runtime.time.time()
-                        if explicit_read is None:
+                        if explicit_read is None or source == 'dosyalar':
                             runtime._llm.take_route()
                         try:
                             if isinstance(explicit_read, tuple) and explicit_read[0] == '__foreground_goal__':
@@ -724,6 +746,16 @@ def main(runtime, ui=None):
                                     voice_session,
                                     lambda: goal_executor.run(runtime, explicit_read[2]),
                                 )
+                                brain_feedback, brain_job_id = None, None
+                            elif isinstance(explicit_read, tuple) and explicit_read[0] == '__file_panel__':
+                                from modules import main_documents, session_state
+                                session_state.clear_property(runtime._session())
+                                session_state.clear_note(runtime._session())
+                                runtime._session().last_doc=None
+                                runtime._session().speech_override=None
+                                out = _turn_with_listening_foreground(voice_session, lambda: main_documents.execute_file_selection(runtime, explicit_read[1]))
+                                if out is None:
+                                    out = 'Dosya işlemi doğrulanamadı; işlem başlatılmadı.'
                                 brain_feedback, brain_job_id = None, None
                             elif explicit_read is not None:
                                 out, brain_feedback, brain_job_id = explicit_read, None, None
@@ -784,7 +816,10 @@ def main(runtime, ui=None):
                         runtime._emit_route()
 
                         print("Jarvis:", out)
-                        runtime.emit("assistant", out)
+                        if source == 'dosyalar':
+                            runtime.emit("assistant", out, source)
+                        else:
+                            runtime.emit("assistant", out)
                         # Yazı ekranda; ses hemen başlamalı. Mikrofon kilidi
                         # 2 sn'lik pencerelerle tutulduğu için önce dinlemeyi
                         # kesiyoruz, sonra kilidi alıyoruz (ölçüm: 5-10 sn gecikme).

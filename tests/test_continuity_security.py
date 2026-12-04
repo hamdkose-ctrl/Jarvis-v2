@@ -38,7 +38,7 @@ class IdentityTests(unittest.TestCase):
     def test_google_tokens_are_separate_and_legacy_not_given_to_guest(self):
         from modules import google_api as g,llm
         from config import load_settings,save_settings
-        with tempfile.TemporaryDirectory() as td, patch.object(g,'DATA_DIR',Path(td)), patch.object(g,'TOKEN',Path(td)/'google_token.json'), \
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td, patch.object(g,'DATA_DIR',Path(td)), patch.object(g,'TOKEN',Path(td)/'google_token.json'), \
              patch('config.load_settings', return_value={'google_legacy_owner': 'owner'}), patch('config.save_settings'):
             g.TOKEN.write_text('owner-secret')
             with patch('modules.personalization.get_active',return_value='Owner'),patch.object(llm,'current_user',return_value='guest'):
@@ -68,7 +68,7 @@ class IdentityTests(unittest.TestCase):
 class ContextTests(unittest.TestCase):
     def setUp(self):
         from modules import history, conversation_reset
-        self.h=history;self.cr=conversation_reset;self.td=tempfile.TemporaryDirectory();self.addCleanup(self.td.cleanup)
+        self.h=history;self.cr=conversation_reset;self.td=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.addCleanup(self.td.cleanup)
         self.stack=contextlib.ExitStack();self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(history,'DIR',Path(self.td.name)/'history'))
         self.stack.enter_context(patch.object(conversation_reset,'_resets',{}));self.stack.enter_context(patch.object(conversation_reset,'_reset_file',Path(self.td.name)/'sessions.json'))
@@ -130,7 +130,7 @@ class ContextTests(unittest.TestCase):
 class RequestTests(unittest.TestCase):
     def setUp(self):
         from modules import requests_state as r
-        self.r=r;self.td=tempfile.TemporaryDirectory();self.addCleanup(self.td.cleanup)
+        self.r=r;self.td=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.addCleanup(self.td.cleanup)
         self.stack=contextlib.ExitStack();self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(r,'_records',{}));self.stack.enter_context(patch.object(r,'_journal',Path(self.td.name)/'requests.json'))
     def test_duplicate_cancelled_and_completed_do_not_register_again(self):
@@ -214,9 +214,12 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(prof.data,{})
     def test_plan_change_refreshes_existing_reminders(self):
         from modules import studyexam
-        prof=SimpleNamespace(data={'events':[{'title':'Çalışma: konu'}]},save=Mock())
-        with patch.object(studyexam,'plan_cfg',return_value={}),patch.object(studyexam,'plan',return_value={}),patch.object(studyexam,'set_reminders') as reminders:
-            studyexam.set_plan_cfg(prof,{'time':'21:30'});reminders.assert_called_once_with(prof)
+        proof={'id':1,'title':'Çalışma: konu','when':'2027-01-01T20:00'}
+        prof=SimpleNamespace(data={'events':[dict(proof)],'study':{'plan_reminders':[dict(proof)]}},save=Mock(),delete_event=Mock())
+        with patch.object(studyexam,'plan_cfg',return_value={}),patch.object(studyexam,'plan',return_value={}):
+            studyexam.set_plan_cfg(prof,{'time':'21:30'})
+        prof.delete_event.assert_called_once_with(1,_persist=False)
+        self.assertEqual(prof.data['study']['plan_reminders'],[])
 
 class FieldNoteTests(unittest.TestCase):
     def test_duplicate_note_is_saved_once_and_users_remain_separate(self):

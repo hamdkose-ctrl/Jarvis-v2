@@ -111,6 +111,84 @@ class TableOperationTests(unittest.TestCase):
         with patch.object(workbench.llm, "ask", return_value='{"steps":[{"op":"dedupe"}]}'):
             self.assertEqual(workbench.plan_steps("tekrar edenleri sil", self.tables())[0], {"op": "merge"})
 
+    def test_explicit_merge_and_dedupe_use_existing_calculation_without_model(self):
+        from modules import nxapi
+        a=self.tmp/'a.xlsx'; b=self.tmp/'b.csv'
+        before=(a.read_bytes(),b.read_bytes())
+        with patch.object(workbench.llm,'ask',side_effect=AssertionError('explicit operation must not call model')), patch.object(nxapi,'invalidate_file_inventory') as invalidate:
+            merged=workbench.handle('hamdi',[str(a),str(b)],'Tabloları birleştir',typed_operation='merge')
+            deduped=workbench.handle('hamdi',[str(b)],'Tekrar eden satırları temizle',typed_operation='dedupe')
+        self.assertEqual(invalidate.call_count,2)
+        self.assertIn(str(self.tmp/'a_birlesik.xlsx'),merged)
+        self.assertIn(str(self.tmp/'b_tekrarsiz.xlsx'),deduped)
+        self.assertEqual(len(_read_xlsx(self.tmp/'a_birlesik.xlsx')[0]['Sonuç']),7)
+        self.assertEqual(len(_read_xlsx(self.tmp/'b_tekrarsiz.xlsx')[0]['Sonuç']),2)
+        self.assertEqual((a.read_bytes(),b.read_bytes()),before)
+
+    def test_explicit_dedupe_columns_and_group_run_without_model(self):
+        from modules import nxapi
+        a=self.tmp/'a.xlsx'
+        before=a.read_bytes()
+        with patch.object(workbench.llm,'ask',side_effect=AssertionError('no model planning')),patch.object(nxapi,'invalidate_file_inventory'):
+            workbench.handle('hamdi',[str(a)],'Tekrarları temizle',typed_operation='dedupe',typed_parameters={'columns':['Malzeme']})
+            workbench.handle('hamdi',[str(a)],'Grupla',typed_operation='group_sum',typed_parameters={'by':['Malzeme'],'sum':['Tutar']})
+            with self.assertRaisesRegex(ValueError,'Sütun bulunamadı'):
+                workbench.handle('hamdi',[str(a)],'Tekrarları temizle',typed_operation='dedupe',typed_parameters={'columns':['Malzem']})
+        rows=_read_xlsx(self.tmp/'a_tekrarsiz.xlsx')[0]['Sonuç']
+        self.assertEqual([r[0] for r in rows[1:]],['Vida M8','Kablo','Vida M 8'])
+        grouped=_read_xlsx(self.tmp/'a_grup_toplam.xlsx')[0]['Sonuç']
+        self.assertEqual(grouped[1],['Vida M8',1260.5])
+        self.assertEqual(a.read_bytes(),before)
+
+    def test_merge_preserves_source_named_user_column_and_dedupe_uses_it(self):
+        tables=[
+            ('a.xlsx',['Kaynak dosya','Tutar'],[{'Kaynak dosya':'A','Tutar':10}]),
+            ('b.xlsx',['kaynak dosya','Tutar'],[{'kaynak dosya':'B','Tutar':10},{'kaynak dosya':'A','Tutar':10}]),
+        ]
+        for fallback in (False,True):
+            with patch.object(workbench,'_pandas',return_value=None) if fallback else __import__('contextlib').nullcontext():
+                header,rows=workbench.run_steps([{'op':'merge'},{'op':'dedupe'}],tables)
+                self.assertEqual(header,['Kaynak dosya','Tutar','Kaynak dosya (2)'])
+                self.assertEqual([r['Kaynak dosya'] for r in rows],['A','B'])
+                self.assertEqual([r['Kaynak dosya (2)'] for r in rows],['a.xlsx','b.xlsx'])
+                single_header,single_rows=workbench.run_steps([{'op':'dedupe'}],[('x.xlsx',['Kaynak dosya','Tutar'],[{'Kaynak dosya':'A','Tutar':10},{'Kaynak dosya':'B','Tutar':10}])])
+                self.assertEqual(len(single_rows),2)
+
+    def test_group_temporary_key_cannot_overwrite_real_column(self):
+        table=('x.xlsx',['Malzeme','__k0'],[{'Malzeme':'A','__k0':10},{'Malzeme':'A','__k0':20}])
+        steps=[{'op':'group_sum','by':['Malzeme'],'sum':['__k0']}]
+        self.assertEqual(workbench.run_steps(steps,[table]),(['Malzeme','__k0'],[{'Malzeme':'A','__k0':30}]))
+        with patch.object(workbench,'_pandas',return_value=None):
+            self.assertEqual(workbench.run_steps(steps,[table]),(['Malzeme','__k0'],[{'Malzeme':'A','__k0':30}]))
+
+    def test_load_table_preserves_normalized_duplicate_headers(self):
+        p=self.tmp/'duplicate-headers.xlsx'
+        _xlsx(p,[['Tutar','tutar'],[10,20]])
+        header,rows=workbench.load_table(p)
+        self.assertEqual(header,['Tutar','tutar 2'])
+        self.assertEqual(rows,[{'Tutar':10,'tutar 2':20}])
+
+    def test_workbench_cancel_before_publish_leaves_no_output(self):
+        from modules import requests_state
+        output=self.tmp/'cancelled.xlsx'
+        with patch.object(requests_state,'check',side_effect=requests_state.Cancelled('cancelled')):
+            with self.assertRaises(requests_state.Cancelled):
+                workbench.write_output(output,'Cancelled',[('Sheet1',[['header'],['value']])])
+        self.assertFalse(output.exists())
+        self.assertEqual(list(self.tmp.glob('.jarvis-table-*')),[])
+
+    def test_explicit_group_and_join_use_exact_columns_without_model(self):
+        a=self.tmp/'a.xlsx'
+        with patch.object(workbench.llm,'ask',side_effect=AssertionError('explicit columns must not call model')):
+            workbench.handle('hamdi',[str(a)],'grupla ve topla',typed_operation='group_sum',typed_parameters={'by':['Malzeme'],'sum':['Tutar']})
+            workbench.handle('hamdi',[str(a)],'sütunları birleştir',typed_operation='join_columns',typed_parameters={'columns':['Malzeme','Birim'],'name':'Kalem'})
+            with self.assertRaisesRegex(ValueError,'Sütun bulunamadı'):
+                workbench.handle('hamdi',[str(a)],'grupla',typed_operation='group_sum',typed_parameters={'by':['Malzem'],'sum':['Tutar']})
+            with self.assertRaisesRegex(ValueError,'ezemez'):
+                workbench.handle('hamdi',[str(a)],'birleştir',typed_operation='join_columns',typed_parameters={'columns':['Malzeme','Birim'],'name':'Malzeme'})
+        self.assertEqual(_read_xlsx(self.tmp/'a_grup_toplam.xlsx')[0]['Sonuç'][1],['Vida M8',1260.5])
+        self.assertEqual(_read_xlsx(self.tmp/'a_sutunlar.xlsx')[0]['Sonuç'][1][-1],'Vida M8 ad')
+
     def test_handle_writes_a_new_excel_with_preview_and_check_sheet(self):
         plan = json.dumps({"steps": [{"op": "merge"}, {"op": "group_sum", "by": ["Malzeme"], "sum": ["Tutar"]}]})
         before = (self.tmp / "a.xlsx").read_bytes()
@@ -301,6 +379,179 @@ class FileCommandTests(unittest.TestCase):
             with self.subTest(action=action):
                 self.assertTrue(main_documents.explicit_ui_file_command(
                     f'"C:/Docs/report.pdf" {action}', runtime._FILE_CMD))
+
+    def test_typed_file_selection_keeps_paths_without_lexical_reparse(self):
+        from modules import main_documents, nxapi, requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.pdf';b=Path(folder)/'b.docx'
+            a.write_bytes(b'a');b.write_bytes(b'b')
+            runtime=self.runtime()
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)), patch.object(requests_state,'check'), patch.object(workbench,'handle',return_value='Hazır') as handle, patch.object(main_documents,'explicit_ui_file_command',side_effect=AssertionError('lexical routing used')):
+                selected=main_documents.file_selection('compare',[str(a),str(b)])
+                self.assertEqual(main_documents.execute_file_selection(runtime,selected),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a),str(b)],'dosyalarını karşılaştır')
+                b.unlink()
+                with self.assertRaises(ValueError):main_documents.execute_file_selection(runtime,selected)
+                self.assertEqual(handle.call_count,1)
+
+    def test_file_panel_mutation_executes_only_existing_typed_executor(self):
+        from modules import main_documents, nxapi, requests_state, file_ops
+        runtime=self.runtime()
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'a.txt';path.write_text('test',encoding='utf8')
+            with patch.object(nxapi,'allowed',return_value=path),patch.object(requests_state,'check'),patch.object(file_ops,'execute_typed',return_value='executor result') as execute:
+                selection=main_documents.file_mutation('rename',[str(path)],name='new.txt')
+                self.assertEqual(main_documents.execute_file_selection(runtime,selection),'executor result')
+                execute.assert_called_once_with('rename',owner=runtime.profile.slug,path=str(path),folder='',name='new.txt',content='')
+                with self.assertRaises(ValueError):main_documents.file_mutation('rename',[str(path),str(path)],name='x')
+                with self.assertRaises(ValueError):main_documents.file_mutation('create',[],folder='resimler',name='x')
+                with self.assertRaises(ValueError):main_documents.file_mutation('undo',[],content='unexpected')
+                path.unlink()
+                with self.assertRaises(ValueError):main_documents.execute_file_selection(runtime,selection)
+                execute.assert_called_once()
+
+    def test_file_panel_workbench_uses_exact_paths_and_rejects_wrong_formats(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.xlsx'; b=Path(folder)/'b.csv'; pdf=Path(folder)/'scan.pdf'
+            for p in (a,b,pdf):p.write_bytes(b'x')
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selected=main_documents.file_selection('merge',[str(a),str(b)])
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a),str(b)],'Tabloları birleştir',typed_operation='merge')
+                for operation,paths in [('merge',[str(a)]),('dedupe',[str(pdf)]),('ocr',[str(a)]),('table',[str(a),str(a)])]:
+                    with self.subTest(operation=operation),self.assertRaises(ValueError):
+                        main_documents.file_selection(operation,paths)
+                self.assertEqual(main_documents.file_selection('ocr',[str(pdf)])['paths'],[str(pdf)])
+
+    def test_selected_document_question_is_data_not_an_effect_command(self):
+        from modules import main_documents,nxapi,requests_state
+        from unittest.mock import Mock
+        runtime=self.runtime()
+        runtime.docs=SimpleNamespace(insights=Mock(return_value='cevap'))
+        runtime.kb=SimpleNamespace(remember=Mock())
+        session=SimpleNamespace(last_doc=None)
+        runtime._session=lambda:session
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.txt';a.write_text('test',encoding='utf8')
+            question='Telefonuma gönder ifadesi ne demek?'
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(main_documents,'_execute_file_paths',side_effect=AssertionError('effect routing used')):
+                selected=main_documents.file_selection('ask',[str(a)],{'question':question})
+                self.assertEqual(main_documents.execute_file_selection(runtime,selected),'cevap')
+                runtime.docs.insights.assert_called_once_with(str(a),question)
+                self.assertEqual(session.last_doc,('cevap',str(a),'analiz'))
+
+    def test_explicit_workbench_options_survive_queue_validation(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.csv';a.write_text('A,B',encoding='utf8')
+            options={'format':'.docx','by':['A'],'sum':['B']}
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selection=main_documents.file_selection('group_sum',[str(a)],options)
+                self.assertEqual(main_documents.validate_file_selection(selection),selection)
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selection),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a)],'Sütunlara göre grupla ve topla','.docx',typed_operation='group_sum',typed_parameters={'by':['A'],'sum':['B']})
+                with self.assertRaises(ValueError):main_documents.file_selection('group_sum',[str(a)])
+                with self.assertRaises(ValueError):main_documents.file_selection('table',[str(a)],{'format':'.exe'})
+
+    def test_table_instruction_preserved_in_selection_history_and_worker(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.pdf';b=Path(folder)/'b.docx'
+            for path in (a,b):path.write_bytes(b'x')
+            paths=[str(a),str(b)]
+            options={'format':'.xlsx','instruction':'Sütunlar: Tarih, Tutar'}
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selected=main_documents.file_selection('table',paths,options)
+                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                self.assertIn(options['instruction'],main_documents.file_selection_label(selected))
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
+                handle.assert_called_once_with('hamdi',paths,'Önemli yerleri tablo yap: Sütunlar: Tarih, Tutar','.xlsx',typed_operation=None,typed_parameters=None)
+                for bad in ('','  ','x'*4001,'a\x00b',123):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        main_documents.file_selection('table',paths,{'format':'.xlsx','instruction':bad})
+                with self.assertRaises(ValueError):
+                    main_documents.file_selection('compare',paths,options)
+                self.assertEqual(handle.call_count,1)
+
+    def test_explicit_dedupe_columns_survive_queue_validation(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.csv';a.write_text('A,B',encoding='utf8')
+            options={'format':'.xlsx','columns':['A']}
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
+                selected=main_documents.file_selection('dedupe',[str(a)],options)
+                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                self.assertIn(': A',main_documents.file_selection_label(selected))
+                self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
+                handle.assert_called_once_with('hamdi',[str(a)],'Tekrar eden satırları temizle','.xlsx',typed_operation='dedupe',typed_parameters={'columns':['A']})
+                for columns in ([],['A','a'],[''],123):
+                    with self.assertRaises(ValueError):
+                        main_documents.file_selection('dedupe',[str(a)],{'format':'.xlsx','columns':columns})
+
+    def test_multi_summary_preserves_sources_and_does_not_pin_last_document(self):
+        from modules import main_documents,nxapi,requests_state
+        from unittest.mock import Mock
+        runtime=self.runtime()
+        session=SimpleNamespace(last_doc=('old','old.txt','ozet'))
+        runtime._session=lambda:session
+        runtime.docs=SimpleNamespace(summarize=Mock(side_effect=['Birinci özet',ValueError('Okunamadı'),'Üçüncü özet']))
+        runtime.kb=SimpleNamespace(remember=Mock())
+        with tempfile.TemporaryDirectory() as folder:
+            files=[Path(folder)/name for name in ('a.txt','b.pdf','c.docx')]
+            for p in files:p.write_bytes(b'data')
+            paths=list(map(str,files))
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'):
+                selected=main_documents.file_selection('ozet',paths)
+                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                result=main_documents.execute_file_selection(runtime,selected)
+                self.assertIn('2/3 belge özetlendi',result)
+                self.assertIn('**a.txt**\nBirinci özet',result)
+                self.assertIn('**b.pdf**\nÖzetlenemedi: Okunamadı',result)
+                self.assertIn('**c.docx**\nÜçüncü özet',result)
+                self.assertEqual([c.args[0] for c in runtime.docs.summarize.call_args_list],paths)
+                self.assertEqual([c.args[1] for c in runtime.kb.remember.call_args_list],[paths[0],paths[2]])
+                self.assertIsNone(session.last_doc)
+                with self.assertRaises(ValueError):main_documents.file_selection('ozet',[paths[0],paths[0]])
+                image=Path(folder)/'a.png';image.write_bytes(b'x')
+                with self.assertRaises(ValueError):main_documents.file_selection('ozet',[paths[0],str(image)])
+                with self.assertRaises(ValueError):main_documents.file_selection('ozet',paths,{'format':'.xlsx'})
+
+    def test_multi_summary_cancellation_does_not_read_next_source(self):
+        from modules import main_documents,nxapi,requests_state
+        from unittest.mock import Mock
+        runtime=self.runtime()
+        runtime._session=lambda:SimpleNamespace(last_doc=None)
+        runtime.docs=SimpleNamespace(summarize=Mock(return_value='özet'))
+        runtime.kb=SimpleNamespace(remember=Mock())
+        with tempfile.TemporaryDirectory() as folder:
+            paths=[str(Path(folder)/name) for name in ('a.txt','b.txt')]
+            for p in paths:Path(p).write_text('text',encoding='utf8')
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check',side_effect=[None,requests_state.Cancelled('dur')]):
+                selected=main_documents.file_selection('ozet',paths)
+                with self.assertRaises(requests_state.Cancelled):main_documents.execute_file_selection(runtime,selected)
+            runtime.docs.summarize.assert_called_once_with(paths[0])
+            runtime.kb.remember.assert_not_called()
+
+    def test_watcher_native_selection_reuses_domain_validator_and_executor(self):
+        from modules import main_documents,watcher,requests_state
+        proposal={'operation':'add','folder':'downloads','extensions':['.pdf'],'action':'summary','instruction':''}
+        with patch.object(requests_state,'check'),patch.object(watcher,'apply',return_value='watching') as apply:
+            selected=main_documents.file_selection('watcher',[],proposal)
+            self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'watching')
+            apply.assert_called_once_with('hamdi',proposal)
+            with self.assertRaises(ValueError):main_documents.file_selection('watcher',[],{**proposal,'folder':'unknown'})
+            with self.assertRaises(ValueError):main_documents.file_selection('watcher',['anything'],proposal)
+
+    def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
+        from modules import nxapi, main_documents
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)/'rapor.pdf';p.write_bytes(b'pdf')
+            with patch.object(nxapi,'allowed',return_value=p):
+                for operation in nxapi.ACTIONS:
+                    with self.subTest(operation=operation):
+                        self.assertTrue(main_documents.explicit_ui_file_command(
+                            nxapi.action_command(str(p),operation),self.runtime()._FILE_CMD))
 
     def test_disallowed_file_and_followup_without_paths(self):
         from modules import main_documents, nxapi

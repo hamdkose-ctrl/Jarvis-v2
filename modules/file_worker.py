@@ -91,6 +91,9 @@ def allowed_roots() -> list[Path]:
 
 
 def _is_within_allowed(path: Path) -> bool:
+    from modules import nxapi
+    if not nxapi.profile_upload_allowed(path):
+        return False
     try:
         resolved = path.resolve()
     except OSError:
@@ -136,7 +139,7 @@ def scan_folder(folder: str, *, recursive: bool = True, max_files: int = MAX_SCA
     pattern = "**/*" if recursive else "*"
     out = []
     for entry in p.glob(pattern):
-        if not entry.is_file() or entry.name in files._IGNORE or entry.suffix.lower() in files._IGNORE_EXT:
+        if not entry.is_file() or not _is_within_allowed(entry) or entry.name in files._IGNORE or entry.suffix.lower() in files._IGNORE_EXT:
             continue
         try:
             st = entry.stat()

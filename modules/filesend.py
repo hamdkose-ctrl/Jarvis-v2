@@ -87,6 +87,9 @@ def phone_target() -> tuple[str, str] | None:
 
 
 def send(path: Path) -> str:
+    from modules import nxapi, requests_state
+    if not nxapi.profile_upload_allowed(path):
+        return 'Dosya başka bir profile ait; göndermedim.'
     exe = _exe()
     if not exe:
         return "Tailscale bu bilgisayarda kurulu değil; telefona göndermek için Tailscale gerekli."
@@ -96,8 +99,10 @@ def send(path: Path) -> str:
     if not path.is_file():
         return f"{path.name} dosyasını bulamadım."
     ip, name = tgt
-    from modules import requests_state
-    requests_state.check()
+    if not nxapi.profile_upload_allowed(path):
+        return 'Dosya başka bir profile ait; göndermedim.'
+    # Existing request budget must cover the Taildrop timeout and result publication.
+    requests_state.allow_long_operation(630)
     mb = path.stat().st_size / 1_048_576
     try:
         r = subprocess.run([exe, "file", "cp", str(path), f"{ip}:"], capture_output=True, text=True,
@@ -121,8 +126,11 @@ def send(path: Path) -> str:
 
 # ------------------------------------------------------------------ dosya bulma
 def _folders() -> list[Path]:
+    from modules import llm, nxapi
     home = Path.home()
-    out = []
+    owner = llm.current_user()
+    own = nxapi.upload_dir(owner) if owner else None
+    out = [p for p in (own, nxapi.FILES_DIR) if p is not None and p.is_dir()]
     for c in ("Downloads", "İndirilenler", "Desktop", "Masaüstü", "OneDrive/Desktop", "OneDrive/Masaüstü", "Documents",
               "Belgeler", "Pictures/Screenshots", "Pictures"):
         p = home / c
@@ -132,7 +140,8 @@ def _folders() -> list[Path]:
 
 
 def _candidates(max_files: int = 4000) -> list[Path]:
-    files, n = [], 0
+    from modules import nxapi
+    files, n, seen = [], 0, set()
     for root in _folders():
         for dirpath, dirs, names in os.walk(root):
             depth = len(Path(dirpath).relative_to(root).parts)
@@ -141,6 +150,15 @@ def _candidates(max_files: int = 4000) -> list[Path]:
                 p = Path(dirpath) / nm
                 if p.suffix.lower() in _SKIP_EXT or nm.startswith("~$"):
                     continue
+                if not nxapi.profile_upload_allowed(p) or p.is_symlink():
+                    continue
+                try:
+                    resolved=p.resolve(strict=True)
+                    if not resolved.is_relative_to(root.resolve()) or resolved in seen:
+                        continue
+                except (OSError,ValueError):
+                    continue
+                seen.add(resolved)
                 files.append(p)
                 n += 1
                 if n >= max_files:
@@ -231,11 +249,6 @@ def _screenshot() -> Path:
         raise
 
 
-def _ago(p: Path) -> str:
-    d = time.time() - p.stat().st_mtime
-    return "bugün" if d < 86400 else f"{int(d // 86400)} gün önce"
-
-
 # ------------------------------------------------------------------ komutlar
 # A trailing \w* turned "gönderme" (do NOT send) into "gönder".
 # Only affirmative exact transfer verbs remain in the legacy fallback.
@@ -247,8 +260,9 @@ _TO_PHONE = re.compile(
 
 def _file_proof(path: Path) -> tuple | None:
     """Capture a confined, non-symlink candidate; never expose paths to Brain."""
+    from modules import nxapi
     try:
-        if path.is_symlink() or not path.is_file():
+        if not nxapi.profile_upload_allowed(path) or path.is_symlink() or not path.is_file():
             return None
         resolved = path.resolve(strict=True)
         roots = [root.resolve(strict=True) for root in _folders()]
@@ -264,11 +278,13 @@ def remember_pending(owner: str, candidates: list[Path]) -> bool:
     """Open a bounded owner-local selection, never a global active user slot."""
     if not isinstance(owner, str) or not owner.strip():
         return False
+    from modules import llm
     rows = []
-    for path in candidates[:4]:
-        proof = _file_proof(path)
-        if proof is not None:
-            rows.append((path, proof))
+    with llm.owner_context(owner):
+        for path in candidates[:4]:
+            proof = _file_proof(path)
+            if proof is not None:
+                rows.append((path, proof))
     with _pending_lock:
         _pending_by_owner.pop(owner, None)
         if len(rows) < 2:
@@ -309,10 +325,12 @@ def select_pending(owner: str, index: int) -> str:
     if not 1 <= index <= len(rows):
         return "Geçersiz dosya numarası; hiçbir dosya göndermedim."
     path, expected = rows[index - 1]
-    if _file_proof(path) != expected:
-        return "Dosya değişmiş veya izinli klasör dışında; göndermedim."
-    requests_state.check()
-    return send(path)
+    from modules import llm
+    with llm.owner_context(owner):
+        if _file_proof(path) != expected:
+            return "Dosya değişmiş veya izinli klasör dışında; göndermedim."
+        requests_state.check()
+        return send(path)
 
 
 def transfer_typed(owner: str, operation: str, query: str = "") -> str:
@@ -321,6 +339,13 @@ def transfer_typed(owner: str, operation: str, query: str = "") -> str:
     requests_state.check()
     if not isinstance(owner, str) or not owner.strip():
         return "Dosya gönderim sahibini doğrulayamadım; göndermedim."
+    from modules import llm
+    with llm.owner_context(owner):
+        return _transfer_for_owner(owner,operation,query)
+
+
+def _transfer_for_owner(owner,operation,query):
+    from modules import requests_state
     cancel_pending(owner)
     if operation == "screenshot":
         from modules import privacy
@@ -347,7 +372,7 @@ def transfer_typed(owner: str, operation: str, query: str = "") -> str:
         return "Dosyanın adını söyle; bu istek doğrulanamadı."
     found = find(query)
     if not found:
-        return f"“{query}” adına benzeyen bir dosya bulamadım. İndirilenler, Masaüstü ve Belgeler'e baktım."
+        return f"“{query}” adına benzeyen bir dosya bulamadım. İndirilenler, Masaüstü, Belgeler ve kendi JARVIS yüklemelerine baktım."
     if len(found) == 1 or _score_gap(query, found):
         if _file_proof(found[0]) is None:
             return "Dosya izinli klasörün dışında veya sembolik bağlantı; göndermedim."

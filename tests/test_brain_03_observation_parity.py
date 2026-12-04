@@ -46,25 +46,15 @@ class ObservationParityTests(_CanonicalAuthorityHarness):
 
     @contextmanager
     def file_inventory(self, age):
-        saved = dict(nxapi._FILE_CACHE)
-        # Windows runner temp roots may use 8.3 aliases; the permission owner
-        # canonicalizes them before invoking the worker.
-        root = Path(self.temp.name).resolve()
-        target = root / 'rapor.txt'
-        target.write_text('Rapor metni', encoding='utf-8')
-        rows = [{'path': str(target), 'name': target.name, 'mtime': target.stat().st_mtime}]
-        with nxapi._FILE_CACHE_LOCK:
-            nxapi._FILE_CACHE.update(rows=None if age == 'empty' else rows,
-                                    ts=time.monotonic() if age == 'fresh' else 0)
-        try:
-            with patch.object(nxapi, '_roots', return_value=[root]), \
-                 patch.object(nxapi, '_scan_files', return_value=rows) as scanner, \
-                 patch.object(self.ctx.docs, 'summarize', return_value='ÖZET') as worker:
-                yield target, scanner, worker
-        finally:
-            with nxapi._FILE_CACHE_LOCK:
-                nxapi._FILE_CACHE.clear()
-                nxapi._FILE_CACHE.update(saved)
+        root=Path(self.temp.name).resolve()
+        target=root/'rapor.txt'
+        target.write_text('Rapor metni',encoding='utf-8')
+        rows=[{'path':str(target),'name':target.name,'mtime':target.stat().st_mtime}]
+        with patch.object(nxapi,'_roots',return_value=[root]):
+            key=nxapi._scope_spec(6,self.owner)[0]
+            cache={} if age=='empty' else {key:(time.monotonic() if age=='fresh' else 0,rows)}
+            with patch.object(nxapi,'_SCOPE_CACHE',cache), patch.object(nxapi,'_scan_files',return_value=rows) as scanner, patch.object(self.ctx.docs,'summarize',return_value='ÖZET') as worker:
+                yield target,scanner,worker
 
     def test_cold_expired_and_fresh_file_mentions_reach_the_same_worker_once(self):
         for age in ('empty', 'expired', 'fresh'):

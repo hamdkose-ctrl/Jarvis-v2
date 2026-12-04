@@ -132,7 +132,11 @@ def create_visual(text: str, content: str, *, slug: str, kind: str | None = None
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
+            from modules import requests_state, nxapi
+            requests_state.check()
             os.link(staged, dest)
+            nxapi.invalidate_file_inventory()
+            requests_state.record_panel_output(dest)
         finally:
             # On Windows a file cannot be deleted until the stream closes.
             if staged is not None:

@@ -142,6 +142,7 @@ def _youtube(topic: str, key: str, limit: int = 4) -> list[dict]:
             "part": "snippet", "q": f"{topic} konu anlatımı", "type": "video", "maxResults": limit,
             "relevanceLanguage": "tr", "regionCode": "TR", "safeSearch": "strict", "videoEmbeddable": "true", "key": key},
         egress_text=f"{topic} konu anlatımı")
+        _STATE.update(ok=True, msg="Çalışıyor", t=time.time(), key=_fingerprint(key))
         return [{"id": it["id"]["videoId"], "title": it["snippet"]["title"], "channel": it["snippet"]["channelTitle"],
                  "thumb": ((it["snippet"].get("thumbnails") or {}).get("medium") or {}).get("url", ""),
                  "url": "https://www.youtube.com/watch?v=" + it["id"]["videoId"]}
@@ -165,12 +166,14 @@ def media(topic: str, course: str = "") -> dict:
     ck = query.casefold() + "#" + _fingerprint(key)
     with _lock:
         hit = _cache.get(ck)
-        if hit and time.time() - hit[0] < _TTL:
+        if hit and time.time() - hit[0] < (_TTL if (hit[1].get('wiki') or hit[1].get('images') or hit[1].get('videos')) and not hit[1].get('youtube_error') else 60):
             return hit[1]
     out = {"topic": topic, "course": course, "query": query, "wiki": _wiki_summary(query), "images": _wiki_images(query, 8),
            "videos": _youtube(query, key, 6) if key else [],
            "search": "https://www.youtube.com/results?search_query=" + urllib.parse.quote(query + " konu anlatımı"),
            "youtube_key": bool(key)}
+    if key and _STATE.get('key')==_fingerprint(key) and _STATE.get('ok') is False:
+        out['youtube_error']=_STATE['msg']
     if course:
         out["images"] = [image for image in out["images"] if image.get("from") == "Vikipedi"]
         if "biyoloji" in folded_course:

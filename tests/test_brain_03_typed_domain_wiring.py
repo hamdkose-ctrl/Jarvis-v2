@@ -467,9 +467,10 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
 
     def test_plain_hoca_lesson_starts_from_typed_core_worker(self):
         from modules import hoca
+        lesson={"topic":"Hücre","steps":[{"title":"Giriş"}],"active":0,"done":False}
         with patch("config.load_settings", return_value={"hoca_enabled": True}), \
-             patch.object(hoca, "start", return_value={
-                 "topic": "Hücre", "steps": [{"title": "Giriş"}]}) as start, \
+             patch.object(hoca, "start", return_value=lesson) as start, \
+             patch.object(hoca, "active", return_value=lesson), \
              patch.object(hoca, "_lesson_text", return_value="DERS İÇERİĞİ") as teach:
             entry, output, feedback = self.typed(
                 "Hücre konusunu öğret", "hoca.lesson.start",
@@ -479,7 +480,94 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         self.assertIn("DERS İÇERİĞİ", output)
         self.assertEqual(feedback.result_status, "handled")
         start.assert_called_once_with(self.ctx.profile, "Hücre", level="", source=None)
-        teach.assert_called_once_with(self.ctx.profile)
+        teach.assert_called_once_with(self.ctx.profile,(lesson,lesson["steps"][0]))
+
+    def test_voice_selects_exact_registered_course_and_uses_its_level(self):
+        from modules import hoca, hoca_workspace
+        course=hoca_workspace.add_course(self.ctx.profile,"Biyoloji",level="lise")
+        other=hoca_workspace.add_course(self.ctx.profile,"Biyoloji Laboratuvarı",level="üniversite")
+        command="BİYOLOJİ dersinde Hücre konusunu anlat"
+        args={"original_text":command,"course_name":"BİYOLOJİ","topic":"Hücre"}
+        plan='{"steps":[{"title":"Giriş","goal":"Hücre"},{"title":"Devam","goal":"Organeller"}]}'
+        teach='{"text":"Hücre anlatımı","question":"Hücre nedir?","answer":"Temel birim"}'
+        with patch("config.load_settings",return_value={"hoca_enabled":True,"hoca_voice_full":True}), \
+             patch.object(brain_entry,"apply_model_understanding",side_effect=self.adopt("hoca.lesson.start",args)), \
+             patch.object(hoca.llm,"ask",side_effect=[plan,teach]) as ask:
+            entry,output,_,feedback=self.turn_real(command,source="ses",model_understanding=True)
+        self.assertEqual(brain_entry.core_plan(entry),("hoca_start",{"course_name":"BİYOLOJİ","topic":"Hücre"}))
+        self.assertEqual(feedback.result_status,"handled")
+        lesson=hoca.active(self.ctx.profile)
+        self.assertEqual(lesson["course_id"],course["id"])
+        self.assertEqual(lesson["level"],"lise")
+        self.assertNotEqual(lesson["course_id"],other["id"])
+        self.assertIn("Hücre nedir?",output)
+        self.assertEqual(ask.call_count,2)
+        self.assertIn("lise",ask.call_args_list[0].args[0])
+
+    def test_voice_course_missing_or_ambiguous_does_not_start_generic_lesson(self):
+        from modules import hoca, hoca_workspace
+        course=hoca_workspace.add_course(self.ctx.profile,"Biyoloji")
+        for name in ("Biyoloji Laboratuvarı","Biyoloji"):
+            if name=="Biyoloji":
+                self.ctx.profile.data["hoca_courses"].append({**course,"id":course["id"]+1})
+            command=f"{name} dersinde Hücre konusunu anlat"
+            with patch("config.load_settings",return_value={"hoca_enabled":True}), \
+                 patch.object(hoca,"start") as start, patch.object(hoca.llm,"ask") as ask:
+                _,output,_=self.typed(command,"hoca.lesson.start",{"original_text":command,"course_name":name,"topic":"Hücre"})
+            self.assertIn("ders",output)
+            start.assert_not_called()
+            ask.assert_not_called()
+
+    def test_course_and_source_evidence_comes_from_actual_model_boundary(self):
+        from modules import brain_model_understanding as understanding
+        command="Biyoloji dersinde Hücre konusunu anlat"
+        supplied={"topic":"Hücre","course_name":"Biyoloji"}
+        def resolve(args,text):
+            return understanding._action_arguments(
+                capability_id="hoca.lesson.start",supplied=args,text=text,
+                deterministic_arguments={},slots=(),by_slot={},slot_labels={},
+                current=None,resolving_file_ambiguity=False,file_operation_hint=None,
+                file_refs=[],owner=self.owner)
+        self.assertTrue(understanding._arguments_are_grounded(
+            capability_id="hoca.lesson.start",supplied=supplied,
+            sources={"topic":"Hücre","course_name":"Biyoloji"},text=command))
+        self.assertFalse(understanding._arguments_are_grounded(
+            capability_id="hoca.lesson.start",supplied=supplied,
+            sources={"topic":"Hücre"},text=command))
+        self.assertEqual(resolve(supplied,command),({"original_text":command,**supplied},()))
+        self.assertIsNone(resolve({**supplied,"original_text":command},"Merhaba"))
+        self.assertIsNone(resolve({"topic":"video","source_kind":"video",
+                                   "original_text":"hoca modu: video https://youtu.be/dQw4w9WgXcQ"},"Merhaba"))
+
+    def test_course_name_must_be_grounded_and_not_combined_with_another_source(self):
+        args={"original_text":"Biyoloji dersinde Hücre konusunu anlat","topic":"Hücre","course_name":"Biyoloji"}
+        self.assertEqual(brain_core_map.core_plan("hoca.lesson.start",args),("hoca_start",{"topic":"Hücre","course_name":"Biyoloji"}))
+        for changes in ({"course_name":"Kimya"},{"course_name":"Biyo"},{"course_id":1},
+                        {"research":True},{"source_kind":"file"},{"original_text":"Hücre konusunu anlat"}):
+            self.assertIsNone(brain_core_map.core_plan("hoca.lesson.start",{**args,**changes}),changes)
+
+    def test_voice_answer_uses_real_typed_hoca_engine_and_full_speech(self):
+        from modules import hoca, hoca_workspace, richtext
+        course=hoca_workspace.add_course(self.ctx.profile,"Biyoloji")
+        plan='{"steps":[{"title":"Enerji","goal":"ATP"},{"title":"Hücre","goal":"Yapı"}]}'
+        first='{"text":"ATP enerji taşır.","question":"Enerji molekülü?","answer":"ATP"}'
+        second='{"text":"Hücre temel birimdir.","question":"Temel birim?","answer":"Hücre"}'
+        with patch.object(hoca.llm,"ask",side_effect=[plan,first]):
+            lesson=hoca.start(self.ctx.profile,"Hücre",course_id=course["id"])
+            hoca.teach(self.ctx.profile)
+        with patch("config.load_settings",return_value={"hoca_enabled":True,"hoca_voice_full":True}), \
+             patch.object(hoca,"_evaluate",return_value={"correct":True,"feedback":"Doğru"}) as evaluate, \
+             patch.object(hoca.llm,"ask",return_value=second), \
+             patch.object(self.ctx,"handle",wraps=self.ctx.handle) as raw_handler:
+            entry,output,_,feedback=self.turn_real("Cevabım ATP",source="ses",model_understanding=False)
+        self.assertEqual(entry.state_gate.protocol,"hoca.lesson.control")
+        self.assertEqual(entry.state_gate.selection,"answer:ATP")
+        evaluate.assert_called_once_with("Enerji molekülü?","ATP","ATP")
+        self.assertEqual(lesson["active"],1)
+        self.assertIn("Temel birim?",output)
+        self.assertEqual(feedback.result_status,"handled")
+        self.assertEqual(self.ctx._session().speech_override,richtext.speakable(output))
+        raw_handler.assert_not_called()
 
     def test_hoca_disabled_config_prevents_worker_call(self):
         from modules import hoca
@@ -567,7 +655,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         self.assertIn("Doğrusu", output)
         self.assertEqual(feedback.result_status, "handled")
         raw_handler.assert_not_called()
-        grade.assert_called_once_with(self.ctx.profile, "test")
+        grade.assert_called_once_with(self.ctx.profile, "test", expected=(lesson,lesson["pending"],lesson["steps"][0]))
         with patch.object(hoca, "active", return_value={
                  **lesson, "pending": {"step": 1, "question": "Başka soru"}}), \
              patch.object(hoca, "grade",
@@ -643,7 +731,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         self.assertEqual(feedback.result_status, "handled")
         raw_handler.assert_not_called()
         advance.assert_called_once_with(self.ctx.profile)
-        teach.assert_called_once_with(self.ctx.profile)
+        teach.assert_called_once_with(self.ctx.profile,(lesson,lesson['steps'][0]))
 
     def test_turkish_casefold_reminder_title_uses_existing_tr_lower_contract(self):
         from modules import main_planner

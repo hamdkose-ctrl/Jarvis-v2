@@ -16,7 +16,7 @@ const sendParent=kind=>{if(managed)writeParent(JSON.stringify({v:1,kind})+'\n');
 let lastVisualState='',lastWorkspaceState='';
 let connection={mode:managed?'connecting':'demo',state:'idle'};
 const officeRPC=createOfficeRPC(writeParent,()=>managed&&connection.mode==='connected');
-function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
+function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state,...(state.owner?{owner:state.owner}:{})};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,owner,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
 const sizes=[['Biraz küçük',0.65],['İdeal',0.70],['Biraz büyük',0.75]];
 const {dimensions,clamp,resizeNormal,danceBounds,compactDimensions}=require('./layout.cjs');
 let workspace=null,workspaceLoading=null,officeWindow=null,officeLoading=null,settingsWindow=null,settingsLoading=null,phoneWindow=null,phoneLoading=null,dropBusy=false;
@@ -125,6 +125,7 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:hud-close',e=>{if(trusted(e))closeHUD();});
   function presentPage(){if(visualReady&&win&&!win.isDestroyed())win.webContents.send('demo:presentation');}
   async function openWorkspace(kind,entries=[],tab=null,extra={}){
+    if(kind==='files'){kind='chat';if(!entries.length&&!extra.attachment&&!extra.quick)extra={...extra,quick:{action:'pick'}};}
     if(!win||win.isDestroyed()||captureBusy)return false;
     closeHUD();
     const area=screen.getDisplayMatching(win.getBounds()).workArea;
@@ -138,7 +139,7 @@ app.whenReady().then(async()=>{
       workspaceLoading=created.loadURL('jarvisdemo://local/workspace.html?view='+kind);
     }
     const target=workspace;
-    try{await workspaceLoading;if(target.isDestroyed())return false;const state={mode:connection.mode,state:connection.state};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);presentPage();target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});target.show();target.focus();return true;}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS',String(err));}return false;}
+    try{await workspaceLoading;if(target.isDestroyed())return false;const state={mode:connection.mode,state:connection.state,...(connection.owner?{owner:connection.owner}:{})};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);presentPage();target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});target.show();target.focus();return true;}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS',String(err));}return false;}
   }
   async function openOffice(){
     if(!win||win.isDestroyed())return;
@@ -277,13 +278,13 @@ app.whenReady().then(async()=>{
     try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(/^(?:[a-z]{2,3}\.)?wikipedia\.org$/.test(u.hostname)||u.hostname==='commons.wikimedia.org'||u.hostname==='www.youtube.com'))throw Error('Kaynak adresi desteklenmiyor.');await shell.openExternal(u.href);return {ok:true};}catch(err){return {ok:false,error:String(err.message||err)};}
   });
   ipcMain.handle('demo:study',async(e,args)=>{
-    if(!workspaceTrusted(e)||!args||!['read','mode','add','exam_add','remove','preview','math_preview','ask','math','math_clear','lesson','speak','stop','courses','analysis','quiz','wrong','answer','explain','mock_start','mock_answer','plan','reminders','hoca','hoca_toggle','restore','clear_sources','media'].includes(args.action))return {ok:false,error:'Geçersiz çalışma isteği.'};
+    if(!workspaceTrusted(e)||!args||!['read','mode','add','exam_add','remove','preview','math_preview','ask','math','math_clear','lesson','speak','stop','courses','analysis','quiz','wrong','answer','explain','mock_start','mock_answer','mock_abandon','plan','reminders','hoca','hoca_toggle','hoca_course_add','hoca_assignment','hoca_syllabus_preview','hoca_syllabus_apply','hoca_source_add','hoca_source_rebind','hoca_start','hoca_control','hoca_exam_sections','hoca_exam_select','hoca_quiz_next','hoca_quiz_answer','hoca_review_start','hoca_review_answer','restore','clear_sources','media'].includes(args.action))return {ok:false,error:'Geçersiz çalışma isteği.'};
     const r=await officeRPC.call('study',args);
     if(r.ok&&args.action==='hoca'&&r.data.result===true&&workspaceTrusted(e)){showNativeChat();}
     return r;
   });
   ipcMain.handle('demo:files',async(e,args)=>{
-    if(!workspaceTrusted(e)||!args||!['list','search','preview','open','dir','do','attach','compare','inventory','excel'].includes(args.action))return {ok:false,error:'Geçersiz dosya isteği.'};
+    if(!workspaceTrusted(e)||!args||!['list','search','preview','open','dir','do','mutate','attach','compare','workbench','watcher','open_result','inventory','excel','result','results'].includes(args.action))return {ok:false,error:'Geçersiz dosya isteği.'};
     const r=await officeRPC.call('files',args);
     if(r.ok&&args.action==='attach'&&workspaceTrusted(e)&&connection.mode==='connected'){
       void openWorkspace('chat',[],null,{attachment:r.data,keepTool:true});
@@ -294,15 +295,16 @@ app.whenReady().then(async()=>{
   ipcMain.handle('demo:files-pick',async(e,owner,kind)=>{
     if(!workspaceTrusted(e)||connection.mode!=='connected'||filePicking||typeof owner!=='string'||!['upload','import_folder','inventory','study_book','study_exam','study_math','daily_image','study_restore'].includes(kind))return {ok:false,error:'Dosya bağlantısı gerekli.'};
     filePicking=true;
+    const generation=connectionGeneration,current=()=>workspaceTrusted(e)&&connection.mode==='connected'&&connectionGeneration===generation&&(!connection.owner||connection.owner===owner);
     try{
       const studyPick=kind.startsWith('study_')||kind==='daily_image';
       const selected=await dialog.showOpenDialog(workspace,{properties:kind==='upload'||kind==='study_book'?['openFile','multiSelections']:studyPick?['openFile']:['openDirectory'],...(studyPick?{filters:[{name:'Çalışma kaynakları',extensions:kind==='study_restore'?['pdf']:kind==='daily_image'?['png','jpg','jpeg','webp','gif','bmp']:kind==='study_math'?['pdf','docx','txt','md','png','jpg','jpeg','webp','gif','bmp']:['pdf','docx','xlsx','txt','md']}]}:{}),title:'JARVIS · '+(studyPick||kind==='upload'?'Dosya yükle':'Klasör seç')});
       if(selected.canceled)return {ok:true,cancelled:true};
-      if(!workspaceTrusted(e)||connection.mode!=='connected')return {ok:false,error:'Bağlantı değişti.'};
+      if(!current())return {ok:false,error:'Etkin kullanıcı veya bağlantı değişti.'};
       if(kind==='inventory')return {ok:true,data:{path:selected.filePaths[0]}};
       if(kind==='daily_image'&&(await fs.stat(selected.filePaths[0])).size>20*1024*1024)return {ok:false,error:'Not görseli en fazla 20 MB olabilir.'};
-      if(kind==='upload'||studyPick)return officeRPC.call('chat',{action:'upload',owner,paths:selected.filePaths});
-      return officeRPC.call('files',{action:'import_folder',owner,path:selected.filePaths[0]});
+      if(!current())return {ok:false,error:'Etkin kullanıcı veya bağlantı değişti.'};
+      return await (kind==='upload'||studyPick?officeRPC.call('chat',{action:'upload',owner,paths:selected.filePaths}):officeRPC.call('files',{action:'import_folder',owner,path:selected.filePaths[0]}));
     }catch(err){return {ok:false,error:String(err.message||err)};}finally{filePicking=false;}
   });
   ipcMain.on('demo:workspace',(e,kind)=>{
@@ -312,20 +314,24 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:file-drop',async(e,paths)=>{
     if(!trusted(e)||dropBusy||!Array.isArray(paths)||!paths.length)return;
     dropBusy=true;drag=null;
+    const generation=connectionGeneration,initialOwner=connection.owner;
+    const current=owner=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===generation&&(!connection.owner||connection.owner===owner);
     try{
       const entries=await droppedFiles.describe(paths);
       if(!entries.length){await dialog.showMessageBox(win,{type:'info',title:'JARVIS',message:'Okunabilir bir dosya bulunamadı.'});return;}
       const detail=entries.map(x=>x.name).join('\n')+(paths.length>10?'\nEn fazla 10 dosya alınır.':'');
-      const answer=await dialog.showMessageBox(win,{type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Dosyalar','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
+      const answer=await dialog.showMessageBox(win,{type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Sohbet','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
       if(answer.response!==0&&answer.response!==1)return;
-      if(win.isDestroyed())return;
+      if(win.isDestroyed()||connectionGeneration!==generation||(initialOwner&&connection.owner!==initialOwner))return;
       if(answer.response===0&&managed&&connection.mode==='connected'){
         const read=await officeRPC.call('files',{action:'list',force:false});if(!read.ok)throw Error(read.error);
         const consent=await dialog.showMessageBox(win,{type:'question',message:'Seçilen dosyalar Jarvis Dosyaları klasörüne kopyalansın mı?',buttons:['Yükle','Vazgeç'],defaultId:0,cancelId:1});
         if(consent.response!==0)return;
+        if(!current(read.data.owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
         const uploaded=await officeRPC.call('chat',{action:'upload',owner:read.data.owner,paths:entries.map(x=>x.file)});
         if(!uploaded.ok)throw Error(uploaded.error);
-        await openWorkspace('files');return;
+        if(uploaded.data?.owner!==read.data.owner||!Array.isArray(uploaded.data?.files))throw Error('Dosya yükleme sonucu doğrulanamadı.');
+        if(current(read.data.owner))await openWorkspace('chat',[],null,{attachment:{owner:read.data.owner,files:uploaded.data.files}});return;
       }
       if(answer.response===1&&managed&&connection.mode==='connected'){
         const read=await officeRPC.call('study',{action:'read'});if(!read.ok)throw Error(read.error);
@@ -333,12 +339,15 @@ app.whenReady().then(async()=>{
         if(math&&entries.length!==1)throw Error('Matematik için tek dosya bırak.');
         const consent=await dialog.showMessageBox(win,{type:'question',message:math?'Dosya matematik çözümü için JARVIS’e gönderilsin mi?':'Seçilen dosyalar çalışma kaynağı olarak eklensin mi?',buttons:['Ekle','Vazgeç'],defaultId:0,cancelId:1});
         if(consent.response!==0)return;
-        const uploaded=await officeRPC.call('chat',{action:'upload',owner,paths:entries.map(x=>x.file)});if(!uploaded.ok)throw Error(uploaded.error);
-        for(const file of uploaded.data.files){const r=await officeRPC.call('study',math?{action:'math',owner,path:file.path,question:'Bu soruyu adım adım çöz.',selection:null}:{action:'add',owner,path:file.path});if(!r.ok)throw Error(r.error);}
-        await openWorkspace('study');return;
+        if(!current(owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
+        const sources=[];let error='';try{
+          const uploaded=await officeRPC.call('chat',{action:'upload',owner,paths:entries.map(x=>x.file)});if(!uploaded.ok)throw Error(uploaded.error);
+          for(const file of uploaded.data.files){if(!current(owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');const r=await officeRPC.call('study',math?{action:'math',owner,path:file.path,question:'Bu sorunun ne istediğini ve yöntemini anlat, tam çözümü ve sonucu verme.',selection:null,expected_mode:'math'}:{action:'add',owner,path:file.path,expected_mode:read.data.result.status.mode});if(!r.ok)throw Error(r.error);sources.push(r.data.result);}
+        }catch(err){error=String(err.message||err);}
+        if(current(owner))await openWorkspace('study',[],null,{imported:{owner,math,sources:math?[]:sources,error}});return;
       }
       const data=await droppedFiles.previews(entries);
-      await openWorkspace(answer.response===0?'files':'study',data);
+      await openWorkspace(answer.response===0?'chat':'study',data);
     }catch(err){if(win&&!win.isDestroyed())dialog.showErrorBox('JARVIS','Dosya açılamadı: '+String(err.message||err));}
     finally{dropBusy=false;}
   });

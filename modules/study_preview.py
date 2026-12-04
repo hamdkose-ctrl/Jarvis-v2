@@ -33,13 +33,19 @@ def image_url(image):
     return 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
 
 
-def selected_page(path, selection, key):
+def selected_page(path, selection, key, *, source_identity=None):
     from modules.math_tutor import _crop
     import tempfile
     from pathlib import Path
-    if not isinstance(selection, dict) or selection.get('image_id') != key:
+    if not isinstance(selection, dict):
         raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
-    image, count = pdf_page(str(path), selection.get('page', 1))
+    if source_identity is None and selection.get('image_id') != key:
+        raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
+    image, count = pdf_page(path if isinstance(path,bytes) else str(path), selection.get('page', 1))
+    if source_identity is not None:
+        key = source_page_id(*source_identity, selection.get('page', 1), image)
+        if selection.get('image_id') != key:
+            raise ValueError('Kaynak veya sayfa değişti; yeniden seç.')
     if selection.get('full_page') is True:
         return image, count
     with tempfile.TemporaryDirectory(prefix='jarvis-page-') as tmp:
@@ -48,28 +54,63 @@ def selected_page(path, selection, key):
         return _crop(saved, selection, {'image': key}), count
 
 
+def source_page_id(owner, doc_id, generation, page, image):
+    """Bind a selection to the actual rendered page, owner and catalog generation."""
+    import hashlib
+    import json
+    header = json.dumps([owner, doc_id, generation, page, image.mode, image.size],
+                        ensure_ascii=False, separators=(',', ':')).encode('utf8')
+    digest = hashlib.sha256(header + b'\x00' + image.tobytes()).hexdigest()
+    return 'source:' + digest
+
+
+def text_preview_id(profile, doc_id, text):
+    """Identity of the displayed text, bound to the source and its owner."""
+    import hashlib
+    from modules import study
+    generation=study._state(profile).get('source_generation',0)
+    value=f'{profile.slug}:{doc_id}:{generation}:'.encode('utf8')+text[:50000].encode('utf8')
+    return 'text:'+hashlib.sha256(value).hexdigest()
+
+
 def source(profile, doc_id=0, page=1):
     from modules import study
     from modules.pdf_runtime import PdfReadError
-    items = study._state(profile).get('docs') or []
-    item = next((d for d in items if int(d['id']) == int(doc_id)), None) if doc_id else (items[-1] if items else None)
-    if not item:
-        raise ValueError('Geçerli bir kaynak seç.')
+    from modules.personalization import _LOCK
+    with _LOCK:
+        state = study._state(profile)
+        items = state.get('docs') or []
+        item = next((d for d in items if int(d['id']) == int(doc_id)), None) if doc_id else (items[-1] if items else None)
+        if not item:
+            raise ValueError('Geçerli bir kaynak seç.')
+        generation = state.get('source_generation',0)
+        observed = dict(item)
+    def ensure_current():
+        current = study._state(profile)
+        if (current is not state or current.get('source_generation',0)!=generation
+                or not any(d is item for d in current.get('docs',[])) or item != observed):
+            raise ValueError('Kaynak değişti; yeniden seç.')
     path = study._dir(profile) / f"{int(item['id'])}.source.pdf"
     preview_error = None
     if path.is_file():
         try:
             image, count = pdf_page(str(path), page)
+            with _LOCK:
+                ensure_current()
+                key = source_page_id(profile.slug, item['id'], generation, page, image)
             return {'id': item['id'], 'title': item['title'], 'image': image_url(image),
-                    'page': page, 'pages': count, 'source_page': True, 'image_id': f"source:{item['id']}:{page}"}
+                    'page': page, 'pages': count, 'source_page': True, 'image_id': key}
         except PdfReadError as exc:
             preview_error = str(exc)
-    info, text = study.source_info(profile, doc_id)
+    with _LOCK:
+        ensure_current()
+        info, text = study.source_info(profile, item['id'])
+        text_id = text_preview_id(profile,info['id'],text)
     note = 'Bu kaydın özgün PDF dosyası saklanmamış. Sayfa düzeni için PDF’yi yeniden yükle.' if str(item['title']).lower().endswith('.pdf') else 'Metin görünümü; özgün sayfa düzeni için PDF veya görsel yükle.'
     if preview_error:
         note = preview_error + ' Kayıtlı metin gösteriliyor. Özgün dosyayı yeniden bağlamayı deneyebilirsin; sorun sürerse PDF’nin kendisi incelenmeli.'
-    return {**info, 'text': text[:50000], 'note': note,
-            'missing_original': str(item['title']).lower().endswith('.pdf')}
+    return {**info, 'text': text[:50000], 'text_id':text_id, 'note': note,
+            'missing_original': bool(preview_error or item.get('original_pdf') or str(item['title']).lower().endswith('.pdf'))}
 
 
 def restore_original(profile, doc_id, path):
@@ -80,15 +121,17 @@ def restore_original(profile, doc_id, path):
     import tempfile
     from pathlib import Path
     from modules import file_resource_guard, nxapi, study
+    from modules.personalization import _LOCK
     allowed = nxapi.allowed(path)
     if allowed is None or not allowed.is_file() or allowed.suffix.lower() != '.pdf':
         raise ValueError('İzinli klasörden özgün PDF dosyasını seç.')
-    with study._jobs_lock:
+    with study._jobs_lock, _LOCK:
         state = study._state(profile)
         item = next((d for d in state.get('docs', []) if int(d['id']) == int(doc_id)), None)
         if item is None:
             raise ValueError('Kaynak bulunamadı; yeniden seç.')
         generation = state.get('source_generation', 0)
+        observed = dict(item)
         expected_hash = item.get('source_hash')
         original_text = (study._dir(profile) / f"{int(item['id'])}.txt").read_text(encoding='utf8')
     with tempfile.TemporaryDirectory(prefix='jarvis-original-pdf-') as tmp:
@@ -127,25 +170,22 @@ def restore_original(profile, doc_id, path):
                             shutil.copyfileobj(verified, stream)
                         stream.flush()
                         os.fsync(stream.fileno())
-                    os.link(staging, target)
-                    before_flag = item.get('original_pdf')
-                    before_hash = item.get('source_hash')
-                    try:
-                        item['original_pdf'] = True
-                        item['source_hash'] = digest
-                        profile.save()
-                    except Exception:
-                        _record_failure('modules/study_preview.py:restore_original:profile_save')
-                        if before_flag is None:
-                            item.pop('original_pdf', None)
-                        else:
-                            item['original_pdf'] = before_flag
-                        if before_hash is None:
-                            item.pop('source_hash', None)
-                        else:
-                            item['source_hash'] = before_hash
-                        target.unlink(missing_ok=True)
-                        raise
+                    with _LOCK:
+                        current = study._state(profile)
+                        if (current.get('source_generation',0)!=generation
+                                or not any(d is item for d in current.get('docs',[])) or item != observed):
+                            raise ValueError('Kaynak değişti; yeniden seç.')
+                        os.link(staging, target)
+                        try:
+                            item['original_pdf'] = True
+                            item['source_hash'] = digest
+                            profile.save()
+                        except Exception:
+                            _record_failure('modules/study_preview.py:restore_original:profile_save')
+                            item.clear()
+                            item.update(observed)
+                            target.unlink(missing_ok=True)
+                            raise
                 finally:
                     if staging is not None:
                         staging.unlink(missing_ok=True)

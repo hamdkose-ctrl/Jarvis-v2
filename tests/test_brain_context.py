@@ -249,6 +249,29 @@ class BrainContextTests(unittest.TestCase):
         self.assertEqual(pending_ref.provenance["question"], "Hücrenin temel birimi nedir?")
         profile.save.assert_not_called()
 
+    def test_stale_hoca_source_hides_question_and_preserves_exit_identity(self):
+        from modules import brain_gates
+        lesson={"topic":"Eski konu","active":0,"done":False,"course_id":9,
+                "started":123,"source_signature":[],
+                "steps":[{"title":"Eski başlık","goal":"Eski hedef"}],
+                "pending":{"step":0,"question":"Eski soru"}}
+        profile=self._profile(hoca=lesson)
+        before=json.loads(json.dumps(profile.data))
+        context=self._build(profile=profile)
+        self.assertEqual(profile.data,before)
+        profile.save.assert_not_called()
+        ref=next(ref for ref in context.active_task_references if ref.source=="profile.hoca")
+        self.assertTrue(ref.provenance["source_stale"])
+        self.assertFalse(ref.provenance["has_pending"])
+        self.assertEqual(ref.provenance["course_id"],9)
+        self.assertNotIn("topic",ref.provenance)
+        self.assertNotIn("step_goal",ref.provenance)
+        self.assertFalse(any(ref.source=="profile.hoca" for ref in context.pending_references))
+        for command,expected in (("dersi bitir",True),("cevabım ATP",False)):
+            hit=brain_gates.exact_state_gate(owner="hamdi",request_id="req-17",
+                                            text=command,active_context=context)
+            self.assertEqual(hit.matched,expected,command)
+
     def test_source_data_is_not_mutated(self):
         pending = {"question": "Hangi dosya?", "nested": {"items": [1, 2]}}
         lesson = {"topic": "Matematik", "active": 0, "done": False, "steps": [{"title": "A", "goal": "B"}]}

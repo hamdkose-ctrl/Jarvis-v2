@@ -379,13 +379,43 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             try:
                 source = (hoca._research_source(a["topic"])
                           if a.get("research") is True else None)
+                topic=a["topic"]
+                kind=a.get("source_kind")
+                if kind is not None:
+                    from modules import hoca_video
+                    if kind=="video":
+                        if blocked:=runtime.privacy.blocked("web"):
+                            return blocked
+                        source=hoca_video.video_source(a["source_ref"])
+                    elif kind=="file":
+                        source=hoca_video.file_source(a["source_ref"])
+                    else:
+                        return "Ders kaynağı doğrulanamadı."
+                    topic=source["label"]
                 requests_state.check()
-                lesson = hoca.start(runtime.profile, a["topic"],
-                                    level=a.get("level", ""), source=source)
+                kwargs={"level":a.get("level",""),"source":source}
+                if "course_name" in a:
+                    from modules import hoca_workspace, text_fold
+                    from modules.personalization import _LOCK
+                    with _LOCK:
+                        matches=[c for c in hoca_workspace.list_courses(runtime.profile)
+                                 if text_fold.fold(c.get("name"))==text_fold.fold(a["course_name"])]
+                        if len(matches)!=1:
+                            return ("Bu adla birden fazla ders var; ders adını Çalışma ekranından seç."
+                                    if matches else "Bu adla kayıtlı ders bulamadım. Çalışma ekranındaki ders adını söyle.")
+                        kwargs["course_id"]=matches[0]["id"]
+                lesson = hoca.start(runtime.profile, topic, **kwargs)
                 requests_state.check()
-                source_line = f" Kaynak: {source['url']}" if source else ""
+                source_line = f" Kaynak: {source['url']}" if source and source.get("url") else ""
+                if kind=="video" and source and not source.get("full"):
+                    source_line += " Kaynak yalnız videonun başlığı ve açıklaması; konuşmasını bilmiyorum."
+                from modules.personalization import _LOCK
+                with _LOCK:
+                    if hoca.active(runtime.profile) is not lesson:
+                        raise hoca.HocaError("Ders değişti; eski anlatım gösterilmedi.")
+                    target=(lesson,hoca.current_step(runtime.profile))
                 message = (f"Hoca modu: {lesson['topic']}, {len(lesson['steps'])} adım."
-                           + source_line + "\n\n" + hoca._lesson_text(runtime.profile))
+                           + source_line + "\n\n" + hoca._lesson_text(runtime.profile,target))
                 # Preserve the existing Hoca full-speech preference after the
                 # semantic start parser was retired. The same Voice Front still
                 # owns the actual playback and selected voice identity.

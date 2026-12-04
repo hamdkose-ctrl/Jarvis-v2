@@ -125,6 +125,22 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(watcher.handle("hamdi", "bekleyen dosyaları işle").count("yeni dosya geldi"), 2)
         self.assertEqual(watcher.handle("hamdi", "bekleyen dosyaları işle"), "Bekleyen dosya yok.")
 
+    def test_stopping_one_folder_preserves_other_pending_and_rejects_stale_work(self):
+        _, first=self.add()
+        desktop=self.home/'Desktop';desktop.mkdir()
+        watcher.apply('hamdi',{'operation':'add','folder':'desktop','extensions':['.pdf'],'action':'notify','instruction':''})
+        second=watcher.load('hamdi')[-1]
+        a=self.down/'a.pdf';a.write_bytes(b'x')
+        b=desktop/'b.pdf';b.write_bytes(b'x')
+        watcher._PENDING['hamdi']=[(first,a),(second,b)]
+        self.assertIn('kuralı yok',watcher.stop('hamdi','bilinmeyen'))
+        self.assertEqual(len(watcher.load('hamdi')),2)
+        watcher.apply('hamdi',{'operation':'stop','folder':'downloads'})
+        self.assertEqual(watcher._PENDING['hamdi'],[(second,b)])
+        watcher._run('hamdi',first,a,self.sent.append)
+        self.assertEqual(self.sent,[])
+        self.assertIn('b.pdf',watcher.run_pending('hamdi'))
+
     def test_missing_folder_pauses_rule_without_crashing(self):
         self.add()
         self.down.rename(self.home / "silindi")

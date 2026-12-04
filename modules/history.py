@@ -34,10 +34,12 @@ def _reverse_lines(path):
                 if line: yield line
         if pending: yield pending
 
-def append(slug, role, text, source=''):
+def append(slug, role, text, source='', *, rid=None):
     text=(text or '').strip()
     if not text: return
     row={'id':uuid.uuid4().hex,'ts':datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f'), 'role':role,'text':text,'source':source}
+    if rid is not None:
+        row['rid']=rid
     try:
         with _LOCK:
             path=_path(slug)
@@ -54,7 +56,7 @@ def append(slug, role, text, source=''):
         return None
     return row
 
-def read(slug, query='', limit=300):
+def read(slug, query='', limit=300, *, source=None, rid=None, role=None):
     rows=[]; q=lower(query.strip())
     if limit <= 0: return rows
     try:
@@ -63,6 +65,9 @@ def read(slug, query='', limit=300):
                 try: row=json.loads(line)
                 except (ValueError,UnicodeError): continue
                 if not isinstance(row,dict): continue
+                if source is not None and row.get('source')!=source: continue
+                if rid is not None and row.get('rid')!=rid: continue
+                if role is not None and row.get('role')!=role: continue
                 if q and q not in lower(row.get('text','')): continue
                 rows.append(row)
                 if len(rows)>=limit: break

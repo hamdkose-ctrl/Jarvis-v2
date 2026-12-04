@@ -62,6 +62,31 @@ def _project(snapshot):
             'activity': _recent_activity(snapshot['owner'])}
 
 
+def _published_file_outputs(owner, rid, *, verify_path=None):
+    from modules import nxapi
+    from modules import requests_state
+    out=[]
+    for proof in requests_state.panel_outputs(owner,rid):
+        try:
+            raw=proof.get('path')
+            path=nxapi.allowed(raw) if isinstance(raw,str) else None
+            if path is None or str(path)!=raw or not path.is_file():
+                continue  # A receipt cannot silently follow a path redirected to a different file.
+            digest=proof.get('sha256')
+            if not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):
+                continue  # Old metadata-only receipts cannot prove the original content.
+            st=path.stat()
+            if st.st_size!=proof.get('size') or st.st_mtime_ns!=proof.get('mtime_ns'):
+                continue
+            if verify_path is not None:
+                if str(path)!=verify_path or requests_state.panel_output_proof(path)!=proof:
+                    continue
+            out.append({'name':path.name,'path':str(path)})
+        except (OSError,ValueError,RuntimeError):
+            continue
+    return out
+
+
 def _chat(runtime, args, request_id):
     """Use the existing WebChat/history owner; no additional conversation store."""
     from modules import conversation_reset, llm
@@ -79,12 +104,19 @@ def _chat(runtime, args, request_id):
             # messages where possible; explicitly indicate oversized text.
             out = []
             budget = 850_000
+            output_rids = set()
             for row in reversed(rows):
                 if not isinstance(row, dict) or row.get('role') not in ('user', 'assistant', 'system'):
                     continue
                 item = {k: str(row.get(k, '')) for k in ('id', 'ts', 'role', 'source', 'text')}
                 if len(item['text']) > 24000:
                     item['text'] = item['text'][:24000] + '\n[Yanıt kısaltıldı; tam geçmiş eski kontrol merkezinde.]'
+                rid = row.get('rid')
+                if (item['source']=='dosyalar' and item['role']=='assistant'
+                        and isinstance(rid,str) and _ID.fullmatch(rid) and rid not in output_rids):
+                    output_rids.add(rid)
+                    item['rid'] = rid
+                    item['outputs'] = _published_file_outputs(owner,rid)
                 size = len(json.dumps(item, ensure_ascii=True))
                 if size > budget:break
                 budget -= size
@@ -117,11 +149,13 @@ def _chat(runtime, args, request_id):
                     path = Path(raw)
                     if not path.is_absolute() or not path.is_file() or not 0 < path.stat().st_size <= 200_000_000:
                         raise ValueError('Dosya boş, erişilemez veya 200 MB sınırını aşıyor.')
+                    if not nxapi.profile_upload_allowed(path,owner):
+                        raise ValueError('Başka profilin yükleme dosyası seçilemez.')
                     files.append(path)
                 uploaded = []
                 for path in files:
                     with path.open('rb') as stream:
-                        saved = nxapi.save_upload_stream(path.name, stream)
+                        saved = nxapi.save_upload_stream(path.name, stream, owner=owner)
                     uploaded.append({'name': saved.name, 'path': str(saved)})
                 result = {'owner': owner, 'files': uploaded}
             else:
@@ -162,7 +196,16 @@ def _files(runtime, args, request_id):
             row['folder'] = folder
             out.append(row)
         return out
-    if action == 'list' and set(args) == {'action','force'} and type(args['force']) is bool:
+    if action == 'list' and set(args)=={'action','force','scope','query','offset'}:
+        scope, query, offset = args['scope'], args['query'], args['offset']
+        if type(args['force']) is not bool or type(scope) is not int or scope not in (0,1,2,3,4,6) or not isinstance(query,str) or len(query)>200 or type(offset) is not int or not 0<=offset<=4000 or offset%100:
+            raise ValueError('Geçersiz dosya listesi kapsamı.')
+        with llm.owner_context(owner), _pinned(runtime,profile):
+            data=runtime.bridge.files_scope(scope,query,offset,force=args['force'])
+            result={**data,'files':rows(data['files'])}
+            if scope!=6:
+                for item in result['files']:item['folder']=scope
+    elif action == 'list' and set(args) == {'action','force'} and type(args['force']) is bool:
         with llm.owner_context(owner), _pinned(runtime,profile):
             data = runtime.bridge.files_list(args['force'])
             result = {'files':rows(data['files']),'dir':data['dir'],'limit':400}
@@ -170,27 +213,59 @@ def _files(runtime, args, request_id):
         if args.get('owner') != owner:
             raise ValueError('Etkin kullanıcı değişti. Dosyaları yenile.')
         with llm.owner_context(owner), _pinned(runtime,profile):
-            if action == 'search' and set(args) == {'action','owner','query'} and isinstance(args['query'],str) and 0 < len(args['query'].strip()) <= 200:
-                result = {'files':rows(runtime.bridge.files_search(args['query'].strip()))}
+            if action == 'search' and set(args)=={'action','owner','scope','query'} and type(args['scope']) is int and args['scope'] in (0,1,2,3,4,6) and isinstance(args['query'],str) and 0<len(args['query'].strip())<=200:
+                data=runtime.bridge.files_scope_search(args['scope'],args['query'])
+                result={**data,'files':rows(data['files'])}
+            elif action == 'search' and set(args) == {'action','owner','query'} and isinstance(args['query'],str) and 0 < len(args['query'].strip()) <= 200:
+                data=runtime.bridge.files_scope_search(6,args['query'].strip())
+                result={**data,'files':rows(data['files'])}
             elif action == 'preview' and set(args) == {'action','owner','path'}:
                 result = runtime.bridge.file_preview(checked(args['path']),owner)
             elif action == 'open' and set(args) == {'action','owner','path','reveal'} and type(args['reveal']) is bool:
                 if runtime.bridge.file_open(checked(args['path']),args['reveal']) is not True:raise ValueError('Dosya açılamadı.')
                 result = {'opened':True}
+            elif action == 'open_result' and set(args)=={'action','owner','rid','path','reveal'} and isinstance(args['rid'],str) and _ID.fullmatch(args['rid']) and type(args['reveal']) is bool:
+                if not any(x['path']==args['path'] for x in _published_file_outputs(owner,args['rid'],verify_path=args['path'])):
+                    raise ValueError('Bu isteğin çıktı dosyası bulunamadı veya değişti.')
+                if runtime.bridge.file_open(checked(args['path']),args['reveal']) is not True:
+                    raise ValueError('Çıktı açılamadı.')
+                result={'opened':True}
             elif action == 'dir' and set(args) == {'action','owner'}:
                 if runtime.bridge.files_dir_open() is not True:raise ValueError('Klasör açılamadı.')
                 result = {'opened':True}
             elif action == 'do' and set(args) == {'action','owner','path','operation'} and isinstance(args['operation'],str) and args['operation'] in nxapi.ACTIONS:
-                result = {'command':runtime.bridge.file_do(checked(args['path']),args['operation'])}
+                result = {'command':runtime.bridge.file_do(checked(args['path']),args['operation'],request_id),'rid':request_id}
+            elif action == 'mutate' and set(args)=={'action','owner','operation','paths','folder','name','content'}:
+                result={'command':runtime.bridge.file_mutation(args['operation'],args['paths'],args['folder'],args['name'],args['content'],request_id),'rid':request_id}
+            elif action == 'watcher' and set(args)=={'action','owner','proposal'}:
+                result={'command':runtime.bridge.file_watch(args['proposal'],request_id),'rid':request_id}
+            elif action == 'workbench' and set(args) in ({'action','owner','paths','operation'},{'action','owner','paths','operation','options'}) and args['operation'] in ('table','merge','dedupe','group_sum','join_columns','ask','compare','ozet') and isinstance(args['paths'],list) and 1<=len(args['paths'])<=10:
+                paths=[checked(raw) for raw in args['paths']]
+                extra={'options':args['options']} if 'options' in args else {}
+                result={'command':runtime.bridge.file_workbench(args['operation'],paths,request_id,**extra),'rid':request_id}
             elif action in ('attach','compare') and set(args) == {'action','owner','paths'} and isinstance(args['paths'],list) and 1 <= len(args['paths']) <= 10:
                 paths = list(dict.fromkeys(checked(raw) for raw in args['paths']))
                 if action == 'compare':
                     if len(paths)<2:raise ValueError('En az iki farklı dosya seç.')
-                    command = ' '.join('"'+p+'"' for p in paths)+' dosyalarını karşılaştır'
-                    if len(command)>12000:raise ValueError('Dosya yolları çok uzun.')
-                    if runtime.bridge.send(command,request_id) is not True:raise ValueError('İstek kuyruğa alınmadı.')
-                    result = {'command':command}
+                    result = {'command':runtime.bridge.file_compare(paths,request_id),'rid':request_id}
                 else:result = {'files':[{'path':p,'name':Path(p).name} for p in paths]}
+            elif action == 'results' and set(args)=={'action','owner'}:
+                from modules import requests_state
+                result={'requests':requests_state.panel_requests(owner)}
+            elif action == 'result' and set(args)=={'action','owner','rid'} and isinstance(args['rid'],str) and _ID.fullmatch(args['rid']):
+                from modules import requests_state, history
+                rid=args['rid']
+                state=requests_state.request_state(owner,rid)
+                replies=[]
+                if state is not None:
+                    durable=history.read(owner,limit=3,source='dosyalar',rid=rid,role='assistant')
+                    replies=[str(e.get('text','')) for e in durable]
+                    if not replies:
+                        with runtime.engine._event_lock:
+                            replies=[str(e.get('text','')) for e in runtime.engine.event_log
+                                     if e.get('rid')==rid and e.get('user')==profile.name and
+                                     e.get('source')=='dosyalar' and e.get('kind')=='assistant'][-3:]
+                result={'rid':rid,'state':state,'outputs':_published_file_outputs(owner,rid) if state in ('done','cancelled') else [],'replies':[x[:24000]+('\n[Yanıt kısaltıldı; tam metin sohbet geçmişinde.]' if len(x)>24000 else '') for x in replies]}
             elif action in ('inventory','excel') and set(args) == {'action','owner','path'}:
                 path = checked(args['path'],True)
                 if action == 'excel':result = runtime.bridge.file_inventory_excel(path)
@@ -234,6 +309,10 @@ def _study(runtime, args, request_id):
     def selection():
         v = args.get('selection')
         if v is None:return None
+        if isinstance(v,dict) and 'text_id' in v:
+            if action!='ask' or type(args.get('doc')) is not int or args['doc']<1 or set(v)!={'text_id','text'} or not isinstance(v['text_id'],str) or len(v['text_id'])!=69 or not v['text_id'].startswith('text:') or not isinstance(v['text'],str) or not v['text'].strip() or len(v['text'])>5000:
+                raise ValueError('Geçersiz seçili metin.')
+            return v
         if not isinstance(v,dict) or not isinstance(v.get('image_id'),str) or len(v['image_id'])>200 or set(v)-{'image_id','page','full_page','box'}:
             raise ValueError('Geçersiz kaynak seçimi.')
         if 'page' in v and (type(v['page']) is not int or v['page']<1):raise ValueError('Geçersiz sayfa.')
@@ -244,6 +323,12 @@ def _study(runtime, args, request_id):
     if action != 'read' and args.get('owner') != owner:
         raise ValueError('Etkin kullanıcı değişti. Çalışmayı yenile.')
     with llm.owner_context(owner), _pinned(runtime,profile):
+        if 'expected_mode' in args:
+            expected=args['expected_mode']
+            if action not in ('add','math') or expected not in ('teacher','applied','source','exam','math') or (action=='math')!=(expected=='math'):
+                raise ValueError('Geçersiz çalışma aktarım modu.')
+            if bridge.study_status().get('mode')!=expected:
+                raise ValueError('Çalışma modu değişti; dosyayı yeniden seç.')
         if action == 'read':
             result={'status':bridge.study_status(),'overview':bridge.study_overview()}
         elif action == 'mode':result=bridge.study_mode(text('mode',40))
@@ -255,11 +340,88 @@ def _study(runtime, args, request_id):
         elif action == 'media':result=bridge.study_media(text('topic',80),text('course',100,True))
         elif action == 'preview':result=bridge.study_source_preview(integer('doc'),integer('page',1))
         elif action == 'math_preview':result=bridge.study_math_preview(integer('page',1))
-        elif action == 'ask':result=bridge.study_answer_with_context(text('question',12000,True),text('mode',40),integer('doc'),selection())
-        elif action == 'math':result=bridge.study_math(text('question',12000,True),path() if args.get('path') else '',selection())
+        elif action == 'ask':
+            question, mode, doc, selected = text('question',12000,True), text('mode',40), integer('doc'), selection()
+            context = args.get('context')
+            if context is None:
+                result=bridge.study_answer_with_context(question,mode,doc,selected)
+            else:
+                if doc or selected or mode not in ('teacher','exam','applied','source'):
+                    raise ValueError('Geçersiz genel çalışma bağlamı.')
+                if not isinstance(context,dict) or context.get('kind') not in ('new','followup','lesson'):
+                    raise ValueError('Geçersiz çalışma bağlamı.')
+                fields={'kind'} if context['kind']=='new' else {'kind','topic'} if context['kind']=='lesson' else {'kind','topic','question','answer'}
+                if context['kind']=='lesson' and mode not in ('teacher','applied'):
+                    raise ValueError('Bu modda bağımsız ders anlatımı başlatılamaz.')
+                if set(context)!=fields or any(not isinstance(context[k],str) or len(context[k])>limit or '\x00' in context[k] for k,limit in (('topic',200),('question',4000),('answer',12000)) if k in fields) or (context['kind']=='lesson' and not context['topic'].strip()):
+                    raise ValueError('Geçersiz önceki çalışma yanıtı.')
+                result=bridge.study_answer_with_context(question,mode,doc,selected,context=context)
+        elif action == 'math':
+            fresh=args.get('fresh',False)
+            if type(fresh) is not bool or (fresh and (args.get('path') or args.get('selection') is not None)):
+                raise ValueError('Geçersiz yeni matematik sorusu.')
+            result=bridge.study_math(text('question',12000,True),path() if args.get('path') else '',selection(),**({'fresh':True} if fresh else {}))
         elif action == 'math_clear':result=bridge.study_math_clear()
-        elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True)
-        elif action == 'speak':result=bridge.study_speak(text('text',6000))
+        elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True,**({'course_id':integer('course_id',1)} if 'course_id' in args else {}))
+        elif action == 'hoca_course_add':result=bridge.study_hoca_course_add(text('name',80),text('level',40))
+        elif action == 'hoca_assignment':
+            import math
+            operation=text('operation',20)
+            cid=integer('course_id',1)
+            def number(key):
+                value=args.get(key)
+                if type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=1000000:
+                    raise ValueError('Geçersiz not veya kredi.')
+                return value
+            fields={}
+            if operation=='add':fields={'title':text('title',160),'due':text('due',10,True)}
+            elif operation=='decompose':fields={'assignment_id':integer('assignment_id',1),'context':text('context',1000,True)}
+            elif operation=='done' and type(args.get('done')) is bool:fields={'assignment_id':integer('assignment_id',1),'done':args['done']}
+            elif operation=='grade':fields={'assignment_id':integer('assignment_id',1),'score':number('score'),'max_score':number('max_score'),'weight':number('weight')}
+            elif operation=='credit':fields={'credit':number('credit')}
+            elif operation=='task':fields={'assignment_id':integer('assignment_id',1)}
+            elif operation=='reminder':fields={'assignment_id':integer('assignment_id',1),'time':text('time',5)}
+            else:raise ValueError('Geçersiz ödev işlemi.')
+            result=bridge.study_hoca_assignment(cid,operation,**fields)
+        elif action == 'hoca_syllabus_preview':result=bridge.study_hoca_syllabus_preview(integer('course_id',1),path())
+        elif action == 'hoca_syllabus_apply':
+            ids=args.get('ids')
+            if not isinstance(ids,list) or not 1<=len(ids)<=30 or any(type(i) is not int or not 1<=i<=30 for i in ids):
+                raise ValueError('Geçersiz ders programı seçimi.')
+            result=bridge.study_hoca_syllabus_apply(integer('course_id',1),text('token',32),ids)
+        elif action == 'hoca_source_add':result=bridge.study_hoca_source_add(integer('course_id',1),text('source_type',40),path())
+        elif action == 'hoca_source_rebind':result=bridge.study_hoca_source_rebind(integer('course_id',1),integer('index'),text('token',64),path())
+        elif action == 'hoca_start':result=bridge.study_hoca_start(text('topic',120),integer('course_id',1) if args.get('course_id') is not None else None)
+        elif action == 'hoca_control':
+            operation=text('operation',20)
+            if operation not in ('answer','next','give_up','exit'):
+                raise ValueError('Geçersiz Hoca işlemi.')
+            result=bridge.study_hoca_control(operation,integer('step',0,7),text('question',300,True),integer('started',1,4102444800),integer('course_id',1) if args.get('course_id') is not None else None,text('answer',4000,True))
+        elif action == 'hoca_exam_sections':result=bridge.study_hoca_exam_sections(integer('course_id',1),integer('index'))
+        elif action == 'hoca_exam_select':result=bridge.study_hoca_exam_select(integer('course_id',1),integer('index'),text('key',200),text('digest',64),integer('year',2000,2100),text('period',40,True),text('session',40,True))
+        elif action == 'hoca_quiz_next':result=bridge.study_hoca_quiz_next(integer('course_id',1))
+        elif action == 'hoca_quiz_answer':result=bridge.study_hoca_quiz_answer(integer('course_id',1),text('qid',200),text('choice',20),text('attempt',32))
+        elif action == 'hoca_review_start':result=bridge.study_hoca_review_start(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None)
+        elif action == 'hoca_review_answer':result=bridge.study_hoca_review_answer(text('wid',200),integer('course_id',1) if args.get('course_id') is not None else None,text('token',32),text('answer',4000))
+        elif action == 'speak':
+            if args.get('hoca_scope') is not None:
+                scope=args['hoca_scope']
+                if not isinstance(scope,dict) or set(scope) not in ({'course_id','source_version'},{'course_id','started','step','question'}):
+                    raise ValueError('Geçersiz Hoca seslendirme kapsamı.')
+                cid=scope['course_id']
+                if cid is not None and (type(cid) is not int or not 1<=cid<=1000000):
+                    raise ValueError('Geçersiz ders kimliği.')
+                if 'source_version' in scope:
+                    version=scope['source_version']
+                    if cid is None or not isinstance(version,str) or len(version)!=64 or any(c not in '0123456789abcdef' for c in version):
+                        raise ValueError('Geçersiz kaynak sürümü.')
+                elif (type(scope['started']) is not int or not 1<=scope['started']<=4102444800
+                      or type(scope['step']) is not int or not 0<=scope['step']<=7
+                      or not isinstance(scope['question'],str) or not 1<=len(scope['question'])<=300):
+                    raise ValueError('Geçersiz ders adımı.')
+                result=bridge.study_hoca_speak(text('text',6000),**scope)
+            else:
+                result=bridge.study_speak(text('text',6000))
         elif action == 'stop':result=bridge.stop_speaking()
         elif action == 'courses':
             keys=args.get('keys')
@@ -268,10 +430,11 @@ def _study(runtime, args, request_id):
         elif action == 'analysis':result=bridge.study_exam_analysis(True)
         elif action == 'quiz':result=bridge.study_quiz_next(text('mk',200,True),text('topic',200,True))
         elif action == 'wrong':result=bridge.study_wrong_next()
-        elif action == 'answer':result=bridge.study_quiz_answer(text('qid',200),text('choice',20),text('attempt',200,True))
+        elif action == 'answer':result=bridge.study_quiz_answer(text('qid',200),text('choice',20),text('attempt',200))
         elif action == 'explain':result=bridge.study_explain(text('qid',200),text('choice',20,True))
         elif action == 'mock_start':result=bridge.study_mock_start(integer('count',0,100))
-        elif action == 'mock_answer':result=bridge.study_mock_answer(text('qid',200),text('choice',20),text('session',200,True))
+        elif action == 'mock_answer':result=bridge.study_mock_answer(text('qid',200),text('choice',20),text('session',200))
+        elif action == 'mock_abandon':result=bridge.study_mock_abandon(text('session',200))
         elif action == 'plan':
             cfg=args.get('cfg')
             if not isinstance(cfg,dict) or set(cfg)!={'exam_date','minutes','time','days'}:raise ValueError('Geçersiz çalışma programı.')
@@ -493,6 +656,7 @@ class OfficeRequests:
     def __init__(self,runtime,write,stopped):
         self.runtime,self.write,self.stopped=runtime,write,stopped
         self.busy=threading.Lock()
+        self.interrupt=threading.Lock()
         _register_activity()
 
     def _reply(self,ident,ok,data=None,error=''):
@@ -513,7 +677,14 @@ class OfficeRequests:
         if not isinstance(op,str) or op not in {'snapshot','save','submit','control','verify','artifact','workspace','settings','chat','files','study','daily'} or not isinstance(args,dict):
             self._reply(ident,False,error='Geçersiz ofis isteği.');return
         if self.stopped.is_set():return
-        if not self.busy.acquire(blocking=False):
+        # Only existing exact stop controls bypass a long office request.
+        # Study stops speech; chat 'dur' uses the engine's owner-scoped foreground stop.
+        # Both still pass their normal owner checks and share one bounded interrupt slot.
+        speech_stop=isinstance(args.get('owner'),str) and bool(args['owner']) and (
+            (op=='study' and set(args)=={'action','owner'} and args['action']=='stop') or
+            (op=='chat' and set(args)=={'action','owner','text'} and args['action']=='send' and args['text']=='dur'))
+        lock=self.interrupt if speech_stop else self.busy
+        if not lock.acquire(blocking=False):
             self._reply(ident,False,error='Önceki ofis isteği sürüyor.');return
         def run():
             ok=False;data=None;error=''
@@ -526,9 +697,11 @@ class OfficeRequests:
             except Exception:
                 _record_failure('mascot_office:request')
                 error='Ofis işlemi tamamlanamadı.'
-            finally:self.busy.release()
+            finally:
+                lock.release()
             self._reply(ident,ok,data=data,error=error)
         try:threading.Thread(target=run,name='jarvis-office-request',daemon=True).start()
         except Exception:
             _record_failure('mascot_office:thread_start')
-            self.busy.release();raise
+            lock.release()
+            raise

@@ -230,6 +230,25 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result.protocol, "hoca.lesson.control")
         self.assertEqual(result.selection, "next")
 
+    def test_hoca_explicit_controls_keep_one_state_owner(self):
+        lesson=ref("lesson.pending",source="profile.hoca",question="S?",step=0)
+        for command,selection in (
+                ("sonraki konuya geç","next"),("Sonraki adıma geçelim","next"),
+                ("geç","next"),("ilerleyelim","next"),("konuyu değiştir","exit"),
+                ("başka konuya geçelim","exit"),("dersi bitir","exit"),
+                ("zayıf konularım","weak"),("Cevabım ATP","answer:ATP"),
+                ("Cevap: NaCl","answer:NaCl")):
+            with self.subTest(command=command):
+                hit=self.state(command,refs=(lesson,))
+                self.assertEqual(hit.protocol,"hoca.lesson.control")
+                self.assertEqual(hit.selection,selection)
+        for command in ("mitokondri ne işe yarar","bir örnek ver","IĞDIR nerede",
+                        "Osmanlı geç dönem nedir","devam eden süreç ne","geç kaldım",
+                        "devam","devam et","cevap vermek zor"):
+            self.assertFalse(self.state(command,refs=(lesson,)).matched,command)
+        for command in ("sonraki adıma geç","cevabım ATP","bilmiyorum","zayıf konularım"):
+            self.assertFalse(self.state(command).matched,command)
+
     def test_desktop_consent_requires_explicit_domain_consent_state(self):
         session_only = ref("pending_desktop", value=True)
         self.assertFalse(self.state("evet", active_context=ctx(pending=(session_only,))).matched)
