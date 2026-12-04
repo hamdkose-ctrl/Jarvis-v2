@@ -1,3 +1,22 @@
+# T168 — Edge TTS taşıması egress kapısında (4 Aralık 2026)
+
+Edge TTS'in sıcak `aiohttp` WebSocket bağlantısı `HTTP_REQUEST/PUBLIC` ve
+`audit=False`; gerçek SSML gönderimi `MESSAGE_SEND/CONVERSATION` ile
+`_turn_locked` içinde; soğuk `edge_tts.Communicate` yolu `_stream` içinde
+kapılı. Bağlantı kararı `edge_tts`/`aiohttp` içe aktarımından önce verilir.
+`gizli` modda Edge sesleri `VOICE_PRIVACY_ONLINE_DISABLED`, `yerel` modda
+`VOICE_PRIVACY_LOCAL_ONLY` ile en başta reddedilir; kullanıcıya ses tercihinin
+korunduğu ve yanıtın yazılı kaldığı söylenir. Yerel Piper/Windows etkilenmez.
+Envanter `aiohttp.ClientSession`, `.ws_connect`, `edge_tts.Communicate` görür.
+Kanıt: yeni egress 6/6, envanter 6/6, runtime köprüsü 66/66, hedefli 107/107;
+tam paket 8.343 OK (skipped=5). Dürüst sınır: mod değişmeden önce açılmış sıcak soket
+proaktif kapatılmaz (sonraki gönderimler reddedilir); bağlantı kararı audit
+halkasında yok; `permission=True` çağrı başına UI onayı değil; envanter
+kütüphane içi taşımayı görmez; `gizli` modda çevrimiçi ses bilinçli olarak
+kapalıdır.
+
+---
+
 # T167 — Ham TCP yoklamaları egress kapısında (4 Aralık 2026)
 
 `web.Sampler._ping`, `diagnose.check_internet` ve `ollama_hint._probe` artık

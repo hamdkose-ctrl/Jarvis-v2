@@ -646,6 +646,23 @@ class VoiceRuntimeBridgeTests(unittest.TestCase):
                             for k, v in self.rt.emitted))
         self.assertEqual(self.rt.profile.data["prefs"]["voice"], "tr_kadin")  # preference kept
 
+    def test_edge_voice_refused_in_hidden_mode_without_egress(self):
+        import config  # load config before privacy (config <-> privacy import cycle)
+        from modules import privacy
+        synthesized = []
+        with patch.object(privacy, "mode", return_value="gizli"), \
+                patch("modules.voice_runtime.EdgeSynthesizer") as synth_cls:
+            synth_cls.return_value = lambda spec, text, cancel: (synthesized.append(text), b"audio")[1]
+            lane, enabled = voice_runtime.maybe_start(self.rt)
+            self.assertFalse(enabled)
+            done = lane.say("alice", "tr_kadin", "Merhaba")
+            self.assertTrue(done.is_set())  # rejected at enqueue, acknowledged immediately
+            self.assertFalse(lane.is_busy())
+        self.assertEqual(synthesized, [])  # no online synthesis, no cloud egress
+        self.assertTrue(any(k == "system" and "Gizli modda çevrimiçi ses" in v
+                            for k, v in self.rt.emitted))
+        self.assertEqual(self.rt.profile.data["prefs"]["voice"], "tr_kadin")  # preference kept
+
     def test_offline_piper_voice_speaks_in_local_only_mode(self):
         import config  # load config before privacy (config <-> privacy import cycle)
         from modules import privacy

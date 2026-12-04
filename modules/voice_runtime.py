@@ -676,7 +676,7 @@ class VoiceLane:
         """Audible owner/privacy/suspension boundary, checked at enqueue and per chunk.
 
         Offline Piper voices are unaffected by privacy mode. Online Edge voices
-        must not egress in local-only mode; identity is kept. Separately, a queued
+        must not egress in local-only or hidden mode; identity is kept. Separately, a queued
         utterance whose owner is no longer the active desktop user must never reach
         the physical speaker: switching users mid-queue must not leak the previous
         user's audio to the new one. The UI stage/receipt already gate on owner;
@@ -709,8 +709,11 @@ class VoiceLane:
         spec = self.catalog.require(request.voice_id)
         if spec.backend == "edge":
             from modules import privacy
-            if privacy.mode() == "yerel":
+            mode = privacy.mode()
+            if mode == "yerel":
                 return "VOICE_PRIVACY_LOCAL_ONLY"
+            if mode == "gizli":
+                return "VOICE_PRIVACY_ONLINE_DISABLED"
         return ""
 
     def check_voice(self, voice_id: str):
@@ -843,6 +846,8 @@ class VoiceLane:
         if receipt.status == "rejected":
             if receipt.reason_code == "VOICE_PRIVACY_LOCAL_ONLY":
                 return "Yerel modda çevrimiçi ses buluta gönderilmez; ses tercihin korundu, yanıt yalnız yazılı gösterildi."
+            if receipt.reason_code == "VOICE_PRIVACY_ONLINE_DISABLED":
+                return "Gizli modda çevrimiçi ses buluta gönderilmez; ses tercihin korundu, yanıt yalnız yazılı gösterildi."
             if receipt.reason_code == "VOICE_QUEUE_FULL":
                 return "Ses kuyruğu dolu; bu yanıtın sesi atlandı, yazılı sonuç korundu."
             if receipt.reason_code == "VOICE_CLOSED":

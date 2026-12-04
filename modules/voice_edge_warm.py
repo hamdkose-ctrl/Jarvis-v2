@@ -27,7 +27,9 @@ import logging
 import threading
 import time
 import uuid
+from urllib.parse import urlsplit
 
+from modules import egress_gate
 from modules.diagnostics import record_failure as _record_failure
 
 _log = logging.getLogger('jarvis')
@@ -38,6 +40,7 @@ _LAST_WARM: bool | None = None
 # Bağlantı bu süreden uzun boşta kalırsa tazelenir; 24 sn sonra ölçülen 1437 ms
 # tam olarak bunun cezasıydı.
 WARM_TTL = 15.0   # ölçüm: 24 sn boşta kalan soket 1437 ms'e düşüyor
+EDGE_DESTINATION = "https://speech.platform.bing.com"
 _AUDIO_FORMAT = "audio-24khz-48kbitrate-mono-mp3"
 _OPEN_TIMEOUT = 8.0
 _TURN_TIMEOUT = 30.0
@@ -82,6 +85,7 @@ class _Warm:
         self._thread: threading.Thread | None = None
         self._session = None
         self._ws = None
+        self._destination = EDGE_DESTINATION
         self._used_at = 0.0
         self._closed = False
         # Tek soket, tek tur: iki cümle aynı anda gönderilirse Edge'in tur
@@ -144,6 +148,14 @@ class _Warm:
 
     # --- sıcak bağlantı --------------------------------------------------
     async def _connect(self):
+        egress_gate.require(
+            destination=EDGE_DESTINATION,
+            purpose="Edge TTS sıcak bağlantısı",
+            operation=egress_gate.HTTP_REQUEST,
+            data_class=egress_gate.PUBLIC,
+            permission=True,
+            audit=False,
+        )
         from edge_tts.communicate import connect_id
         from edge_tts.constants import SEC_MS_GEC_VERSION, WSS_HEADERS, WSS_URL
         from edge_tts.drm import DRM
@@ -152,6 +164,7 @@ class _Warm:
         url = (f"{WSS_URL}&ConnectionId={connect_id()}"
                f"&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
                f"&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}")
+        destination = f"https://{urlsplit(url).hostname or 'speech.platform.bing.com'}"
         session = aiohttp.ClientSession(trust_env=True)
         try:
             ws = await session.ws_connect(url, compress=15,
@@ -163,6 +176,7 @@ class _Warm:
             await session.close()
             raise
         self._session, self._ws = session, ws
+        self._destination = destination
         self._used_at = time.monotonic()
 
     async def _ensure_open(self) -> bool:
@@ -187,13 +201,22 @@ class _Warm:
             "metadataoptions": {"sentenceBoundaryEnabled": "false",
                                 "wordBoundaryEnabled": "false"},
             "outputFormat": _AUDIO_FORMAT}}}}
+        payload = ssml(text, voice, rate, pitch)
+        egress_gate.require(
+            destination=self._destination,
+            purpose="Edge TTS sentezi",
+            operation=egress_gate.MESSAGE_SEND,
+            data_class=egress_gate.CONVERSATION,
+            body=payload,
+            permission=True,
+        )
         await self._ws.send_str(
             f"X-Timestamp:{stamp}\r\nContent-Type:application/json; charset=utf-8\r\n"
             f"Path:speech.config\r\n\r\n" + json.dumps(config))
         await self._ws.send_str(
             f"X-RequestId:{request_id}\r\nContent-Type:application/ssml+xml\r\n"
             f"X-Timestamp:{stamp}Z\r\nPath:ssml\r\n\r\n"
-            + ssml(text, voice, rate, pitch))
+            + payload)
         audio = bytearray()
         import aiohttp
         while True:
@@ -226,6 +249,9 @@ class _Warm:
         try:
             async with self._turn_lock:
                 return await self._ensure_open()
+        except egress_gate.EgressDenied:
+            # Gizlilik modu bağlantıyı kapattı; bu bir ağ arızası değil.
+            return False
         except Exception:
             _record_failure("modules/voice_edge_warm.py:connect")
             await self._drop()
@@ -253,6 +279,9 @@ class _Warm:
                 return None
             audio = await self._turn(text, voice, rate, pitch)
             return audio or None
+        except egress_gate.EgressDenied:
+            # Metin gönderilmedi; sıcak soket kapanmak zorunda değil.
+            return None
         except Exception:
             _record_failure("modules/voice_edge_warm.py:turn")
             try:
