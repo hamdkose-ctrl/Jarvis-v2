@@ -1,3 +1,16 @@
+# T162 — Güncelleme indirmeleri egress kapısında (4 Aralık 2026)
+
+`updater.py:_get` her GitHub commit/zipball indirmesini `HTTP_REQUEST` ve
+`PUBLIC` olarak `egress_gate.require` üzerinden geçirir. URL'de gizli değer
+varsa indirme ağa çıkmadan `PermissionError` ile durur. GitHub token'ı kendi
+yetkili taşıyıcı başlığıdır ve gate'e verilmez. Kanıt: `test_updater_egress`
+2/2, `test_safe_updater` 20/20, `test_architecture_v57` 3/3,
+`test_repository_target` 2/2, mimari kapı ve yol haritası kontrolü OK. Dürüst
+sınır: onay uygulamanın yerleşik güncelleme davranışıdır; çağrı başına
+etkileşimli onay, approval economy ve `serbest` yoktur.
+
+---
+
 # T161 — Sosyal medya okumaları egress kapısında (4 Aralık 2026)
 
 `modules/social_reads.py:_get` artık her okuma isteğini `HTTP_REQUEST` olarak

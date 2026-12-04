@@ -1,3 +1,21 @@
+### 2026-12-04 — T162: Güncelleme indirmelerini egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** `updater.py:_get` doğrudan `urllib.request.urlopen` çağırıyordu;
+  GitHub commit/zipball indirmeleri tek outbound karar noktasını atlıyordu.
+- **Ekleme:** `_get` artık `HTTP_REQUEST` ve `PUBLIC` olarak
+  `egress_gate.require` çağırır. URL'de gizli değer varsa indirme ağa çıkmadan
+  `PermissionError` ile durur.
+- **Kanıt:** `test_updater_egress` 2/2 (kapı çağrısı, kimlikli URL bloklama),
+  `test_safe_updater` 20/20, `test_architecture_v57` 3/3,
+  `test_repository_target` 2/2, mimari kapı ve yol haritası kontrolü OK.
+- **Dürüst sınır:** GitHub token'ı kendi yetkili taşıyıcı başlığıdır ve gate'e
+  verilmez; başlık taraması sağlayıcı auth'unu kapsamaz. Onay, uygulamanın
+  yerleşik güncelleme denetimi/indirmesidir; çağrı başına etkileşimli onay yok.
+  Approval economy ve `serbest` mod yoktur; diğer outbound sahiplerinin bir
+  kısmı hâlâ bağlı değildir.
+
+---
+
 ### 2026-12-04 — T161: Sosyal medya okumalarını egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** `modules/social_reads.py:_get` doğrudan `requests.get` çağırıyordu.

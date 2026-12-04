@@ -5,6 +5,7 @@ Güncelleme ancak kullanıcının açık isteğiyle kurulur. Yerel değişiklikl
 Program dışı .venv ve ~/.jarvis kullanıcı verisine dokunulmaz.
 """
 from __future__ import annotations
+from modules import egress_gate
 from modules.diagnostics import record_failure as _record_failure
 
 import base64
@@ -134,6 +135,15 @@ def save_token(token: str) -> None:
 
 
 def _get(url: str, timeout: float = TIMEOUT) -> bytes:
+    # Güncelleme denetimi/indirmesi PUBLIC GitHub API'sine gider. Token kendi
+    # yetkili taşıyıcımızdır ve gate'e verilmez; URL'ye gömülü gizli değer ise
+    # ağa çıkmadan reddedilir.
+    try:
+        egress_gate.require(destination=url, purpose="güncelleme indirme",
+                            operation=egress_gate.HTTP_REQUEST,
+                            data_class=egress_gate.PUBLIC)
+    except egress_gate.EgressDenied as exc:
+        raise PermissionError(str(exc)) from exc
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                "User-Agent": "jarvis-updater"})
     tok = _token()
