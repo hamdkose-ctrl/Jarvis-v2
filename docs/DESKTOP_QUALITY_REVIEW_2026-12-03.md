@@ -67,3 +67,11 @@ Kullanıcının referansındaki altı renkli simge/koyu cam etiket, tek sol yay 
 Hızlı mesajdan sonra menü açık kalır; soru yerel başarılı gönderimden, yanıt mevcut motor reply/speech alanından gelir. Örnek toplantı metni yalnız test taşıyıcısındadır. Caption ayrı küçük IPC’dir, metin değişince gönderilir; ses örnekleri/3B frame verisine metin eklenmedi. Kullanıcı/bağlantı kaybı eski baloncukları temizler. Tıklanan yanıt mevcut sohbeti açar.
 
 Gerçek modelle 1.5× DPR ve beş boyutta sol yay yerleşimi, saydamlık, çakışmama, tek canvas, sabit model piksel boyutu/geri dönüş, altı rota, hızlı gönderim, gerçek ses/mikrofon bayrakları ve baloncuk kullanıcı temizliği geçti. Native hızlı gönderim/owner çitleri ve mevcut performans testi korunur. Güncel main’in bağlam/çıktı/ders değişiklikleriyle entegrasyonda cam onaylar ve geniş okuma alanı ayrıca sınanır. Kaynak görüntüsü gerçek Windows/DPI veya kullanıcı görsel kabulü değildir.
+
+## 4 Aralık — Kullanıcı Videosundan Sonra Maskot Düzeltmeleri
+
+Kayıt, maskot büyük durumdayken başlar. Kamera referansının geçici native pencere ölçüsünden etkilenme yolu kaldırıldı; açık boyut tercihi tek referanstır. 900×1190 bozuk ölçüden normal boyuta dönüş, menü açıkken geç boyut ayarı, dans/normal dönüş ve ilk ready yayını native handler üzerinden doğrulanır.
+
+GLB’nin fermuar çekme parçasının altı adasındaki 141 köşe göğüs yerine çoğunlukla kalçaya bağlıydı. Kaynak eşleşmesiyle runtime skin bağı Spine2’ye taşındı. Gerçek konum/UV/normal/doku/klip, kaynak GLB ve diğer gövde bağları korunur. Pointer hareketleri kare başına birleştirilir; native aynı konum tekrarları atlanır ve son hareket bırakmadan önce uygulanır.
+
+`check_mascot_drag.cjs` gerçek GLB/FBX üzerinde normal/geniş/geri dönüşte 309/309/309 piksel, tutulan gövdede 0 değişim ve bırakınca hareketin devamını ölçtü. Fermuarın 141 köşesi gerçek animasyondaki göğüs matrisini en çok 5.1e-8 model birimi hatayla izledi. İki yeni zorunlu Node grubu bozulmuş ölçü/geç ayar, aynı konum tekrarları, pointer final flush ve gerçek kaynak skin bağını sınar. Windows DWM titremesi, başlangıç büyüme anı ve kullanıcı PC’sindeki DPI ayrıca doğrulanmalıdır.

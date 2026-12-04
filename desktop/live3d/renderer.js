@@ -1,4 +1,5 @@
 import {frameBudget,mascotHz} from './render-budget.mjs';
+import {repairZipperSkin} from './garment-skin.mjs';
 import {createLiveEyes} from './face-live.mjs';
 import {expressionForMotion} from './face-motion.mjs';
 import {names,oneShot,repetitions,danceMotions,LiveMotion,stateFace} from './motion-catalog.mjs';
@@ -75,7 +76,7 @@ let layout={wide:false,normalHeight:stage.clientHeight};
 let renderW=0,renderH=0;
 const size=()=>{const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);if(w!==renderW||h!==renderH){renderer.setSize(w,h,false);renderW=w;renderH=h;}camera.aspect=w/h;camera.fov=viewportFov(h,layout.normalHeight);camera.updateProjectionMatrix();};
 api.onLayout(info=>{layout=info;size();});size();new ResizeObserver(size).observe(stage);
-const modelFetch=fetch('./assets/model_glb.glb');void clipFor('idle').catch(e=>console.warn('Bekleme ön yükleme:',e));const data=await modelFetch;if(!data.ok)throw new Error('GLB dosyası okunamadı');const gltf=await new GLTFLoader().parseAsync(await data.arrayBuffer(),'');model=gltf.scene;model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model),sz=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());if(!Number.isFinite(sz.y)||sz.y<=0)throw new Error('Geçersiz model boyutu');const wrapper=new THREE.Group(),inner=new THREE.Group();inner.add(model);inner.position.set(-center.x,-bounds.min.y,-center.z);wrapper.add(inner);wrapper.scale.setScalar(1.85/sz.y);scene.add(wrapper);
+const modelFetch=fetch('./assets/model_glb.glb');void clipFor('idle').catch(e=>console.warn('Bekleme ön yükleme:',e));const data=await modelFetch;if(!data.ok)throw new Error('GLB dosyası okunamadı');const gltf=await new GLTFLoader().parseAsync(await data.arrayBuffer(),'');model=gltf.scene;repairZipperSkin(model);model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model),sz=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());if(!Number.isFinite(sz.y)||sz.y<=0)throw new Error('Geçersiz model boyutu');const wrapper=new THREE.Group(),inner=new THREE.Group();inner.add(model);inner.position.set(-center.x,-bounds.min.y,-center.z);wrapper.add(inner);wrapper.scale.setScalar(1.85/sz.y);scene.add(wrapper);
 const materials=new Set(),graded=new Map();model.traverse(o=>{if(o.isMesh){for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.map)materials.add(m);}});
 const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 for(const m of materials){
@@ -178,8 +179,10 @@ api.onMotion(id=>{if(id.startsWith('eyes_')){
   else {const mode=({eyes_happy:'happy',eyes_sad:'sad',eyes_surprised:'surprised',eyes_sleepy:'sleepy',eyes_shy:'shy',eyes_talk:'speaking',eyes_focus:'thinking'})[id];if(mode){liveEyes.expression(mode);eyeStatus='Canlı gözler · İfade testi';}}
   report();return;}
 if(id==='color_original'||id==='color_balanced'){colorProfile=id==='color_original'?'original':'balanced';applyProfile?.();return;}if(jarvisMode==='demo')void switchMotion(id);});
-let press=null;stage.addEventListener('pointerdown',e=>{if(e.button!==0||document.body.classList.contains('hud-open'))return;press={x:e.screenX,y:e.screenY,moved:false,id:e.pointerId};stage.setPointerCapture(e.pointerId);api.startDrag();});
-stage.addEventListener('pointermove',e=>{if(!press||press.id!==e.pointerId)return;if(Math.hypot(e.screenX-press.x,e.screenY-press.y)>5)press.moved=true;if(press.moved)api.moveDrag();});
-function end(e,click){if(!press||press.id!==e.pointerId)return;const moved=press.moved;press=null;api.endDrag();if(click&&!moved){if(jarvisMode==='demo')void switchMotion(wanted==='talk'||wanted==='talk2'?'idle':'talk');else if(jarvisMode==='connected')api.talk();}}
+let press=null,dragFrame=null;
+function flushDrag(){if(dragFrame!==null){cancelAnimationFrame(dragFrame);dragFrame=null;}if(press?.moved)api.moveDrag();}
+stage.addEventListener('pointerdown',e=>{if(e.button!==0||document.body.classList.contains('hud-open'))return;press={x:e.screenX,y:e.screenY,moved:false,id:e.pointerId};stage.setPointerCapture(e.pointerId);api.startDrag();});
+stage.addEventListener('pointermove',e=>{if(!press||press.id!==e.pointerId)return;if(Math.hypot(e.screenX-press.x,e.screenY-press.y)>5)press.moved=true;if(press.moved&&dragFrame===null)dragFrame=requestAnimationFrame(()=>{dragFrame=null;if(press?.moved)api.moveDrag();});});
+function end(e,click){if(!press||press.id!==e.pointerId)return;const moved=press.moved;flushDrag();press=null;api.endDrag();if(click&&!moved){if(jarvisMode==='demo')void switchMotion(wanted==='talk'||wanted==='talk2'?'idle':'talk');else if(jarvisMode==='connected')api.talk();}}
 stage.addEventListener('pointerup',e=>end(e,true));stage.addEventListener('pointercancel',e=>end(e,false));stage.addEventListener('lostpointercapture',e=>end(e,false));stage.addEventListener('contextmenu',e=>{e.preventDefault();api.menu();});
 init().catch(failure);

@@ -26,8 +26,9 @@ const droppedFiles=require('./drop-files.cjs');
 let win,drag=null,top=true,diagnostic='Yükleniyor',sizeScale=0.70,danceWide=false,normalBounds=null,menuBounds=null; 
 function publishLayout(){
   if(!win||win.isDestroyed())return;
-  const b=win.getBounds();
-  win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:(normalBounds||b).height});
+  const base=normalBounds||menuBounds||win.getBounds(),area=screen.getDisplayMatching(base).workArea;
+  // Only the explicit size setting owns model height; HUD/dance viewports never do.
+  win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:dimensions(sizeScale,area).height});
 }
 function setDanceLayout(wide){
   if(!win||win.isDestroyed())return;
@@ -45,10 +46,12 @@ function setMascotSize(scale){
   if(!win||win.isDestroyed())return;
   drag=null;
   const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;
-  const base=resizeNormal(normalBounds||b,scale,area);
+  const base=resizeNormal(normalBounds||menuBounds||b,scale,area);
+  sizeScale=scale;
+  if(menuBounds){normalBounds=danceWide?base:null;menuBounds=danceWide?danceBounds(base,area):base;publishLayout();return;}
   if(danceWide){normalBounds=base;win.setBounds(danceBounds(base,area));}
   else win.setBounds(base);
-  sizeScale=scale;publishLayout();
+  publishLayout();
 }
 function bubbleBounds(b,a){
  const width=Math.min(324,a.width),height=Math.min(186,a.height),gap=8;
@@ -96,7 +99,7 @@ app.whenReady().then(async()=>{
   protocol.handle('jarvisdemo',async request=>{try{
     const u=new URL(request.url);if(u.hostname!=='local'||request.method!=='GET')return new Response('Forbidden',{status:403});
     const name=decodeURIComponent(u.pathname).slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(name)||name.split('/').some(s=>s==='..'||s==='.'))return new Response('Forbidden',{status:403});
-    const allowed=['design-system.css','design-system.js','ui-dialog.js','workspace-room.js','assets/jarvis-mark.svg','assets/mascot-preview.png','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/layout.mjs','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-layout.mjs','face-motion.mjs','assets/face_clean.png','assets/face_surface.json','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
+    const allowed=['design-system.css','design-system.js','ui-dialog.js','workspace-room.js','assets/jarvis-mark.svg','assets/mascot-preview.png','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/layout.mjs','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','garment-skin.mjs','face-layout.mjs','face-motion.mjs','assets/face_clean.png','assets/face_surface.json','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
     if(!allowed)return new Response('Not found',{status:404});
     return new Response(await fs.readFile(path.join(__dirname,name)),{headers:{'content-type':mime[path.extname(name)]||'application/octet-stream','Cache-Control':'no-store'}});
   }catch{return new Response('Not found',{status:404});}});
@@ -106,10 +109,10 @@ app.whenReady().then(async()=>{
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.on('render-process-gone',()=>{officeRPC.clear('Maskot görüntüleme süreci kapandı.');app.quit();});win.webContents.session.setPermissionRequestHandler((_wc,_permission,cb)=>cb(false));
   win.on('move',updateSpeechBubble);win.on('resize',updateSpeechBubble);win.on('hide',updateSpeechBubble);win.on('show',updateSpeechBubble);win.on('closed',()=>{if(speechBubble&&!speechBubble.isDestroyed())speechBubble.destroy();});
   win.once('ready-to-show',()=>{if(!managed)win.show();});win.webContents.on('did-fail-load',(_e,code,desc)=>{dialog.showErrorBox('JARVIS 3D',`Pencere yüklenemedi: ${code} ${desc}`);app.quit();});
-  ipcMain.on('demo:ready',e=>{if(!trusted(e)||visualReady)return;visualReady=true;if(managed){sendParent('ready_v55');sendParent('ready');if(connection.visible!==false)win.showInactive();win.webContents.setBackgroundThrottling(true);}});
+  ipcMain.on('demo:ready',e=>{if(!trusted(e)||visualReady)return;visualReady=true;publishLayout();if(managed){sendParent('ready_v55');sendParent('ready');if(connection.visible!==false)win.showInactive();win.webContents.setBackgroundThrottling(true);}});
   ipcMain.on('demo:talk',e=>{if(trusted(e)&&managed&&connection.mode==='connected')sendParent('talk');});
   ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};});
-  ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;win.setPosition(drag.bounds.x+dx,drag.bounds.y+dy);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
+  ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;const x=Math.round(drag.bounds.x+dx),y=Math.round(drag.bounds.y+dy),before=win.getBounds(),changed=drag.lastX!==x||drag.lastY!==y;drag.lastX=x;drag.lastY=y;if(changed&&(before.x!==x||before.y!==y))win.setPosition(x,y,false);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
   ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;if(typeof pending==='boolean')setDanceLayout(pending);});
   ipcMain.on('demo:dance-layout',(e,wide)=>{if(trusted(e)&&typeof wide==='boolean')setDanceLayout(wide);});
   ipcMain.on('demo:status',(e,s)=>{if(trusted(e)&&typeof s==='string')diagnostic=s.slice(0,350);});
@@ -120,10 +123,10 @@ app.whenReady().then(async()=>{
     const width=Math.min(900,area.width),height=Math.min(500,area.height);
     const sceneCenter=width*(width<=600?.5:.405);
     win.setBounds(clamp({width,height,x:b.x+b.width/2-sceneCenter,y:b.y+b.height/2-height*.61},area),false);
-    win.webContents.send('demo:hud',true);lastHUDCaption='';publishHUDCaption();updateSpeechBubble();
+    win.webContents.send('demo:hud',true);publishLayout();lastHUDCaption='';publishHUDCaption();updateSpeechBubble();
   }
   function showNativeChat(){if(!win||win.isDestroyed())return;if(captureBusy){revealPending=true;return;}void openWorkspace('chat');}
-  function closeHUD(){if(!menuBounds)return;cancelNotice();win.webContents.send('demo:surface-hidden');hudGeneration++;const old=menuBounds;menuBounds=null;win.webContents.send('demo:hud',false);win.setBounds(clamp(old,screen.getDisplayMatching(old).workArea),false);publishLayout();updateSpeechBubble();}
+  function closeHUD(){if(!menuBounds)return;cancelNotice();win.webContents.send('demo:surface-hidden');hudGeneration++;const old=menuBounds,area=screen.getDisplayMatching(old).workArea,base=clamp({...(normalBounds||old),...dimensions(sizeScale,area)},area);menuBounds=null;if(danceWide)normalBounds=base;win.webContents.send('demo:hud',false);win.setBounds(danceWide?danceBounds(base,area):base,false);publishLayout();updateSpeechBubble();}
   ipcMain.on('demo:hud-close',e=>{if(trusted(e))closeHUD();});
   let surfaceEpoch=0,surfaceKey=null,noticeNumber=0,noticeWaiter=null;
   const toolWindows=()=>({workspace,office:officeWindow,settings:settingsWindow,phone:phoneWindow});

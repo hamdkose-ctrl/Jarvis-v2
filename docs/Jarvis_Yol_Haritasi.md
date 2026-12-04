@@ -1172,3 +1172,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - İki yana dağılmış daire menüsü emekli; kullanıcı referansındaki sol yay, altı renkli simge/koyu cam etiket ve maskotun sağındaki kısa konuşma/yazı çubuğu kaynak akışına bağlandı. Zemini saydam, aynı gerçek model/kamera/klip sahibidir. Hızlı mesaj mevcut owner-bound köprüden gönderilir, menü açık kalır ve mevcut gerçek yanıt gösterilir. Kullanıcı değişimi soru/yanıtı temizler. Yeni örnek konuşma/LLM sahibi yoktur.
 - Güncel main’in belge/sohbet bağlamı, çıktı ve ders sahipleriyle entegrasyon korundu. Kaynak/birim ve gerçek model Chromium kabulü ölçülür; yeni SHA CI/PC watcher, Windows/DPI ve görsel kullanıcı kabulü ayrıca açık.
+
+### 4 Aralık — Video Sonrası Maskot Boyut/Sürükleme Ve Fermuar
+
+- Kaynakta bağlandı: boyut referansı yalnız açık tercih; menü/dans/bozuk viewport’tan normal boyut mirası kaldırıldı, dönüşte kanonik boyut ve menü sırasında geç ayar korunur. Pointer burst’ü birleştirme ve native aynı konuma tekrar yazmayı atlama gerçek sürükleme yolundadır.
+- Mevcut modelin 141 fermuar köşesinin kalça bağı runtime kopyasında Spine2 bağına göç etti. Kaynak GLB/PBR/FBX/pozisyon ve diğer gövde ağırlıkları korunur. Gerçek GLB/animasyon ve native handler regresyonu kaynak kabulüdür; başlangıç büyüme anı kayıtta yoktur, gerçek Windows/DPI/DWM ve kullanıcı kabulü açıktır.
