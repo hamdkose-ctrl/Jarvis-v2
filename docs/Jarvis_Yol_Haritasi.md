@@ -1,3 +1,21 @@
+### 2026-12-04 — T160: Hava durumu dış çağrılarını egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** `modules/weather.py` IP konumu, şehir araması ve tahmin için doğrudan
+  `requests.get` çağırıyordu. Şehir adı kullanıcıya ait olabilir; hava durumu
+  isteğine gizli değer karışırsa tek outbound karar noktası devrede değildi.
+- **Ekleme:** `locate_me` PUBLIC HTTP_REQUEST, `geocode` SEARCH_QUERY (açık hava
+  durumu isteği onay sayılır), `forecast` PRIVATE HTTP_REQUEST olarak
+  `egress_gate` üzerinden geçer. Gizli değer taşıyan şehir sorgusu ağa çıkmadan
+  reddedilir; kapı reddi sessiz başarı değil, `None`/`{}` dönüşüdür.
+- **Kanıt:** `test_weather_egress` 3/3 (kapı çağrısı, gizli şehir bloklama,
+  koordinat sınıfı), `test_cleanup_security` 10/10, `test_oto_preflight` 8/8,
+  `test_publish_egress` 4/4, mimari kapı ve yol haritası sapma kontrolü OK.
+- **Dürüst sınır:** Onay, açık hava durumu isteğinin kendisidir; her çağrı için
+  ayrı etkileşimli onay yok. HTTP/form/upload/message/webhook/API-write yollarının
+  tamamı hâlâ bağlı değildir; approval economy ve `serbest` mod yoktur.
+
+---
+
 ### 2026-12-04 — T159: Belge çakışma artıkları temizliği
 
 - **Sorun:** T153 merge'inden kalan iki çakışma işareti satır sonunda duruyordu.

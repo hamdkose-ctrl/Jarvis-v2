@@ -5,6 +5,8 @@ import time
 
 import requests
 
+from modules import egress_gate
+
 TIMEOUT = 7
 _CACHE: dict[str, tuple[float, tuple[str, float, float]]] = {}   # anahtar -> (zaman, (şehir, enlem, boylam))
 CACHE_SECONDS = 6 * 3600
@@ -34,6 +36,12 @@ def locate_me() -> tuple[str, float, float] | None:
     )
     for url, pick in sources:
         try:
+            egress_gate.require(destination=url, purpose="hava durumu konumu",
+                                operation=egress_gate.HTTP_REQUEST,
+                                data_class=egress_gate.PUBLIC, permission=True)
+        except egress_gate.EgressDenied:
+            return None
+        try:
             data = requests.get(url, timeout=TIMEOUT).json()
             city, lat, lon = pick(data)
             if city and lat is not None and lon is not None:
@@ -51,6 +59,12 @@ def geocode(name: str) -> tuple[str, float, float] | None:
     if hit:
         return hit
     try:
+        # Kullanıcının açık hava durumu isteği şehir adını dışarı gönderme iznidir;
+        # gate yine de gizli değer taşıyan sorguyu reddeder.
+        egress_gate.require_search(name, provider="geocoding-api.open-meteo.com", consent=True)
+    except egress_gate.EgressDenied:
+        return None
+    try:
         data = requests.get("https://geocoding-api.open-meteo.com/v1/search",
                             params={"name": name, "count": 1, "language": "tr"}, timeout=TIMEOUT).json()
         r = (data.get("results") or [None])[0]
@@ -67,6 +81,14 @@ def forecast(lat: float, lon: float) -> dict:
     params = {"latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 1,
               "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m",
               "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max"}
+    try:
+        # Konum koordinatları özel veridir; açık hava durumu isteğiyle onay verilir.
+        egress_gate.require(destination="https://api.open-meteo.com/v1/forecast",
+                            purpose="hava durumu tahmini",
+                            operation=egress_gate.HTTP_REQUEST,
+                            data_class=egress_gate.PRIVATE, permission=True)
+    except egress_gate.EgressDenied:
+        return {}
     try:
         return requests.get("https://api.open-meteo.com/v1/forecast",
                             params=params, timeout=TIMEOUT).json()
