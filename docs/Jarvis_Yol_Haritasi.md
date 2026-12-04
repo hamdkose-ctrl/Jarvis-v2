@@ -1,3 +1,23 @@
+### 2026-12-04 — T163: Egress kapsamını kalan sahipler ve envanterle kapat (Faz 3 · OTO-2)
+
+- **Sorun:** Yazı tipi ve uyandırma modeli indirmeleri doğrudan ağa çıkıyordu;
+  ayrıca yeni bir ungated çağrı eklendiğinde bunu yakalayan bir kontrol yoktu.
+- **Ekleme:** `web.py:_fetch_fonts` ve `modules/wakeword_models.py:_download`
+  artık `PUBLIC / HTTP_REQUEST` olarak `egress_gate.require` çağırır.
+  `test_egress_inventory` üretimdeki doğrudan çağrıları tarar; her çağrı ya
+  kapıdan geçmeli ya da gerekçeli istisna olmalıdır.
+- **Kanıt:** yeni testler 7/7 (2 font, 2 wakeword, 3 envanter),
+  `test_wakeword_models` 5/5, mimari kapı ve yol haritası kontrolü OK.
+- **Onaylı istisnalar:** `public_sources.fetch` kendi DNS-pinli genel-HTTPS
+  kapısıdır; Google API/OAuth istemci taşıması kütüphane yönetimlidir; LAN
+  yazıcısı bulut dışıdır; Ollama yolları loopback'tir. Bu istisnalar envanter
+  testinde gerekçeleriyle görünür.
+- **Dürüst sınır:** Envanter yalnız bilinen doğrudan Python çağrılarını görür;
+  kütüphane içi taşımayı veya Node/browser istemcisini kapsamaz. Onay hâlâ
+  çağrı başına etkileşimli değildir; approval economy ve `serbest` yoktur.
+
+---
+
 ### 2026-12-04 — T162: Güncelleme indirmelerini egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** `updater.py:_get` doğrudan `urllib.request.urlopen` çağırıyordu;

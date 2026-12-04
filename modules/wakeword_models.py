@@ -5,6 +5,7 @@ import tempfile
 import urllib.request
 
 from config import DATA_DIR
+from modules import egress_gate
 
 MODEL_DIR = DATA_DIR / "wake_models"
 
@@ -17,6 +18,14 @@ def _entries():
 
 
 def _download(url, path, opener):
+    # Model indirmesi herkese açık HTTPS kaynağıdır; URL'ye gömülü gizli değer
+    # varsa geçici dosya bile oluşturmadan reddedilir.
+    try:
+        egress_gate.require(destination=url, purpose="uyandırma modeli indirme",
+                            operation=egress_gate.HTTP_REQUEST,
+                            data_class=egress_gate.PUBLIC)
+    except egress_gate.EgressDenied as exc:
+        raise PermissionError(str(exc)) from exc
     opener = opener or urllib.request.urlopen
     with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".download", delete=False) as temporary:
         pending = Path(temporary.name)
