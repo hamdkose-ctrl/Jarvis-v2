@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const Module=require('node:module');const fs=require('node:fs/promises');
 let resolveHandler;const registered=new Promise(r=>resolveHandler=r);
-const mock={app:{whenReady:()=>Promise.resolve(),on(){},quit(){}},protocol:{registerSchemesAsPrivileged(){},handle(s,h){assert.equal(s,'jarvisdemo');resolveHandler(h);}},BrowserWindow:class{constructor(){this.webContents={setWindowOpenHandler(){},on(){},session:{setPermissionRequestHandler(){}}};}on(){}once(){}async loadURL(){}},screen:{getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1920,height:1080}})},ipcMain:{on(){},handle(){}},dialog:{showErrorBox(t,e){throw Error(e);}}};
+const mock={app:{whenReady:()=>Promise.resolve(),on(){},quit(){}},protocol:{registerSchemesAsPrivileged(){},handle(s,h){assert.equal(s,'jarvisdemo');resolveHandler(h);}},BrowserWindow:class{constructor(){this.webContents={setWindowOpenHandler(){},on(){},session:{setPermissionRequestHandler(){}}};}isDestroyed(){return false}setIgnoreMouseEvents(){}on(){}once(){}async loadURL(){}},screen:{getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1920,height:1080}})},ipcMain:{on(){},handle(){}},dialog:{showErrorBox(t,e){throw Error(e);}}};
 const original=Module._load;Module._load=function(name,...args){return name==='electron'?mock:original.call(this,name,...args);};
 try{require('./main.cjs');}finally{Module._load=original;}
 (async()=>{const handler=await registered;
