@@ -1,3 +1,15 @@
+# T151 — YouTube araması egress kapısı (3 Aralık 2026)
+
+`media.youtube` istekten önce `egress_gate.require_search(query, provider="youtube")` çağırır.
+Credential `RESTRICTED` olduğu için izinle bile geçmez; e-posta/telefon/IBAN `PRIVATE` olduğu için
+açık izinsiz reddedilir. Reddedilirse `BrowserOpenResult(ok=False)` döner; `requests.get` ve tarayıcı
+açma çalışmaz. Sıradan sorgu aynı davranışı korur. Kanıt: media_egress 4/4,
+brain03_level_context_and_site 13/13, brain_03_typed_domain_wiring 52/52, media_studio 5/5,
+media_social 6/6, architecture OK, tam suite 8098 yeşil. Tarama desen tabanlıdır; sıradan sorgular
+izinsiz gider; diğer HTTP/form/upload/webhook yolları bağlı değildir; approval economy ve `serbest`
+yoktur.
+
+---
 # T150 — Yayın/API yazma gövdesi egress kapısı (3 Aralık 2026)
 
 `publish_services._http` gönderim gövdesini taşımadan önce `egress_gate.require(API_WRITE)` ile
