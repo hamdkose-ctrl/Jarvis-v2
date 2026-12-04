@@ -1201,3 +1201,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kullanıcı akışına bağlandı: Sohbet → Geçmiş içinde gün filtresi ve açık Günü Sil/Tüm Geçmişi Sil eylemleri. Aynı temalı onay ve profil bağlı mevcut silme sahibi kullanılır. İptal, profil/bağlantı değişimi ve başarısız cevap mutasyon/başarı üretmez; gerçek kayıtlar yeniden okunur, gönderilmemiş taslak korunur.
 - Ayarlar’daki eski geçmiş paneli ve gereksiz snapshot okuması emekli; Yeni Sohbet kayıt silmez. Native/ortak backend ve 27 tarayıcı kontrolü kaynak kabulüdür; Windows ve kullanıcı kabulü ayrıca açıktır. Önceki menü, çalışma/dosya ve maskot regresyonları yeniden çalıştırılır.
+
+### Masaüstü Menü Logo Ve Ad Görünürlüğü — 4 Aralık 2026
+
+- Kaynak değişikliği: Masaüstü menüsündeki X kaldırıldı; Jarvis adı ve kapüşon logosu küçük ekranlarda da görünür. Ses/mikrofon ile mevcut Escape/boş alan kapatma korundu.
+- Doğrulama: Gerçek GLB menü kontrolü beş boyutta marka görünürlüğü/çakışmama ve normal boyuta dönüşü sınar; zorunlu masaüstü paketi ayrıca çalıştırılır. Canlı Windows görsel kabulü açıktır.

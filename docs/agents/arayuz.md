@@ -227,3 +227,8 @@ Masaüstü yayı Sohbet, Çalışma, Ekip, Günlük, Telefon ve Ayarlar rotalar�
 - `scripts/check_chat_history.cjs`: 27 gerçek DOM kontrolü; gün filtresi, onaydan önce sıfır çağrı, iptal, tek onaylı istek, hata, kullanıcı/bağlantı değişimi, taslak koruma, tam temizleme, Yeni Sohbet ayrımı, 740/1040/1280 genişlikte dosya masasıyla okunabilir alan ve eski ayar panelinin yokluğu. Native dar adaptör, yetkisiz gönderici, onay tipi/ek alan ve ortak backend tarih doğrulaması zorunlu testtedir. Gerçek kullanıcı kayıtları testte silinmez.
 
 - Aynı turdaki toplu kontrolde 12 zorunlu grup, 70 genel arayüz, 28 geniş okuma, beş boyutlu gerçek model menüsü ve gerçek GLB/FBX sürükleme/fermuar kontrolü yeniden geçti. Boyut ölçümünde sabit süre yerine gerçek fade bitişi gözlenir; karşılaştırılan poz aynıdır. Test introspection getter’ları yalnız tarayıcı taşıyıcısındadır.
+
+### Masaüstü Menü Markası — 4 Aralık 2026
+
+- HUD kapatma X’i ve kullanılmayan olay/CSS kaldırıldı. Kapüşon logosu ve Jarvis adı normal ve dar menüde görünür; gerçek ses/mikrofon kontrolleri aynı başlıkta kalır. Menü, mevcut Escape ve boş alan davranışlarıyla kapanır.
+- Mevcut gerçek GLB tarayıcı kontrolü beş boyutta logo/ad görünürlüğü, başlık öğelerinin çakışmaması ve Escape ile normal maskota dönüşü kapsar. Windows fiziksel kabulü ayrıca açıktır.
