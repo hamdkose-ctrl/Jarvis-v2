@@ -1,3 +1,23 @@
+# T157 — Otonomi çalışma izi ve bayat iş kurtarma (4 Aralık 2026)
+
+`pc_autonomy_queue.run_due` bir işe başlarken `started` ve
+`lease_until = started + RUNNING_LEASE_SECONDS` (900 sn) yazar. Taze kiralamalı iş
+ikinci bir `run_due` tarafından seçilmez. Kiralama süresi dolmuş veya `started`
+izi okunamayan iş `_recover_stale` ile `paused` olur; `last.status = "stale"`
+ve “sonuç bilinmiyor, otomatik denemedim” metni saklanır. Bu iş bir sonraki turda
+körlemesine tekrar çalıştırılmaz. `resume_goal` kiralamayı ve stale işaretini
+temizler, işin baştan deneneceğini açıkça söyler. İptal/duraklat/devam geçişleri
+de çalışma izini temizler.
+
+Dürüst sınır: kiralama adım sınırında yenilenmez; yalnız `run_due` süpürür.
+15 dakikadan uzun tek bir sağlayıcı/UI çağrısı sürerse iş paused olur ama çağrı
+ortasından kesilmez; geç sonuç terminal durumu geri açmaz. Devam eden iş baştan
+çalışır; gerçek orta-adım iptali, parent/child bütçesi ve otomatik uyanma yoktur.
+Kanıt: `test_pc_autonomy_queue` 17/17, `test_autonomy_control` 7/7,
+`test_autonomy_status` 5/5, tam suite 8.289 test yeşil (skipped=5).
+
+---
+
 # T155 — Cloudflare sohbet gövdesi egress kapısı (3 Aralık 2026)
 
 `cloudflare_chat.chat`, satırlar oluşturulduktan ve kullanıcı/hesap doğrulandıktan sonra,

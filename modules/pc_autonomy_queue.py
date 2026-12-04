@@ -32,6 +32,14 @@ MODE_SERBEST = "serbest"
 MODES = (MODE_OFF, MODE_OTONOM)
 QUEUED = "“{goal}” kuyruğa eklendi."
 NOTHING = "Sırası gelen iş yok."
+# Bir işin çalışma izi bu süre yenilenmezse süreç/oturum kesilmiş sayılır. İş
+# otomatik yeniden denenmez: yarıda kalan adımın etkisi bilinmediği için durum
+# paused olur ve ancak kullanıcı açıkça devam ettirirse baştan denenir.
+RUNNING_LEASE_SECONDS = 900.0
+STALE = ("“{goal}” işi yarıda kaldı; çalışma izi yenilenmedi. Sonuç bilinmediği "
+         "için otomatik yeniden denemedim. Devam ettirirsen baştan dener.")
+STALE_RESUME = ("Yarıda kalan iş yeniden sıraya alındı; baştan denenecek, "
+                "önceki adımlar tekrar edebilir.")
 
 # In-process fence for queue reads/writes. Work itself runs outside this lock;
 # cancellation only needs to make the terminal decision durable, not abort a
@@ -139,9 +147,14 @@ def _status_change(ref, *, allowed, target, success, blocked):
             return {"status": "already", "text": "Bu iş zaten " + target + ".", "goal_id": goal.get("id")}
         if current not in allowed:
             return {"status": "blocked", "text": blocked, "goal_id": goal.get("id")}
+        notice = success(goal) if callable(success) else success
         goal["status"] = target
+        goal.pop("started", None)
+        goal.pop("lease_until", None)
+        if target == "waiting":
+            goal.pop("stale", None)
         _save(state)
-        return {"status": "ok", "text": success, "goal_id": goal.get("id")}
+        return {"status": "ok", "text": notice, "goal_id": goal.get("id")}
 
 
 def pause_goal(ref) -> dict:
@@ -152,7 +165,7 @@ def pause_goal(ref) -> dict:
 
 def resume_goal(ref) -> dict:
     return _status_change(ref, allowed=("paused",), target="waiting",
-                          success="Otonomi işi devam edecek.",
+                          success=lambda goal: STALE_RESUME if goal.get("stale") else "Otonomi işi devam edecek.",
                           blocked="İptal edilmiş iş geri alınmaz; yalnız duraklatılmış iş devam eder.")
 
 
@@ -177,22 +190,81 @@ def _queued_status(goal_id) -> str | None:
     return None
 
 
+def _seconds(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _lease_deadline(goal: dict) -> float | None:
+    started = _seconds(goal.get("started"))
+    leased = _seconds(goal.get("lease_until"))
+    if started is None and leased is None:
+        return None
+    return leased if leased is not None else started + RUNNING_LEASE_SECONDS
+
+
+def _leased(goal: dict, now: float) -> bool:
+    deadline = _lease_deadline(goal)
+    return deadline is not None and now < deadline
+
+
+def _recover_stale(state: dict, now: float) -> list[str]:
+    """Çalışma izi dolmuş işleri fail-closed paused yapar; yeniden denemez.
+
+    İş çalışırken "waiting" kalır (pause/cancel yolu açık kalsın diye), yalnız
+    "started" ve "lease_until" izi taşır. Süreç çökerse bu iz kalır; aynı işi
+    körlemesine tekrar çalıştırmak yerine sonuç bilinmiyor diye duraklatırız.
+    """
+    stale: list[str] = []
+    for goal in state.get("goals", []):
+        if not isinstance(goal, dict) or goal.get("status") != "waiting":
+            continue
+        deadline = _lease_deadline(goal)
+        if deadline is None or now < deadline:
+            continue
+        text = STALE.format(goal=str(goal.get("goal") or "")[:60])
+        goal["status"] = "paused"
+        goal["stale"] = True
+        goal["last"] = {"status": "stale", "text": text,
+                        "report": str((goal.get("last") or {}).get("report") or "")}
+        goal.pop("started", None)
+        goal.pop("lease_until", None)
+        stale.append(str(goal.get("id") or ""))
+    return [ident for ident in stale if ident]
+
+
 def run_due(*, abort=None, now: float | None = None) -> dict:
     """Sırası gelen ilk işi çalıştırır (günlük bütçe içinde)."""
     if not enabled():
         return {"status": "disabled", "text": DISABLED}
     with _LOCK:
         state = _roll_day(_load())
+        moment = now or time.time()
+        stale = _recover_stale(state, moment)
+        if stale:
+            _save(state)
+            notes = []
+            for ident in stale:
+                row = next((g for g in state.get("goals", [])
+                            if isinstance(g, dict) and g.get("id") == ident), None)
+                if row:
+                    notes.append(str((row.get("last") or {}).get("text") or ""))
+            text = " ".join(note for note in notes if note) or STALE.format(goal="iş")
+            return {"status": "paused", "text": text, "goal_ids": stale}
         if state.get("spent_today", 0) >= DAILY_STEP_BUDGET:
             return {"status": "budget", "text": f"Günlük otonomi bütçesi ({DAILY_STEP_BUDGET} adım) doldu."}
-        moment = now or time.time()
         goal = next((g for g in state.get("goals", [])
-                     if g.get("status") == "waiting" and float(g.get("due") or 0) <= moment), None)
+                     if (g.get("status") == "waiting" and not _leased(g, moment)
+                         and float(g.get("due") or 0) <= moment)), None)
         if goal is None:
             return {"status": "idle", "text": NOTHING}
         goal_id = goal["id"]
         goal_text = goal["goal"]
-        goal["started"] = time.time()
+        started = time.time()
+        goal["started"] = started
+        goal["lease_until"] = started + RUNNING_LEASE_SECONDS
         _save(state)
 
     def stop():
@@ -215,6 +287,7 @@ def run_due(*, abort=None, now: float | None = None) -> dict:
         goal["last"] = {"status": result.get("status", "failed"), "text": result.get("text", "")[:200],
                         "report": result.get("report", "")}
         goal.pop("started", None)
+        goal.pop("lease_until", None)
         if goal.get("status") == "cancelled":
             # A cancel that became durable during execution is terminal; the
             # late result is recorded for audit but cannot reopen the job.

@@ -118,6 +118,87 @@ class Queue(unittest.TestCase):
         self.assertEqual(state["spent_today"], 1)
         self.assertEqual(q.resume_goal(ident)["status"], "ok")
 
+    def _make_stale(self, ident=None, *, started=None, lease_until=None):
+        state = self._state()
+        goal = next(g for g in state["goals"] if ident is None or g.get("id") == ident)
+        if started is None:
+            started = time.time() - q.RUNNING_LEASE_SECONDS - 1
+        goal["started"] = started
+        goal["lease_until"] = (lease_until if lease_until is not None
+                               else (started + q.RUNNING_LEASE_SECONDS
+                                     if isinstance(started, (int, float)) else time.time() - 1))
+        self.file.write_text(json.dumps(state), encoding="utf-8")
+        return goal["id"]
+
+    def test_stale_lease_is_paused_not_rerun(self):
+        q.set_enabled(True)
+        ident = q.enqueue("yarıda kalan iş")["goal_id"]
+        self._make_stale(ident)
+        with patch.object(q.pc_autonomy, "execute") as run:
+            result = q.run_due()
+        self.assertEqual(run.call_count, 0)
+        self.assertEqual(result["status"], "paused")
+        goal = self._state()["goals"][0]
+        self.assertEqual(goal["status"], "paused")
+        self.assertTrue(goal.get("stale"))
+        self.assertEqual(goal["last"]["status"], "stale")
+        self.assertIn("baştan", goal["last"]["text"])
+        self.assertNotIn("started", goal)
+        self.assertNotIn("lease_until", goal)
+
+    def test_fresh_lease_is_not_reclaimed(self):
+        q.set_enabled(True)
+        ident = q.enqueue("taze iş")["goal_id"]
+        self._make_stale(ident, started=time.time(), lease_until=time.time() + 60)
+        with patch.object(q.pc_autonomy, "execute") as run:
+            result = q.run_due()
+        self.assertEqual(run.call_count, 0)
+        self.assertEqual(result["status"], "idle")
+        self.assertEqual(self._state()["goals"][0]["status"], "waiting")
+
+    def test_corrupt_stale_marker_fails_closed(self):
+        q.set_enabled(True)
+        ident = q.enqueue("bozuk iz")["goal_id"]
+        self._make_stale(ident, started="bozuk", lease_until=time.time() - 1)
+        with patch.object(q.pc_autonomy, "execute") as run:
+            result = q.run_due()
+        self.assertEqual(run.call_count, 0)
+        self.assertEqual(result["status"], "paused")
+        self.assertEqual(self._state()["goals"][0]["last"]["status"], "stale")
+
+    def test_resume_of_stale_goal_is_explicit_and_warned(self):
+        q.set_enabled(True)
+        ident = q.enqueue("yarıda kalan iş")["goal_id"]
+        self._make_stale(ident)
+        self.assertEqual(q.run_due()["status"], "paused")
+        resumed = q.resume_goal(ident)
+        self.assertEqual(resumed["status"], "ok")
+        self.assertEqual(resumed["text"], q.STALE_RESUME)
+        goal = self._state()["goals"][0]
+        self.assertEqual(goal["status"], "waiting")
+        self.assertFalse(goal.get("stale"))
+        self.assertNotIn("started", goal)
+        with patch.object(q.pc_autonomy, "execute",
+                          return_value={"status": "done", "text": "tamam", "steps": []}):
+            self.assertEqual(q.run_due()["status"], "done")
+
+    def test_lease_is_recorded_while_running_and_cleared_after(self):
+        q.set_enabled(True)
+        q.enqueue("izlenen iş")
+        seen = {}
+
+        def fake_execute(command, *, abort=None, stop=None, **_):
+            seen.update(self._state()["goals"][0])
+            return {"status": "done", "text": "tamam", "steps": []}
+
+        with patch.object(q.pc_autonomy, "execute", side_effect=fake_execute):
+            self.assertEqual(q.run_due()["status"], "done")
+        self.assertIn("started", seen)
+        self.assertGreaterEqual(seen.get("lease_until", 0), seen.get("started", 0))
+        goal = self._state()["goals"][0]
+        self.assertNotIn("started", goal)
+        self.assertNotIn("lease_until", goal)
+
     def test_summary_is_honest_when_disabled(self):
         self.assertIn("kapalı", q.summary())
 
