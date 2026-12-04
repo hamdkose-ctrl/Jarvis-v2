@@ -16,8 +16,6 @@ body.settings-ui .form-body>*{min-width:0;max-width:100%}
 body.settings-ui .summary-text{overflow-wrap:anywhere}
 body.settings-ui .form-check{display:flex;align-items:flex-start;gap:8px;line-height:1.5}
 body.settings-ui .form-check input{margin:1px 0 0}
-body.settings-ui>footer{align-items:flex-start;max-height:70px}
-body.settings-ui #feedback{flex:1;min-width:0;max-height:54px;overflow:auto;overflow-wrap:anywhere;user-select:text}
 @container (max-width:450px){
  body.settings-ui .row:has(.input-wrap),body.settings-ui .row:has(select){flex-wrap:wrap;align-items:flex-start}
  body.settings-ui .row:has(.input-wrap)>.row-label,body.settings-ui .row:has(select)>.row-label{flex-basis:100%}

@@ -51,7 +51,7 @@ $('preview-toggle').onclick=()=>{if(previewOn){stopPreview();return;}if(!state||
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPreview();});
 $('refresh').onclick=load;$('hide').onclick=clearQR;$('camera').onclick=()=>run('camera_status',{device:'phone-web'});api.onDisconnected(()=>{stopPreview('JARVIS bağlantısı kesildi.');epoch++;busy=false;state=null;clearQR();$('camera-result').textContent='';$('ntfy-result').textContent='';feedback('JARVIS bağlantısı kesildi.');render();});window.addEventListener('beforeunload',()=>{stopPreview();clearQR();});load();
 
-api.onHidden?.(clearQR);
+api.onHidden?.(()=>{stopPreview();clearQR();});
 $('pairings').addEventListener?.('click',e=>{if(e.target===$('pairings'))clearQR();});
 document.addEventListener('keydown',e=>{
  if($('pairings').hidden||document.querySelector?.('dialog[open]'))return;
