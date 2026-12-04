@@ -179,3 +179,5 @@ Uygulama sırası (rehberlik maddesi çıkarılmış hâliyle):
 - Sınav parser v3 ortak yönergeyi önceki seçeneğe eklemez; bozuk seçenekler raporlanır. V2 cache mevcut kayıtlı metinden yeniden okunur. İşleme raporu gerçek ayrıştırılmış/cevaplı/etkin havuza uygun/bozuk/yinelenen sayıları sunar; mevcut kaynağı yeniden işleme düğmesi vardır. Yıl/dönem/oturum önerileri belgeden gelir, belirsiz yıl boş kalır ve kullanıcı onaylar.
 - Planlama kayıtlı kitap ve Hoca dersiyle de mevcut plan motorunda çalışır; sınav kitabı zorunlu değildir. Hatırlatıcı mevcut profile events kaydını ve sahiplik kanıtını kullanır; program değişimi yalnız planın sahip olduğu gelecek kayıtları uzlaştırır. UI gerçek sayıyı gösterir, boş programı açıklar.
 - Windows CI/PC watcher ve fiziksel öğretim/model kalitesi açık kabul maddeleridir. Bulut testleri bu kabulü kapatmaz.
+
+- Son denetim: ortak yönerge belirtilen soru aralığından sonraki soruya taşınmaz. Native çalışma RPC’si bilinen Hoca/provider/iptal hatasını mevcut diagnostics redaksiyonuyla gösterir; bilinmeyen exception ayrıntıları genel hata olarak kalır.

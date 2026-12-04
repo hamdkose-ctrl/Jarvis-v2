@@ -81,7 +81,7 @@ def _questions(segment: str, rejected=None) -> list[dict]:
     rejected = rejected if rejected is not None else []
     text = "\n".join(ln for ln in segment.split("\n") if not _NOISE.match(ln))
     starts = list(re.finditer(r"(?m)^\s*(\d{1,2})\.\s+", text))
-    qs, common = [], ''
+    qs, common, common_end = [], '', None
     for k, match in enumerate(starts):
         end = starts[k+1].start() if k+1 < len(starts) else len(text)
         body = text[match.end():end]
@@ -92,12 +92,16 @@ def _questions(segment: str, rejected=None) -> list[dict]:
             body = body[:directive.start()]
         stem, opts = _split_options(body)
         number = int(match[1])
+        if common_end is not None and number > common_end:
+            common, common_end = '', None
         if stem and len(opts) >= 3:
             qs.append({'n':number, 'text':(common+'\n'+stem).strip(), 'options':opts})
         else:
             rejected.append({'n':number,'reason':'Soru veya seçenek sınırları doğrulanamadı.'})
         if next_common:
             common = next_common
+            span = re.search(r'(\d{1,2})\s*[-–]\s*(\d{1,2})', next_common.split('\n')[0])
+            common_end = int(span[2]) if span else number+1
     return qs
 
 

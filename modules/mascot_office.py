@@ -699,9 +699,14 @@ class OfficeRequests:
                 ok=True
             except (ValueError,PermissionError) as exc:
                 error=str(exc)[:500]
-            except Exception:
+            except Exception as exc:
                 _record_failure('mascot_office:request')
                 error='Ofis işlemi tamamlanamadı.'
+                if op=='study':
+                    from modules import diagnostics, failure_policy, hoca, hoca_workspace, requests_state
+                    if isinstance(exc,(failure_policy.ProviderExhaustedError,hoca.HocaError,hoca_workspace.HocaWorkspaceError,requests_state.Cancelled,requests_state.LocalDeadline)):
+                        detail=diagnostics.safe_reason(exc)
+                        error=('Çalışma işlemi tamamlanamadı. '+(detail or 'Kaynak veya model durumu doğrulanamadı; tekrar dene.'))[:500]
             finally:
                 lock.release()
             self._reply(ident,ok,data=data,error=error)

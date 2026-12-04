@@ -166,12 +166,27 @@ class PhysicalReviewTests(unittest.TestCase):
         self.assertTrue(result['warnings']);self.assertFalse(result['top_topics'])
         self.assertEqual(result['confidence'],'düşük')
 
+    def test_rpc_shows_known_study_failures_and_hides_unknown_exception_details(self):
+        import threading
+        from modules import mascot_office, failure_policy
+        for exc, expected in [(failure_policy.ProviderExhaustedError('Görsel model kotası tükendi.'),'Görsel model kotası'),(RuntimeError('PRIVATE_INTERNAL_DETAIL'),'Ofis işlemi tamamlanamadı.')]:
+            done=threading.Event(); replies=[]
+            def write(data):
+                replies.append(json.loads(data));done.set()
+            with patch.object(mascot_office,'perform',side_effect=exc):
+                rpc=mascot_office.OfficeRequests(None,write,threading.Event())
+                rpc.request({'id':'a'*32,'op':'study','args':{'action':'read'}})
+                self.assertTrue(done.wait(2))
+            self.assertFalse(replies[0]['ok']);self.assertIn(expected,replies[0]['error'])
+            self.assertNotIn('PRIVATE_INTERNAL_DETAIL',replies[0]['error'])
+
     def test_shared_directive_does_not_pollute_previous_option(self):
-        text='(101) ENGLISH – 1\n1. First?\nA) a\nB) b\nC) c\nD) d\nRead the following text for questions 2-3.\nShared passage.\n2. Second?\nA) a\nB) b\nC) c\nD) d\n3. Third?\nA) a\nB) b\nC) c\nD) d\nCEVAP ANAHTARI\n(101) ENGLISH – 1\n1. A\n2. B\n3. C'
+        text='(101) ENGLISH – 1\n1. First?\nA) a\nB) b\nC) c\nD) d\nRead the following text for questions 2-3.\nShared passage.\n2. Second?\nA) a\nB) b\nC) c\nD) d\n3. Third?\nA) a\nB) b\nC) c\nD) d\n4. Independent?\nA) a\nB) b\nC) c\nD) d\nCEVAP ANAHTARI\n(101) ENGLISH – 1\n1. A\n2. B\n3. C\n4. D'
         course=next(iter(studyexam.parse(text).values()))
         self.assertEqual(course['questions'][0]['options']['D'],'d')
         self.assertIn('Shared passage',course['questions'][1]['text'])
-        self.assertEqual(studyexam.processing_report(text)['with_key'],3)
+        self.assertNotIn('Shared passage',course['questions'][3]['text'])
+        self.assertEqual(studyexam.processing_report(text)['with_key'],4)
 
     def test_broken_options_are_reported_instead_of_joined_into_valid_question(self):
         report=studyexam.processing_report('(101) ENGLISH – 1\n1. First?\nA) a\nB) b\nD) d\n2. Next?\nA) a\nB) b\nC) c')
