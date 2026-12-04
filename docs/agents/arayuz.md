@@ -114,6 +114,9 @@ Masaüstü yayı Sohbet, Çalışma, Ekip, Günlük, Telefon ve Ayarlar rotalar�
 - Sohbet, çalışma, mevcut 3B ofis, günlük, telefon ve ayarlar buz mavisi cam yüzey, koyu yazı ve seçilebilir canlı vurgu renklerini kullanır. Native pencerelerde acrylic desteklenmeyince okunaklı CSS yüzeyi kalır.
 - Dosya Masası aynı sohbet sahibinin seçili eklerini ve geçmişini kullanır. Eklerde beş işlem ile sınırlama yoktur, diğer işlemler ve serbest komut alanı bulunur. Araçlar yalnız taslak hazırlar, Gönder çalıştırır. Ek seçimi ve kaldırma kullanıcıya aittir, masada ekler sonraki komut için korunur. Kullanıcı değişimi veya bağlantı kesilmesi ekleri temizler. Klasör gezgini veya ikinci dosya deposu eklenmez.
 - Önizleme aynı izinli preview servisiyle ve owner/epoch çitiyle açılır. Çıktı dosyası yolu sohbet cevabında gelirse aynı önizleme düğmesi gösterilir. İşleme ait gerçek tablo/sonuç motor yanıtından gelir, UI örnek sonuç üretmez.
+- Dosya Masası'na bırakılan dosya `webUtils.getPathForFile` ile gerçek yoldan alınır, en fazla 10 dosya aynı profil yükleme hattına gider; bağlantı yoksa/dosya yolu okunamazsa yerel hata gösterilir. Bırakma sırasında görünen çerçeve dosya bırakılınca kaldırılır.
+- Dosya isteği gönderildikten sonra sohbet durumu yalnız "kuyruğa alındı" ile bırakılmaz; aynı owner+RID sonucu 2 saniyelik aralıklarla yoklanır, bitince geçmiş tazelenir. Kullanıcı/owner değişirse eski yoklama bırakılır.
+- Model yanıtı güvenli Markdown düğümleriyle (başlık, liste, kod, tablo, bağlantı) gösterilir; ham HTML çalıştırılmaz. Çıktı kartı `open_result` çağrısında owner, RID, yol, SHA-256, boyut ve mtime kanıtını yeniden doğrular.
 
 ### Yeni Maskot ve Hareket Akışı — 3 Aralık 2026
 

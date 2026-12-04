@@ -58,7 +58,7 @@ def file_selection(operation, raw_paths, options=None):
         raise ValueError('Seçili dosyalar erişilebilir değil veya yinelenmiş.')
     if operation in _WORKBENCH_LABELS:
         from modules import workbench, docs
-        supported=docs.SUPPORTED if operation in ('table','ask') else workbench.TABULAR
+        supported=docs.SUPPORTED if operation in ('table','ask','merge') else workbench.TABULAR
         if any(p.suffix.lower() not in supported for p in paths):
             raise ValueError('Bu işlem için uygun belge veya Excel/CSV dosyası seç.')
     if operation=='ozet' and len(paths)>1:

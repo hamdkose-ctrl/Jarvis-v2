@@ -111,8 +111,8 @@ class FileFixTests(unittest.TestCase):
         self.assertEqual(kb._match_query('kira hangi dosyadaydi'), '"kira"*')
         self.assertEqual(kb._match_query("kira hangi pdf'teydi"), '"kira"*')
 
-    # 6. Metinsiz PDF'te yerel OCR komutu önerilir (OCR kendiliğinden çalışmaz)
-    def test_scanned_pdf_message_suggests_local_ocr(self):
+    # 6. Metinsiz PDF'te yerel OCR denenir; başarısızsa açık neden söylenir.
+    def test_scanned_pdf_message_reports_local_ocr_failure(self):
         from pypdf import PdfWriter
         w = PdfWriter(); w.add_blank_page(width=200, height=200)
         pdf = self.dir / 'taranmis.pdf'
@@ -120,9 +120,34 @@ class FileFixTests(unittest.TestCase):
             w.write(f)
         with self.assertRaises(ValueError) as e:
             kb.add(self.profile, str(pdf))
-        self.assertIn(f'"{pdf}" yerel OCR ile oku', str(e.exception))
+        self.assertIn('Yerel OCR de denendi', str(e.exception))
         with self.assertRaisesRegex(ValueError, 'boş'):
             kb.add(self.profile, str(self.path('bos.txt', b'')))
+
+    def test_scanned_pdf_uses_local_ocr_when_text_layer_is_empty(self):
+        from modules import local_ocr
+        pdf = self.dir / 'ocr.pdf'
+        pdf.write_bytes(b'')
+        with patch.object(docs, '_read_raw', return_value=''), \
+             patch.object(local_ocr, 'read', return_value={'body': 'Taranmış metin', 'truncated': False}) as read:
+            text = docs.read_document(str(pdf))
+        self.assertIn('Taranmış metin', text)
+        self.assertIn('Yerel OCR ile okundu', text)
+        read.assert_called_once()
+
+    def test_scanned_pdf_ocr_text_is_cached(self):
+        from modules import local_ocr
+        pdf = self.dir / 'ocr-cache.pdf'
+        pdf.write_bytes(b'')
+        docs._CACHE.clear()
+        self.addCleanup(docs._CACHE.clear)
+        with patch.object(docs, '_read_raw', return_value=''), \
+             patch.object(local_ocr, 'read', return_value={'body': 'Önbellek metni', 'truncated': False}) as read:
+            first = docs.read_document(str(pdf), cache=True)
+            second = docs.read_document(str(pdf), cache=True)
+        self.assertIn('Önbellek metni', first)
+        self.assertEqual(first, second)
+        read.assert_called_once()
 
     # 4. Uzun belge çevirisi sınırlı sayıda model çağrısı yapar ve kalanı açıkça söyler
     def test_long_translation_is_capped_and_says_what_is_missing(self):

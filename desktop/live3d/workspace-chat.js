@@ -15,7 +15,7 @@ function selectedFileIntent(text,selected,commands){
   return {action:'workbench',operation:'ozet',paths};
  }
  const tableIntent=(operation,options)=>{
-  if(!paths.every(p=>/\.(xlsx|xlsm|csv)$/i.test(p)))throw Error('Bu işlem için Excel veya CSV dosyaları seç.');
+  if(!paths.every(p=>/\.(xlsx|xlsm|csv)$/i.test(p)))return null;
   return {action:'workbench',operation,paths,options:{format:'.xlsx',...options}};
  };
  const columns=value=>{
@@ -25,7 +25,9 @@ function selectedFileIntent(text,selected,commands){
  };
  if(commands.merge&&text===commands.merge){
   if(paths.length<2)throw Error('Birleştirmek için en az iki dosya seç.');
-  return tableIntent('merge',{});
+  const exts=paths.map(p=>(p.split(/[\\/]/).pop()||'').toLowerCase().match(/\.([^.]+)$/)?.[1]||''),pdfs=exts.every(e=>e==='pdf'),tables=exts.every(e=>/^(xlsx|xlsm|csv)$/.test(e));
+  if(!pdfs&&!tables)throw Error('Birleştirme için ya hepsi PDF ya hepsi Excel/CSV olmalı.');
+  return {action:'workbench',operation:'merge',paths,options:{format:pdfs?'.pdf':'.xlsx'}};
  }
  const dedupe=commands.dedupe?.trim();
  if(dedupe&&text.startsWith(dedupe)){
@@ -57,6 +59,63 @@ function selectedFileIntent(text,selected,commands){
  }
  return null;
 }
+// Safe, dependency-free Markdown for assistant replies. Source text is always
+// inserted as text nodes; raw HTML in a model/document reply never executes.
+const JarvisMarkdown=(()=>{
+ const inline=(host,text)=>{
+  const pattern=/(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\))/g;
+  let last=0,match;
+  while((match=pattern.exec(text))){
+   if(match.index>last)host.append(document.createTextNode(text.slice(last,match.index)));
+   const token=match[0];
+   if((token.startsWith('**')&&token.endsWith('**'))||(token.startsWith('__')&&token.endsWith('__'))){
+    const strong=document.createElement('strong');strong.textContent=token.slice(2,-2);host.append(strong);
+   }else if(token.startsWith('`')){
+    const code=document.createElement('code');code.textContent=token.slice(1,-1);host.append(code);
+   }else{
+    const link=document.createElement('a');link.textContent=token.slice(1,token.indexOf(']'));link.href=match[2];link.target='_blank';link.rel='noreferrer noopener';host.append(link);
+   }
+   last=pattern.lastIndex;
+  }
+  if(last<text.length)host.append(document.createTextNode(text.slice(last)));
+ };
+ const cells=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
+ const tableRule=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+ const render=input=>{
+  const fragment=document.createDocumentFragment(),lines=String(input??'').replace(/\r/g,'').split('\n');
+  let paragraph=[];
+  const flush=()=>{if(!paragraph.length)return;const p=document.createElement('p');inline(p,paragraph.join('\n'));fragment.append(p);paragraph=[];};
+  for(let i=0;i<lines.length;i++){
+   const line=lines[i];
+   if(/^\s*```/.test(line)){
+    flush();const language=line.trim().slice(3).trim(),body=[];i++;
+    while(i<lines.length&&!/^\s*```/.test(lines[i]))body.push(lines[i++]);
+    const pre=document.createElement('pre'),code=document.createElement('code');code.textContent=body.join('\n');if(language)code.dataset.language=language;pre.append(code);fragment.append(pre);continue;
+   }
+   if(!line.trim()){flush();continue;}
+   if(line.includes('|')&&tableRule(lines[i+1]||'')){
+    flush();const wrap=document.createElement('div');wrap.className='message-table';const table=document.createElement('table');
+    const head=document.createElement('thead'),headRow=document.createElement('tr');for(const value of cells(line)){const th=document.createElement('th');th.textContent=value;headRow.append(th);}head.append(headRow);
+    const body=document.createElement('tbody');i+=2;
+    while(i<lines.length&&lines[i].includes('|')&&lines[i].trim()){const row=document.createElement('tr');for(const value of cells(lines[i])){const td=document.createElement('td');td.textContent=value;row.append(td);}body.append(row);i++;}
+    i--;table.append(head,body);wrap.append(table);fragment.append(wrap);continue;
+   }
+   const heading=/^\s{0,3}(#{1,6})\s+(.+)$/.exec(line);
+   if(heading){flush();const h=document.createElement('h'+Math.min(4,heading[1].length));inline(h,heading[2]);fragment.append(h);continue;}
+   if(/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)){
+    flush();const ordered=/^\s*\d/.test(line),list=document.createElement(ordered?'ol':'ul');
+    while(i<lines.length&&/^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[i])){const item=document.createElement('li');inline(item,lines[i].replace(/^\s*(?:[-*+]|\d+[.)])\s+/,''));list.append(item);i++;}
+    i--;fragment.append(list);continue;
+   }
+   if(/^\s*>\s?/.test(line)){flush();const quote=document.createElement('blockquote');inline(quote,line.replace(/^\s*>\s?/,''));fragment.append(quote);continue;}
+   if(/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(line)){flush();fragment.append(document.createElement('hr'));continue;}
+   paragraph.push(line);
+  }
+  flush();return fragment;
+ };
+ return {render};
+})();
+window.JarvisMarkdown=JarvisMarkdown;
 window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode}={}){
  const toolIcon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
  root.innerHTML=`<header class="conversation-head"><div class="conversation-owner"><small id="conversation-owner">JARVIS · Hazır</small></div><div class="conversation-actions" role="toolbar" aria-label="Sohbet Araçları"><button data-chat="past" aria-pressed="false">${toolIcon('M3 4v5h5M3 9a9 9 0 1 1 0 6M12 7v5l3 2')}Geçmiş</button><button data-chat="files" aria-pressed="false">${toolIcon('M3 7V4h7l3 3h8v13H3z')}Dosya Masası</button><button data-chat-tool="5" aria-pressed="false">Ekran / PC</button><button data-chat-tool="3" aria-pressed="false">Mesajlar</button><button data-chat="reset" title="Geçmişi silmeden yeni sohbet başlat">Yeni Sohbet</button><button data-chat="stop" title="Ön plandaki konuşmayı veya işi durdur">İşi Durdur</button><button data-chat="study" class="study-entry">${toolIcon('m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5')}Çalışma Modu</button></div></header><section class="conversation-history" hidden aria-label="Konuşma Geçmişi"><strong>Konuşma Geçmişi</strong><label>Gün<select id="conversation-day" aria-label="Sohbet Günü"><option value="">Tüm Günler</option></select></label><button data-chat="history-delete" disabled>Günü Sil</button><button data-chat="history-clear">Tüm Geçmişi Sil</button><button data-chat="past">Sohbete Dön</button><small>Günü Sil, seçilen tarihin bütün mesajlarını siler.</small></section><nav class="file-toolbar" aria-label="Dosya İşlemleri" hidden><button data-file-command="compare">${toolIcon('M8 3v18M16 3v18M3 8l5-5 5 5M11 16l5 5 5-5')}Karşılaştır</button><button data-file-command="table">${toolIcon('M3 4h18v16H3zM3 9h18M9 9v11')}Tablo Çıkar</button><button data-file-command="merge">${toolIcon('m3 7 9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5')}Birleştir</button><button data-file-command="convert">${toolIcon('M3 7h18l-4-4M21 17H3l4 4')}Dönüştür</button><details><summary>Diğer İşlemler</summary><div><button data-file-command="extract">Veri Çıkar</button><button data-file-command="dedupe">Tekrarları Ayıkla</button><button data-file-command="group">Grupla</button><button data-file-command="summary">Özetle</button></div></details></nav><div id="conversation-log" class="conversation-log" role="log" aria-live="polite"></div><div id="conversation-recovery" hidden></div><div id="conversation-files" hidden></div><form id="conversation-form"><textarea id="conversation-input" aria-label="Mesaj" placeholder="Jarvis’e yaz…" rows="1" maxlength="12000"></textarea><div class="conversation-compose-actions"><button type="button" data-chat="attach" aria-label="Dosya Ekle" title="Dosya Ekle">${toolIcon('m8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9m-6 12 8-8')}</button><button type="button" data-chat="talk" aria-label="Konuş" title="Konuş">${toolIcon('M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8')}</button><button type="submit" class="conversation-send" aria-label="Gönder" title="Gönder">${toolIcon('m2 10 20-8-8 20-3-9-9-3zm9 3L22 2')}</button></div></form><div id="conversation-status" role="status"></div>`;
@@ -65,7 +124,7 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
  const fileCommands={
   compare:'Seçili dosyaları karşılaştır. Benzerlikleri, farkları ve kaynaklarını göster.',
   table:'Seçili dosyalardaki bilgileri tabloya çıkar. Kullanılacak sütunlar: ',
-  merge:'Seçili Excel/CSV tablolarını alt alta birleştir.',
+  merge:'Seçili PDF veya Excel/CSV dosyalarını birleştir.',
   convert:'Seçili dosyaları dönüştür. Hedef biçim: ',
   extract:'Seçili dosyalardan şu bilgileri çıkar: ',
   dedupe:'Seçili tablolarda tekrarları ayıkla. Eşleştirme sütunları: ',
@@ -81,12 +140,35 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
  }
 
  function closePreview(){previewEpoch++;previewImageView?.dispose();previewImageView=null;previewSplitDispose?.();previewSplitDispose=null;previewHandle?.remove();previewHandle=null;drawer?.remove();drawer=null;document.getElementById('workbench').classList.remove('with-preview','preview-focused');}
- let active=false,mode='connecting',motorState='idle',owner='',ownerName='',epoch=0,past=false,attachments=[],readTask=null,busy=false,lastRows='',lastRead=0,checking=false,stopping=false,historyConfirming=false,selectedDay='';
+ let active=false,mode='connecting',motorState='idle',owner='',ownerName='',epoch=0,past=false,attachments=[],readTask=null,busy=false,lastRows='',lastRead=0,checking=false,stopping=false,historyConfirming=false,selectedDay='',filePoll=0;
  const stateNames={idle:'Hazır',listening:'Dinliyor',thinking:'Düşünüyor',working:'Çalışıyor',speaking:'Konuşuyor',greeting:'Hazır'};
  const sayStatus=t=>status.textContent=t||'';
  function paintState(){const connected=mode==='connected';historyTools.hidden=!past;root.classList.toggle('history-open',past);daySelect.disabled=!connected||!owner||busy||checking||historyConfirming;root.querySelector('[data-chat=history-delete]').disabled=!past||!selectedDay||!connected||!owner||busy||checking||historyConfirming;root.querySelector('[data-chat=history-clear]').disabled=!past||!connected||!owner||busy||checking||historyConfirming;$('#conversation-owner').textContent=(ownerName||'JARVIS')+' · '+(connected?(stateNames[motorState]||'Hazır'):'Motor Bağlı Değil');root.querySelectorAll('[data-chat=reset],[data-chat=past],[data-chat=attach],.conversation-send').forEach(b=>b.disabled=!connected||!owner||busy||checking);$('[data-chat=stop]').disabled=!connected||!owner||checking||stopping;$('[data-chat=talk]').disabled=!connected;files.querySelectorAll('button,input').forEach(b=>b.disabled=!connected||!owner||busy||checking);log.querySelectorAll('[data-output-action]').forEach(b=>b.disabled=!connected||!owner||busy||checking);}
  function hint(text){log.replaceChildren();const el=document.createElement('p');el.className='conversation-hint';el.textContent=text;log.append(el);lastRows='';}
  function fileButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=busy||checking||!owner||mode!=='connected';b.onclick=fn;return b;}
+ async function openOutput(who,rid,path,reveal){
+  if(mode!=='connected'||!owner||owner!==who){sayStatus('Etkin kullanıcı değişti; çıktıyı yeniden aç.');return;}
+  try{
+   const r=await api.request({action:'open_result',owner:who,rid,path,reveal:!!reveal});
+   if(!r.ok)throw Error(r.error||'Çıktı doğrulanamadı.');
+   sayStatus(reveal?'Çıktı klasörde gösterildi.':'Çıktı açıldı.');
+  }catch(e){sayStatus(String(e.message||e));}
+ }
+ async function pollFileResult(rid,who,stamp,token){
+  for(let attempt=0;attempt<150;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,2000));
+   if(token!==filePoll||owner!==who||epoch!==stamp||mode!=='connected')return;
+   try{
+    const r=await api.request({action:'result',owner:who,rid});
+    if(!r.ok||token!==filePoll||owner!==who||epoch!==stamp)continue;
+    const state=r.data?.state,outputs=Array.isArray(r.data?.outputs)?r.data.outputs:[],replies=Array.isArray(r.data?.replies)?r.data.replies:[];
+    if(state==='done'){sayStatus(outputs.length?('Hazır · '+outputs.length+' çıktı sohbette.'):(replies.length?'Yanıt hazır.':'Dosya işlemi tamamlandı.'));void refresh(true);return;}
+    if(state==='cancelled'){sayStatus('Dosya işlemi iptal edildi.');void refresh(true);return;}
+    if(state==='queued'||state==='running')sayStatus('Dosya işlemi sürüyor…');
+   }catch{if(token===filePoll&&stamp===epoch)sayStatus('İşlem durumu okunamadı; sonucu sohbet geçmişinden izleyebilirsin.');return;}
+  }
+  if(token===filePoll&&stamp===epoch)sayStatus('Dosya işlemi sürüyor; sonucu sohbet geçmişinden izleyebilirsin.');
+ }
  function paintFiles(){
   files.replaceChildren();files.hidden=!fileMode&&!attachments.length;
   if(fileMode){
@@ -143,12 +225,21 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
  }
 
  function setRecovery(text){recovery.replaceChildren();recovery.hidden=!text;if(!text)return;const p=document.createElement('span');p.textContent='Maskottan Gelen Metin: '+text;const b=document.createElement('button');b.type='button';b.textContent='Taslağa Al';b.onclick=()=>{input.value=input.value?input.value+'\n'+text:text;input.focus();setRecovery('');};recovery.append(p,b);}
- function clearOwner(message){if(historyConfirming)window.JarvisDesign.dismissDialog();selectedDay='';closePreview();epoch++;checking=false;root.classList.remove('checking-owner');owner='';ownerName='';past=false;$('[data-chat=past][aria-pressed]').setAttribute('aria-pressed','false');attachments=[];setFileMode(false);input.value='';setRecovery('');paintFiles();hint(message);paintState();}
+ function clearOwner(message){if(historyConfirming)window.JarvisDesign.dismissDialog();filePoll++;selectedDay='';closePreview();epoch++;checking=false;root.classList.remove('checking-owner');owner='';ownerName='';past=false;$('[data-chat=past][aria-pressed]').setAttribute('aria-pressed','false');attachments=[];setFileMode(false);input.value='';setRecovery('');paintFiles();hint(message);paintState();}
  function mergeFiles(picked){const list=attachments.slice();for(const item of picked||[])if(typeof item?.path==='string'&&typeof item.name==='string'&&!list.some(x=>x.path===item.path))list.push({path:item.path,name:item.name});attachments=list.slice(0,10);if(picked?.length)setFileMode(true);else paintFiles();if(list.length>10)sayStatus('En Fazla 10 Ek Tutulabilir.');}
+ api.onDrop?.(async result=>{
+  if(!result?.ok){sayStatus(result?.error||'Dosyalar eklenemedi.');return;}
+  if(!owner||checking)await refresh(true);
+  if(!owner){sayStatus('Dosyalar yüklendi; sohbet sahibi doğrulanamadı.');return;}
+  if(result.data?.owner!==owner){clearOwner('Etkin Kullanıcı Değişti.');return;}
+  const files=Array.isArray(result.data?.files)?result.data.files:[];
+  mergeFiles(files);
+  sayStatus(files.length?('Dosyalar Eklendi · '+files.length):'Dosya Seçilmedi.');
+ });
  function paintRows(rows,limited){const days=[...new Set(rows.map(row=>String(row.ts||'').slice(0,10)).filter(day=>/^\d{4}-\d{2}-\d{2}$/.test(day)))].sort().reverse();
   if(daySelect.dataset.days!==days.join(',')){daySelect.dataset.days=days.join(',');daySelect.replaceChildren();for(const day of ['',...days]){const option=document.createElement('option');option.value=day;option.textContent=day?new Date(day+'T12:00:00').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'}):'Tüm Günler';daySelect.append(option);}if(!days.includes(selectedDay))selectedDay='';daySelect.value=selectedDay;paintState();}
   if(past&&selectedDay)rows=rows.filter(row=>String(row.ts||'').slice(0,10)===selectedDay);
-  const signature=JSON.stringify([owner,past,selectedDay,rows,limited]);if(signature===lastRows)return;const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<50,previous=log.scrollTop;log.replaceChildren();if(limited){const el=document.createElement('p');el.className='conversation-hint';el.textContent='Son Kayıtlar Gösteriliyor.';log.append(el);}if(!rows.length)hint(past?'Geçmişte Kayıt Yok.':'Yeni Mesajını Yaz Veya Konuş.');for(const row of rows){if(!['user','assistant','system'].includes(row.role))continue;const el=document.createElement('article');el.className='conversation-message '+row.role;const name=document.createElement('small');name.textContent=(row.role==='user'?'Sen':row.role==='system'?'Sistem':'JARVIS')+(row.ts?' · '+row.ts.slice(11,16):'');const text=document.createElement('p');text.textContent=String(row.text||'');el.append(name,text);if(row.role==='assistant'){const links=[...new Set((String(row.text||'').match(/https:\/\/[^\s<>"']+/g)||[]).map(x=>x.replace(/[),.;]+$/,'')))].slice(0,12);if(links.length){const sources=document.createElement('details'),heading=document.createElement('summary');heading.textContent='Kaynaklar ('+links.length+')';sources.append(heading);for(const url of links){try{const address=new URL(url);const link=fileButton(address.hostname,()=>api.studyLink?.(url));link.title=url;sources.append(link);}catch{}}el.append(sources);}}if(row.role==='user'||row.role==='assistant'){const paths=[...String(row.text||'').matchAll(/"((?:[A-Za-z]:\\|\/)[^"\r\n]+)"/g)].slice(0,10);for(const match of paths){const path=match[1],label=path.split(/[\\/]/).pop();el.append(fileButton('▤ '+label,()=>preview({path,name:label})));}}if(row.role==='assistant'&&row.source==='dosyalar'&&/^[a-f0-9]{32}$/.test(row.rid||'')&&Array.isArray(row.outputs)){const who=owner;for(const output of row.outputs){if(typeof output?.name!=='string'||typeof output.path!=='string')continue;const item=document.createElement('div');item.className='attachment-options';const open=fileButton('▤ '+output.name,()=>openOutput(who,row.rid,output.path));const reveal=fileButton('Klasörde Göster',()=>openOutput(who,row.rid,output.path,true));open.dataset.outputAction='open';reveal.dataset.outputAction='reveal';item.append(open,reveal);el.append(item);}}log.append(el);}lastRows=signature;log.scrollTop=bottom||!previous?log.scrollHeight:previous;}
+  const signature=JSON.stringify([owner,past,selectedDay,rows,limited]);if(signature===lastRows)return;const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<50,previous=log.scrollTop;log.replaceChildren();if(limited){const el=document.createElement('p');el.className='conversation-hint';el.textContent='Son Kayıtlar Gösteriliyor.';log.append(el);}if(!rows.length)hint(past?'Geçmişte Kayıt Yok.':'Yeni Mesajını Yaz Veya Konuş.');for(const row of rows){if(!['user','assistant','system'].includes(row.role))continue;const el=document.createElement('article');el.className='conversation-message '+row.role;const name=document.createElement('small');name.textContent=(row.role==='user'?'Sen':row.role==='system'?'Sistem':'JARVIS')+(row.ts?' · '+row.ts.slice(11,16):'');const text=document.createElement('div');text.className='message-text';try{text.append(JarvisMarkdown.render(row.text));}catch{text.textContent=String(row.text||'');}el.append(name,text);if(row.role==='assistant'){const links=[...new Set((String(row.text||'').match(/https:\/\/[^\s<>"']+/g)||[]).map(x=>x.replace(/[),.;]+$/,'')))].slice(0,12);if(links.length){const sources=document.createElement('details'),heading=document.createElement('summary');heading.textContent='Kaynaklar ('+links.length+')';sources.append(heading);for(const url of links){try{const address=new URL(url);const link=fileButton(address.hostname,()=>api.studyLink?.(url));link.title=url;sources.append(link);}catch{}}el.append(sources);}}if(row.role==='user'||row.role==='assistant'){const paths=[...String(row.text||'').matchAll(/"((?:[A-Za-z]:\\|\/)[^"\r\n]+)"/g)].slice(0,10);for(const match of paths){const path=match[1],label=path.split(/[\\/]/).pop();el.append(fileButton('▤ '+label,()=>preview({path,name:label})));}}if(row.role==='assistant'&&row.source==='dosyalar'&&/^[a-f0-9]{32}$/.test(row.rid||'')&&Array.isArray(row.outputs)){const who=owner;for(const output of row.outputs){if(typeof output?.name!=='string'||typeof output.path!=='string')continue;const item=document.createElement('div');item.className='attachment-options';const open=fileButton('▤ '+output.name,()=>openOutput(who,row.rid,output.path));const reveal=fileButton('Klasörde Göster',()=>openOutput(who,row.rid,output.path,true));open.dataset.outputAction='open';reveal.dataset.outputAction='reveal';item.append(open,reveal);el.append(item);}}log.append(el);}lastRows=signature;log.scrollTop=bottom||!previous?log.scrollHeight:previous;}
  async function refresh(force=false){if(readTask)return readTask;if(!active||mode!=='connected'||document.hidden||busy||(!force&&isBusy?.()))return false;const stamp=epoch,view=past;lastRead=Date.now();readTask=(async()=>{try{const r=await api.chat({action:'read',past:view});if(stamp!==epoch||mode!=='connected'||view!==past)return false;if(!r.ok){if(/kullanıcı değişti/i.test(r.error))clearOwner('Etkin Kullanıcı Değişti.');if(!/isteği sürüyor/i.test(r.error)){sayStatus(r.error);if(!owner)hint(r.error);}return false;}const d=r.data;if(typeof d?.owner!=='string'||!Array.isArray(d.rows))throw Error('Sohbet Yanıtı Geçersiz.');if(owner&&owner!==d.owner)clearOwner('Etkin Kullanıcı Değişti.');owner=d.owner;ownerName=d.name||'JARVIS';if(checking)sayStatus('Hazır.');checking=false;root.classList.remove('checking-owner');onOwner?.(owner);paintState();paintRows(d.rows,d.limited);return true;}catch(e){if(stamp===epoch)sayStatus(String(e.message||e));return false;}})();try{return await readTask;}finally{readTask=null;}}
  async function stopForeground(){
   if(!active||!owner||checking||stopping||mode!=='connected')return;
@@ -160,7 +251,7 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
   }catch(e){if(stamp===epoch&&owner===who)sayStatus(String(e.message||e));}
   finally{stopping=false;paintState();void refresh();}
  }
- async function action(kind,text,fileIntent=null){if(busy||!owner||checking||mode!=='connected')return false;const who=owner,stamp=epoch;if(readTask)await readTask;if(busy||owner!==who||epoch!==stamp||checking||mode!=='connected')return false;busy=true;paintState();paintFiles();try{const r=kind==='upload'?await api.chatPick(who):kind==='file'?await api.request({...fileIntent,owner:who}):await api.chat({action:kind,owner:who,...(kind==='send'?{text}:{})});if(stamp!==epoch||mode!=='connected'||owner!==who)return false;if(!r.ok){if(/kullanıcı değişti/i.test(r.error))clearOwner('Etkin Kullanıcı Değişti.');sayStatus(r.error);return false;}if(r.data?.owner!==who){clearOwner('Etkin Kullanıcı Değişti.');return false;}if(kind==='upload'){mergeFiles(r.data.files);sayStatus(r.data.files?.length?'Dosyalar Eklendi.':'Dosya Seçilmedi.');}if(kind==='reset'){past=false;$('[data-chat=past][aria-pressed]').setAttribute('aria-pressed','false');hint('Yeni Sohbet Başladı.');sayStatus('Geçmiş Silinmedi.');}if(kind==='file'){if(typeof r.data.rid!=='string'||!/^[a-f0-9]{32}$/.test(r.data.rid)){sayStatus('Dosya isteği doğrulanamadı; tekrar göndermeden önce sohbeti kontrol et.');return false;}sayStatus('Dosya işlemi kuyruğa alındı. Sonuç sohbet geçmişinde gösterilecek.');}if(kind==='send'||kind==='file'){input.placeholder=fileMode?'Dosyalarla Ne Yapmak İstersin?':'Jarvis’e yaz…';}if(kind==='send')sayStatus(r.data.queued?'Mesaj Motora İletildi.':'Komut Motor Tarafından İşlendi.');return true;}catch(e){if(stamp===epoch)sayStatus(String(e.message||e));return false;}finally{busy=false;paintState();paintFiles();void refresh();}}
+ async function action(kind,text,fileIntent=null){if(busy||!owner||checking||mode!=='connected')return false;const who=owner,stamp=epoch;if(readTask)await readTask;if(busy||owner!==who||epoch!==stamp||checking||mode!=='connected')return false;const pollToken=kind==='file'?++filePoll:filePoll;busy=true;paintState();paintFiles();try{const r=kind==='upload'?await api.chatPick(who):kind==='file'?await api.request({...fileIntent,owner:who}):await api.chat({action:kind,owner:who,...(kind==='send'?{text}:{})});if(stamp!==epoch||mode!=='connected'||owner!==who)return false;if(!r.ok){if(/kullanıcı değişti/i.test(r.error))clearOwner('Etkin Kullanıcı Değişti.');sayStatus(r.error);return false;}if(r.data?.owner!==who){clearOwner('Etkin Kullanıcı Değişti.');return false;}if(kind==='upload'){mergeFiles(r.data.files);sayStatus(r.data.files?.length?'Dosyalar Eklendi.':'Dosya Seçilmedi.');}if(kind==='reset'){past=false;$('[data-chat=past][aria-pressed]').setAttribute('aria-pressed','false');hint('Yeni Sohbet Başladı.');sayStatus('Geçmiş Silinmedi.');}if(kind==='file'){if(typeof r.data.rid!=='string'||!/^[a-f0-9]{32}$/.test(r.data.rid)){sayStatus('Dosya isteği doğrulanamadı; tekrar göndermeden önce sohbeti kontrol et.');return false;}sayStatus('Dosya işlemi başlatıldı…');void pollFileResult(r.data.rid,who,stamp,pollToken);}if(kind==='send'||kind==='file'){input.placeholder=fileMode?'Dosyalarla Ne Yapmak İstersin?':'Jarvis’e yaz…';}if(kind==='send')sayStatus(r.data.queued?'Mesaj Motora İletildi.':'Komut Motor Tarafından İşlendi.');return true;}catch(e){if(stamp===epoch)sayStatus(String(e.message||e));return false;}finally{busy=false;paintState();paintFiles();void refresh();}}
 
  async function removeHistory(kind){
   if(!active||!past||!owner||checking||busy||historyConfirming||mode!=='connected')return;
@@ -192,7 +283,7 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
   const command=button.dataset.fileCommand;input.value=fileCommands[command]||'';if(command==='dedupe')input.value+='tüm sütunlar';if(command==='group')input.value+='; toplam: ';input.focus();if(command==='group'){const at=fileCommands.group.length;input.setSelectionRange(at,at);}
   button.closest('details')?.removeAttribute('open');return;
  }const kind=button.dataset.chat;if(kind==='history-clear'||kind==='history-delete'){await removeHistory(kind);return;}if(kind==='study'){onStudyMode?.();return;}if(kind==='files'){closePreview();setFileMode(!fileMode);return;}if(kind==='past'){if(busy)return;if(historyConfirming)window.JarvisDesign.dismissDialog();past=!past;selectedDay='';historyTools.hidden=!past;root.classList.toggle('history-open',past);$('[data-chat=past][aria-pressed]').setAttribute('aria-pressed',String(past));hint('Sohbet Yükleniyor…');if(readTask)await readTask;await refresh(true);}else if(kind==='reset'){const who=owner,stamp=epoch;if(await window.JarvisDesign.confirm('Yeni Sohbet Başlasın Mı? Geçmiş Silinmez.')&&who===owner&&stamp===epoch&&active)await action('reset');}else if(kind==='stop')await stopForeground();else if(kind==='attach')await action('upload');else if(kind==='talk'){const r=await api.talk();sayStatus(r.ok?'Konuşma İsteği JARVIS’e İletildi.':r.error);}});
- const form=$('#conversation-form');form.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const draft=input.value,selected=attachments.filter(f=>f.selected!==false),text=draft.trim();if(!text&&!selected.length)return;const value=selected.length?selected.map(f=>'"'+f.path+'"').join(' ')+' '+(text||'dosyalarını kapsamlı analiz et'):text;if(value.length>12000){sayStatus('Mesaj Ve Eklerin Toplamı Çok Uzun.');return;}let intent;try{intent=selectedFileIntent(text,selected,fileCommands);}catch(err){sayStatus(String(err.message||err));return;}if(await action(intent?'file':'send',value,intent)){if(input.value===draft)input.value='';if(!fileMode)attachments=attachments.filter(x=>!selected.includes(x));paintFiles();}});
+ const form=$('#conversation-form');form.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const draft=input.value,selected=attachments.filter(f=>f.selected!==false),text=draft.trim();if(!text&&!selected.length)return;const value=selected.length?selected.map(f=>'"'+f.path+'"').join(' ')+' '+(text||'dosyalarını kapsamlı analiz et'):text;if(value.length>12000){sayStatus('Mesaj Ve Eklerin Toplamı Çok Uzun.');return;}let intent;try{intent=selectedFileIntent(text,selected,fileCommands);}catch(err){const message=String(err.message||err);const sent=await action('send',value);if(sent&&input.value===draft)input.value='';sayStatus(sent?message+' Mesaj sohbete gönderildi.':message);return;}if(await action(intent?'file':'send',value,intent)){if(input.value===draft)input.value='';if(!fileMode)attachments=attachments.filter(x=>!selected.includes(x));paintFiles();}});
  input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}});
  setInterval(()=>{if(active&&!document.hidden&&mode==='connected'&&!busy&&!isBusy?.()&&Date.now()-lastRead>=(past||motorState==='idle'?3000:1500))void refresh();},750);
  hint('JARVIS Motoru Bağlı Değil.');paintState();return {setActive,setState,incoming,refresh,disconnect:()=>{mode='offline';clearOwner('JARVIS Bağlantısı Kesildi.');},observeOwner:who=>{if(owner&&who!==owner)clearOwner('Etkin Kullanıcı Değişti.');},get busy(){return busy||!!readTask;}};

@@ -380,6 +380,25 @@ app.whenReady().then(async()=>{
       return await (kind==='upload'||studyPick?officeRPC.call('chat',{action:'upload',owner,paths:selected.filePaths}):officeRPC.call('files',{action:'import_folder',owner,path:selected.filePaths[0]}));
     }catch(err){return {ok:false,error:String(err.message||err)};}finally{filePicking=false;}
   });
+  ipcMain.handle('demo:workspace-drop',async(e,paths)=>{
+    if(!workspaceTrusted(e)||connection.mode!=='connected'||dropBusy||!Array.isArray(paths)||!paths.length)return {ok:false,error:'Dosya bırakma bağlantısı gerekli.'};
+    if(paths.length>10)return {ok:false,error:'En fazla 10 dosya bırakabilirsin.'};
+    const generation=connectionGeneration,initialOwner=connection.owner;
+    dropBusy=true;
+    try{
+      const entries=await droppedFiles.describe(paths);
+      if(!entries.length)return {ok:false,error:'Okunabilir bir dosya bulunamadı.'};
+      if(connectionGeneration!==generation||connection.mode!=='connected'||(initialOwner&&connection.owner!==initialOwner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
+      const read=await officeRPC.call('chat',{action:'read',past:false});
+      if(!read.ok)throw Error(read.error);
+      const owner=read.data?.owner;
+      if(typeof owner!=='string'||!owner||(connection.owner&&connection.owner!==owner))throw Error('Etkin kullanıcı doğrulanamadı.');
+      const uploaded=await officeRPC.call('chat',{action:'upload',owner,paths:entries.map(x=>x.file)});
+      if(!uploaded.ok)throw Error(uploaded.error);
+      if(uploaded.data?.owner!==owner||!Array.isArray(uploaded.data?.files))throw Error('Dosya yükleme sonucu doğrulanamadı.');
+      return uploaded;
+    }catch(err){return {ok:false,error:String(err.message||err)};}finally{dropBusy=false;}
+  });
   ipcMain.on('demo:workspace',(e,kind)=>{
     if(!trusted(e)||!menuBounds||!['chat','files','study','daily','team','settings','phone','vision','messages'].includes(kind))return;
     if(kind==='team')void openOffice();else if(kind==='settings')void openSettings();else if(kind==='phone')void openPhone();else if(['vision','messages'].includes(kind))void openWorkspace('daily',[],kind==='vision'?5:3);else void openWorkspace(kind);

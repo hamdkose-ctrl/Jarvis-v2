@@ -72,6 +72,24 @@ body.compact-ui .palette-menu .palette-options button{min-height:34px;justify-co
 .workspace-ui .conversation-message.assistant::before{content:'';position:absolute;left:-42px;top:1px;width:32px;height:32px;background:url('assets/jarvis-mark.svg') center/contain no-repeat;filter:drop-shadow(0 0 4px #0bcfd85c)}
 .workspace-ui .conversation-message.user{align-self:flex-end;margin-left:0;max-width:80%;background:linear-gradient(135deg,#d2fbf7d9,#b9e6f6b9);border-radius:16px 5px 16px 16px}
 .workspace-ui .conversation-message p{margin:4px 0;white-space:pre-wrap;text-transform:none;line-height:1.65}
+.workspace-ui .conversation-message .message-text{line-height:1.65;text-transform:none;overflow-wrap:anywhere}
+.workspace-ui .message-text p{margin:4px 0;white-space:pre-wrap}
+.workspace-ui .message-text h1,.workspace-ui .message-text h2,.workspace-ui .message-text h3,.workspace-ui .message-text h4{margin:10px 0 5px;font-size:1.06em;line-height:1.35}
+.workspace-ui .message-text ul,.workspace-ui .message-text ol{margin:5px 0;padding-left:22px}
+.workspace-ui .message-text li{margin:2px 0}
+.workspace-ui .message-text blockquote{margin:7px 0;padding:3px 10px;border-left:3px solid #136f79;background:#eef8f9}
+.workspace-ui .message-text pre{margin:7px 0;padding:9px;overflow:auto;border-radius:7px;background:#10232d;color:#e9fbff;font-size:12px}
+.workspace-ui .message-text code{padding:1px 4px;border-radius:4px;background:#dcebf0;font-size:.92em}
+.workspace-ui .message-text pre code{padding:0;background:none;color:inherit}
+.workspace-ui .message-table{margin:7px 0;overflow-x:auto;border:1px solid #b9d2da;border-radius:7px}
+.workspace-ui .message-table table{width:100%;border-collapse:collapse;font-size:12px}
+.workspace-ui .message-table th,.workspace-ui .message-table td{padding:5px 8px;border-bottom:1px solid #d5e5ea;text-align:left;vertical-align:top}
+.workspace-ui .message-table th{background:#e7f3f5;font-weight:700}
+.workspace-ui .message-table tr:last-child td{border-bottom:0}
+.workspace-ui .message-text hr{margin:9px 0;border:0;border-top:1px solid #c8dde2}
+.workspace-ui .message-text a{color:#0b6673;text-decoration:underline}
+.file-drop-active .workspace-ui #workbench{position:relative;outline:2px dashed #0bcfd8;outline-offset:-5px;border-radius:12px}
+.file-drop-active .workspace-ui #workbench::after{content:'Dosyaları bırak · en fazla 10';position:absolute;inset:12px;display:grid;place-items:center;pointer-events:none;border-radius:10px;background:#f4fdffd9;color:#07525c;font-weight:700;letter-spacing:.02em;z-index:20}
 .workspace-ui .conversation-message>small{display:block;font-size:10px;color:var(--ui-muted);margin-bottom:5px}
 .workspace-ui .conversation-message :is(button,summary){font-size:12px}.workspace-ui .conversation-message button{margin-top:8px}
 .workspace-ui .conversation-message details{padding:8px 0 0}.workspace-ui .conversation-message summary{color:var(--action)}

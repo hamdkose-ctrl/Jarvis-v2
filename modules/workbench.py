@@ -15,8 +15,10 @@ import re
 import threading
 import time
 from pathlib import Path
+from datetime import date
 
 from modules import docs, llm
+from modules.diagnostics import record_failure as _record_failure
 
 TABULAR = {".xlsx", ".xlsm", ".csv"}
 DEFAULT_COLUMNS = ["Konu", "Önemli husus", "Değer / süre / tutar"]
@@ -32,11 +34,14 @@ _TABLE = re.compile(r"tablo\w*\s+(?:\w+\s+)?(?:yap|oluştur|olustur|hazırla|haz
 # Excel/CSV işlemleri: yalnız tüm dosyalar tablo ise
 _TABLE_OPS = re.compile(r"birleştir|birlestir|grupla|göre\s+topla|toplamını|tekrar\s*ed|tekrarlan|mükerrer|"
                         r"çift\s+(?:satır|kayıt)|sütun\w*\s+(?:\w+\s+)?birleştir", re.I)
+_PDF_MERGE = re.compile(r"birleştir|birlestir", re.I)
 FOLLOW_SECONDS = 1800   # "şu sütunu ekle" son tabloya 30 dakika bağlanır
 
 
 def wants(instruction: str, paths=()) -> bool:
     if _TABLE.search(instruction or ""):
+        return True
+    if bool(paths) and all(Path(p).suffix.lower()=='.pdf' for p in paths) and len(paths)>=2 and _PDF_MERGE.search(instruction or ""):
         return True
     return bool(paths) and all(Path(p).suffix.lower() in TABULAR for p in paths) and bool(_TABLE_OPS.search(instruction or ""))
 
@@ -325,7 +330,7 @@ def plan_steps(instruction: str, tables) -> list[dict]:
     return clean
 
 
-def run_steps(steps, tables):
+def run_steps(steps, tables, stats=None):
     if len(tables) == 1 and steps and steps[0]["op"] == "merge":
         steps = steps[1:]
     provenance = None
@@ -338,13 +343,65 @@ def run_steps(steps, tables):
     for s in steps:
         op = s["op"]
         if op == "dedupe":
+            before = len(rows)
             header, rows = op_dedupe(header, rows, [str(c) for c in s.get("columns") or []], provenance=provenance)
+            if stats is not None:
+                stats.append({"op": "dedupe", "removed": before - len(rows)})
         elif op == "group_sum":
             header, rows = op_group_sum(header, rows, [str(c) for c in s.get("by") or []], [str(c) for c in s.get("sum") or []])
         elif op == "join_columns":
             header, rows = op_join_columns(header, rows, [str(c) for c in s.get("columns") or []], s.get("name"), s.get("sep", " "))
     return header, rows
 
+
+def compare_documents(owner: str, paths: list[str], instruction: str, ext: str) -> str:
+    """Compare two documents with their own source labels; never invent a merged claim."""
+    from modules import llm, requests_state
+    if len(paths) < 2:
+        raise ValueError('Karşılaştırma için en az iki belge seç.')
+    a, b = Path(paths[0]), Path(paths[1])
+    texts = []
+    truncated = False
+    for path in (a, b):
+        pieces = _pieces(str(path))
+        text = '\n'.join(piece for _, piece in pieces)
+        truncated = truncated or len(text) > 24000
+        texts.append(text[:24000])
+    prompt = ("İki belgeyi yalnız aşağıdaki JSON biçiminde karşılaştır. Hesap yapma; rakamları ve tarihleri "
+              "belgede yazdığı gibi kopyala. Her satır iki belgeden de kısa kanıt taşısın; bir belgede yoksa "
+              "\"Belirtilmemiş\" yaz. Sayfa etiketlerini [sayfa N] olarak koru.\n\n"
+              '{"rows":[{"konu":"...","a":"...","b":"...","fark":"Aynı|Farklı|Sadece A|Sadece B",'
+              '"kaynak_a":"[sayfa 1]","kaynak_b":"[sayfa 2]"}]}\n\n'
+              f"Belge A: {a.name}\n{texts[0]}\n\nBelge B: {b.name}\n{texts[1]}")
+    requests_state.check()
+    data = _json(llm.ask(prompt, max_tokens=3500))
+    requests_state.check()
+    rows = data.get('rows') if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('İki belge arasında karşılaştırılabilir ortak bir konu bulamadım.')
+    header = ['Konu', f'{a.name} (A)', f'{b.name} (B)', 'Fark', 'Kaynak A', 'Kaynak B']
+    clean = []
+    for item in rows[:200]:
+        if not isinstance(item, dict):
+            continue
+        values = [item.get(key) for key in ('konu', 'a', 'b', 'fark', 'kaynak_a', 'kaynak_b')]
+        if not any(str(value or '').strip() for value in values):
+            continue
+        clean.append([str(value or '').strip() for value in values])
+    if not clean:
+        raise ValueError('İki belge arasında karşılaştırılabilir ortak bir konu bulamadım.')
+    destination = unique_path(a.parent, a.stem + '_karsilastirma', ext, paths)
+    write_output(destination, f'{a.stem} - {b.stem} karşılaştırması', [('Karşılaştırma', [header] + clean)])
+    with _LOCK:
+        _LAST[owner] = {'paths': paths, 'instruction': instruction, 'at': time.monotonic(), 'ext': ext}
+    extra = len(paths) - 2
+    tail = f' Diğer {extra} belge bu karşılaştırmaya katılmadı; ikişerli karşılaştır.' if extra else ''
+    if truncated:
+        tail += ' Uzun belgelerde yalnız ilk 24.000 karakter değerlendirildi.'
+    if len(rows) > 200:
+        tail += f' Model {len(rows)} satır döndürdü; ilk 200 satır değerlendirildi.'
+    return (f'Hazır: {destination}\n\n• {a.name} ile {b.name} karşılaştırıldı; {len(clean)} satır yazıldı.{tail}\n\n'
+            'Kaynak sütunları modelin belgeden kopyaladığı sayfa etiketleridir; asıl belgeyle kontrol et.')
 
 # ------------------------------------------------------------------ belgeden tablo (önemli yerler, karşılaştırma)
 
@@ -402,7 +459,8 @@ def _verified(cells: list[str], source: str) -> str:
     return ("Kontrol et: belgede bulunamadı → " + ", ".join(dict.fromkeys(missing))[:200]) if missing else ""
 
 
-def extract_rows(paths: list[str], instruction: str) -> tuple[list[str], list[list], list[str]]:
+def extract_rows(paths: list[str], instruction: str) -> tuple[list[str], list[list], list[str], list[list]]:
+    """Return exactly the requested business columns; source/check stay in a parallel sheet."""
     columns = _columns(instruction)
     pieces = [p for path in paths for p in _pieces(path)]
     notes = []
@@ -411,8 +469,9 @@ def extract_rows(paths: list[str], instruction: str) -> tuple[list[str], list[li
                      "Kalanı için belgeyi bölerek ya da sayfa aralığı vererek tekrar iste.")
         pieces = pieces[:MAX_CALLS]
     multi = len(paths) > 1
-    header = (["Belge"] if multi else []) + columns + ["Kaynak", "Kontrol"]
+    header = list(columns)
     rows = []
+    evidence = []
     for name, piece in pieces:
         prompt = ("Aşağıdaki belge bölümünden kullanıcının istediği bilgileri tablo satırlarına çıkar. Yalnız JSON döndür: "
                   '{"rows":[{"cells":[...], "kaynak":"sayfa 3"}]}. cells sırası şu sütunlar olmalı: '
@@ -429,10 +488,11 @@ def extract_rows(paths: list[str], instruction: str) -> tuple[list[str], list[li
             cells += [""] * (len(columns) - len(cells))
             if not any(c.strip() for c in cells):
                 continue
-            rows.append(([name] if multi else []) + cells + [str(item.get("kaynak") or "")[:40], _verified(cells, piece)])
+            rows.append(cells)
+            evidence.append(([name] if multi else []) + [str(item.get("kaynak") or "")[:40], _verified(cells, piece)])
     if not rows:
         raise ValueError("Belgede isteğinle ilgili tabloya dökülecek bilgi bulamadım.")
-    return header, rows, notes
+    return header, rows, notes, evidence
 
 
 # ------------------------------------------------------------------ çıktı
@@ -446,12 +506,38 @@ def unique_path(folder: Path, stem: str, ext: str, sources=()) -> Path:
     return path
 
 
+def excel_cell(value):
+    """Preserve codes and leading zeros; type only unambiguous dates/numbers."""
+    if not isinstance(value,str):
+        return value
+    text=value.strip()
+    if not text or len(text)>40:
+        return value
+    try:
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2}',text):
+            return date.fromisoformat(text)
+        match=re.fullmatch(r'(\d{1,2})[./](\d{1,2})[./](\d{4})',text)
+        if match:
+            return date(int(match.group(3)),int(match.group(2)),int(match.group(1)))
+        if re.fullmatch(r'-?(?:0|[1-9]\d{0,2}(?:\.\d{3})+)',text):
+            return int(text.replace('.',''))
+        if re.fullmatch(r'-?(?:0|[1-9]\d{0,2}(?:\.\d{3})+|\d+),\d{1,2}',text):
+            return float(text.replace('.','').replace(',','.'))
+        if re.fullmatch(r'-?(?:0|[1-9]\d*)\.\d{1,6}',text):
+            return float(text)
+        if re.fullmatch(r'-?(?:0|[1-9]\d*)',text):
+            return int(text)
+    except (ValueError,OverflowError):
+        return value
+    return value
+
 def write_output(destination: Path, title: str, sheets: list[tuple[str, list[list]]]) -> None:
     from modules.conversion import write_content
     from modules.document_conversion import Block, Content
     from modules import file_resource_guard, resource_leases
     if destination.suffix == ".xlsx":
-        content = Content(title, sheets=sheets)
+        typed = [(name, [rows[0]] + [[excel_cell(v) for v in row] for row in rows[1:]]) if rows else (name, rows) for name, rows in sheets]
+        content = Content(title, sheets=typed)
     else:
         blocks = [Block("heading", title, level=1)]
         for name, rows in sheets:
@@ -532,6 +618,49 @@ def explicit_table_step(operation, parameters, tables):
     return step
 
 
+def merge_pdfs(paths, destination):
+    """Concatenate PDF pages into a new no-overwrite output; never rewrite sources."""
+    from pypdf import PdfReader, PdfWriter
+    from modules import file_resource_guard, nxapi, requests_state, resource_leases
+    writer=PdfWriter()
+    pages=0
+    for raw in paths:
+        permitted=nxapi.allowed(raw)
+        if permitted is None or not permitted.is_file():
+            raise ValueError('Seçili PDF erişilebilir değil: '+Path(raw).name)
+        try:
+            reader=PdfReader(str(permitted))
+            if reader.is_encrypted:
+                raise ValueError('Şifreli PDF birleştirilemez: '+permitted.name)
+            for page in reader.pages:
+                writer.add_page(page)
+                pages+=1
+        except ValueError:
+            raise
+        except Exception as exc:
+            _record_failure('modules/workbench.py:merge_pdfs')
+            raise ValueError('PDF okunamadı: '+permitted.name) from exc
+    if not pages:
+        raise ValueError('Seçili PDF dosyalarında sayfa bulunamadı.')
+    import os, tempfile
+    with file_resource_guard.claim_paths(destination):
+        if destination.exists() or destination.is_symlink():
+            raise resource_leases.LeaseConflict('Workbench output already exists.')
+        fd,temp=tempfile.mkstemp(prefix='.jarvis-pdf-',suffix='.pdf',dir=destination.parent)
+        os.close(fd)
+        try:
+            with open(temp,'wb') as stream:
+                writer.write(stream)
+            with open(temp,'rb+') as stream:
+                os.fsync(stream.fileno())
+            requests_state.check()
+            os.link(temp,destination)
+            nxapi.invalidate_file_inventory()
+            requests_state.record_panel_output(destination)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+    return pages
+
 def handle(owner: str, paths: list[str], instruction: str, ext: str | None = None, *, typed_operation: str | None = None, typed_parameters=None) -> str:
     """Dosyalar + istek → yeni dosya ve sohbet önizlemesi. Hata durumunda ValueError ile açık mesaj."""
     paths = [str(p) for p in paths]
@@ -543,12 +672,25 @@ def handle(owner: str, paths: list[str], instruction: str, ext: str | None = Non
     if ext not in ('.xlsx','.docx','.pdf'):
         raise ValueError('Çıktı biçimi geçersiz.')
     notes = []
-    if typed_operation is not None and (typed_operation not in _OPS or not paths or not exts <= TABULAR or (typed_operation=='merge' and len(paths)<2)):
+    compare_requested = typed_operation == 'compare' or (typed_operation is None and len(paths) >= 2 and re.search(r'karşılaştır|karsilastir|karşılaştırma|karsilastirma', instruction or '', re.I))
+    if compare_requested:
+        return compare_documents(owner, paths, instruction, ext)
+    pdf_merge = len(paths)>=2 and exts=={'.pdf'} and (typed_operation=='merge' or bool(_PDF_MERGE.search(instruction or "")))
+    if typed_operation is not None and (typed_operation not in _OPS or not paths or (not pdf_merge and not exts <= TABULAR) or (typed_operation=='merge' and len(paths)<2)):
         raise ValueError('Açık tablo işlemi için uygun Excel/CSV kaynaklarını seç.')
+    if pdf_merge:
+        first=Path(paths[0])
+        destination=unique_path(first.parent,first.stem+'_birlesik','.pdf',paths)
+        pages=merge_pdfs(paths,destination)
+        with _LOCK:
+            _LAST[owner]={'paths':paths,'instruction':instruction,'at':time.monotonic(),'ext':'.pdf'}
+        return (f'Hazır: {destination}\n\n• {len(paths)} PDF, {pages} sayfa tek dosyada birleştirildi.\n\n'
+                'Kaynak PDF dosyaları değiştirilmedi; her sayfa sırayla eklendi.')
     if typed_operation is not None or (exts <= TABULAR and _TABLE_OPS.search(instruction) and not re.search(r"karşılaştır|karsilastir|önemli", instruction, re.I)):
         tables = [(Path(p).name, *load_table(p)) for p in paths]
         steps = [explicit_table_step(typed_operation,typed_parameters,tables)] if typed_operation is not None else plan_steps(instruction, tables)
-        header, dict_rows = run_steps(steps, tables)
+        stats = []
+        header, dict_rows = run_steps(steps, tables, stats)
         rows = [[r.get(h) for h in header] for r in dict_rows]
         names = {"merge": "birlesik", "dedupe": "tekrarsiz", "group_sum": "grup_toplam", "join_columns": "sutunlar"}
         label = names[steps[-1]["op"]] if steps else "tablo"   # dosya adı son (en belirleyici) işlemden
@@ -557,14 +699,18 @@ def handle(owner: str, paths: list[str], instruction: str, ext: str | None = Non
         if check:
             sheets.append(("Kontrol et", [["Sütun", "Kalem", "Benzer kalem"]] + check))
             notes.append(f"{len(check)} benzer ama aynı olmayan kalemi birleştirmedim; “Kontrol et” sayfasına yazdım.")
+        removed = sum(item['removed'] for item in stats if item.get('op')=='dedupe')
+        if removed > 0:
+            notes.append(f"{removed} tekrar eden satır çıkarıldı; kalan {len(dict_rows)} satır yazıldı.")
         notes.append("Hesaplar Jarvis'in kendi koduyla yapıldı" + (" (pandas)." if _pandas() else "."))
     else:
-        header, rows, notes = extract_rows(paths, instruction)
-        flagged = sum(1 for r in rows if r[-1])
+        header, rows, notes, evidence = extract_rows(paths, instruction)
+        flagged = sum(1 for r in evidence if r[-1])
         if flagged:
-            notes.append(f"{flagged} satırdaki bazı rakam/tarihler belgede aynen bulunamadı; “Kontrol” sütununda işaretli.")
+            notes.append(f"{flagged} satırdaki bazı rakam/tarihler belgede aynen bulunamadı; “Kaynak ve Kontrol” sayfasında işaretli.")
         label = "karsilastirma" if re.search(r"karşılaştır|karsilastir", instruction, re.I) else "tablo"
-        sheets = [("Tablo", [header] + rows)]
+        evidence_header = ["Belge", "Kaynak", "Kontrol"] if len(paths)>1 else ["Kaynak", "Kontrol"]
+        sheets = [("Tablo", [header] + rows), ("Kaynak ve Kontrol", [evidence_header] + evidence)]
     first = Path(paths[0])
     destination = unique_path(first.parent, first.stem + "_" + label, ext, paths)
     write_output(destination, first.stem.replace("_", " ") + " · " + label.replace("_", " "), sheets)

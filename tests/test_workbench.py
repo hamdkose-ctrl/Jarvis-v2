@@ -33,6 +33,17 @@ class NumberAndTextTests(unittest.TestCase):
         for text, expected in cases.items():
             self.assertEqual(workbench.tr_number(text), expected, text)
 
+    def test_excel_cell_types_only_unambiguous_values(self):
+        from datetime import date
+        self.assertEqual(workbench.excel_cell('1.234,56'), 1234.56)
+        self.assertEqual(workbench.excel_cell('1.234'), 1234)
+        self.assertEqual(workbench.excel_cell('1.234.567'), 1234567)
+        self.assertEqual(workbench.excel_cell('2026-02-03'), date(2026, 2, 3))
+        self.assertEqual(workbench.excel_cell('03.02.2026'), date(2026, 2, 3))
+        self.assertEqual(workbench.excel_cell('00123'), '00123')
+        self.assertEqual(workbench.excel_cell('12.5.3'), '12.5.3')
+        self.assertEqual(workbench.excel_cell('=SUM(A1:A2)'), '=SUM(A1:A2)')
+
     def test_units_and_turkish_case(self):
         self.assertEqual(workbench.norm_text(" Ad. "), "adet")
         self.assertEqual(workbench.norm_text("MT"), "m")
@@ -42,7 +53,8 @@ class NumberAndTextTests(unittest.TestCase):
         self.assertTrue(workbench.wants("önemli yerleri excelde bir tablo yap"))
         self.assertTrue(workbench.wants("iki şartnameyi karşılaştır"))
         self.assertFalse(workbench.wants("tablodaki değer ne anlama geliyor"))
-        self.assertFalse(workbench.wants("bu iki pdf'i birleştir", ["a.pdf", "b.pdf"]))
+        self.assertTrue(workbench.wants("bu iki pdf'i birleştir", ["a.pdf", "b.pdf"]))
+        self.assertFalse(workbench.wants("bu iki pdf'teki tekrarları sil", ["a.pdf", "b.pdf"]))
         self.assertTrue(workbench.wants("bunları birleştir", ["a.xlsx", "b.csv"]))
         self.assertEqual(workbench.output_ext("word'de tablo yap"), ".docx")
         self.assertEqual(workbench.output_ext("pdf olarak tablo ver"), ".pdf")
@@ -123,6 +135,7 @@ class TableOperationTests(unittest.TestCase):
         self.assertIn(str(self.tmp/'b_tekrarsiz.xlsx'),deduped)
         self.assertEqual(len(_read_xlsx(self.tmp/'a_birlesik.xlsx')[0]['Sonuç']),7)
         self.assertEqual(len(_read_xlsx(self.tmp/'b_tekrarsiz.xlsx')[0]['Sonuç']),2)
+        self.assertIn('1 tekrar eden satır çıkarıldı', deduped)
         self.assertEqual((a.read_bytes(),b.read_bytes()),before)
 
     def test_explicit_dedupe_columns_and_group_run_without_model(self):
@@ -230,10 +243,57 @@ class DocumentTableTests(unittest.TestCase):
         self.assertIn("1 satırdaki", answer)
         sheets, wb = _read_xlsx(self.tmp / "sartname_tablo.xlsx")
         rows = sheets["Tablo"]
-        self.assertEqual(rows[0], ["Konu", "Önemli husus", "Değer / süre / tutar", "Kaynak", "Kontrol"])
-        self.assertIsNone(rows[1][4])
-        self.assertIn("2.500", rows[2][4])
+        self.assertEqual(rows[0], ["Konu", "Önemli husus", "Değer / süre / tutar"])
+        evidence = sheets["Kaynak ve Kontrol"]
+        self.assertEqual(evidence[0], ["Kaynak", "Kontrol"])
+        self.assertIn("2.500", str(evidence[2]))
         self.assertEqual(wb["Tablo"]["A4"].data_type, "s")
+
+    def test_compare_two_documents_is_a_real_two_source_table(self):
+        a=self.tmp/'a.pdf';b=self.tmp/'b.pdf'
+        a.write_bytes(b'%PDF-1.4');b.write_bytes(b'%PDF-1.4')
+        reply=json.dumps({'rows':[{'konu':'Teslim','a':'45 gün','b':'60 gün','fark':'Farklı','kaynak_a':'[sayfa 1]','kaynak_b':'[sayfa 2]'}]},ensure_ascii=False)
+        with patch.object(workbench.docs,'read_document',side_effect=lambda path,**kwargs: 'Teslim süresi 45 gündür.' if path==str(a) else 'Teslim süresi 60 gündür.'), \
+             patch.object(workbench.llm,'ask',return_value=reply) as ask:
+            answer=workbench.handle('hamdi',[str(a),str(b)],'iki belgeyi karşılaştır',typed_operation='compare')
+        self.assertIn('karşılaştırıldı',answer)
+        self.assertEqual(ask.call_count,1)
+        self.assertIn('Belge A: a.pdf',ask.call_args.args[0])
+        self.assertIn('Belge B: b.pdf',ask.call_args.args[0])
+        sheets,_=_read_xlsx(self.tmp/'a_karsilastirma.xlsx')
+        rows=sheets['Karşılaştırma']
+        self.assertEqual(rows[0],['Konu','a.pdf (A)','b.pdf (B)','Fark','Kaynak A','Kaynak B'])
+        self.assertEqual(rows[1],['Teslim','45 gün','60 gün','Farklı','[sayfa 1]','[sayfa 2]'])
+
+    def test_excel_output_stores_real_dates_and_numbers(self):
+        from datetime import datetime
+        destination=self.tmp/'tipler.xlsx'
+        workbench.write_output(destination,'Tipler',[('Tipler',[['Tarih','Tutar'],['03.02.2026','1.234,56'],['00123','12.5.3']])])
+        sheets,_=_read_xlsx(destination)
+        rows=sheets['Tipler']
+        self.assertEqual(rows[1][0],datetime(2026,2,3))
+        self.assertEqual(rows[1][1],1234.56)
+        self.assertEqual(rows[2][0],'00123')
+        self.assertEqual(rows[2][1],'12.5.3')
+
+    def test_pdf_merge_writes_new_file_and_preserves_sources(self):
+        from pypdf import PdfReader, PdfWriter
+        sources=[]
+        for name,pages in (('bir.pdf',2),('iki.pdf',1)):
+            path=self.tmp/name
+            writer=PdfWriter()
+            for _ in range(pages):
+                writer.add_blank_page(width=200,height=200)
+            with path.open('wb') as stream:
+                writer.write(stream)
+            sources.append(path)
+        before=[path.read_bytes() for path in sources]
+        with patch('modules.nxapi.allowed',side_effect=lambda raw: Path(raw)):
+            answer=workbench.handle('hamdi',[str(path) for path in sources],'Bu iki PDF dosyasını birleştir')
+        self.assertIn('2 PDF, 3 sayfa',answer)
+        output=self.tmp/'bir_birlesik.pdf'
+        self.assertEqual(len(PdfReader(str(output)).pages),3)
+        self.assertEqual([path.read_bytes() for path in sources],before)
 
     def test_custom_columns_word_output_and_followup_version(self):
         reply = self.answer(["Teslim süresi", "45 gün", "sayfa 1"])

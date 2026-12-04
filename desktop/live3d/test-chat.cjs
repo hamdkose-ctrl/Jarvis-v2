@@ -17,6 +17,19 @@ const old=Module._load;Module._load=function(n,...a){return n==='electron'?mock:
 // Exercise production intent selection without a second UI or engine.
 const vm=require('node:vm'),fs=require('node:fs');const ctx=vm.createContext({window:{}});vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'workspace-chat.js'),'utf8'),ctx);const choose=(text,paths)=>JSON.parse(JSON.stringify(vm.runInContext('selectedFileIntent('+JSON.stringify(text)+','+JSON.stringify(paths.map(path=>({path})))+','+JSON.stringify({compare:'compare',summary:'summary',convert:'format: '})+')',ctx)));assert.deepEqual(choose('compare',['a.pdf','b.pdf']),{action:'compare',paths:['a.pdf','b.pdf']});assert.throws(()=>choose('compare',['a.pdf']),/iki/);assert.deepEqual(choose('format: Word',['a.pdf']),{action:'do',path:'a.pdf',operation:'word'});assert.throws(()=>choose('format: ',['a.pdf']),/hedef biçim/);assert.deepEqual(choose('summary',['a.pdf']),{action:'do',path:'a.pdf',operation:'ozet'});assert.deepEqual(choose('summary',['a.pdf','b.pdf']),{action:'workbench',operation:'ozet',paths:['a.pdf','b.pdf']});assert.deepEqual(choose('Ekli dosyaları özetle.',['a.pdf','b.pdf']),{action:'workbench',operation:'ozet',paths:['a.pdf','b.pdf']});assert.equal(choose('compare and add details',['a.pdf','b.pdf']),null);
 
+// Markdown is parsed into DOM nodes; raw model/document HTML must stay text.
+class TextNode{constructor(value){this.nodeValue=String(value)}}
+class ElementNode{constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.className='';this.href='';this.target='';this.rel=''}append(...nodes){this.children.push(...nodes)}set textContent(value){this.children=[new TextNode(value)]}get textContent(){return this.children.map(node=>node.nodeValue??node.textContent).join('')}}
+const fakeDocument={createDocumentFragment:()=>new ElementNode('fragment'),createTextNode:value=>new TextNode(value),createElement:tag=>new ElementNode(tag)};
+ctx.document=fakeDocument;
+const escape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const serialize=node=>node.nodeValue!==undefined?escape(node.nodeValue):'<'+node.tag+(node.className?' class="'+escape(node.className)+'"':'')+(node.href?' href="'+escape(node.href)+'"':'')+'>'+node.children.map(serialize).join('')+'</'+node.tag+'>';
+const renderMarkdown=source=>serialize(vm.runInContext('window.JarvisMarkdown.render('+JSON.stringify(source)+')',ctx));
+const markdown=renderMarkdown('## Başlık\n\n**kalın** ve `kod`\n\n- bir\n- iki\n\n| A | B |\n|---|---|\n| 1 | 2 |');
+assert.match(markdown,/<h2>Başlık<\/h2>/);assert.match(markdown,/<strong>kalın<\/strong>/);assert.match(markdown,/<code>kod<\/code>/);assert.match(markdown,/<ul><li>bir<\/li><li>iki<\/li><\/ul>/);assert.match(markdown,/<th>A<\/th>/);assert.match(markdown,/<td>1<\/td>/);
+assert.doesNotMatch(renderMarkdown('<img src=x onerror=alert(1)>'),/<img/);
+assert.match(renderMarkdown('[kaynak](https://example.com/a)'),/href="https:\/\/example.com\/a"/);
+
 // Reject inherited Object keys rather than sending a non-operation to typed files.
 for(const format of ['constructor','__proto__','toString','unknown'])assert.throws(()=>choose('format: '+format,['a.pdf']),/hedef biçim/);
 
@@ -48,6 +61,6 @@ assert.deepEqual(chooseOps('dedupe: Malzeme, Tutar',['a.xlsx']),{action:'workben
 assert.deepEqual(chooseOps('dedupe: tüm sütunlar',['a.csv']),{action:'workbench',operation:'dedupe',paths:['a.csv'],options:{format:'.xlsx'}});
 assert.deepEqual(chooseOps('group: Malzeme; toplam: Tutar',['a.csv']),{action:'workbench',operation:'group_sum',paths:['a.csv'],options:{format:'.xlsx',by:['Malzeme'],sum:['Tutar']}});
 assert.throws(()=>chooseOps('merge',['a.xlsx']),/iki/);
-assert.throws(()=>chooseOps('merge',['a.pdf','b.csv']),/Excel/);
+assert.throws(()=>chooseOps('merge',['a.pdf','b.csv']),/hepsi/);assert.deepEqual(chooseOps('merge',['a.pdf','b.pdf']),{action:'workbench',operation:'merge',paths:['a.pdf','b.pdf'],options:{format:'.pdf'}});
 assert.throws(()=>chooseOps('group: Malzeme',['a.csv']),/toplam/);
 assert.throws(()=>chooseOps('dedupe:',['a.csv']),/Sütun/);
