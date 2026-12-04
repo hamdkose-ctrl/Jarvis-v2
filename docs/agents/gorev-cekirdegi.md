@@ -1,3 +1,8 @@
+# Çalışma Bağlamı ve Bağımsız Araştırma — 5 Aralık 2026
+
+- B027/B028: masaüstünde eski ekin ham metne zorla eklenmesi kaldırıldı. Brain'in mevcut tek anlamsal istemi etkin ders/pending sorunun konu kilidi olmadığını, bağımsız canlı bilgi isteğinde mevcut uygun canlı yeteneği seçmesini açıkça söyler. Kompakt Groq ve ortak istem aynı politikayı kullanır. Core/state gate, raw research query eşleşmesi, worker ve izin kapıları değişmez; deprem regex'i veya ikinci router yok. Bağımsız istek çalışma oturumunu tüketmez.
+- Otomatik DOM/model-fixture ve mevcut research wiring testleri canlı Brain/model araştırma kabulü değildir. Kabul senaryoları `../reviews/STUDY_PHYSICAL_REVIEW_2026-12-05.md`.
+
 # T168 — Edge TTS taşıması egress kapısında (4 Aralık 2026)
 
 Edge TTS'in sıcak `aiohttp` WebSocket bağlantısı `HTTP_REQUEST/PUBLIC` ve

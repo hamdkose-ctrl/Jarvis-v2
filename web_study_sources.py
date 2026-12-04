@@ -8,6 +8,10 @@ class WebStudySources:
         from modules import math_tutor
         return math_tutor.solve(self._study_dependencies.current_profile(), str(question), str(attachment_path), selection, **({'fresh':True} if fresh else {}))
 
+    def study_math_attach(self, path):
+        from modules import math_tutor
+        return math_tutor.attach(self._study_dependencies.current_profile(), path)
+
     def study_math_preview(self, page: int=1) -> dict:
         from modules import math_tutor
         return math_tutor.preview(self._study_dependencies.current_profile(), page)
@@ -35,6 +39,9 @@ class WebStudySources:
     def study_add_path(self, path: str) -> dict:
         services = self._study_dependencies
         return services.study.add_async(services.current_profile(), path, 'book')
+
+    def study_exam_inspect(self,path):
+        return self._study_dependencies.study.inspect_exam(path)
 
     def study_add_exam_path(self, path: str, year: int, period: str='', session: str='') -> dict:
         services = self._study_dependencies

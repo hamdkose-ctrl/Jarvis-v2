@@ -804,7 +804,16 @@ def _supplied_schema(capability_id: str) -> dict[str, Any]:
     return {**shape, "purpose": purpose[0], "precondition": purpose[1]}
 
 
-_COMPACT_GROQ_SYSTEM = (
+_CONTEXT_RELEVANCE_POLICY = (
+    "An active lesson, source or pending teaching question is optional context, never a topic lock. "
+    "Determine semantic relevance to the current utterance before using it. An unrelated new request "
+    "must leave the lesson intact and must not inherit its source or consume its pending answer. "
+    "For facts requiring live evidence (current events, weather, changing prices or recent measurements), "
+    "choose the available live capability rather than answering from model memory. An explicit independent "
+    "research request uses research.search with the original utterance; prior teaching context is not its query. "
+)
+
+_COMPACT_GROQ_SYSTEM = (_CONTEXT_RELEVANCE_POLICY +
     "Decide the user's speech act for the whole utterance. Return one bare JSON object. "
     "Use exactly the required keys and optionally presentation. Copy schema to schema_version. "
     "Use allowed enums, no invented intent or IDs. Discussion, quoted commands, refusal, or "
@@ -1672,7 +1681,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             "session_artifacts": list(session_artifacts),
         }
         prompt = json.dumps(payload, ensure_ascii=False)
-        system = (
+        system = (_CONTEXT_RELEVANCE_POLICY +
             "You are the primary semantic decider, not an agent. Return exactly one bare JSON object "
             "matching response_schema, without a named wrapper or Markdown. "
             "SPEECH ACT FIRST, BEFORE choosing any capability: decide what the user "

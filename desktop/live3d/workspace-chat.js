@@ -113,6 +113,12 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
    }));files.append(actions);
   }
  }
+ function suspendSourceContext(){
+  // Keep the files available, but returning from study never silently prepends
+  // their paths to an independent conversation/research request.
+  for(const file of attachments)file.selected=false;
+  closePreview();setFileMode(false);
+ }
  async function transferStudy(file){
   if(!active||!owner||checking||busy||mode!=='connected'||!onStudy)return;
   const who=owner,stamp=epoch;busy=true;paintState();
@@ -120,6 +126,7 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
    if(readTask)await readTask;
    if(!active||owner!==who||epoch!==stamp||checking||mode!=='connected')return;
    await onStudy(file,who);
+   if(owner===who&&epoch===stamp)suspendSourceContext();
   }catch(e){if(stamp===epoch&&owner===who)sayStatus(String(e.message||e));}
   finally{busy=false;paintState();void refresh();}
  }
@@ -191,9 +198,9 @@ window.JarvisChat={mount(root,api,{selectTool,isBusy,onOwner,onStudy,onStudyMode
   if(!attachments.some(f=>f.selected!==false)){sayStatus('Önce işleme dahil edilecek dosyaları seç.');return;}
   const command=button.dataset.fileCommand;input.value=fileCommands[command]||'';if(command==='dedupe')input.value+='tüm sütunlar';if(command==='group')input.value+='; toplam: ';input.focus();if(command==='group'){const at=fileCommands.group.length;input.setSelectionRange(at,at);}
   button.closest('details')?.removeAttribute('open');return;
- }const kind=button.dataset.chat;if(kind==='history-clear'||kind==='history-delete'){await removeHistory(kind);return;}if(kind==='study'){onStudyMode?.();return;}if(kind==='files'){closePreview();setFileMode(!fileMode);return;}if(kind==='past'){if(busy)return;if(historyConfirming)window.JarvisDesign.dismissDialog();past=!past;selectedDay='';historyTools.hidden=!past;root.classList.toggle('history-open',past);$('[data-chat=past][aria-pressed]').setAttribute('aria-pressed',String(past));hint('Sohbet Yükleniyor…');if(readTask)await readTask;await refresh(true);}else if(kind==='reset'){const who=owner,stamp=epoch;if(await window.JarvisDesign.confirm('Yeni Sohbet Başlasın Mı? Geçmiş Silinmez.')&&who===owner&&stamp===epoch&&active)await action('reset');}else if(kind==='stop')await stopForeground();else if(kind==='attach')await action('upload');else if(kind==='talk'){const r=await api.talk();sayStatus(r.ok?'Konuşma İsteği JARVIS’e İletildi.':r.error);}});
+ }const kind=button.dataset.chat;if(kind==='history-clear'||kind==='history-delete'){await removeHistory(kind);return;}if(kind==='study'){suspendSourceContext();onStudyMode?.();return;}if(kind==='files'){closePreview();setFileMode(!fileMode);return;}if(kind==='past'){if(busy)return;if(historyConfirming)window.JarvisDesign.dismissDialog();past=!past;selectedDay='';historyTools.hidden=!past;root.classList.toggle('history-open',past);$('[data-chat=past][aria-pressed]').setAttribute('aria-pressed',String(past));hint('Sohbet Yükleniyor…');if(readTask)await readTask;await refresh(true);}else if(kind==='reset'){const who=owner,stamp=epoch;if(await window.JarvisDesign.confirm('Yeni Sohbet Başlasın Mı? Geçmiş Silinmez.')&&who===owner&&stamp===epoch&&active)await action('reset');}else if(kind==='stop')await stopForeground();else if(kind==='attach')await action('upload');else if(kind==='talk'){const r=await api.talk();sayStatus(r.ok?'Konuşma İsteği JARVIS’e İletildi.':r.error);}});
  const form=$('#conversation-form');form.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const draft=input.value,selected=attachments.filter(f=>f.selected!==false),text=draft.trim();if(!text&&!selected.length)return;const value=selected.length?selected.map(f=>'"'+f.path+'"').join(' ')+' '+(text||'dosyalarını kapsamlı analiz et'):text;if(value.length>12000){sayStatus('Mesaj Ve Eklerin Toplamı Çok Uzun.');return;}let intent;try{intent=selectedFileIntent(text,selected,fileCommands);}catch(err){sayStatus(String(err.message||err));return;}if(await action(intent?'file':'send',value,intent)){if(input.value===draft)input.value='';if(!fileMode)attachments=attachments.filter(x=>!selected.includes(x));paintFiles();}});
  input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}});
  setInterval(()=>{if(active&&!document.hidden&&mode==='connected'&&!busy&&!isBusy?.()&&Date.now()-lastRead>=(past||motorState==='idle'?3000:1500))void refresh();},750);
- hint('JARVIS Motoru Bağlı Değil.');paintState();return {setActive,setState,incoming,refresh,disconnect:()=>{mode='offline';clearOwner('JARVIS Bağlantısı Kesildi.');},observeOwner:who=>{if(owner&&who!==owner)clearOwner('Etkin Kullanıcı Değişti.');},get busy(){return busy||!!readTask;}};
+ hint('JARVIS Motoru Bağlı Değil.');paintState();return {setActive,setState,incoming,refresh,suspendSourceContext,disconnect:()=>{mode='offline';clearOwner('JARVIS Bağlantısı Kesildi.');},observeOwner:who=>{if(owner&&who!==owner)clearOwner('Etkin Kullanıcı Değişti.');},get busy(){return busy||!!readTask;}};
 }};

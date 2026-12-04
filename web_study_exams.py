@@ -27,7 +27,7 @@ class WebStudyExams:
         st = studyexam.stats(p)
         ss = services.study.status(p)
         prepared_plan = studyexam.plan(p)
-        return {'courses': studyexam.courses(p), 'selected': studyexam.selected(p), 'stats': st, 'focus': studyexam.focus(p, 3), 'focus_all': studyexam.focus(p, 40), 'plan': prepared_plan, 'today': studyexam.today(p, prepared_plan), 'wrong': studyexam.wrong_summary(p), 'mock': studyexam.mock_status(p), 'coverage': {'years': ss.get('recent_exam_years', []), 'year_count': len(ss.get('recent_exam_years', [])), 'exam_files': len(ss.get('exams', []))}, 'hoca': self._hoca_snapshot(p)}
+        return {'courses': studyexam.courses(p), 'selected': studyexam.selected(p), 'stats': st, 'focus': studyexam.focus(p, 3), 'focus_all': studyexam.focus(p, 40), 'plan': prepared_plan, 'today': studyexam.today(p, prepared_plan), 'wrong': studyexam.wrong_summary(p), 'mock': studyexam.mock_status(p), 'coverage': {'years': ss.get('recent_exam_years', []), 'year_count': len(ss.get('recent_exam_years', [])), 'exam_files': len(ss.get('exams', []))}, 'hoca': self._hoca_snapshot(p),'source_reports':studyexam.source_reports(p)}
 
     def _hoca_snapshot(self, profile) -> dict:
         from config import load_settings
@@ -36,17 +36,20 @@ class WebStudyExams:
         out["courses"]=[{"id":c["id"],"name":c["name"],"level":c["level"],
                          "exam_enabled":bool(c.get("exam_enabled")),
                          "quiz_attempt_id":((c.get("exam_state") or {}).get("quiz_attempt") or {}).get("id"),
-                         "source_version":hoca.source_version(hoca._course_source_signature(c)),
+                         "source_version":hoca.source_version(hoca._course_source_signature(c,profile)),
                          "credit":c.get("credit",0),"grade":hoca_workspace.course_grade(profile,c["id"]),
                          "assignments":hoca_workspace.list_assignments(profile,c["id"]),
                          "syllabus_proposal":c.get("syllabus_proposal"),
-                         "sources":[{"type":s["type"],"label":s["label"],"index":i,"accessible":hoca_workspace.source_accessible(s) if s["type"] in ("kitap","pdf","çıkmış_soru") else None,"token":hoca_workspace.source_token(s),"exam":{k:s["exam"][k] for k in ("label","year","period","session")} if s.get("exam") else None} for i,s in enumerate(c.get("sources",[]))],
+                         "sources":[{"type":s["type"],"label":s["label"],"index":i,"accessible":hoca_workspace.source_accessible(s,profile) if s["type"] in ("kitap","pdf","çıkmış_soru") else None,"token":hoca_workspace.source_token(s),"exam":{k:s["exam"][k] for k in ("label","year","period","session")} if s.get("exam") else None} for i,s in enumerate(c.get("sources",[]))],
                          "sessions":[{"topic":topic,**{k:v for k,v in session.items() if k in ("unclear","solved","next_step","updated")}}
                                      for topic,session in sorted(c.get("sessions",{}).items(),key=lambda kv:-kv[1].get("updated",0))[:20]]}
                         for c in hoca_workspace.list_courses(profile)]
         out["term"]=hoca_workspace.term_overview(profile)
         out["gpa"]=hoca_workspace.gpa_projection(profile)
         return out
+
+    def study_exam_reprocess(self,doc_id):
+        return self._study_dependencies.exams.reprocess_source(self._study_dependencies.current_profile(),doc_id)
 
     def study_hoca_assignment(self,course_id,operation,**fields):
         from modules import hoca_workspace as hw
@@ -147,6 +150,14 @@ class WebStudyExams:
         # Existing read-only worker checks the actual file and owner namespace.
         hoca_workspace.read_source_text(path)
         return hoca_workspace.add_source(p,course_id,source_type,path,Path(path).name)
+
+    def study_hoca_source_link(self,course_id,doc_id):
+        from modules import hoca_workspace
+        return hoca_workspace.link_study_source(self._study_dependencies.current_profile(),course_id,doc_id)
+
+    def study_hoca_source_unlink(self,course_id,index,token):
+        from modules import hoca_workspace
+        return hoca_workspace.unlink_source(self._study_dependencies.current_profile(),course_id,index,token)
 
     def study_hoca_source_rebind(self,course_id,index,token,path):
         from modules import hoca_workspace

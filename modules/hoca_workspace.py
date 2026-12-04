@@ -180,9 +180,73 @@ def add_source(profile, course_id: int, source_type: str, ref: str, label: str =
 
 
 
-def source_accessible(source):
+def _shared_source(profile, source):
+    from modules import study
+    if profile is None or source.get('study_owner') != profile.slug:
+        raise HocaWorkspaceError('Kaynak başka bir kullanıcıya ait veya sahibi doğrulanamadı.')
+    item = next((d for d in study._state(profile).get('docs', []) if d.get('id') == source.get('study_id') and d.get('kind') != 'exam'), None)
+    if item is None:
+        raise HocaWorkspaceError('Bağlı çalışma kaynağı kaldırılmış; mevcut kaynaklardan yeniden bağla.')
+    info, text = study.source_info(profile, item['id'])
+    digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
+    if digest != source.get('study_hash'):
+        raise HocaWorkspaceError('Bağlı kaynak değişmiş; yeniden bağla.')
+    return item, text
+
+
+@_profile_locked
+def link_study_source(profile, course_id, doc_id):
+    """Link the owner-scoped existing study identity; no file copy or new catalog."""
+    from modules import study
+    course = _require_course(profile, course_id)
+    if type(doc_id) is not int or doc_id < 1:
+        raise HocaWorkspaceError('Geçersiz kaynak kimliği.')
+    item = next((d for d in study._state(profile).get('docs', []) if d.get('id') == doc_id and d.get('kind') != 'exam'), None)
+    if item is None:
+        raise HocaWorkspaceError('Çalışma kaynağı bulunamadı.')
+    _, text = study.source_info(profile, doc_id)
+    source = {'type':'pdf' if item.get('original_pdf') else 'kitap',
+              'ref':f'study:{doc_id}', 'label':item['title'], 'added':int(time.time()),
+              'study_owner':profile.slug, 'study_id':doc_id,
+              'study_hash':hashlib.sha256(text.encode('utf-8')).hexdigest()}
+    existing = next((s for s in course['sources'] if s.get('study_id') == doc_id and s.get('study_hash') == source['study_hash']), None)
+    if existing:
+        return existing
+    course['sources'].append(source)
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:link_source_save')
+        course['sources'].remove(source)
+        raise
+    return source
+
+
+@_profile_locked
+def unlink_source(profile, course_id, index, token):
+    course = _require_course(profile, course_id)
+    sources = course['sources']
+    if type(index) is not int or not 0 <= index < len(sources) or source_token(sources[index]) != token:
+        raise HocaWorkspaceError('Kaynak seçimi değişti; ekranı yenile.')
+    source = sources.pop(index)
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/hoca_workspace.py:unlink_source_save')
+        sources.insert(index, source)
+        raise
+    return True  # The shared source and every other course remain intact.
+
+
+def source_accessible(source, profile=None):
     from pathlib import Path
     from modules import file_worker
+    if 'study_id' in source:
+        try:
+            _shared_source(profile, source)
+            return True
+        except (HocaWorkspaceError, OSError, ValueError):
+            return False
     try:
         p=Path(source.get("ref",""))
         return p.is_file() and file_worker._is_within_allowed(p)
@@ -192,7 +256,7 @@ def source_accessible(source):
 
 def source_token(source):
     # Binds the selection to the exact source record, not its list position alone.
-    data=[source.get(k) for k in ("type","ref","label","added")]
+    data=[source.get(k) for k in ("type","ref","label","added","study_owner","study_id","study_hash")]
     return hashlib.sha256(json.dumps(data,ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -215,7 +279,8 @@ def rebind_source(profile,course_id,index,token,ref):
             raise HocaWorkspaceError("Kaynak seçimi değişti; ekranı yenile.")
         if any(i!=index and item.get("type")==old["type"] and item.get("ref")==ref for i,item in enumerate(sources)):
             raise HocaWorkspaceError("Seçilen dosya bu derste zaten kayıtlı.")
-        replacement={**old,"ref":ref,"label":Path(ref).name}
+        replacement={k:v for k,v in old.items() if not k.startswith("study_")}
+        replacement.update(ref=ref,label=Path(ref).name)
         sources[index]=replacement
         try:
             profile.save()
@@ -647,7 +712,7 @@ def read_source_text(ref: str, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> str
     return text[:max_chars]
 
 
-def course_context(course: dict, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> dict | None:
+def course_context(course: dict, max_chars: int = DEFAULT_SOURCE_MAX_CHARS, *, topic="", profile=None) -> dict | None:
     """Dersin kitap/pdf kaynaklarından ders anlatımı için bağlam metni üretir.
     Kısmen okunamayan kaynaklar `warnings` ile bildirilir; kayıtlı kitapların
     hiçbiri okunamazsa açık hata, kitap kaydı yoksa `None` döner."""
@@ -661,7 +726,18 @@ def course_context(course: dict, max_chars: int = DEFAULT_SOURCE_MAX_CHARS) -> d
         if budget<=0:
             break
         try:
-            text = read_source_text(src["ref"], max_chars=budget)
+            text = _shared_source(profile,src)[1] if "study_id" in src else read_source_text(src["ref"], max_chars=60000 if topic else budget)
+            if topic:
+                from modules import study
+                chunks = [text[i:i+1200] for i in range(0,len(text),1000)]
+                terms = study._words(topic)
+                ranked = sorted(enumerate(chunks), key=lambda row: (-sum(row[1].replace("I","ı").replace("İ","i").lower().count(term) for term in terms), row[0]))
+                relevant = [row for row in ranked if terms & study._words(row[1])]
+                if relevant:
+                    text = "\n\n".join(row[1] for row in relevant)[:budget]
+                else:
+                    warnings.append(f"{label}: İstenen konu okunabilen metinde eşleşmedi; kaynak kapsamı sınırlı.")
+                    text = text[:budget]
         except HocaWorkspaceError as exc:
             warnings.append(f"{label}: {exc}")
             continue

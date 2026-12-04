@@ -60,7 +60,7 @@
   "hud.js": "394eb04f5998011af30f9d965b29ff2426cf2f2d6558520f6a68e8ce8c012f44",
   "index.html": "82d001faeb87daa4c5e47fb0a7f6b80c1965349cfd54ad63bd88f5dc84c3531a",
   "layout.cjs": "55458b78db1f9aea0d2c5fe395e24c06649109840b666a4b718380b27dc0d508",
-  "main.cjs": "f3abda7c62257d1c0672ddc34a67b2feb3c46db179e62f9643398af40c3d4e2b",
+  "main.cjs": "2ed2806a0f99183b3c2cd8334b174fb64cef68d52ced4d5099c078108a128fd2",
   "mascot-coach.cjs": "068ab1f7a1a0a8b7c81b8e74898b38dd818eadb83d64b9258860e59814b6141c",
   "motion-catalog.mjs": "bb51e0ab2d54afd9fd9aae7fce927ec1d3e84681351eab7ec8b579b7f9f811c6",
   "office-download.cjs": "11a481773958e116134395a809036dcd298f18bc8b5cc521610250a25e989bbd",
@@ -85,7 +85,7 @@
   "phone.js": "ff5ba484adfac70dd0ff82638ea0c81d8bf4b8d31a83ea0924301e1b9ac774ff",
   "preload.cjs": "d64abaf454e06fe24c5333f425a9ceb3c2785c7045f74b6f70d0ddeccc4004b4",
   "render-budget.mjs": "3582d4180cd335b2dee92a53e4807ad39c9ef372a1cc560f28e500e456f1edab",
-  "renderer.js": "8ae0e352eb55c875a5dd3be5d59966575197e331f30f0260ac049abfc1bfa1d5",
+  "renderer.js": "647e940e9629cda8838682c52ed45f2421ebb3518fce8414891d98f1c485e487",
   "settings-preload.cjs": "208ea930a80b84c993d536acfacb0b52664d46631b3f7a99d70a9b9158f44d85",
   "settings.css": "c10b844904c7ecfd036d988b80c508c36bdff273be60e14e2afa2b9b6d0e2221",
   "settings.html": "732b59982d1640d239b261105595b594b00b4e654b47c80516e661b1afa7adff",
@@ -93,10 +93,10 @@
   "study-math.js": "a175f7557ffff420ce473de8f2f067741919a9079f6ded10311078fb3cebaf0a",
   "style.css": "443533b3988452f231b60980c46fc1ebff43ba937c24e5ccc0aefd218e1b0486",
   "ui-dialog.js": "19c60ad0fd3ba1b9ab8e5fea4d58ff50d840f7dc506f1d4bd34dbec8d08fbde3",
-  "workspace-chat.js": "afe4d0daba347ffbbb8b480f28a3c5d46e3963113ff5189e51e5027d801738fa",
+  "workspace-chat.js": "2fc4bf0c9ecabb71083b5724d2db3d4c5a0e070e6ce9c0bd6954fc7c99f8d930",
   "workspace-preload.cjs": "352a5656adc4b40dde0e20b260bde4c6235bc78defb7267de8ad5ad0136f19f2",
   "workspace-room.js": "32960e70bd2b8eec35f49200a48a0b49f1206667512a7e0a1f11cb335489e03d",
-  "workspace.css": "bf8d9c5ada45e581df6637a6e74d41dcfce7bb32a798d039803b84e9e674b7f2",
-  "workspace.html": "a28222095fe16ec10c31b01022fc0cd59c3976de489490ca4f9571bf06870667",
-  "workspace.js": "0ef90d2e5732857a06b3bc712db036f36758e2078ce102d7d84b3059a8e881ff"
+  "workspace.css": "d65eb3786e2f0fa9de9139f3b79ae821713912fa6df5b58cf1ddbba8e641f4e8",
+  "workspace.html": "d05cd202b62aadc316f6d363d7f494751977ef6bcbed479ccd655e9f1a9fe3d8",
+  "workspace.js": "9caf6a59e1c115684fc2a1b681168418ed0166483ab86e468e054f6f08ddd8be"
 }

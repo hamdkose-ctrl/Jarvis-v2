@@ -2,7 +2,7 @@
 
 ## Güncel uygulama notu — 2 Aralık 2026 (#995, kabul bekleyen dal)
 
-- Masaüstü Çalışma ekranındaki Hoca bölümü kayıtlı dersleri yönetir; genel Çalışma kaynakları ve kayıtlı ders kaynakları ayrı kalır.
+- Masaüstü Çalışma ekranındaki Hoca bölümü kayıtlı dersleri yönetir; genel Çalışma kaynağı artık kullanıcı kimliğiyle birden fazla derse bağlanabilir; ders ilişkisi ayrı kalır, dosya çoğaltılmaz.
 - Ham `hoca.handle`, `hoca.intent` ve `_source_from` fiziksel olarak kaldırıldı. Sesli başlatma mevcut Brain semantik sözleşmesi → typed Core → `hoca.start`; aktif ders kontrolü State Gate → `hoca.control_typed`. Hoca katalog yüzeyi salt okunur `snapshot` sunar.
 - Dosya kaynağı ve altyazı izni mevcut file_worker yol kontrolünü kullanır; ayrı Hoca izin fonksiyonu yoktur. Genel çalışma konusu için tek kalıcı profil `study.last_topic` kaydı vardır.
 - Ödev görev/hatırlatma düğmeleri mevcut görev ve takvim altyapısına bağlıdır; çakışmada mevcut sohbet onayı kullanılır. Google Takvim'e otomatik yazılmaz.
@@ -166,3 +166,16 @@ Uygulama sırası (rehberlik maddesi çıkarılmış hâliyle):
 - Hoca açık araştırmada search_public hatası HocaError olarak güvenli/redakte bildirilir; kaynak yokken ders/model çağrısı yapılmaz ve genel planlayıcıya None ile düşülmez. Search/extract izin reddi ve iptal engine_tools._study_intent sınırında da aynen yayılır. Arama retry, yeni sağlayıcı veya süre artışı yoktur. İzole regresyon gerçek PC ReadTimeout nedenini kanıtlamaz; canlı Hoca kabulü hâlâ açıktır.
 
 - 4 Aralık 2026 PDF önizleme düzeltmesi: `study_preview.image_url`, ayrıntılı sayfaların PNG boyutu masaüstü RPC sınırını aşınca yüksek kaliteli JPEG’e geçer; özgün PDF’yi ve modelin okuduğu görüntüyü değiştirmez. Yedi sayfalık PDF’de 1/5/6/7. sayfalar gerçek render + bounded `_reply` yolunda doğrulanır. UI geçici yükleme hatasında önceki okunabilir sayfayı tutar. Özgün kullanıcı belgesiyle fiziksel kabul ayrıca açıktır.
+
+
+### Fiziksel Kullanım Bulguları B001–B028 — 5 Aralık 2026
+
+- Güncel kayıt `../reviews/STUDY_PHYSICAL_REVIEW_2026-12-05.md`. Hoca aynı veriyle üç saniyelik yenilemede DOM kurmaz. Aynı kaynakta okuma ve form odağı korunur; bağımsız Sohbet çalışma geçmişini silmez.
+- `link_study_source` / `unlink_source` mevcut study doc id, owner ve metin digest'ini kullanır. `course_context(..., profile=..., topic=...)` ortak kaynağı kullanıcıda doğrular; kaldırılmış/değişmiş kaynak eski ders kaydını stale yapar. Eski dış dosya referansları aynı izinli file_worker yolunu kullanır.
+- Hoca ve uzun anlatım istenen konuya göre kaynak kesiti seçer; eşleşmeyen/okunamayan kapsam uyarılır. Teach ortak `study._system` / persona içerik sözleşmesini kullanır; konu adımı + örnek + tek kontrol sorusu, cevabı bekleme. Bilimsel kusursuzluk veya tüm belgenin erişildiği iddiası yok.
+- PDF saf metin alanı metin yolunda; grafik/resim/path varsa strict vision gerekir. Provider hata metni ders cevabı/ilerleme olarak kaydedilmez. Görselin okunması bağımsız doğrulanmış sayılmaz.
+- Matematik dosyası mevcut `math_tutor.attach` ile önce kaydedilir, sonra solve. Geçersiz JSON/çözüm aynı iki tur sınırında yeniden istenir; kaynak korunur. Aynı görselin başlangıç ifadesi değişirse sessizce yeni sonuç benimsenmez. Verifier aritmetik ve tek değişkenli aday yerine koyma yapar; sözel model/geometri/tam çözüm kümesi/ispat için başarı taklidi yok.
+- Soru Çöz kaynakta varsayılan alıştırma kapsamı sunar (sayfa/alan/kaynak/konu); üretim mevcut öğretim motorundadır ve Model Üretimi olarak etiketlidir. Gerçek çıkmış sorular, seçili ders/karışık mevcut quiz motorunda kalır.
+- Sınav parser v3 ortak yönergeyi önceki seçeneğe eklemez; bozuk seçenekler raporlanır. V2 cache mevcut kayıtlı metinden yeniden okunur. İşleme raporu gerçek ayrıştırılmış/cevaplı/etkin havuza uygun/bozuk/yinelenen sayıları sunar; mevcut kaynağı yeniden işleme düğmesi vardır. Yıl/dönem/oturum önerileri belgeden gelir, belirsiz yıl boş kalır ve kullanıcı onaylar.
+- Planlama kayıtlı kitap ve Hoca dersiyle de mevcut plan motorunda çalışır; sınav kitabı zorunlu değildir. Hatırlatıcı mevcut profile events kaydını ve sahiplik kanıtını kullanır; program değişimi yalnız planın sahip olduğu gelecek kayıtları uzlaştırır. UI gerçek sayıyı gösterir, boş programı açıklar.
+- Windows CI/PC watcher ve fiziksel öğretim/model kalitesi açık kabul maddeleridir. Bulut testleri bu kabulü kapatmaz.

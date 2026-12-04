@@ -18,8 +18,8 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 - **"Bitti" kuralı:** Bir faz ya da madde ancak dördü birden sağlanınca "tamamlandı" sayılır: (1) sözleşme / arayüz yazıldı, (2) eski kod göçü tamamlandı, (3) yeni kod kullanıcı akışına bağlandı (yalnız testten çağrılması yetmez), (4) eski kod / legacy kısım kaldırıldı. Merge edilmiş PR tek başına "bitti" değildir. PR açıklaması hangi koşulları kapattığını yazar; durum `docs/Jarvis_Yol_Haritasi.md`'de bu koşullara göre işaretlenir.
 - **Program ledger:** Yeni işe başlamadan önce `docs/architecture/JARVIS_PROGRAM_LEDGER_V1.md` ve güncel açık PR durumunu oku; merge edilmiş işi yeniden açma.
 - **PC watcher:** PC kabulü açık PR'a bağlıdır; `gpt/*`, `codex/*`, `claude/*` ve bakım dalları desteklenir. Sonuç yorumu başarısızsa arşivlenen exact-SHA raporu tekrar yayımlanır, tanı `scripts/pc_test_watcher.py --status`. Windows PID sorgusu salt okunur. Ayrıntı: `docs/PC_TEST_WATCHER.md`.
-- Maskotun boş şeffaf alanları tıklama geçişlidir. Görünen gövde mevcut GLB/iskelet geometrisiyle, HUD kontrolleri DOM ile seçilir; native pointer-hit yalnız maskot ana frame’inden boolean kabul eder. Sürükleme tutuşu ve ekrana bağlı maskotun tam geçişi önceliklidir; sentetik masaüstü tıklaması yoktur.
-- Açık araç penceresinde aynı maskot renderer’ı sağ iç kenara bağlıdır; mevcut Arm Gesture klibi 1.1 sn’de sunum duruşunu korur, etkin motor durumu önceliklidir. PDF önizlemesi yoğun sayfalarda RPC boyutuna göre kodlanır; özgün PDF ve sayfa/alan kimliği değişmez.
+- Maskotun boş şeffaf alanları tıklama geçişlidir. Görünen gövde mevcut GLB/iskelet geometrisiyle, HUD kontrolleri DOM ile seçilir; native pointer-hit yalnız maskot ana frame’inden boolean kabul eder. Sürükleme tutuşu önceliklidir; araç yanında da yalnız görünen gövde etkileşimlidir; sentetik masaüstü tıklaması yoktur.
+- Açık araç penceresinde aynı maskot renderer’ı masaüstünün sol altındaki ayrılmış şeritte, pencere dışında durur; mevcut Arm Gesture klibi 1.1 sn’de sunum duruşunu korur, etkin motor durumu önceliklidir. PDF önizlemesi yoğun sayfalarda RPC boyutuna göre kodlanır; özgün PDF ve sayfa/alan kimliği değişmez.
 - Genel UI kontrolü: çalışma penceresinin Yenile/Geri araçları görünürdür; Günlük aynı sahip/sekme/gün içinde okuma yerini korur. Uzman düzenleyici görünür alana açılır; gizlenen Telefon geç kamera yanıtını bırakır. Uzun durum metinleri ortak alt bilgide sınırlı kayar.
 - Ayarlarda yeni bölüm baştan açılır; Yenile açık formları/okuma konumunu korur. Gelişmiş bölümler Genel Ayarlar’a geri döner; arama eşleşen paneli açar. Yenile sabit başlıktadır, uzun hata alt bilgisi içerik alanını daraltmaz.
 - Masaüstü menü sıraları tek SVG yayından ölçülür: simge kenarı ile yay arasında 12 px açıklık, eşit düşey aralık ve dar görünümde en az 8 px satır boşluğu. Yüzdeyle ayrı sekme konumu sahibi yoktur.
@@ -37,6 +37,8 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 
 - Haber zamanı: “son dakika” varsayılanı son 1 saattir; açık saat aralığı üstündür. Saat hassasiyetli istekte yalnız yayın günü yeterli değildir. Olayın geçerlilik tarihi yayın tarihinden ayrı, özgün istek zamanı ve kapsamına bağlı kanıtla doğrulanır.
 - Not arama/özetleme sahibi: `docs/agents/mail-takvim.md`.
+
+- **Çalışma fiziksel denetimi (5 Aralık 2026):** B001–B028 kayıt ve fiziksel senaryoları `docs/reviews/STUDY_PHYSICAL_REVIEW_2026-12-05.md`. Hoca poll aynı veride DOM kurmaz; aynı owner/kaynakta okuma/taslak/odak korunur. Seçim canlı çizilir, Escape temizler; Devam aynı sayfayı korur. Matematik eki analizden önce mevcut depoya kaydedilir; model hatası kaynak kaybı değildir. Sohbet→Çalışma geçişi ek seçimini askıya alır; bağımsız sohbete dosya yolu eklemez. Ortak kaynak bağlantısı kullanıcı kimliğiyle çözülür; ders bağlantısı silmek dosya silmez. Kod/test ile Windows/model/fiziksel kabul ayrı tutulur.
 
 ## Alan notları
 

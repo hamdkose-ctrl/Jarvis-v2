@@ -13,3 +13,11 @@
 .jm-formula{font-family:Cambria Math,STIX Two Math,serif;font-size:1.18em;line-height:1.45;display:inline-block;max-width:100%;overflow-wrap:anywhere}.jm-frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 .12em;line-height:1.25}.jm-frac>span:first-child{border-bottom:1px solid currentColor;padding:0 .18em}.jm-frac>span:last-child{padding:0 .18em}.jm-root{border-top:1px solid currentColor;padding:0 .15em}.jm-step{padding:12px;margin:10px 0;border:1px solid var(--ui-line);border-radius:9px}.jm-step.final{border-color:#5e9f9a}.jm-step small{display:block;color:var(--ui-muted)}.jm-step p{white-space:pre-wrap}.jm-equation{overflow-x:auto;margin:8px 0}.jm-prose{white-space:pre-wrap;overflow-wrap:anywhere}.jm-block{display:block;margin:8px 0}.jm-warning{color:#94572b;font-size:12px}
 
 .jm-binom{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;line-height:1.15;padding:0 .15em}
+
+/* Study reading and source actions share the existing glass design language. */
+.study-mode-label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.study-mode-label select{max-width:180px}.study-region{z-index:3;box-shadow:0 0 0 1px #fff9;min-width:1px;min-height:1px}
+#study-video-player iframe{width:100%;min-height:260px;aspect-ratio:16/9;border:0;border-radius:14px}
+@media(max-width:800px){.study-mode-label{font-size:0}.study-mode-label select{font-size:12px;max-width:155px}.study-mode>.source-slot{max-width:40%}}
+
+.study-media-image{margin:10px 0}.study-media-image img{width:100%;max-height:420px;object-fit:contain;background:#fff9;border-radius:12px}

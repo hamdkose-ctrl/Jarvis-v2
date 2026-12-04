@@ -63,10 +63,10 @@ class StudyModeSessionTests(unittest.TestCase):
     def test_next_section_advances_and_end_is_visible_without_model(self):
         with patch.object(study, '_chunks', return_value=['Hücre zarı', 'Çekirdek']), patch.object(study.llm, 'ask', return_value='Açıklama') as model:
             study.ask_source(self.p, '', 1, 'source')
-            reply = study.ask_source(self.p, 'devam et', 1, 'source')
+            reply = study.ask_source(self.p, 'sonraki bölüm', 1, 'source')
             self.assertEqual(reply['section'], 2)
             self.assertIn('[Bölüm 2] Çekirdek', model.call_args.args[0])
-            last = study.ask_source(self.p, 'devam et', 1, 'source')
+            last = study.ask_source(self.p, 'sonraki bölüm', 1, 'source')
             self.assertIn('son bölüm', last['turns'][-1]['text'])
             self.assertEqual(model.call_count, 2)
 
