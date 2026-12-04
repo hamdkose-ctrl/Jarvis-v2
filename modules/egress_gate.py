@@ -261,13 +261,18 @@ def check(*, destination: str, purpose: str, operation: str,
           data_class: str = PRIVATE, data_items: Iterable[object] = (),
           text: object = None, url: object = None, body: object = None,
           headers: object = None,
-          permission=None, provider_policy=None) -> dict:
-    """Değerlendirir ve son kararı kısa, redakte edilmiş oturum izine yazar."""
+          permission=None, provider_policy=None, audit: bool = True) -> dict:
+    """Değerlendirir ve son kararı kısa, redakte edilmiş oturum izine yazar.
+
+    `audit=False` yalnız yüksek frekanslı, içeriksiz bağlantı yoklamaları
+    içindir: karar yine uygulanır, fakat son-30 halkasını doldurmaz.
+    """
     result = _evaluate(destination=destination, purpose=purpose, operation=operation,
                        data_class=data_class, data_items=data_items, text=text,
                        url=url, body=body, headers=headers, permission=permission,
                        provider_policy=provider_policy)
-    _remember(destination=destination, purpose=purpose, operation=operation, result=result)
+    if audit:
+        _remember(destination=destination, purpose=purpose, operation=operation, result=result)
     return result
 
 

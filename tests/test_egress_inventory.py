@@ -27,6 +27,9 @@ def _is_direct_call(node):
             return func.attr in _METHODS
         if func.attr == "urlopen":
             return True
+        if (isinstance(func.value, ast.Name) and func.value.id == "socket"
+                and func.attr == "create_connection"):
+            return True
         if func.attr in {"HTTPSConnectionPool", "HTTPConnectionPool"}:
             return True
         if (isinstance(func.value, ast.Attribute)
@@ -86,6 +89,12 @@ class EgressInventoryTests(unittest.TestCase):
 
     def test_scanner_finds_new_ungated_call(self):
         source = "import requests\ndef f():\n    requests.get('https://example.org')\n"
+        self.assertEqual(scan_source("x.py", source), {"x.py::f"})
+
+    def test_scanner_finds_raw_socket_probe(self):
+        source = ("import socket\n"
+                  "def f():\n"
+                  "    socket.create_connection(('1.1.1.1', 443))\n")
         self.assertEqual(scan_source("x.py", source), {"x.py::f"})
 
     def test_scanner_recognises_gate(self):

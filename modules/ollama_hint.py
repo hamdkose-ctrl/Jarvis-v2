@@ -5,7 +5,7 @@ import socket
 import time
 import errno
 
-from modules import failure_policy
+from modules import egress_gate, failure_policy
 
 INSTALL = "ollama.com adresinden kurup `ollama serve` ile başlat"
 NO_INTERNET = "İnternet bağlantın yok, bağlanınca tekrar dene."
@@ -43,6 +43,17 @@ def unavailable(error: BaseException) -> str | None:
 
 
 def _probe() -> bool:
+    try:
+        egress_gate.require(
+            destination="https://1.1.1.1:443",
+            purpose="internet yoklaması",
+            operation=egress_gate.HTTP_REQUEST,
+            data_class=egress_gate.PUBLIC,
+            permission=True,
+        )
+    except egress_gate.EgressDenied:
+        # Yoklama kapalıysa "internet yok" demeyiz; asıl bulut hatası gösterilir.
+        return True
     try:
         with socket.create_connection(("1.1.1.1", 443), timeout=1.0):
             return True

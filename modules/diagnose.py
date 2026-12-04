@@ -11,6 +11,8 @@ import concurrent.futures as cf
 import socket
 import time
 
+from modules import egress_gate
+
 PHONE = None          # web.py açılışta telefon sunucusunu buraya bağlar (telefon kontrolü için)
 
 def _item(name: str, status: str, detail: str, fix: str = "") -> dict:
@@ -21,6 +23,17 @@ def _item(name: str, status: str, detail: str, fix: str = "") -> dict:
 def check_internet() -> dict:
     t0 = time.time()
     for host in (("1.1.1.1", 443), ("8.8.8.8", 53), ("www.google.com", 443)):
+        try:
+            egress_gate.require(
+                destination=f"https://{host[0]}:{host[1]}",
+                purpose="internet teşhisi",
+                operation=egress_gate.HTTP_REQUEST,
+                data_class=egress_gate.PUBLIC,
+                permission=True,
+            )
+        except egress_gate.EgressDenied as exc:
+            return _item("İnternet", "warn", f"Yoklama kapalı: {exc.reason}",
+                         "Gizlilik modunu değiştirip yeniden dene.")
         try:
             with socket.create_connection(host, timeout=3):
                 ms = round((time.time() - t0) * 1000)
