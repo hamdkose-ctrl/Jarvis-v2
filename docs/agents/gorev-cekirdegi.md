@@ -1,3 +1,14 @@
+# T159 — Belge çakışma artıkları temizliği (4 Aralık 2026)
+
+T153 merge'inden kalan iki çakışma işareti Yol Haritası ve bu belgeden
+temizlendi. T155/T150/T153 metinleri korundu; işlevsel kod, izin,
+egress veya otonomi davranışı değişmedi. Kanıt: `git grep` çakışma işareti
+bulmuyor; mimari kapı ve yol haritası sapma kontrolü OK; belge indeks testleri
+yeşil. Dürüst sınır: yalnız belge hijyeni; geçmiş commit'ler geriye dönük
+değiştirilmedi.
+
+---
+
 # T158 — Adım sınırında çalışma izi yenileme (4 Aralık 2026)
 
 `run_due` durdurma geri çağrısı her adım sınırında `_refresh_running` çağırır.
@@ -110,7 +121,7 @@ kararına dayalı `permission=True`. Reddedilirse `PermissionError` yükselir ve
 gerçek gönderim kendi kimlik bilgisinden reddedilirdi. Kanıt: publish_egress 4/4, service_work
 22/22, brain_08 21/21, brain_10 25/25, permission_policy 10/10, architecture OK, tam suite 8094
 yeşil. Tarama desen tabanlıdır; outbox dışındaki diğer HTTP/form/upload/webhook yolları bağlı
-değildir; approval economy ve `serbest` yoktur.>>>>>>> e20212da (T153: telefon bildirimini egress kapisina bagla)
+değildir; approval economy ve `serbest` yoktur.
 
 ---
 # T149 — Otonomi durdurma görünürlüğü (3 Aralık 2026)

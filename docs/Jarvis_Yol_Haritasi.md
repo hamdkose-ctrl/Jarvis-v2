@@ -1,3 +1,17 @@
+### 2026-12-04 — T159: Belge çakışma artıkları temizliği
+
+- **Sorun:** T153 merge'inden kalan iki çakışma işareti satır sonunda duruyordu.
+  Okuyucu ve ajan bunları gerçek içerik sanabilir, belge aramaları yanlış sonuç
+  verebilirdi.
+- **Ekleme:** İki satırdaki çakışma artığı kaldırıldı; T155/T150/T153 metinleri
+  aynen korundu. İşlevsel kod, izin, egress veya otonomi davranışı değişmedi.
+- **Kanıt:** `git grep` çakışma işareti bulmuyor; mimari kapı ve yol haritası sapma
+  kontrolü OK; belge indeks testleri yeşil.
+- **Dürüst sınır:** Yalnız belge hijyeni; committed geçmişteki hatalı satırlar
+  geriye dönük değiştirilmedi.
+
+---
+
 ### 2026-12-04 — T158: Adım sınırında çalışma izi yenileme (Faz 3 · OTO-1)
 
 - **Sorun:** T157 sabit 900 saniyelik kiralama yazıyordu; meşru ama uzun süren çok
@@ -166,7 +180,8 @@ her gerçek gönderim kendi kimlik bilgisinden reddedilirdi.
 tam suite 8094 test yeşil.
 - **Dürüst sınır:** Tarama desen tabanlıdır; sağlayıcı auth'u (URL/başlık) bilinçli kapsam dışıdır.
 Outbox dışındaki diğer HTTP/form/upload/webhook yolları hâlâ bağlı değildir; approval economy ve
-`serbest` mod yoktur.>>>>>>> e20212da (T153: telefon bildirimini egress kapisina bagla)
+`serbest` mod yoktur.
+
 ### 2026-12-03 — T149: Otonomi durdurma görünürlüğü (Faz 3 · OTO-1)
 
 - **Sorun:** Otonomi açık/kapalı ve iş sayıları `summary()` içinde vardı ama makine-okur tek bir
