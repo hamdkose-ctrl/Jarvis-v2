@@ -239,8 +239,6 @@ def configuration(owner, service):
 
 def google_service(service, interactive=False):
     from modules import google_api
-    import httplib2
-    from google_auth_httplib2 import AuthorizedHttp
     from googleapiclient.discovery import build
     name, version, scope=GOOGLE[service]
     scopes=[scope]+(['https://www.googleapis.com/auth/youtube.readonly'] if service=='youtube' else [])
@@ -248,7 +246,7 @@ def google_service(service, interactive=False):
     bound=_APPROVED_CONNECTION.get()
     if bound is not None:
         _check_approved_connection(bound[0],service,json.loads(creds.to_json()))
-    client=AuthorizedHttp(creds,http=httplib2.Http(timeout=google_api._SERVICE_HTTP_TIMEOUT_SECONDS))
+    client=google_api._authorized_http(creds,service=name)
     return build(name,version,http=client,cache_discovery=False)
 
 

@@ -1,3 +1,24 @@
+### 2026-12-04 — T166: Google REST taşımasını egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** Gmail/Takvim/Görevler ve publish Gmail/YouTube istemcileri kendi
+  `AuthorizedHttp` taşımalarını kuruyordu. Envanter taraması doğrudan Python
+  çağrılarını gördüğü için bu istemciler merkezi kapıyı tamamen atlıyordu.
+- **Ekleme:** `_authorized_http` ve `_gate_authorized_client` eklendi; üç
+  `AuthorizedHttp` kurulumunun tamamı bu yardımcıyı kullanıyor. GET/HEAD/OPTIONS
+  `HTTP_REQUEST`, POST/PUT/PATCH/DELETE `API_WRITE` olarak değerlendiriliyor;
+  veri sınıfı `PRIVATE`, izin OAuth hesap izni (`permission=True`), istek gövdesi
+  de kapıya veriliyor. `build` keşif isteği dahil her çağrı kapıdan geçiyor;
+  kapı reddederse ağ çağrısı hiç başlamıyor.
+- **Kanıt:** `test_google_egress_gate` 7/7; mevcut Google ağ 6/6, brain08 21/21,
+  publish 17/17. Tam paket: **8.326 test OK (skipped=5)**.
+- **Dürüst sınır:** OAuth token yenileme/ilk izin akışı `_creds` içinde, taşımadan
+  önce ve kapı dışında çalışır; `httplib2` redirect hedefi yeniden
+  değerlendirilmez; `permission=True` çağrı başına arayüz onayı değil, hesap
+  iznidir. `gizli`/`yerel` modda API çağrısı T165 gereği kapalıdır; token
+  yenilemesi yine de denenebilir.
+
+---
+
 ### 2026-12-04 — T165: Gizlilik modunu tek egress kapısında uygula (Faz 3 · OTO-2)
 
 - **Sorun:** `egress_gate` veri sınıfı, izin ve credential denetliyordu; ancak
