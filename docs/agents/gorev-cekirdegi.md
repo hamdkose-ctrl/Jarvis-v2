@@ -1,3 +1,104 @@
+# T155 — Cloudflare sohbet gövdesi egress kapısı (3 Aralık 2026)
+
+`cloudflare_chat.chat`, satırlar oluşturulduktan ve kullanıcı/hesap doğrulandıktan sonra,
+`requests.post` öncesinde `egress_gate.require(destination="api.cloudflare.com",
+purpose="model çağrısı", MODEL_CALL, CONVERSATION, body=rows, permission=True)` çağırır.
+Credential RESTRICTED olduğu için izinle bile geçmez; reddedilirse
+`CloudflareChatError(reason_code="EGRESS_DENIED")` yükselir ve `requests.post` çağrılmaz. PII
+kullanıcının açık sohbet isteğiyle geçer. Kanıt: cloudflare_chat_egress 3/3, architecture OK, tam
+suite 8117 yeşil. Dürüst sınır: kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır; tarama
+desen tabanlıdır; sağlayıcı auth'u Authorization başlığındadır ve bilinçli taranmaz; diğer
+HTTP/form/upload/webhook/API yazma yolları bağlı değildir.
+
+---
+# T154 — GitHub yayın API gövdesi egress kapısı (3 Aralık 2026)
+
+`git_publish._api`, token okumadan ve taşımadan önce
+`egress_gate.require(destination="api.github.com", purpose="GitHub yayını",
+operation=API_WRITE/HTTP_REQUEST, CONVERSATION, body=payload, permission=True)` çağırır. `GET`
+`HTTP_REQUEST`, diğer metotlar `API_WRITE` sayılır. Credential RESTRICTED olduğu için izinle bile
+geçmez; reddedilirse `PermissionError` yükselir, `_token` ve `urlopen` çağrılmaz. PII açık yayın
+komutunun izniyle geçer. Dal oluşturma, commit, PR ve yayın durumu yollarının tamamı `_api`
+üzerindendir. Kanıt: git_publish_egress 4/4, brain_pr3b_legacy_front_door_authority 93/93,
+architecture OK, tam suite 8114 yeşil. Dürüst sınır: GitHub token'ı Authorization başlığındadır ve
+bilinçli taranmaz; tarama desen tabanlıdır; kullanıcı onayı/approval economy yoktur; `serbest`
+kapalıdır; diğer HTTP/form/upload/webhook yolları ve `urllib` tabanlı updater indirme yolu bağlı
+değildir.
+
+---
+# T153 — Telefon bildirimi egress kapısı (3 Aralık 2026)
+
+`notify.send` gönderimden önce
+`egress_gate.require(destination="ntfy", purpose="telefon bildirimi", MESSAGE_SEND,
+CONVERSATION, body={title,message}, permission=True)` çağırır. Kullanıcı bildirimi kendisi
+açtığı/istediği için PII açık izinle geçer; credential hiç geçmez. Reddedilirse `send` False döner ve
+`requests.post` çağrılmaz. Hatırlatma, Google izni, finans alarmı ve olay kanalı aynı yoldan geçer.
+Kanıt: notify_egress 3/3, finance_alert_tick 12/12, finance_notification_title 6/6, phase2_wiring
+25/25, delivery_receipt_honesty 16/16, brain_03_typed_domain_wiring 52/52, architecture OK, tam suite
+8105 yeşil. Dürüst sınır: kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır; tarama desen
+tabanlıdır; diğer HTTP/form/upload/webhook yolları ve sağlayıcı auth'u bağlı değildir.
+# T152 — Çalışma paneli aramaları egress kapısı (3 Aralık 2026)
+
+`studymedia._get` isteğe bağlı `egress_text` alır; taşımadan önce
+`egress_gate.require_search(..., provider=host)` çağırır. Vikipedi/Wikimedia aramaları ve YouTube `q`
+sorgusu konuyla bağlanır; özet sayfası ve servis anahtarı taşıyan popüler liste yolu bilinçli kapı
+dışındadır (public veri, sağlayıcı auth'u). Credential RESTRICTED olduğu için izinle bile geçmez;
+e-posta/telefon/IBAN PRIVATE olduğu için açık izinsiz reddedilir. Reddedilirse panel boş kalır;
+`requests.get` çağrılmaz. Kanıt: studymedia_egress 4/4, architecture OK, tam suite 8102 yeşil. Dürüst
+sınır: kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır; özet sayfası ve popüler liste
+bilinçli kapı dışıdır; tarama desen tabanlıdır; diğer HTTP/form/upload/webhook yolları bağlı
+değildir.
+
+---
+# T151 — YouTube araması egress kapısı (3 Aralık 2026)
+
+`media.youtube` istekten önce `egress_gate.require_search(query, provider="youtube")` çağırır.
+Credential `RESTRICTED` olduğu için izinle bile geçmez; e-posta/telefon/IBAN `PRIVATE` olduğu için
+açık izinsiz reddedilir. Reddedilirse `BrowserOpenResult(ok=False)` döner; `requests.get` ve tarayıcı
+açma çalışmaz. Sıradan sorgu aynı davranışı korur. Kanıt: media_egress 4/4,
+brain03_level_context_and_site 13/13, brain_03_typed_domain_wiring 52/52, media_studio 5/5,
+media_social 6/6, architecture OK, tam suite 8098 yeşil. Tarama desen tabanlıdır; sıradan sorgular
+izinsiz gider; diğer HTTP/form/upload/webhook yolları bağlı değildir; approval economy ve `serbest`
+yoktur.
+
+---
+# T150 — Yayın/API yazma gövdesi egress kapısı (3 Aralık 2026)
+
+`publish_services._http` gönderim gövdesini taşımadan önce `egress_gate.require(API_WRITE)` ile
+tarar; hedef `yayın servisi`, sınıf `CONVERSATION`, izin kullanıcı tarafından başlatılan gönderim
+kararına dayalı `permission=True`. Reddedilirse `PermissionError` yükselir ve `requests.post`
+çağrılmaz. E-posta PII açık izinle geçer; credential geçmez. Telegram/WhatsApp/Instagram aynı
+`_http` yolundadır. Sağlayıcı auth'u URL/başlıkta olduğu için bilinçli taranmaz; aksi hâlde her
+gerçek gönderim kendi kimlik bilgisinden reddedilirdi. Kanıt: publish_egress 4/4, service_work
+22/22, brain_08 21/21, brain_10 25/25, permission_policy 10/10, architecture OK, tam suite 8094
+yeşil. Tarama desen tabanlıdır; outbox dışındaki diğer HTTP/form/upload/webhook yolları bağlı
+değildir; approval economy ve `serbest` yoktur.>>>>>>> e20212da (T153: telefon bildirimini egress kapisina bagla)
+
+---
+# T149 — Otonomi durdurma görünürlüğü (3 Aralık 2026)
+
+`pc_autonomy_queue.stop_gate_status()` salt-okunur durum verir: mode, gate (open/closed), counts
+(waiting/running/paused/done/failed/cancelled/unknown), active (id/owner/durum/zaman, iş metni yok),
+spent_today, daily_budget. `summary()` artık “kapı açık/kapalı” da yazar. `serbest` `set_mode`
+içinde kapalı kalır. Kanıt: autonomy_status 5/5, autonomy_control 7/7, pc_autonomy_queue 9/9,
+goal_executor 81/81, architecture OK, tam suite 8090 yeşil. Dürüst sınır: görünürlük uyandırmayı
+veya `serbest` modu açmaz; adım ortasında durdurma checkpoint tabanlı değildir; active yalnız kalıcı
+kuyruk durumudur; onay ekonomisi yoktur.
+
+---
+# T148 — Özel API bağlantısı egress kapısı (3 Aralık 2026)
+
+`provider_protocols._request` gövdeyi taşımadan önce `egress_gate.require(MODEL_CALL)` ile tarar;
+hedef `base_url`, sınıf `CONVERSATION`, izin `smart_router`/provider privacy kararına dayalı
+`permission=True`. Reddedilirse `ProtocolError` (`EGRESS_*`) yükselir ve taşıma çağrılmaz. Yerel
+bağlantı da credential almaz; e-posta PII açık izinle geçer. Sağlayıcının kendi Authorization
+başlığı kasıtlı olarak taranmaz; aksi hâlde her çağrı kendi kimlik bilgisinden reddedilirdi. Kanıt:
+provider_protocols_egress 4/4, router_connections 12/12, paid_providers 11/11,
+router_physical_attempts 5/5, architecture OK, tam suite 8085 yeşil. Tarama desen tabanlıdır;
+HTTP/form/upload/message/webhook/API yazma yollarının tamamı bağlı değildir; approval economy ve
+`serbest` yoktur.
+
+---
 # T147 — Model çağrısı egress kapısı (3 Aralık 2026)
 
 `llm._send_provider` prompt/system/geçmişi taşımadan önce `egress_gate.require(MODEL_CALL)` ile

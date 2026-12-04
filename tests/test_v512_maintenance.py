@@ -69,8 +69,19 @@ class V512MaintenanceTests(unittest.TestCase):
         # Kurulum, pip'i doğrudan sanal ortamın python'u ile çağırır: "...python.exe -m pip install -r ...lock.txt"
         self.assertRegex(bat, r"pip install -r \"?[^\n]*requirements\.lock\.txt")
 
+        self.assertIn("for %%V in (3.13 3.14 3.12 3.11 3.10)", bat)
+        self.assertIn("Python %PYVER% deneysel", bat)
+        self.assertIn("kurulum_paketleri.py", bat)
+        self.assertIn("call :log_tail", bat)
+        self.assertIn("choice /C EH /N /T 10", bat)
+        self.assertIn('start "" "%APP_ROOT%\\baslat.bat"', bat)
+        self.assertNotIn("goto hata_ekler", bat)
+        self.assertNotIn("goto hata_rapor", bat)
+
+
     def test_installer_collects_optional_setup_steps(self):
         bat = (ROOT / "scripts" / "kurulum.bat").read_text(encoding="utf-8")
+
         self.assertIn("call :video_tools", bat)
         self.assertIn("--video-only", bat)
         self.assertIn("--hooks-only", bat)
@@ -81,6 +92,9 @@ class V512MaintenanceTests(unittest.TestCase):
         self.assertIn("echo [9/9]", bat)
         self.assertNotIn("video_kurulum.bat", bat)
         self.assertNotIn("git_hooks_kur.bat", bat)
+        baslat = (ROOT / "scripts" / "baslat.bat").read_text(encoding="utf-8")
+        self.assertIn("kurulumu eksik veya bozuk; kurulum aciliyor", baslat)
+        self.assertIn("Kurulum sonrasi cekirdek bagimliliklar hala eksik", baslat)
         self.assertFalse((ROOT / "scripts" / "video_kurulum.bat").exists())
         self.assertFalse((ROOT / "scripts" / "git_hooks_kur.bat").exists())
 

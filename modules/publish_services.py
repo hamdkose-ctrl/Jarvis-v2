@@ -259,6 +259,16 @@ def media_upload(path,mimetype):
 
 def _http(url, payload, headers=None):
     import requests
+    from modules import egress_gate
+    # URL/başlık sağlayıcı auth taşır; taranırsa her gerçek gönderim kendi kimlik bilgisinden
+    # reddedilir. Gövde kullanıcı verisidir: credential asla, PII açık izinle geçer.
+    try:
+        egress_gate.require(destination="yayın servisi", purpose="yayın gönderimi",
+                            operation=egress_gate.API_WRITE,
+                            data_class=egress_gate.CONVERSATION, body=payload,
+                            permission=True)
+    except egress_gate.EgressDenied as exc:
+        raise PermissionError(str(exc)) from exc
     # Never leak credential-bearing URLs or provider error bodies to diagnostics.
     try:
         response=requests.post(url,json=payload,headers=headers or {},timeout=30,allow_redirects=False)

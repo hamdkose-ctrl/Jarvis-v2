@@ -22,8 +22,12 @@ _lock = threading.Lock()
 _TTL = 6 * 3600
 
 
-def _get(url: str, params: dict, timeout: float = 6.0) -> dict:
+def _get(url: str, params: dict, timeout: float = 6.0, *, egress_text: object = None) -> dict:
     import requests
+    if egress_text is not None:
+        from modules import egress_gate
+        provider = urllib.parse.urlsplit(url).hostname or "web"
+        egress_gate.require_search(str(egress_text), provider=provider)
     r = requests.get(url, params=params, headers=_UA, timeout=timeout)
     r.raise_for_status()
     return r.json()
@@ -34,7 +38,8 @@ def _wiki_images(topic: str, limit: int = 6) -> list[dict]:
     try:
         data = _get("https://tr.wikipedia.org/w/api.php", {
             "action": "query", "format": "json", "generator": "search", "gsrsearch": topic, "gsrlimit": 6,
-            "prop": "pageimages|info", "piprop": "thumbnail", "pithumbsize": 420, "inprop": "url"})
+            "prop": "pageimages|info", "piprop": "thumbnail", "pithumbsize": 420, "inprop": "url"},
+        egress_text=topic)
         pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
         for p in pages:
             th = (p.get("thumbnail") or {}).get("source")
@@ -48,7 +53,7 @@ def _wiki_images(topic: str, limit: int = 6) -> list[dict]:
             data = _get("https://commons.wikimedia.org/w/api.php", {
                 "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6,
                 "gsrsearch": f"{topic} filetype:bitmap|drawing", "gsrlimit": 8,
-                "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 420})
+                "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 420}, egress_text=topic)
             pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
             for p in pages:
                 ii = (p.get("imageinfo") or [{}])[0]
@@ -116,7 +121,7 @@ def _wiki_summary(topic: str) -> dict:
     """Konunun Vikipedi özeti (ilk uygun makale): başlık, kısa açıklama, görsel, bağlantı."""
     try:
         data = _get("https://tr.wikipedia.org/w/api.php", {"action": "query", "format": "json", "list": "search",
-                                                            "srsearch": topic, "srlimit": 1})
+                                                            "srsearch": topic, "srlimit": 1}, egress_text=topic)
         hits = (data.get("query") or {}).get("search") or []
         if not hits:
             return {}
@@ -135,7 +140,8 @@ def _youtube(topic: str, key: str, limit: int = 4) -> list[dict]:
     try:
         data = _get("https://www.googleapis.com/youtube/v3/search", {  # başarılıysa durum "Çalışıyor" olur
             "part": "snippet", "q": f"{topic} konu anlatımı", "type": "video", "maxResults": limit,
-            "relevanceLanguage": "tr", "regionCode": "TR", "safeSearch": "strict", "videoEmbeddable": "true", "key": key})
+            "relevanceLanguage": "tr", "regionCode": "TR", "safeSearch": "strict", "videoEmbeddable": "true", "key": key},
+        egress_text=f"{topic} konu anlatımı")
         _STATE.update(ok=True, msg="Çalışıyor", t=time.time(), key=_fingerprint(key))
         return [{"id": it["id"]["videoId"], "title": it["snippet"]["title"], "channel": it["snippet"]["channelTitle"],
                  "thumb": ((it["snippet"].get("thumbnails") or {}).get("medium") or {}).get("url", ""),

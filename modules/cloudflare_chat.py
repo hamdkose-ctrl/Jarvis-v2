@@ -51,6 +51,15 @@ def chat(messages: list[dict], system: str = "", max_tokens: int = 512, *, slug:
     if not account or not token:
         raise CloudflareChatError("Bu kullanıcı için Cloudflare hesap kimliği/API token tanımlı değil.", "NO_KEY")
     rows = ([{"role": "system", "content": system}] if system else []) + [dict(m) for m in messages]
+    from modules import egress_gate
+    try:
+        egress_gate.require(destination="api.cloudflare.com", purpose="model çağrısı",
+                            operation=egress_gate.MODEL_CALL,
+                            data_class=egress_gate.CONVERSATION, body=rows,
+                            permission=True)
+    except egress_gate.EgressDenied as exc:
+        raise CloudflareChatError("Cloudflare isteği egress kapısından geçmedi.",
+                                  "EGRESS_DENIED") from exc
     chars_in = usage_meter.size(rows)
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}

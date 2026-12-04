@@ -9,7 +9,10 @@ if not exist "%PY%" goto kurulum_gerekli
 
 rem Kurtarma once calisir; bekleyen aday ortam yerinde onarilmaz.
 "%PY%" launcher.py --check-installation
-if errorlevel 2 goto kurulum_gerekli
+if errorlevel 2 (
+ echo JARVIS kurulumu eksik veya bozuk; kurulum aciliyor...
+ goto kurulum_gerekli
+)
 if errorlevel 1 exit /b 1
 "%PY%" launcher.py
 set "JARVIS_EXIT=%errorlevel%"
@@ -34,6 +37,11 @@ if not exist "%PY%" (
     exit /b 1
 )
 "%PY%" launcher.py --check-installation
+if errorlevel 2 (
+ echo HATA: Kurulum sonrasi cekirdek bagimliliklar hala eksik. kurulum.log dosyasina bak.
+ pause
+ exit /b 1
+)
 if errorlevel 1 exit /b 1
 "%PY%" launcher.py
 set "JARVIS_EXIT=%errorlevel%"
