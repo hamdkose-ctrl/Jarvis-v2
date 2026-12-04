@@ -1214,3 +1214,5 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Doğrulama: Native pencere/durum regresyonları, gerçek GLB/FBX tarayıcı kontrolü, PDF özgün sayfa testleri ve zorunlu masaüstü paketi. Kullanıcının özgün PDF’siyle ve Windows child-window/DPI ile fiziksel kabul henüz yapılmadı.
 
 - 4 Aralık: Masaüstünde mesaj yazarken çıkan iç dikdörtgen odak çizgisi kaldırıldı; odak mevcut yuvarlak yazı çubuğunda gösterilir. Kaynak ve tarayıcı kontrolü hazır; fiziksel Windows görsel kabulü ayrıca açıktır.
+
+- 4 Aralık menü hizası: Altı sekme tek yay geometrisinden eşit uzaklıkta, eşit düşey aralıklarla yerleşir. Beş boyutta yay açıklığı/satır boşluğu ve taşmama kontrolü eklendi; canlı Windows görsel kabulü ayrıca açıktır.

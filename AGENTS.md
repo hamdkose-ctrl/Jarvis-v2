@@ -19,6 +19,7 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 - **Program ledger:** Yeni işe başlamadan önce `docs/architecture/JARVIS_PROGRAM_LEDGER_V1.md` ve güncel açık PR durumunu oku; merge edilmiş işi yeniden açma.
 - **PC watcher:** PC kabulü açık PR'a bağlıdır; `gpt/*`, `codex/*`, `claude/*` ve bakım dalları desteklenir. Sonuç yorumu başarısızsa arşivlenen exact-SHA raporu tekrar yayımlanır, tanı `scripts/pc_test_watcher.py --status`. Windows PID sorgusu salt okunur. Ayrıntı: `docs/PC_TEST_WATCHER.md`.
 - Açık araç penceresinde aynı maskot renderer’ı sağ iç kenara bağlıdır; mevcut Arm Gesture klibi 1.1 sn’de sunum duruşunu korur, etkin motor durumu önceliklidir. PDF önizlemesi yoğun sayfalarda RPC boyutuna göre kodlanır; özgün PDF ve sayfa/alan kimliği değişmez.
+- Masaüstü menü sıraları tek SVG yayından ölçülür: simge kenarı ile yay arasında 12 px açıklık, eşit düşey aralık ve dar görünümde en az 8 px satır boşluğu. Yüzdeyle ayrı sekme konumu sahibi yoktur.
 - Masaüstü yazı alanında iç dikdörtgen odak çizgisi yoktur; klavye odağı dıştaki yuvarlak çubuğun ışığıyla gösterilir.
 - Masaüstü menüsünde kapatma X’i yoktur; kapüşon logosu 44 px, Jarvis adı 24 px; dar menüde 32/18 px ile görünür. Escape/boş alan ile mevcut menü kapatma korunur.
 - Konuşma geçmişi yönetimi Sohbet → Geçmiş içindedir: gün filtresi, Günü Sil/Tüm Geçmişi Sil ve temalı onay. Native dar adaptör mevcut profil bağlı conversation_delete/conversation_clear sahibini kullanır; Ayarlar’daki eski panel ve geçmiş snapshot’ı kaldırıldı. Yeni Sohbet kayıt silmez.
