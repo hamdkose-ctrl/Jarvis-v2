@@ -26,11 +26,24 @@ def pdf_page(path, page=1):
 
 
 def image_url(image):
+    # A detailed scanned page can exceed the bounded desktop RPC as a PNG.
+    # Keep lossless text pages; encode dense pages before reducing resolution.
     image = image.copy()
     image.thumbnail((1400, 1800))
-    stream = io.BytesIO()
-    image.save(stream, 'PNG')
-    return 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
+    def encode(fmt, **options):
+        stream = io.BytesIO()
+        image.save(stream, fmt, **options)
+        return 'data:image/' + fmt.lower() + ';base64,' + base64.b64encode(stream.getvalue()).decode()
+    result = encode('PNG')
+    if len(result) <= 1_200_000:
+        return result
+    image = image.convert('RGB')
+    while True:
+        for quality in (95, 90, 85):
+            result = encode('JPEG', quality=quality, optimize=True)
+            if len(result) <= 1_200_000:
+                return result
+        image = image.resize((max(1, round(image.width * .85)), max(1, round(image.height * .85))))
 
 
 def selected_page(path, selection, key, *, source_identity=None):

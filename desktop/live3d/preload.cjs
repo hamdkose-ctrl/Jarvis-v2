@@ -1,7 +1,7 @@
 const {contextBridge,ipcRenderer,webUtils}=require('electron');
 contextBridge.exposeInMainWorld('desktopDemo',{onHidden:fn=>ipcRenderer.on('demo:surface-hidden',()=>fn()),
  onNotice:fn=>ipcRenderer.on('demo:notice',(_e,request)=>fn(request)),noticeAnswer:(id,response)=>ipcRenderer.send('demo:notice-answer',id,response),
- onPresentation:fn=>ipcRenderer.on('demo:presentation',()=>fn()),
+ onPresentation:fn=>ipcRenderer.on('demo:presentation',(_event,info)=>fn(info)),
  workspaceQuick:args=>ipcRenderer.invoke('demo:workspace-quick',args),
  onHUDCaption:fn=>ipcRenderer.on('demo:hud-caption',(_event,data)=>fn(data)),
  onHUD:fn=>ipcRenderer.on('demo:hud',(_event,open)=>fn(open)),closeHUD:()=>ipcRenderer.send('demo:hud-close'),hudAction:kind=>ipcRenderer.send('demo:hud-action',kind),workspace:kind=>ipcRenderer.send('demo:workspace',kind),tools:()=>ipcRenderer.send('demo:tools'),ready:()=>ipcRenderer.send('demo:ready'),talk:()=>ipcRenderer.send('demo:talk'),

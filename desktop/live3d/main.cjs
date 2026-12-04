@@ -18,15 +18,16 @@ let connection={mode:managed?'connecting':'demo',state:'idle'};
 const officeRPC=createOfficeRPC(writeParent,()=>managed&&connection.mode==='connected');
 let lastHUDCaption='';
 function publishHUDCaption(){if(!menuBounds||!win||win.isDestroyed())return;const data={owner:connection.owner||'',text:connection.mode==='connected'?String(connection.state==='speaking'&&connection.speech?.text||connection.reply?.text||'').slice(0,1200):''},signature=JSON.stringify(data);if(signature!==lastHUDCaption){lastHUDCaption=signature;win.webContents.send('demo:hud-caption',data);}}
-function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state,...(state.owner?{owner:state.owner}:{})};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,owner,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}publishHUDCaption();if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
+function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state,...(state.owner?{owner:state.owner}:{})};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,owner,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}publishHUDCaption();if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible()&&(!companionHost||companionHost.isVisible?.()!==false&&!companionHost.isMinimized?.()))win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
 const sizes=[['Biraz küçük',0.65],['İdeal',0.70],['Biraz büyük',0.75]];
 const {dimensions,clamp,resizeNormal,danceBounds,compactDimensions,workspaceDimensions}=require('./layout.cjs');
 let workspace=null,workspaceLoading=null,officeWindow=null,officeLoading=null,settingsWindow=null,settingsLoading=null,phoneWindow=null,phoneLoading=null,dropBusy=false;
 const droppedFiles=require('./drop-files.cjs');
+let companionHost=null,desktopBounds=null,positionCompanion=()=>{},detachCompanion=()=>{};
 let win,drag=null,top=true,diagnostic='Yükleniyor',sizeScale=0.70,danceWide=false,normalBounds=null,menuBounds=null; 
 function publishLayout(){
   if(!win||win.isDestroyed())return;
-  const base=normalBounds||menuBounds||win.getBounds(),area=screen.getDisplayMatching(base).workArea;
+  const base=companionHost?.getBounds()||normalBounds||menuBounds||win.getBounds(),area=screen.getDisplayMatching(base).workArea;
   // Only the explicit size setting owns model height; HUD/dance viewports never do.
   win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:dimensions(sizeScale,area).height});
 }
@@ -34,6 +35,7 @@ function setDanceLayout(wide){
   if(!win||win.isDestroyed())return;
   // Keep the held window stable. Only the latest requested layout survives release.
   if(drag){drag.pendingWide=wide;return;}
+  if(companionHost)return;
   if(wide===danceWide)return;
   if(menuBounds){const area=screen.getDisplayMatching(menuBounds).workArea;if(wide){normalBounds=menuBounds;menuBounds=danceBounds(menuBounds,area);}else{menuBounds=clamp(normalBounds||menuBounds,area);normalBounds=null;}danceWide=wide;return;}
   drag=null;
@@ -45,6 +47,7 @@ function setDanceLayout(wide){
 function setMascotSize(scale){
   if(!win||win.isDestroyed())return;
   drag=null;
+  if(companionHost){sizeScale=scale;const area=screen.getDisplayMatching(companionHost.getBounds()).workArea;desktopBounds=resizeNormal(desktopBounds,scale,area);positionCompanion();publishLayout();return;}
   const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;
   const base=resizeNormal(normalBounds||menuBounds||b,scale,area);
   sizeScale=scale;
@@ -111,7 +114,7 @@ app.whenReady().then(async()=>{
   win.once('ready-to-show',()=>{if(!managed)win.show();});win.webContents.on('did-fail-load',(_e,code,desc)=>{dialog.showErrorBox('JARVIS 3D',`Pencere yüklenemedi: ${code} ${desc}`);app.quit();});
   ipcMain.on('demo:ready',e=>{if(!trusted(e)||visualReady)return;visualReady=true;publishLayout();if(managed){sendParent('ready_v55');sendParent('ready');if(connection.visible!==false)win.showInactive();win.webContents.setBackgroundThrottling(true);}});
   ipcMain.on('demo:talk',e=>{if(trusted(e)&&managed&&connection.mode==='connected')sendParent('talk');});
-  ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};});
+  ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds||companionHost)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};});
   ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;const x=Math.round(drag.bounds.x+dx),y=Math.round(drag.bounds.y+dy),before=win.getBounds(),changed=drag.lastX!==x||drag.lastY!==y;drag.lastX=x;drag.lastY=y;if(changed&&(before.x!==x||before.y!==y))win.setPosition(x,y,false);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
   ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;if(typeof pending==='boolean')setDanceLayout(pending);});
   ipcMain.on('demo:dance-layout',(e,wide)=>{if(trusted(e)&&typeof wide==='boolean')setDanceLayout(wide);});
@@ -132,8 +135,8 @@ app.whenReady().then(async()=>{
   const toolWindows=()=>({workspace,office:officeWindow,settings:settingsWindow,phone:phoneWindow});
   function cancelNotice(){if(!noticeWaiter)return;const old=noticeWaiter;noticeWaiter=null;old.resolve({response:old.cancelId});}
   function hideOtherTools(key){for(const [name,w] of Object.entries(toolWindows()))if(name!==key&&w&&!w.isDestroyed()&&w.isVisible?.()){w.webContents.send('demo:surface-hidden');w.hide?.();}}
-  function selectSurface(key){const token=++surfaceEpoch;surfaceKey=key;cancelNotice();hideOtherTools(key);if(key!=='hud')closeHUD();return token;}
-  function showSurface(key,target,token){if(token!==surfaceEpoch||surfaceKey!==key||target.isDestroyed())return false;target.show();target.focus();return true;}
+  function selectSurface(key){detachCompanion();const token=++surfaceEpoch;surfaceKey=key;cancelNotice();hideOtherTools(key);if(key!=='hud')closeHUD();return token;}
+  function showSurface(key,target,token){if(token!==surfaceEpoch||surfaceKey!==key||target.isDestroyed())return false;target.show();target.focus();dockCompanion(target);return true;}
   function showNotice(options){
     if(!win||win.isDestroyed()||!visualReady||captureBusy)return Promise.resolve({response:options.cancelId??Math.max(0,(options.buttons?.length||1)-1)});
     const restore=noticeWaiter?.restore??!menuBounds;cancelNotice();openHUD();const token=surfaceEpoch,id=++noticeNumber;
@@ -141,7 +144,40 @@ app.whenReady().then(async()=>{
     return new Promise(resolve=>{noticeWaiter={id,resolve,cancelId,restore,count:buttons.length};win.webContents.send('demo:notice',{id,title:options.title||'Jarvis',message:options.message||'',detail:options.detail||'',buttons,cancelId});}).finally(()=>{if(restore&&id===noticeNumber&&token===surfaceEpoch)closeHUD();});
   }
   ipcMain.on('demo:notice-answer',(e,id,response)=>{if(!trusted(e)||!noticeWaiter||id!==noticeWaiter.id||!Number.isInteger(response)||response<0||response>=noticeWaiter.count)return;const pending=noticeWaiter;noticeWaiter=null;pending.resolve({response});});
-  function presentPage(){if(visualReady&&win&&!win.isDestroyed())win.webContents.send('demo:presentation');}
+  const companionBindings=new WeakSet();
+  positionCompanion=()=>{
+    const host=companionHost;if(!host||host.isDestroyed()||!win||win.isDestroyed())return;
+    const b=host.getBounds(),area=screen.getDisplayMatching(b).workArea,d=dimensions(sizeScale,area);
+    const width=Math.min(Math.round(d.width*1.5),Math.max(1,b.width-24)),height=Math.min(d.height,Math.max(1,b.height-100));
+    const next={x:Math.round(b.x+b.width-width-12),y:Math.round(b.y+b.height-height-72),width,height},old=win.getBounds();
+    if(Object.keys(next).some(k=>next[k]!==old[k]))win.setBounds(next,false);
+    if(!captureBusy&&connection.visible!==false&&host.isVisible?.()!==false&&!host.isMinimized?.())win.showInactive?.();
+  };
+  detachCompanion=()=>{
+    if(!companionHost)return;companionHost=null;
+    if(!win||win.isDestroyed())return;
+    win.setParentWindow?.(null);win.setIgnoreMouseEvents?.(false);win.setAlwaysOnTop?.(top);
+    win.webContents.send('demo:presentation',{active:false});
+    const b=desktopBounds||win.getBounds(),area=screen.getDisplayMatching(b).workArea;
+    desktopBounds=null;win.setBounds(resizeNormal(b,sizeScale,area),false);publishLayout();
+    if(!captureBusy&&connection.visible!==false)win.showInactive?.();
+  };
+  function dockCompanion(host){
+    if(!win||win.isDestroyed())return;
+    if(companionHost!==host){
+      detachCompanion();if(danceWide)setDanceLayout(false);desktopBounds={...win.getBounds()};companionHost=host;drag=null;
+      win.setAlwaysOnTop?.(false);win.setParentWindow?.(host);win.setIgnoreMouseEvents?.(true,{forward:true});
+    }
+    if(!companionBindings.has(host)){
+      companionBindings.add(host);
+      for(const event of ['move','resize','restore','show'])host.on(event,()=>{if(companionHost===host)positionCompanion();});
+      for(const event of ['hide','minimize'])host.on(event,()=>{if(companionHost===host&&!win.isDestroyed())win.hide();});
+      host.on('close',()=>{if(companionHost===host)detachCompanion();});
+      host.on('closed',()=>{if(companionHost===host)detachCompanion();});
+    }
+    positionCompanion();
+  }
+  function presentPage(){if(visualReady&&win&&!win.isDestroyed())win.webContents.send('demo:presentation',{active:true});}
   async function openWorkspace(kind,entries=[],tab=null,extra={}){
     if(kind==='files'){kind='chat';if(!entries.length&&!extra.attachment&&!extra.quick)extra={...extra,quick:{action:'pick'}};}
     if(!win||win.isDestroyed()||captureBusy)return false;
@@ -209,7 +245,7 @@ app.whenReady().then(async()=>{
   ipcMain.handle('demo:settings-local',(e,args)=>{
     if(!settingsTrusted(e)||!args||typeof args!=='object')return {ok:false,error:'Geçersiz ayar isteği.'};
     if(args.action==='size'&&sizes.some(x=>x[1]===args.value))setMascotSize(args.value);
-    else if(args.action==='top'&&typeof args.value==='boolean'){top=args.value;win.setAlwaysOnTop(top);if(speechBubble&&!speechBubble.isDestroyed())speechBubble.setAlwaysOnTop(top);}
+    else if(args.action==='top'&&typeof args.value==='boolean'){top=args.value;win.setAlwaysOnTop(companionHost?false:top);if(speechBubble&&!speechBubble.isDestroyed())speechBubble.setAlwaysOnTop(top);}
     else if(args.action==='coach'&&typeof args.value==='boolean'){coach.setEnabled(args.value);updateSpeechBubble();}
     else if(args.action==='phone'){void openPhone();}
     else if(args.action==='daily'){void openWorkspace('daily');}
@@ -281,7 +317,7 @@ app.whenReady().then(async()=>{
     finally{quickBusy=false;}
   });
   ipcMain.handle('demo:workspace-talk',e=>{if(!workspaceTrusted(e)||connection.mode!=='connected'||!managed)return {ok:false,error:'JARVIS motoru bağlı değil.'};sendParent('talk');return {ok:true};});
-  ipcMain.on('demo:page-presented',(e,kind)=>{if(workspaceTrusted(e)&&['chat','study','daily'].includes(kind))presentPage();});
+  ipcMain.on('demo:page-presented',(e,kind)=>{if(workspaceTrusted(e)&&surfaceKey==='workspace'&&companionHost===workspace&&workspace.isVisible?.()!==false&&['chat','study','daily'].includes(kind))presentPage();});
   ipcMain.handle('demo:workspace-route',(e,kind)=>{if(!workspaceTrusted(e)||!['chat','team','settings'].includes(kind))return {ok:false};if(kind==='chat'){return openWorkspace('chat').then(ok=>({ok}));}if(kind==='team')void openOffice();else void openSettings();return {ok:true};});
   ipcMain.handle('demo:daily',async(e,args)=>{
     if(!workspaceTrusted(e)||!args||!['read','event_add','event_text','event_delete','task_add','task_toggle','task_delete','task_clear','note_add','note_image','note_delete','contact_add','contact_delete','whatsapp','map_read','map_policy','vision_read','vision_share','vision_preview','vision_capture','pc_command','news','stop_task','reflection'].includes(args.action))return {ok:false,error:'Geçersiz günlük isteği.'};
@@ -385,7 +421,7 @@ app.whenReady().then(async()=>{
     {label:'Renk tonu',submenu:[{label:'Dengeli / Canlı turkuaz (V11)',click:()=>send('color_balanced')},{label:'Orijinal renk',click:()=>send('color_original')}]},
     {label:'Göz ve yüz ifadeleri',enabled:!managed,submenu:[{label:'Doğal kırpma / otomatik ifadeler',click:()=>send('eyes_auto')},{label:'Tamamen sabit gözler',click:()=>send('eyes_fixed')},{type:'separator'},{label:'Tüm ifadeleri dene',click:()=>send('eyes_demo')},{label:'Göz kırpma',click:()=>send('eyes_blink')},{label:'Çift kırpma',click:()=>send('eyes_double')},{label:'Tek göz kırpma',submenu:[{label:'Birinci göz',click:()=>send('eyes_wink_left')},{label:'İkinci göz',click:()=>send('eyes_wink_right')}]},{type:'separator'},{label:'Mutlu',click:()=>send('eyes_happy')},{label:'Üzgün',click:()=>send('eyes_sad')},{label:'Şaşkın',click:()=>send('eyes_surprised')},{label:'Odaklanmış',click:()=>send('eyes_focus')},{label:'Uykulu',click:()=>send('eyes_sleepy')},{label:'Utangaç',click:()=>send('eyes_shy')},{label:'Konuşma',click:()=>send('eyes_talk')}]},
     {label:'Boyut',submenu:sizes.map(([label,scale])=>({label:`${label} (%${Math.round(scale*100)})`,type:'radio',checked:sizeScale===scale,click:()=>setMascotSize(scale)}))},
-    {label:'Her zaman üstte',type:'checkbox',checked:top,click:item=>{top=item.checked;win.setAlwaysOnTop(top);if(speechBubble&&!speechBubble.isDestroyed())speechBubble.setAlwaysOnTop(top);}},
+    {label:'Her zaman üstte',type:'checkbox',checked:top,click:item=>{top=item.checked;win.setAlwaysOnTop(companionHost?false:top);if(speechBubble&&!speechBubble.isDestroyed())speechBubble.setAlwaysOnTop(top);}},
     {label:'Kullanım İpuçları',type:'checkbox',checked:coach.preferences().enabled,click:item=>{coach.setEnabled(item.checked);updateSpeechBubble();}},
     {label:'Tanılama',click:()=>showNotice({type:'info',title:'JARVIS 3D',message:diagnostic+'\nBağlantı: '+connection.mode+' / '+connection.state+(connection.error?'\n'+connection.error:'')})},
     {label:'Kapat',click:()=>{if(managed)sendParent('hide');else app.quit();}}

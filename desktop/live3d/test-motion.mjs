@@ -70,3 +70,13 @@ assert(['look_around','pockets','walk'].includes(resumed),'Page cue settled into
 const interrupted=new LiveMotion(()=>.4);interrupted.receive('connected','idle');interrupted.present();interrupted.tick(.1);interrupted.finished(pageMotion);interrupted.receive('connected','listening');
 for(let i=0;i<100;i++)assert.equal(interrupted.tick(.1),null,'Page follow-up interrupted listening');
 console.log('PASS: page presentation returns to natural source motion and yields to active listening');
+
+// An open tool holds one authored presentation, then yields to actual engine activity.
+const docked=new LiveMotion(()=>.4);docked.receive('connected','idle');docked.present(true);
+assert.equal(docked.tick(.1),pageMotion);assert.equal(docked.finished(pageMotion),null);
+for(let i=0;i<12000;i++)assert.equal(docked.tick(.1),null,'Docked cue repeated or danced');
+assert(docked.receive('connected','listening'));assert.notEqual(docked.motion,pageMotion);
+assert.equal(docked.receive('connected','idle'),pageMotion);
+assert.equal(docked.dismissPresentation(),'idle');assert.equal(docked.pageOpen,false);
+assert.equal(docked.finished(pageMotion),null);
+console.log('PASS: docked source gesture holds without repeats, yields to listening and clears on close');
