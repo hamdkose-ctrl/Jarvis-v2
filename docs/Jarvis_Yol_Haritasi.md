@@ -1,3 +1,27 @@
+### 2026-12-04 — T165: Gizlilik modunu tek egress kapısında uygula (Faz 3 · OTO-2)
+
+- **Sorun:** `egress_gate` veri sınıfı, izin ve credential denetliyordu; ancak
+  `privacy.mode()` kararına bakmıyordu. `yerel` modda dahi `permission=True`
+  taşıyan uzak bir çağrı kapıdan geçebiliyor, `gizli` modda web işlemleri
+  yalnız üst katman kontrollerine güveniyordu.
+- **Ekleme:** Kapı artık yerel olmayan hedeflerde modu uygular: `yerel` hiçbir
+  uzak çağrıya izin vermez; `gizli` web işlemlerini (HTTP, arama, form, upload,
+  mesaj, webhook, API yazma) reddeder. `gizli` modda `MODEL_CALL` açık kalır
+  çünkü mevcut sözleşme bulut metnini maskeler; `yerel` modda o da kapalıdır.
+  Loopback hedefler iki modda da serbesttir. Mod okunamazsa karar fail-closed:
+  `EGRESS_PRIVACY_MODE_UNKNOWN`.
+- **Kanıt:** `test_egress_privacy_mode` 10/10; `test_egress_gate` 23/23 ve
+  `test_egress_audit` 4/4 (mod normal sabitlenerek deterministik); etkilenen
+  oto-preflight, font, wakeword, updater, sosyal okuma, outlook, süreklilik,
+  yönlendirme ve public-read dosyaları yeşil.
+- **Dürüst sınır:** `gizli` modda model çağrısı açıktır; metnin gerçekten
+  maskelendiğini kapı doğrulamaz. `public_sources` kendi DNS-pinli kapısını
+  kullanır; merkezi kapı onun herkese açık okuma istisnasını devralmaz. Yalnız
+  loopback yerel sayılır; LAN hedefleri uzak sayılır. Çağrı başına etkileşimli
+  onay/approval economy ve `serbest` yoktur.
+
+---
+
 ### 2026-12-04 — T164: Egress kararlarını güvenlik ekranında görünür kıl (Faz 3 · OTO-2)
 
 - **Sorun:** Kapı reddetse bile karar çoğu yolda genel hataya veya sessiz

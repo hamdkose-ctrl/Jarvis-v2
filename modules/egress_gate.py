@@ -11,6 +11,9 @@ outbound işlemin sözleşmeye uygunluğunu değerlendirir; karar fail-closed:
   düz metin/dict etiketi PUBLIC sayılmaz.
 * Kaynak izi (taint) korunur: PUBLIC + PRIVATE birleşimi PRIVATE, secret ile
   birleşimi RESTRICTED olur.
+* Gizlilik modu burada da uygulanır: `yerel` hiçbir uzak çağrıya izin vermez;
+  `gizli` web işlemlerini kapatır, model çağrısını maskeli metin sözleşmesine
+  bırakır.
 
 Log/denetim tarafı için `redact_for_log` kullanılır; credential hiçbir
 rapor/URL/query/header içine yazılmaz. Son 30 karar `recent` ile yalnız
@@ -93,6 +96,31 @@ def _is_local(destination: str) -> bool:
             return False
         return host in _LOCAL_HOSTS or host.startswith("127.")
     return text in _LOCAL_HOSTS or text.startswith("127.")
+
+
+def _privacy_mode_denial(*, operation: str, data_class: str, local: bool) -> dict | None:
+    """Gizlilik modunu tek çıkış noktasında uygular; yerel hedefler serbesttir."""
+    if local:
+        return None
+    try:
+        mode = privacy.mode()
+    except Exception:
+        _record_failure("modules/egress_gate.py:_privacy_mode_denial")
+        return _deny("EGRESS_PRIVACY_MODE_UNKNOWN",
+                     "Gizlilik modu okunamadı; dış çağrı reddedildi.", data_class)
+    if mode == "normal":
+        return None
+    if mode == "yerel":
+        return _deny("EGRESS_PRIVACY_MODE_LOCAL",
+                     "Yalnızca yerel modda dış çağrı kapalı.", data_class)
+    if mode == "gizli" and operation == MODEL_CALL:
+        # Gizli mod bulut metnini maskeler; model çağrısı mevcut sözleşmede açık kalır.
+        return None
+    if mode == "gizli":
+        return _deny("EGRESS_PRIVACY_MODE_WEB",
+                     "Gizli modda web işlemleri kapalı.", data_class)
+    return _deny("EGRESS_PRIVACY_MODE_UNKNOWN",
+                 "Bilinmeyen gizlilik modu; dış çağrı reddedildi.", data_class)
 
 
 def _text_class(text: object) -> str:
@@ -200,6 +228,9 @@ def _evaluate(*, destination: str, purpose: str, operation: str,
     if current == RESTRICTED:
         return _deny("EGRESS_RESTRICTED", "RESTRICTED veri hiçbir dış hedefe çıkamaz.", current)
     local = _is_local(destination)
+    mode_denial = _privacy_mode_denial(operation=wanted, data_class=current, local=local)
+    if mode_denial is not None:
+        return mode_denial
     if current == PRIVATE and not local:
         if permission is None:
             return _deny("EGRESS_PRIVATE_CONSENT_REQUIRED",
