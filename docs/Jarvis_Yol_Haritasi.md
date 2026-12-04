@@ -1,3 +1,19 @@
+### 2026-12-03 — T155: Cloudflare sohbet gövdesi egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `cloudflare_chat.chat` kullanıcı satırlarını `requests.post` ile doğrudan
+`api.cloudflare.com`'a gönderiyordu; T147 yalnız `llm._send_provider` yolu için kapı çağırıyordu.
+Cloudflare yolu modele gömülü credential veya PII taşıyabiliyordu.
+- **Ekleme:** Satırlar oluşturulduktan ve kullanıcı/hesap doğrulandıktan sonra, `requests.post`
+öncesinde `egress_gate.require(destination="api.cloudflare.com", purpose="model çağrısı",
+MODEL_CALL, CONVERSATION, body=rows, permission=True)` çağrılır. Credential `RESTRICTED` olduğu
+için izinle bile geçmez; reddedilirse `CloudflareChatError(reason_code="EGRESS_DENIED")` yükselir
+ve `requests.post` çağrılmaz. PII kullanıcının açık sohbet isteğiyle geçer.
+- **Bağlama:** Cloudflare Workers AI metin sohbetinin gerçek taşıma yolu `cloudflare_chat.chat`'tir;
+görsel üretim (`image_gen`) bu değişiklikten bağımsızdır.
+- **Kanıt:** `test_cloudflare_chat_egress` 3/3; `architecture_guard` OK; tam suite 8117 test yeşil.
+- **Dürüst sınır:** Kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır. Tarama desen
+tabanlıdır; sağlayıcı auth'u `Authorization` başlığındadır ve bilinçli taranmaz; diğer
+HTTP/form/upload/webhook/API yazma yolları bağlı değildir.
 ### 2026-12-03 — T154: GitHub yayın API gövdesi egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `git_publish._api` dal/PR/commit yazma gövdelerini GitHub'a doğrudan gönderiyordu;

@@ -1,3 +1,16 @@
+# T155 — Cloudflare sohbet gövdesi egress kapısı (3 Aralık 2026)
+
+`cloudflare_chat.chat`, satırlar oluşturulduktan ve kullanıcı/hesap doğrulandıktan sonra,
+`requests.post` öncesinde `egress_gate.require(destination="api.cloudflare.com",
+purpose="model çağrısı", MODEL_CALL, CONVERSATION, body=rows, permission=True)` çağırır.
+Credential RESTRICTED olduğu için izinle bile geçmez; reddedilirse
+`CloudflareChatError(reason_code="EGRESS_DENIED")` yükselir ve `requests.post` çağrılmaz. PII
+kullanıcının açık sohbet isteğiyle geçer. Kanıt: cloudflare_chat_egress 3/3, architecture OK, tam
+suite 8117 yeşil. Dürüst sınır: kullanıcı onayı/approval economy yoktur; `serbest` kapalıdır; tarama
+desen tabanlıdır; sağlayıcı auth'u Authorization başlığındadır ve bilinçli taranmaz; diğer
+HTTP/form/upload/webhook/API yazma yolları bağlı değildir.
+
+---
 # T154 — GitHub yayın API gövdesi egress kapısı (3 Aralık 2026)
 
 `git_publish._api`, token okumadan ve taşımadan önce
