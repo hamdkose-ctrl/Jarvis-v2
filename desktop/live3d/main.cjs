@@ -24,12 +24,21 @@ const {dimensions,clamp,resizeNormal,danceBounds,compactDimensions,workspaceDime
 let workspace=null,workspaceLoading=null,officeWindow=null,officeLoading=null,settingsWindow=null,settingsLoading=null,phoneWindow=null,phoneLoading=null,dropBusy=false;
 const droppedFiles=require('./drop-files.cjs');
 let companionHost=null,desktopBounds=null,positionCompanion=()=>{},detachCompanion=()=>{};
+let pointerHit=false,lastMouseIgnore=null;
 let win,drag=null,top=true,diagnostic='Yükleniyor',sizeScale=0.70,danceWide=false,normalBounds=null,menuBounds=null; 
+// Only the mascot renderer can switch routing for its own transparent window.
+function updatePointerRouting(){
+ if(!win||win.isDestroyed())return;
+ const ignore=!!companionHost||(!drag&&!pointerHit);
+ if(ignore===lastMouseIgnore)return;
+ lastMouseIgnore=ignore;win.setIgnoreMouseEvents?.(ignore,{forward:true});
+}
 function publishLayout(){
   if(!win||win.isDestroyed())return;
   const base=companionHost?.getBounds()||normalBounds||menuBounds||win.getBounds(),area=screen.getDisplayMatching(base).workArea;
   // Only the explicit size setting owns model height; HUD/dance viewports never do.
   win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:dimensions(sizeScale,area).height});
+  pointerHit=false;updatePointerRouting();const cursor=screen.getCursorScreenPoint?.();if(cursor){const b=win.getBounds();win.webContents.send('demo:pointer-probe',{x:cursor.x-b.x,y:cursor.y-b.y});}
 }
 function setDanceLayout(wide){
   if(!win||win.isDestroyed())return;
@@ -109,14 +118,16 @@ app.whenReady().then(async()=>{
   const {x,y,width,height}=screen.getPrimaryDisplay().workArea;
   const initial=dimensions(sizeScale,{width,height});
   win=new BrowserWindow({...initial,x:x+Math.max(0,width-initial.width-20),y:y+Math.max(0,height-initial.height-20),frame:false,transparent:true,backgroundColor:'#00000000',hasShadow:false,thickFrame:false,resizable:false,maximizable:false,fullscreenable:false,alwaysOnTop:true,show:false,title:managed?'JARVIS':'JARVIS · Önizleme',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:!managed}});
+  updatePointerRouting();
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.on('render-process-gone',()=>{officeRPC.clear('Maskot görüntüleme süreci kapandı.');app.quit();});win.webContents.session.setPermissionRequestHandler((_wc,_permission,cb)=>cb(false));
   win.on('move',updateSpeechBubble);win.on('resize',updateSpeechBubble);win.on('hide',updateSpeechBubble);win.on('show',updateSpeechBubble);win.on('closed',()=>{if(speechBubble&&!speechBubble.isDestroyed())speechBubble.destroy();});
   win.once('ready-to-show',()=>{if(!managed)win.show();});win.webContents.on('did-fail-load',(_e,code,desc)=>{dialog.showErrorBox('JARVIS 3D',`Pencere yüklenemedi: ${code} ${desc}`);app.quit();});
   ipcMain.on('demo:ready',e=>{if(!trusted(e)||visualReady)return;visualReady=true;publishLayout();if(managed){sendParent('ready_v55');sendParent('ready');if(connection.visible!==false)win.showInactive();win.webContents.setBackgroundThrottling(true);}});
   ipcMain.on('demo:talk',e=>{if(trusted(e)&&managed&&connection.mode==='connected')sendParent('talk');});
-  ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds||companionHost)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};});
+  ipcMain.on('demo:pointer-hit',(e,hit)=>{if(!trusted(e)||typeof hit!=='boolean')return;pointerHit=hit;updatePointerRouting();});
+  ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds||companionHost)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};updatePointerRouting();});
   ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;const x=Math.round(drag.bounds.x+dx),y=Math.round(drag.bounds.y+dy),before=win.getBounds(),changed=drag.lastX!==x||drag.lastY!==y;drag.lastX=x;drag.lastY=y;if(changed&&(before.x!==x||before.y!==y))win.setPosition(x,y,false);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
-  ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;if(typeof pending==='boolean')setDanceLayout(pending);});
+  ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;updatePointerRouting();if(typeof pending==='boolean')setDanceLayout(pending);});
   ipcMain.on('demo:dance-layout',(e,wide)=>{if(trusted(e)&&typeof wide==='boolean')setDanceLayout(wide);});
   ipcMain.on('demo:status',(e,s)=>{if(trusted(e)&&typeof s==='string')diagnostic=s.slice(0,350);});
   // The radial HUD contains only quick commands and shortcuts. Full chat is in the shared workspace.
@@ -156,7 +167,7 @@ app.whenReady().then(async()=>{
   detachCompanion=()=>{
     if(!companionHost)return;companionHost=null;
     if(!win||win.isDestroyed())return;
-    win.setParentWindow?.(null);win.setIgnoreMouseEvents?.(false);win.setAlwaysOnTop?.(top);
+    win.setParentWindow?.(null);pointerHit=false;updatePointerRouting();win.setAlwaysOnTop?.(top);
     win.webContents.send('demo:presentation',{active:false});
     const b=desktopBounds||win.getBounds(),area=screen.getDisplayMatching(b).workArea;
     desktopBounds=null;win.setBounds(resizeNormal(b,sizeScale,area),false);publishLayout();
@@ -166,7 +177,7 @@ app.whenReady().then(async()=>{
     if(!win||win.isDestroyed())return;
     if(companionHost!==host){
       detachCompanion();if(danceWide)setDanceLayout(false);desktopBounds={...win.getBounds()};companionHost=host;drag=null;
-      win.setAlwaysOnTop?.(false);win.setParentWindow?.(host);win.setIgnoreMouseEvents?.(true,{forward:true});
+      win.setAlwaysOnTop?.(false);win.setParentWindow?.(host);pointerHit=false;updatePointerRouting();
     }
     if(!companionBindings.has(host)){
       companionBindings.add(host);

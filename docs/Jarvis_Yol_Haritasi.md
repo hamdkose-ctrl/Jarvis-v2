@@ -1306,3 +1306,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynak/akış: Gizli kalan Yenile/Geri araçları görünür. Günlük yenileme/işlem sonrası liste konumunu korur; yeni sekme eski konuma atlamaz. Ekip uzman düzenleyicisi görünür alana açılır. Gizlenen Telefon geç kamera görüntüsünü göstermez. Uzun hata metinleri ortak alt bilgide sınırlı kayar, çalışma alanını kapatmaz.
 - Tarayıcı kontrolünde önce hatalar üretildi, ardından gerçek HTML/CSS/JS ile düzeltmeler sınandı. Genel ekran/okuma/geçmiş/onay kontrolleri ve zorunlu masaüstü paketi tamamlayıcı kanıttır. Gerçek hesaplara/görevlere/cihazlara yazılmadı; canlı Windows kabulü ayrıca açıktır.
+
+### Maskot Çevresindeki Görünmez Tıklama Alanı — 4 Aralık 2026
+
+- Kaynak/akış: Şeffaf pencere bütünü yerine görünen GLB gövdesi ve HUD kontrolleri etkileşim sahibidir. Boş alan native mouse-ignore ile geçişlidir; eski tüm dikdörtgeni yakalama davranışı emekli edildi. Gövde sürüklemesi/metin seçimi ve modal/dock öncelikleri korunur; gerçek masaüstü tıklaması programdan üretilmez.
+- Gerçek GLB alfa/geometri tarayıcı eşleşmesi ve native yönlendirme/trust regresyonları hazırdır. Kaynak model/animasyon/kalite ayarları aynı kalır. Windows’un alttaki pencereye fiziksel tıklama iletimi ayrıca açık kabul maddesidir.
