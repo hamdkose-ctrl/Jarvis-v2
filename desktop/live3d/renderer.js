@@ -2,7 +2,7 @@ import {frameBudget,mascotHz} from './render-budget.mjs';
 import {repairZipperSkin} from './garment-skin.mjs';
 import {createLiveEyes} from './face-live.mjs';
 import {expressionForMotion} from './face-motion.mjs';
-import {names,oneShot,repetitions,danceMotions,LiveMotion,stateFace} from './motion-catalog.mjs';
+import {names,oneShot,repetitions,danceMotions,LiveMotion,stateFace,pageMotion,pageHoldSeconds} from './motion-catalog.mjs';
 import * as THREE from 'three';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -87,7 +87,7 @@ const pairs=[...materials].map(m=>({m,original:m.map,balanced:graded.get(m.map)}
 try{liveEyes=await createLiveEyes(pairs,gradeRGB,model);eyeStatus="Canlı gözler";setEyeMode(jarvisMode==='connected'?stateFace(jarvisState):'idle');liveEyes.audio(mouthLevel);}catch(e){eyeError=e.message;eyeStatus="Göz katmanı HATA: "+eyeError;console.warn(e);}
 applyProfile=()=>{liveEyes?.profile(colorProfile);const balanced=colorProfile==='balanced';renderer.toneMappingExposure=balanced?.88:.9;hemi.intensity=.45;light.intensity=2.4;fill.intensity=.35;for(const p of pairs){p.m.map=balanced?p.balanced:p.original;p.m.envMapIntensity=.65;p.m.needsUpdate=true;}report();};
 applyProfile();mixer=new THREE.AnimationMixer(model);mixer.addEventListener('finished',onMotionFinished);mixer.addEventListener('loop',onMotionLoop);ready=true;message.hidden=true;
-const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;const held=press?.moved===true;if(!held){advanceFade(dt);mixer.update(dt);}const next=reducedMotion.matches||held?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
+const budget=frameBudget();let lastFPS=performance.now(),frames=0;renderer.setAnimationLoop(t=>{const visible=!document.hidden||!window.__jarvisVisualReady;const dt=budget(t,mascotHz(jarvisMode,jarvisState,current,!!fade),visible);if(!visible){frames=0;lastFPS=t;}if(dt===null)return;const held=press?.moved===true;if(!held){advanceFade(dt);mixer.update(dt);if(current===pageMotion&&liveMotion.pageOpen&&liveMotion.pageShowing&&jarvisState==='idle'&&action?.time>=pageHoldSeconds&&!action.paused){action.time=pageHoldSeconds;action.paused=true;mixer.update(0);}}const next=reducedMotion.matches||held?null:liveMotion.tick(dt);if(next)void switchMotion(next);if(performance.now()-mouthAt>200&&mouthLevel!==0){mouthLevel=0;liveEyes?.audio(0);}liveEyes?.update(dt);renderer.render(scene,camera);if(!window.__jarvisVisualReady&&liveEyes&&action){window.__jarvisVisualReady=true;api.ready();}frames++;if(t-lastFPS>=1000){fps=Math.round(frames*1000/(t-lastFPS));lastFPS=t;frames=0;report();}});
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();failure(new Error('WebGL bağlamı kayboldu. Pencereyi yeniden aç.'));});
 await switchMotion(wanted);
  // Draw the first real frame explicitly instead of waiting for a hidden window's RAF.
@@ -161,7 +161,7 @@ async function switchMotion(id){
     bindInfo=`Kanal ${clip.tracks.length}/${clip.tracks.length} · ${clip.duration.toFixed(2)} sn · Orijinal FBX · ${oneShot.has(id)?'Tek sefer':'Döngü'}`;message.hidden=true;report();
   }catch(e){if(ticket===requestId){liveMotion.failed(id,current);wanted=current;failure(e);}}
 }
-api.onPresentation?.(()=>{if(!reducedMotion.matches)liveMotion.present();});
+api.onPresentation?.(info=>{if(info?.active===false){const next=liveMotion.dismissPresentation();if(next)void switchMotion(next);}else if(!reducedMotion.matches)liveMotion.present(info?.active===true);});
 api.onJarvisState(info=>{
   const next=liveMotion.receive(info.mode,info.state);jarvisMode=info.mode;jarvisState=info.state;
   // Update audio even when the state has not changed; do not restart clips.

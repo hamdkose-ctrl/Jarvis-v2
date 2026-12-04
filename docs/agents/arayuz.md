@@ -232,3 +232,14 @@ Masaüstü yayı Sohbet, Çalışma, Ekip, Günlük, Telefon ve Ayarlar rotalar�
 
 - HUD kapatma X’i ve kullanılmayan olay/CSS kaldırıldı. Kapüşon logosu/isim normalde 44/24 px, dar menüde 32/18 px ile görünür; gerçek ses/mikrofon kontrolleri aynı başlıkta kalır. Menü, mevcut Escape ve boş alan davranışlarıyla kapanır.
 - Mevcut gerçek GLB tarayıcı kontrolü beş boyutta logo/ad görünürlüğü, başlık öğelerinin çakışmaması ve Escape ile normal maskota dönüşü kapsar. Windows fiziksel kabulü ayrıca açıktır.
+
+### Pencere Kenarında Sunum Ve Tam PDF Gezintisi — 4 Aralık 2026
+
+- Aynı native maskot penceresi seçili Sohbet/Çalışma/Günlük/Ekip/Ayarlar/Telefon penceresinin alt sağ iç kenarına child olarak bağlanır; ikinci GLB/canvas/renderer yoktur. Pencere taşıma/boyut değişimini izler, küçültme/gizlemede kaybolur, kapanınca masaüstündeki önceki normal konum/boyut ve fare davranışı geri gelir. İçeride fareyi alttaki araca geçirir. Açık boyut tercihi canonical model yüksekliğini korur; ana menü geçişi eski parent bağını kaldırır.
+- `demo:presentation` active bayrağı yalnız native yüzey sahibinden gelir. Verilen `gesture.fbx` değiştirilmez; orijinal klibin 1.1 saniyesindeki açık avuç duruşu pencere açık/idle iken tutulur. Dinleme/düşünme/çalışma/konuşma önceliklidir; idle dönüşünde sunum geri gelir. Aynı durum kareleri pozu baştan oynatmaz; kapatma duruşu serbest bırakır. Azaltılmış hareket tercihi korunur.
+- Yoğun PDF sayfasının kayıpsız PNG’si RPC sınırını aşabiliyordu. `study_preview.image_url` 1.2 milyon karakter önizleme bütçesi içinde önce PNG, gerekirse yüksek kaliteli JPEG üretir; yalnız son çare boyut azaltır. 1.5 MB RPC sınırı yükseltilmez. Özgün PDF, model için kullanılan sayfa ve seçim kimliği aynı kalır. Geçici sayfa hatasında önceki görüntü/sayfa/seçim korunur; yeniden ilerlenebilir.
+- Kaynak GLB/FBX ile tarayıcı kontrolü sunumun tutulmasını, dinleme/dönüş/kapatmayı; native lifecycle testi iç sınırları, taşıma, küçültme/geri dönüş, tek pencere, boyut tercihi ve masaüstüne dönüşü doğrular. Yedi sayfalık gerçek PDF’de ayrıntılı altıncı sayfa dahil yanıt bütçesi kontrol edilir. Kullanıcının özgün PDF’si ve fiziksel Windows child-window/DPI kabulü ayrıca açıktır.
+
+- Masaüstü hızlı mesaj girişinde `input:focus-visible` iç dikdörtgeni kaldırıldı; `hud-composer:focus-within` dış yuvarlak çubuğu vurgular. Düğmelerin klavye odak çizgisi korunur. Gerçek menü tarayıcı kontrolü yazarken input outline olmamasını doğrular.
+
+- 4 Aralık menü aralıkları: Sekmelerin ayrı yüzde koordinatları kaldırıldı. `hud.js` aynı SVG yayının ekrandaki normalini kullanarak simge dış kenarını yaydan 12 px açık tutar; sıralar eşit düşey adımla iner, boşluk en az 8 px’dir. Dar görünümde yazı çubuğu için 10 px boşluk korunur. Ölçüm yalnız açılış/boyut değişiminde yapılır; animasyon karesi döngüsü yoktur. Hover sekmeyi hizadan çıkarmaz. Gerçek tarayıcı kontrolü beş boyutta en yakın yay mesafesini ve satır aralıklarını ölçer.

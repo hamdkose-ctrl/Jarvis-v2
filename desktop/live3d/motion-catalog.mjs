@@ -268,6 +268,7 @@ export const repetitions = Object.fromEntries(motions.map(m=>[m.id,m.repetitions
 
 // Motion selection is presentation only. Engine state always takes precedence.
 export const stateFace = state => ({listening:'listening',thinking:'thinking',working:'working',speaking:'speaking'}[state] || 'idle');
+export const pageHoldSeconds = 1.1; // Open-palm presentation frame in the supplied 3.4-second Arm Gesture clip.
 export const pageMotion = 'gesture'; // Supplied Arm Gesture.fbx, open hand toward the left pane.
 export const danceMotions = new Set(['hiphop','hiphop_wave','breakdance_uprock','breakdance_ending']);
 const pools = {
@@ -286,7 +287,7 @@ export class LiveMotion {
   this.random=random;this.mode='demo';this.state=null;this.motion=null;
   this.elapsed=0;this.clock=0;this.limit=0;this.nextDance=this.range(90,150);
   this.recent=[];this.bags=new Map();this.lastPicks=new Map();this.disabled=new Set();
-  this.pagePending=false;this.pageShowing=false;this.idleFollowup=false;this.previousState=null;
+  this.pageOpen=false;this.pagePending=false;this.pageShowing=false;this.idleFollowup=false;this.previousState=null;
  }
  range(min,max){return min+(max-min)*this.random();}
  pick(group,continuous=false){
@@ -314,17 +315,19 @@ export class LiveMotion {
   if(mode===this.mode&&state===this.state)return null;
   const before=this.state;this.mode=mode;this.previousState=before;this.state=state;this.pageShowing=false;this.idleFollowup=false;
   if(mode!=='connected'){this.pagePending=false;return this.choose('idle');}
+  if(state==='idle'&&this.pageOpen)return this.takePresentation();
   if(state==='idle'&&before==='working')return this.choose('victory');
   if(state==='idle'&&this.pagePending)return this.takePresentation();
   return this.choose(this.pick(pools[state]?state:'idle'));
  }
- present(){if(this.mode==='connected'&&!this.pageShowing)this.pagePending=true;}
- takePresentation(){this.pagePending=false;this.pageShowing=true;this.idleFollowup=false;return this.choose(pageMotion);}
+ present(hold=false){this.pageOpen=hold;if(this.mode==='connected'&&!this.pageShowing)this.pagePending=true;}
+ dismissPresentation(){const showing=this.pageShowing;this.pageOpen=false;this.pagePending=false;this.pageShowing=false;this.idleFollowup=false;return showing&&this.state==='idle'?this.choose('idle'):null;}
+ takePresentation(){this.pagePending=false;this.pageShowing=true;this.idleFollowup=false;return this.choose(this.disabled.has(pageMotion)?'idle':pageMotion);}
  tick(dt){
   if(this.mode!=='connected')return null;
   const elapsed=Math.max(0,Math.min(.1,Number.isFinite(dt)?dt:0));
   this.elapsed+=elapsed;this.clock+=elapsed;
-  if(this.state==='idle'&&this.pagePending)return this.takePresentation();
+  if(this.state==='idle'&&(this.pagePending||this.pageOpen&&!this.pageShowing))return this.takePresentation();
   if(oneShot.has(this.motion))return null;
   if(this.state==='idle'&&this.elapsed>=this.limit){
    if(this.idleFollowup){this.idleFollowup=false;return this.choose(this.pick('ambient')||this.pick('idle'));}
@@ -341,12 +344,13 @@ export class LiveMotion {
  finished(id){
   if(this.mode!=='connected'||id!==this.motion||!oneShot.has(id))return null;
   if(this.state==='greeting')return this.choose('idle');
+  if(this.state==='idle'&&id===pageMotion&&this.pageShowing&&this.pageOpen)return null;
   if(this.state==='idle'&&id===pageMotion&&this.pageShowing){this.pageShowing=false;this.idleFollowup=true;const next=this.choose('idle');this.limit=this.range(3,5);return next;}
   if(this.state==='idle')return this.choose(danceMotions.has(id)?'standing':'idle');
   // Finish a gesture into sustained motion before choosing another gesture.
   return this.choose(this.pick(pools[this.state]?this.state:'idle',true));
  }
  failed(id,playing){
-  this.disabled.add(id);this.motion=playing;this.elapsed=0;this.limit=2;this.pageShowing=false;this.idleFollowup=false;
+  this.disabled.add(id);this.motion=playing;this.elapsed=0;this.limit=2;this.pageShowing=this.pageOpen&&id===pageMotion;this.idleFollowup=false;
  }
 }

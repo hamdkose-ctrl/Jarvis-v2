@@ -31,6 +31,29 @@ class OriginalPageTests(unittest.TestCase):
         self.original = self.path.read_bytes()
         self.reply = json.dumps({'text': 'Yalnız bu kısmın açıklaması.', 'visual': None})
 
+    def test_dense_page_after_five_survives_desktop_reply_budget(self):
+        import random
+        from modules import mascot_office
+        from threading import Event
+        noisy = Image.frombytes('RGB', (1400, 1800), random.Random(74).randbytes(1400*1800*3))
+        blank = Image.new('RGB', noisy.size, 'white')
+        blank.save(self.path, 'PDF', save_all=True, append_images=[blank]*4+[noisy, blank])
+        original = self.path.read_bytes()
+        with patch.object(study, '_read_isolated', return_value='Kaynağın kayıtlı ders metni.'):
+            study.add(self.profile, str(self.path))
+        written = []
+        requests = mascot_office.OfficeRequests(SimpleNamespace(), written.append, Event())
+        for page in (1, 5, 6, 7):
+            view = sp.source(self.profile, 1, page)
+            self.assertEqual((view['page'], view['pages']), (page, 7))
+            requests._reply('a'*32, True, {'owner':'alice', 'result':view})
+            self.assertLess(len(written[-1]), mascot_office._MAX)
+            self.assertTrue(json.loads(written[-1])['ok'])
+            with Image.open(io.BytesIO(base64.b64decode(view['image'].split(',')[1]))) as image:
+                self.assertAlmostEqual(image.width/image.height, 1400/1800, places=2)
+                self.assertGreaterEqual(image.height, 1100)
+        self.assertEqual((study._dir(self.profile)/'1.source.pdf').read_bytes(), original)
+
     def test_math_preview_uses_whole_original_page_and_selected_page_for_model(self):
         with patch.object(mt.llm, 'ask_image', return_value=self.reply): mt.solve(self.profile, '', str(self.path))
         reference = self.profile.data['study']['math_attachment']

@@ -1229,3 +1229,13 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynak değişikliği: Masaüstü menüsündeki X kaldırıldı; Jarvis adı ve kapüşon logosu büyütüldü: normalde 24/44 px, dar menüde 18/32 px. Ses/mikrofon ile mevcut Escape/boş alan kapatma korundu.
 - Doğrulama: Gerçek GLB menü kontrolü beş boyutta marka görünürlüğü/çakışmama ve normal boyuta dönüşü sınar; zorunlu masaüstü paketi ayrıca çalıştırılır. Canlı Windows görsel kabulü açıktır.
+
+### Araç İçinde İşaret Eden Maskot Ve PDF Sayfaları — 4 Aralık 2026
+
+- Kaynak/akış: Tek maskot seçili araç penceresinin sağ iç kenarına bağlanır; pencereyle taşınır, küçültülür, kapanınca önceki masaüstü konumuna döner. Kaynak Arm Gesture hareketinin açık avuç anı korunur; etkin motor durumları önceliklidir. Aynı hareket tekrar tekrar başlatılmaz.
+- PDF: Yoğun sayfa PNG’sinin RPC sınırını aşması, özgün belgeyi değiştirmeyen bütçeli önizleme kodlamasıyla giderildi. Sayfa yükleme hatası önceki okunabilir sayfayı boşaltmaz. Gerçek yedi sayfalık test PDF’sinde ayrıntılı altıncı sayfa ve yedinci sayfa görüntülenir; kayıtlı PDF baytları korunur.
+- Doğrulama: Native pencere/durum regresyonları, gerçek GLB/FBX tarayıcı kontrolü, PDF özgün sayfa testleri ve zorunlu masaüstü paketi. Kullanıcının özgün PDF’siyle ve Windows child-window/DPI ile fiziksel kabul henüz yapılmadı.
+
+- 4 Aralık: Masaüstünde mesaj yazarken çıkan iç dikdörtgen odak çizgisi kaldırıldı; odak mevcut yuvarlak yazı çubuğunda gösterilir. Kaynak ve tarayıcı kontrolü hazır; fiziksel Windows görsel kabulü ayrıca açıktır.
+
+- 4 Aralık menü hizası: Altı sekme tek yay geometrisinden eşit uzaklıkta, eşit düşey aralıklarla yerleşir. Beş boyutta yay açıklığı/satır boşluğu ve taşmama kontrolü eklendi; canlı Windows görsel kabulü ayrıca açıktır.
