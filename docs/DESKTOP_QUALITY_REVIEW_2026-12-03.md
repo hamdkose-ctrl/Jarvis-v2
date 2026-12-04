@@ -75,3 +75,11 @@ Kayıt, maskot büyük durumdayken başlar. Kamera referansının geçici native
 GLB’nin fermuar çekme parçasının altı adasındaki 141 köşe göğüs yerine çoğunlukla kalçaya bağlıydı. Kaynak eşleşmesiyle runtime skin bağı Spine2’ye taşındı. Gerçek konum/UV/normal/doku/klip, kaynak GLB ve diğer gövde bağları korunur. Pointer hareketleri kare başına birleştirilir; native aynı konum tekrarları atlanır ve son hareket bırakmadan önce uygulanır.
 
 `check_mascot_drag.cjs` gerçek GLB/FBX üzerinde normal/geniş/geri dönüşte 309/309/309 piksel, tutulan gövdede 0 değişim ve bırakınca hareketin devamını ölçtü. Fermuarın 141 köşesi gerçek animasyondaki göğüs matrisini en çok 5.1e-8 model birimi hatayla izledi. İki yeni zorunlu Node grubu bozulmuş ölçü/geç ayar, aynı konum tekrarları, pointer final flush ve gerçek kaynak skin bağını sınar. Windows DWM titremesi, başlangıç büyüme anı ve kullanıcı PC’sindeki DPI ayrıca doğrulanmalıdır.
+
+## 4 Aralık — Geçmiş Yönetimi Ve Toplu Kontrol
+
+Geçmiş yönetimi Ayarlar/Kişiselleştirme’nin altından Sohbet → Geçmiş’e taşındı. Gün filtresi, Günü Sil ve Tüm Geçmişi Sil aynı sohbet alanındadır; normal görünümde yer kaplamaz. Eski ayar paneli ve ayar snapshot’ının geçmiş okuması kaldırıldı. Silme, mevcut profil bağlı WebChat/history sahibine dar native adaptörle gider; ikinci silme veya kayıt sahibi kurulmadı.
+
+27 Chromium kontrolü gün seçimi, onay/iptal, kullanıcı/bağlantı kaybı, hata, tek mutasyon, taslak koruma, boş geçmiş, Yeni Sohbet’in ayrılığı ve üç genişlikte dosya masasıyla kullanılabilir alanı doğrular. Backend gerçek tarih ve confirmed kontrolleri korunur. Kontroller yalnız örnek kayıtlarla çalışır. Önceki geniş okuma, altı menü, maskot boyutu/drag ve fermuar kontrolleri topluca yeniden yürütülür; fiziksel Windows/DWM ve kullanıcı kabulü ayrı kalır.
+
+Son toplu koşum: 12 zorunlu masaüstü/belge grubu (21 izole Python, 32 Node, 101 dosyalı dağıtım/tekrar dağıtım), 27 geçmiş, 70 genel arayüz ve 28 geniş okuma Chromium kontrolü geçti. Sol yay gerçek modelle beş boyutta yeniden doğrulandı. Maskot normal/geniş/geri dönüşte 309/309/309 piksel, fermuar 141 köşede <1e-5 hata ve tutulan gövdede 0 değişim verdi; bırakınca kaynak hareket sürdü. Ölçüm harness’ları sabit süre yerine gerçek geçişin bitişini gözler, böylece aynı poz karşılaştırılır; ürün renderer’ına kontrol kancası eklenmez.

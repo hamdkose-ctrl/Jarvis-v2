@@ -238,7 +238,13 @@ app.whenReady().then(async()=>{
   });
   const workspaceTrusted=e=>workspace&&!workspace.isDestroyed()&&e.sender===workspace.webContents&&e.senderFrame===workspace.webContents.mainFrame;
   ipcMain.handle('demo:chat',(e,args)=>{
-    if(!workspaceTrusted(e)||!args||!['read','send','reset'].includes(args.action))return {ok:false,error:'Geçersiz sohbet isteği.'};
+    if(!workspaceTrusted(e)||!args||!['read','send','reset','history-delete','history-clear'].includes(args.action))return {ok:false,error:'Geçersiz sohbet isteği.'};
+    if(args.action==='history-delete'||args.action==='history-clear'){
+      const day=args.action==='history-delete',fields=day?['action','confirmed','day','owner']:['action','confirmed','owner'];
+      if(Object.keys(args).sort().join(',')!==fields.join(',')||args.confirmed!==true||typeof args.owner!=='string'||!args.owner||args.owner.length>120||day&&(typeof args.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(args.day)))return {ok:false,error:'Geçersiz geçmiş silme isteği.'};
+      // Reuse the existing profile-pinned history authority, not a second delete path.
+      return officeRPC.call('settings',{action:'run',owner:args.owner,op:day?'conversation_delete':'conversation_clear',params:{confirmed:true,...(day?{day:args.day}:{})}});
+    }
     return officeRPC.call('chat',args);
   });
   let chatPicking=false;

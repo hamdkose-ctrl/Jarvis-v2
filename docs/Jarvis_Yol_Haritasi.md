@@ -1177,3 +1177,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynakta bağlandı: boyut referansı yalnız açık tercih; menü/dans/bozuk viewport’tan normal boyut mirası kaldırıldı, dönüşte kanonik boyut ve menü sırasında geç ayar korunur. Pointer burst’ü birleştirme ve native aynı konuma tekrar yazmayı atlama gerçek sürükleme yolundadır.
 - Mevcut modelin 141 fermuar köşesinin kalça bağı runtime kopyasında Spine2 bağına göç etti. Kaynak GLB/PBR/FBX/pozisyon ve diğer gövde ağırlıkları korunur. Gerçek GLB/animasyon ve native handler regresyonu kaynak kabulüdür; başlangıç büyüme anı kayıtta yoktur, gerçek Windows/DPI/DWM ve kullanıcı kabulü açıktır.
+
+### 4 Aralık — Konuşma Geçmişi Sohbette
+
+- Kullanıcı akışına bağlandı: Sohbet → Geçmiş içinde gün filtresi ve açık Günü Sil/Tüm Geçmişi Sil eylemleri. Aynı temalı onay ve profil bağlı mevcut silme sahibi kullanılır. İptal, profil/bağlantı değişimi ve başarısız cevap mutasyon/başarı üretmez; gerçek kayıtlar yeniden okunur, gönderilmemiş taslak korunur.
+- Ayarlar’daki eski geçmiş paneli ve gereksiz snapshot okuması emekli; Yeni Sohbet kayıt silmez. Native/ortak backend ve 27 tarayıcı kontrolü kaynak kabulüdür; Windows ve kullanıcı kabulü ayrıca açıktır. Önceki menü, çalışma/dosya ve maskot regresyonları yeniden çalıştırılır.

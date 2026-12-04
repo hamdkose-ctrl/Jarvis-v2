@@ -32,4 +32,9 @@ events['demo:hud-close'](e);events['demo:menu'](e);const stale=events['demo:work
 // Explicit chat still opens the original workspace; its composer sends through the same bridge.
 assert.equal((await events['demo:workspace-quick'](e,{action:'draft',text:'taslak'})).ok,true);assert.equal(opens(),n+1);assert.deepEqual(sent.at(-1)[1].quick,{action:'draft',text:'taslak'});
 assert.equal((await events['demo:chat'](e,{action:'read',past:false})).ok,false);const c=events['demo:chat'](we,{action:'send',owner:'alice',text:'Normal sohbet'});const r=wire.at(-1);assert.equal(r.op,'chat');reply({id:r.id,ok:true,data:{owner:'alice',queued:true}});assert((await c).ok);
+// Chat exposes only the two confirmed history operations of the existing settings owner.
+const beforeHistory=wire.length;
+for(const [sender,args] of [[e,{action:'history-clear',owner:'alice',confirmed:true}],[we,{action:'history-clear',owner:'alice'}],[we,{action:'history-clear',owner:'alice',confirmed:'true'}],[we,{action:'history-clear',owner:'alice',confirmed:true,op:'profile_delete'}],[we,{action:'history-delete',owner:'alice',confirmed:true,day:'bad'}]])assert.equal((await events['demo:chat'](sender,args)).ok,false);
+assert.equal(wire.length,beforeHistory);
+for(const [action,op,extra] of [['history-delete','conversation_delete',{day:'2026-12-03'}],['history-clear','conversation_clear',{}]]){const call=events['demo:chat'](we,{action,owner:'alice',confirmed:true,...extra}),req=wire.at(-1);assert.equal(req.op,'settings');assert.deepEqual(req.args,{action:'run',owner:'alice',op,params:{confirmed:true,...extra}});reply({id:req.id,ok:true,data:{owner:'alice',success:true}});assert.equal((await call).data.success,true);}
 console.log('PASS: direct quick message, single owner-bound send, no workspace reveal, rejection and stale menu handling; explicit chat remains available');})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{process.stdout.write=origWrite});

@@ -92,6 +92,14 @@ body.compact-ui .attachment-chip>button{padding:0;background:none;border:0;box-s
 .workspace-ui .file-desk>#conversation-files>h2{font-size:14px;margin:0 0 4px}.workspace-ui .file-desk .conversation-log{grid-column:2;grid-row:3;padding:20px 15px}
 .workspace-ui .file-desk>#conversation-form{grid-column:2;grid-row:4}.workspace-ui .file-desk>#conversation-status{grid-column:2;grid-row:5}
 .workspace-ui .file-desk .attachment-options{flex-direction:column;flex:none}.workspace-ui .file-desk .attachment-chip{flex:none;min-width:0;width:100%;padding:7px}.workspace-ui .file-desk .attachment-chip .file-type{min-width:25px;font-size:9px}
+/* History management appears only when the user opens Geçmiş. */
+.workspace-ui .conversation-history{display:flex;flex:none;align-items:center;flex-wrap:wrap;gap:7px;padding:8px 13px;border-bottom:1px solid #ffffffb3;background:#eef6ff84}
+.workspace-ui .conversation-history>strong{font-size:13px;margin-right:auto}.workspace-ui .conversation-history>label{display:flex;align-items:center;gap:6px;font-size:12px}
+.workspace-ui .conversation-history select{max-width:180px;min-width:100px;padding:4px 7px;font-size:12px}.workspace-ui .conversation-history button{min-height:30px;padding:5px 9px;font-size:12px}
+.workspace-ui .conversation-history [data-chat=history-clear]{color:#89354e;background:linear-gradient(145deg,#fff8fc,#f5dce8);border-color:#fff}
+.workspace-ui .conversation-history>small{flex-basis:100%;font-size:11px;color:var(--ui-muted)}
+.workspace-ui #chat-pane.file-desk.history-open{grid-template-rows:auto auto auto minmax(0,1fr) auto auto}
+.workspace-ui .file-desk.history-open>.conversation-history{grid-column:1/-1;grid-row:3}.workspace-ui .file-desk.history-open>.conversation-log{grid-row:4}.workspace-ui .file-desk.history-open>#conversation-files{grid-row:4/7}.workspace-ui .file-desk.history-open>#conversation-form{grid-row:5}.workspace-ui .file-desk.history-open>#conversation-status{grid-row:6}
 /* Attachment reading shares the same adjustable workspace as the conversation. */
 .workspace-ui #workbench.with-preview{display:grid;grid-template-columns:minmax(0,var(--pane-share,52%)) 8px minmax(0,1fr);gap:0}
 .workspace-ui #workbench.with-preview #app{display:none!important}
