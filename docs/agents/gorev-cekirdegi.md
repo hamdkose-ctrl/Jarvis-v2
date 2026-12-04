@@ -1,3 +1,20 @@
+# T158 — Adım sınırında çalışma izi yenileme (4 Aralık 2026)
+
+`run_due` durdurma geri çağrısı her adım sınırında `_refresh_running` çağırır.
+Yalnız `waiting`/`running` işin `lease_until` alanını yeniler; `started` sabit
+kalır. Duraklatılmış, iptal edilmiş veya silinmiş işe dokunmaz, kullanıcı kararını
+geri açmaz. Böylece uzun ama canlı çok adımlı iş yanlışlıkla bayat sayılmaz;
+süresi dolmuş iz süpürmesi ve `paused` + `stale` fail-closed davranışı korunur.
+
+Dürüst sınır: yenileme yalnız adım sınırındadır. 15 dakikadan uzun tek bir
+sağlayıcı/UI çağrısı sürerse iş paused olabilir ve çağrı ortasından kesilmez; geç
+sonuç terminali geri açmaz. Gerçek orta-adım iptali, otomatik uyanma,
+parent/child bütçesi ve `serbest` mod yoktur. Kanıt: `test_pc_autonomy_queue`
+18/18, `test_autonomy_control` 7/7, `test_autonomy_status` 5/5, tam suite
+8.290 test yeşil; mimari ve yol haritası kapıları OK.
+
+---
+
 # T157 — Otonomi çalışma izi ve bayat iş kurtarma (4 Aralık 2026)
 
 `pc_autonomy_queue.run_due` bir işe başlarken `started` ve
@@ -9,10 +26,11 @@ körlemesine tekrar çalıştırılmaz. `resume_goal` kiralamayı ve stale işar
 temizler, işin baştan deneneceğini açıkça söyler. İptal/duraklat/devam geçişleri
 de çalışma izini temizler.
 
-Dürüst sınır: kiralama adım sınırında yenilenmez; yalnız `run_due` süpürür.
-15 dakikadan uzun tek bir sağlayıcı/UI çağrısı sürerse iş paused olur ama çağrı
-ortasından kesilmez; geç sonuç terminal durumu geri açmaz. Devam eden iş baştan
-çalışır; gerçek orta-adım iptali, parent/child bütçesi ve otomatik uyanma yoktur.
+Dürüst sınır: T157 diliminde kiralama adım sınırında yenilenmiyordu; T158 artık
+`stop` sınırında yeniliyor. Bayat izi yine yalnız `run_due` süpürür. 15 dakikadan
+uzun tek bir sağlayıcı/UI çağrısı sürerse iş paused olur ama çağrı ortasından
+kesilmez; geç sonuç terminal durumu geri açmaz. Devam eden iş baştan çalışır;
+gerçek orta-adım iptali, parent/child bütçesi ve otomatik uyanma yoktur.
 Kanıt: `test_pc_autonomy_queue` 17/17, `test_autonomy_control` 7/7,
 `test_autonomy_status` 5/5, tam suite 8.289 test yeşil (skipped=5).
 

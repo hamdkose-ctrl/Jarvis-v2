@@ -82,6 +82,8 @@ class Queue(unittest.TestCase):
         state = self._state()
         self.assertEqual(state["goals"][0]["status"], "cancelled")
         self.assertEqual(state["goals"][0]["last"]["status"], "done")
+        self.assertNotIn("started", state["goals"][0])
+        self.assertNotIn("lease_until", state["goals"][0])
         self.assertEqual(state["spent_today"], 1)
         with patch.object(q.pc_autonomy, "execute") as run:
             self.assertEqual(q.run_due()["status"], "idle")
@@ -104,6 +106,8 @@ class Queue(unittest.TestCase):
         state = self._state()
         self.assertEqual(state["goals"][0]["status"], "paused")
         self.assertEqual(state["goals"][0]["last"]["status"], "done")
+        self.assertNotIn("started", state["goals"][0])
+        self.assertNotIn("lease_until", state["goals"][0])
         self.assertEqual(q.resume_goal(ident)["status"], "ok")
         self.assertEqual(self._state()["goals"][0]["status"], "waiting")
 
@@ -195,6 +199,32 @@ class Queue(unittest.TestCase):
             self.assertEqual(q.run_due()["status"], "done")
         self.assertIn("started", seen)
         self.assertGreaterEqual(seen.get("lease_until", 0), seen.get("started", 0))
+        goal = self._state()["goals"][0]
+        self.assertNotIn("started", goal)
+        self.assertNotIn("lease_until", goal)
+
+    def test_step_boundary_heartbeat_renews_lease_without_moving_started(self):
+        q.set_enabled(True)
+        q.enqueue("uzun iş")
+        seen = {}
+
+        def fake_execute(command, *, abort=None, stop=None, **_):
+            state = self._state()
+            goal = state["goals"][0]
+            seen["started"] = goal["started"]
+            goal["lease_until"] = 0.0
+            self.file.write_text(json.dumps(state), encoding="utf-8")
+            seen["active"] = stop()
+            after = self._state()["goals"][0]
+            seen["lease_until"] = after["lease_until"]
+            seen["started_after"] = after["started"]
+            return {"status": "done", "text": "tamam", "steps": []}
+
+        with patch.object(q.pc_autonomy, "execute", side_effect=fake_execute):
+            self.assertEqual(q.run_due()["status"], "done")
+        self.assertFalse(seen["active"])
+        self.assertGreaterEqual(seen["lease_until"], time.time() + q.RUNNING_LEASE_SECONDS - 60)
+        self.assertEqual(seen["started"], seen["started_after"])
         goal = self._state()["goals"][0]
         self.assertNotIn("started", goal)
         self.assertNotIn("lease_until", goal)

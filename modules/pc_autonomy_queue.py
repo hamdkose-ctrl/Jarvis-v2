@@ -235,6 +235,26 @@ def _recover_stale(state: dict, now: float) -> list[str]:
     return [ident for ident in stale if ident]
 
 
+def _refresh_running(goal_id, now: float | None = None) -> bool:
+    """Çalışan işin kiralama izini yeniler; paused/cancelled işi geri açmaz.
+
+    `stop` geri çağrısı her adım sınırında buraya uğrar. Süreç yaşıyorsa iz
+    tazelenir; kullanıcı duraklattıysa/iptal ettiyse hiçbir alan yazılmaz ve
+    `False` döner. Böylece uzun çok adımlı iş yanlışlıkla "yarıda kaldı"
+    sayılmaz, ama gerçekten ölmüş süreç yine fail-closed kalır.
+    """
+    with _LOCK:
+        state = _load()
+        goal = next((g for g in state.get("goals", [])
+                     if isinstance(g, dict) and g.get("id") == goal_id), None)
+        if goal is None or goal.get("status") not in ("waiting", "running"):
+            return False
+        moment = time.time() if now is None else float(now)
+        goal["lease_until"] = moment + RUNNING_LEASE_SECONDS
+        _save(state)
+        return True
+
+
 def run_due(*, abort=None, now: float | None = None) -> dict:
     """Sırası gelen ilk işi çalıştırır (günlük bütçe içinde)."""
     if not enabled():
@@ -271,9 +291,10 @@ def run_due(*, abort=None, now: float | None = None) -> dict:
         # A pause/cancel is durable before the worker returns. Besides the mode
         # gate, the exact job must remain waiting/running; a control decision
         # must stop the next step and must never be overwritten by a late result.
+        # An active job also renews its lease here, i.e. at each step boundary.
         if mode() != MODE_OTONOM:
             return True
-        return _queued_status(goal_id) not in ("waiting", "running")
+        return not _refresh_running(goal_id)
 
     result = pc_autonomy.execute(goal_text, abort=abort, stop=stop)
     with _LOCK:
