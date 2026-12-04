@@ -1212,3 +1212,5 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Kaynak/akış: Tek maskot seçili araç penceresinin sağ iç kenarına bağlanır; pencereyle taşınır, küçültülür, kapanınca önceki masaüstü konumuna döner. Kaynak Arm Gesture hareketinin açık avuç anı korunur; etkin motor durumları önceliklidir. Aynı hareket tekrar tekrar başlatılmaz.
 - PDF: Yoğun sayfa PNG’sinin RPC sınırını aşması, özgün belgeyi değiştirmeyen bütçeli önizleme kodlamasıyla giderildi. Sayfa yükleme hatası önceki okunabilir sayfayı boşaltmaz. Gerçek yedi sayfalık test PDF’sinde ayrıntılı altıncı sayfa ve yedinci sayfa görüntülenir; kayıtlı PDF baytları korunur.
 - Doğrulama: Native pencere/durum regresyonları, gerçek GLB/FBX tarayıcı kontrolü, PDF özgün sayfa testleri ve zorunlu masaüstü paketi. Kullanıcının özgün PDF’siyle ve Windows child-window/DPI ile fiziksel kabul henüz yapılmadı.
+
+- 4 Aralık: Masaüstünde mesaj yazarken çıkan iç dikdörtgen odak çizgisi kaldırıldı; odak mevcut yuvarlak yazı çubuğunda gösterilir. Kaynak ve tarayıcı kontrolü hazır; fiziksel Windows görsel kabulü ayrıca açıktır.

@@ -31,12 +31,13 @@ body.hud-open #stage canvas{cursor:default}
 .hud-orb[data-key=phone]{--x:7%;--y:60%;--orb:#8dd4f5}
 .hud-orb[data-key=settings]{--x:8%;--y:72%;--orb:#f49bce}
 .hud-orb:hover{transform:translateX(4px);box-shadow:inset 0 1px 2px #fff8,0 0 16px color-mix(in srgb,var(--orb) 52%,transparent),0 4px 12px #00243c66}
-#hud-root button:focus-visible,#hud-root input:focus-visible{outline:2px solid #e9ffff;outline-offset:4px}
+#hud-root button:focus-visible{outline:2px solid #e9ffff;outline-offset:4px}
 .hud-conversation{position:absolute;left:55%;right:3%;top:37%;bottom:29%;z-index:3;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:11px;pointer-events:none}
 .hud-question{align-self:flex-end;position:relative;max-width:92%;margin:0;padding:10px 15px;border:1px solid #e0ffffd9;border-radius:22px 22px 22px 5px;background:linear-gradient(155deg,#438b9cbd,#123b50d9);box-shadow:inset 0 1px 3px #ffffff45,0 0 8px #00ffe94d;color:#fff;font-size:15px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .hud-reply{position:relative;display:flex;align-items:flex-start;gap:9px;max-width:100%;padding:12px 16px;border:1px solid #d6fffc;border-radius:23px 23px 23px 5px;background:linear-gradient(130deg,#9ffff8f0,#3befdfeb);box-shadow:inset 0 2px 3px #ffffff8a,0 0 10px #00e5d738,0 4px 12px #004d5670;color:#072c39;text-align:left;pointer-events:auto}
 .hud-reply img{width:24px;height:24px;object-fit:contain;flex:none}.hud-reply span{font-size:16px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .hud-composer{position:absolute;left:54%;right:2%;bottom:11%;height:54px;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 18px;border:1.5px solid #d5ffff;border-radius:30px;background:linear-gradient(155deg,#2a6378c9,#082b41df);box-shadow:inset 0 1px 4px #d8ffff38,0 0 0 1px #00f9ec88,0 0 10px #00e5d738,0 4px 14px #002a435c;backdrop-filter:blur(18px) saturate(140%);z-index:4}
+.hud-composer:focus-within{border-color:#fff;box-shadow:inset 0 1px 4px #d8ffff38,0 0 0 1px #00f9ec88,0 0 14px #00e5d75c,0 4px 14px #002a435c}
 .hud-composer input{flex:1;min-width:0;background:none;border:0;outline:0;font:400 17px 'Segoe UI',sans-serif;color:#fff;user-select:text;touch-action:auto}.hud-composer input::placeholder{color:#efffff;opacity:.95}
 .hud-composer button{display:grid;place-items:center;flex:none;background:none;border:0;padding:2px;color:#e1ffff}.hud-composer button svg{width:23px;height:23px}.hud-composer [data-key=attach]{width:20px}.hud-composer [data-key=attach] svg{width:18px;height:18px}
 .hud-composer .hud-send{width:40px;height:40px;border-radius:50%;background:linear-gradient(145deg,#00ffdf,#00dacd);border:1px solid #a5fff9;color:#003d4b;box-shadow:inset 0 1px 3px #e6ffff66,0 0 11px #00f9e58c}.hud-composer input:read-only{cursor:wait}
