@@ -239,6 +239,18 @@ class Sampler:
         # Şirket ağları 1.1.1.1:53'ü (DNS) çoğu zaman engeller; yalnız ona bakınca "İnternet Yok" yanlış çıkıyordu.
         for host in (("1.1.1.1", 53), ("www.google.com", 443), ("generativelanguage.googleapis.com", 443)):
             try:
+                egress_gate.require(
+                    destination=f"https://{host[0]}:{host[1]}",
+                    purpose="arayüz internet göstergesi",
+                    operation=egress_gate.HTTP_REQUEST,
+                    data_class=egress_gate.PUBLIC,
+                    permission=True, audit=False,
+                )
+            except egress_gate.EgressDenied:
+                # Gizli/yerel modda yoklama ağa çıkmaz; gösterge çevrimdışı kalır.
+                self.online, self.latency_ms = False, None
+                return
+            try:
                 socket.create_connection(host, 3).close()
                 self.online, self.latency_ms = True, int((time.time() - t0) * 1000)
                 return

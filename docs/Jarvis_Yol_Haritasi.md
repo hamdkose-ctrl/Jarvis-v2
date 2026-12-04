@@ -1,3 +1,30 @@
+### 2026-12-04 — T167: Ham TCP internet yoklamalarını egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** `web.Sampler._ping`, `diagnose.check_internet` ve
+  `ollama_hint._probe` doğrudan `socket.create_connection` ile dış hedefe
+  bağlanıyordu. Envanter taraması yalnız `requests`/`urlopen`/`http.client`
+  gördüğü için bu üç yol merkezi kapıyı ve `gizli`/`yerel` mod kararını
+  atlıyordu; arayüz göstergesi 20 saniyede bir dışarı çıkıyordu.
+- **Ekleme:** Üç yoklama `HTTP_REQUEST` / `PUBLIC` / `permission=True` olarak
+  `egress_gate.require` öncesine bağlandı. `gizli`/`yerel` modda arayüz
+  göstergesi çevrimdışı kalır ve soket açılmaz; teşhis `warn` + "Yoklama kapalı"
+  döner; Ollama ipucu kapı reddinde yoklama yapmadan `True` döner (yanlış
+  "internet yok" demez). `egress_gate.check(..., audit=False)` eklendi; yalnız
+  20 saniyelik arayüz yoklaması kararı denetim halkasına yazmaz, karar yine
+  uygulanır. Envanter tarayıcısı `socket.create_connection` çağrılarını da
+  görür; üretimdeki üç çağrının tamamı kapılıdır.
+- **Kanıt:** `test_egress_probes` 7/7; `test_egress_inventory` 4/4;
+  `test_egress_gate` 23/23 + `test_egress_privacy_mode` 10/10. Tam paket:
+  **8.334 test OK (skipped=5)**.
+- **Dürüst sınır:** Bu dilim yalnız ham TCP yoklamalarını kapatır; `aiohttp`
+  WebSocket (Edge TTS sıcak bağlantısı) ve kütüphane içi taşımalar envanterde
+  hâlâ görünmez. `audit=False` yalnız içeriksiz arayüz yoklaması içindir; bu
+  kararlar son-30 güvenlik halkasında görünmez. `permission=True` çağrı başına
+  arayüz onayı değil, işlem iznidir. Yoklamalar kullanıcı verisi taşımaz; yine
+  de `gizli`/`yerel` modda arayüz "internet yok" gösterebilir.
+
+---
+
 ### 2026-12-04 — T166: Google REST taşımasını egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** Gmail/Takvim/Görevler ve publish Gmail/YouTube istemcileri kendi

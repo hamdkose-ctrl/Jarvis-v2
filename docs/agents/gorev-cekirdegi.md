@@ -1,3 +1,19 @@
+# T167 — Ham TCP yoklamaları egress kapısında (4 Aralık 2026)
+
+`web.Sampler._ping`, `diagnose.check_internet` ve `ollama_hint._probe` artık
+`egress_gate.require` ile `HTTP_REQUEST`/`PUBLIC` kararı alıyor. `gizli`/`yerel`
+modda soket açılmaz; arayüz göstergesi çevrimdışı kalır, teşhis "Yoklama kapalı"
+uyarısı verir, Ollama ipucu yanlış "internet yok" demez. `check(audit=False)`
+yalnız 20 saniyelik gösterge yoklamasını son-30 halkasından çıkarır; karar yine
+uygulanır. Envanter `socket.create_connection` çağrılarını da tarar; üç üretim
+çağrısı da kapılıdır. Kanıt: `test_egress_probes` 7/7, envanter 4/4,
+`test_egress_gate` 23/23 + `test_egress_privacy_mode` 10/10; tam paket 8.334 OK.
+Dürüst sınır: `aiohttp`/WebSocket ve kütüphane içi taşımalar bu dilimde değil;
+`audit=False` kararları güvenlik halkasında görünmez; `permission=True` çağrı
+başına arayüz onayı değildir.
+
+---
+
 # T166 — Google REST taşıması egress kapısında (4 Aralık 2026)
 
 Üç `AuthorizedHttp` kurulumu (`google_api._service`, `google_api.tasks_service`,
