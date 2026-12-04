@@ -1,7 +1,52 @@
-html,body,#stage{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;user-select:none;touch-action:none}canvas{display:block;width:100%;height:100%;cursor:grab}canvas:active{cursor:grabbing}#message{position:absolute;top:12px;left:12px;right:12px;padding:10px;color:#dbf5ff;background:#101922ee;font:13px Segoe UI,sans-serif;border-radius:8px;pointer-events:none}#message[hidden]{display:none}
-[hidden]{display:none!important}body.hud-open{background:transparent;touch-action:auto}body.hud-open #stage{position:absolute;left:32%;top:12%;width:36%;height:64%;z-index:2;touch-action:none}body.hud-open #stage canvas{cursor:default}#hud-root{position:absolute;inset:0;overflow:hidden;font-family:'Segoe UI',Arial,sans-serif;color:#e8faff;background:transparent;container-type:inline-size}#hud-root *{box-sizing:border-box}#hud-root button{font:inherit;color:inherit;cursor:pointer}#hud-root svg{display:block} .hud-title{position:absolute;top:2.1%;left:0;right:0;display:flex;justify-content:center;align-items:center;color:#e8faff;pointer-events:none;z-index:3}.hud-wordmark{display:flex;align-items:center;justify-content:center}.hud-wordmark img{display:block;width:11cqw;height:11cqw;object-fit:contain}.hud-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.hud-orb{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);width:8.6%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.36cqw;padding:.5cqw .35cqw;border:1px solid #53cfde;border-radius:50%;background:radial-gradient(circle at 42% 30%,#102e38 0%,#081e28 68%,#10404b 100%);box-shadow:inset 0 0 0 2px #2b697540;z-index:3;transition:filter .15s,box-shadow .15s}.hud-orb svg{width:2.65cqw;height:2.65cqw;color:#63e1ee}.hud-orb span{font-size:1.3cqw;font-weight:600;white-space:normal;text-align:center;max-width:100%;line-height:1.14;text-shadow:0 1px 3px #000}.hud-orb:hover,.hud-orb:focus-visible{filter:brightness(1.15);box-shadow:inset 0 0 0 2px #53cfde70}.hud-orb.muted svg{opacity:.4}.hud-composer{position:absolute;left:19%;right:19%;bottom:8%;height:8.8%;display:flex;align-items:center;gap:1.3cqw;padding:.65cqw 1.25cqw;background:linear-gradient(180deg,#09333f,#061b24);border:1px solid #53cfde;border-radius:999px;box-shadow:inset 0 0 0 2px #23617066;z-index:4}.hud-brand{padding-right:1.4cqw;border-right:1px solid #27c8e8}.hud-brand img{display:block;width:4.2cqw;height:4.2cqw;object-fit:contain}.hud-composer input{flex:1;min-width:0;background:none;border:none;outline:none;font:400 1.65cqw 'Segoe UI',Arial;color:white;user-select:text;touch-action:auto}.hud-composer input::placeholder{color:#d6ebf3}.hud-composer button{background:none;border:none;padding:0;color:#66edf9}.hud-composer button svg{width:2.35cqw;height:2.35cqw}.hud-composer .hud-send{width:4.5cqw;height:4.5cqw;border-radius:50%;background:#104959;border:1px solid #50cfdf;display:grid;place-items:center;box-shadow:none}.hud-notice{position:absolute;bottom:2%;left:12%;right:12%;text-align:center;color:#bdeff7;font-size:1.45cqw;z-index:5}
-
-/* Center the single radial surface; the full chat now lives in the workspace. */
-.hud-scene{position:absolute;inset:0 max(0px,calc((100% - 880px)/2));container-type:inline-size;z-index:2}
-
-.hud-composer .hud-send:disabled{opacity:.55;cursor:wait}.hud-composer input:read-only{cursor:wait}
+html,body,#stage{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;user-select:none;touch-action:none}
+canvas{display:block;width:100%;height:100%;cursor:grab}canvas:active{cursor:grabbing}
+#message{position:absolute;top:12px;left:12px;right:12px;padding:10px;color:#dbf5ff;background:#101922ee;font:13px Segoe UI,sans-serif;border-radius:8px;pointer-events:none}
+[hidden]{display:none!important}
+/* One transparent radial menu. Tool-window glass lives in design-system.css. */
+body.hud-open{background:transparent;touch-action:auto}
+body.hud-open #stage{position:absolute;left:34%;top:14%;width:32%;height:68%;z-index:1;touch-action:none}
+body.hud-open #stage canvas{cursor:default}
+#hud-root{position:absolute;inset:0;background:transparent;overflow:hidden;font-family:'Segoe UI',Arial,sans-serif;color:#203b54;container-type:inline-size}
+#hud-root *{box-sizing:border-box}
+#hud-root button{font:inherit;cursor:pointer;touch-action:manipulation}
+#hud-root svg{display:block}
+.hud-scene{position:absolute;inset:0;background:none;border:0;box-shadow:none;container-type:inline-size}
+.hud-identity{position:absolute;left:50%;top:5%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;padding:6px 10px;border:1px solid #efffff;border-radius:28px;background:#edf7fff2;box-shadow:0 2px 10px #1f506922;z-index:3;white-space:nowrap}
+.hud-identity>img{width:34px;height:34px;filter:drop-shadow(0 0 6px #00c9cf66)}
+.hud-identity strong{font-size:15px;letter-spacing:.3px;color:#173950}
+.hud-state{font:500 11px/1.4 'Segoe UI',sans-serif;color:#45697b}
+.hud-voice{display:flex;gap:5px;margin-left:8px}
+.hud-voice button,.hud-close{display:grid;place-items:center;width:28px;height:28px;padding:5px;border:1px solid #eaffff;border-radius:50%;background:#eef7fff0;color:var(--action,#008b9a);box-shadow:0 2px 6px #163b5524}
+.hud-voice svg,.hud-close svg{width:16px;height:16px}
+.hud-voice button[aria-pressed=false]{color:#6e7b91;background:#e3eaf1ee}
+#hud-root button:disabled{opacity:.48;cursor:default}
+.hud-close{position:absolute;right:8%;top:6%;z-index:4;width:25px;height:25px;color:#607289}
+.companion-actions{position:absolute;inset:0;pointer-events:none;z-index:3}
+.hud-orb{--orb:var(--action,#008b9a);position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);width:clamp(64px,10.27cqw,80px);height:clamp(64px,10.27cqw,80px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:8px 4px;border:1px solid #f1ffff;border-radius:50%;background:radial-gradient(circle at 30% 10%,#fffffffa,#e8f1fff5 62%,#cadcf3f2);box-shadow:inset 0 1px 2px white,inset 0 -3px 6px #7495bc24,0 4px 12px #183e662b,0 0 0 1px color-mix(in srgb,var(--orb) 36%,transparent);backdrop-filter:blur(12px);pointer-events:auto;transition:transform .16s,box-shadow .16s}
+.hud-orb svg{width:25px;height:25px;color:var(--orb);filter:drop-shadow(0 1px 2px color-mix(in srgb,var(--orb) 20%,transparent))}
+.hud-orb span{font:600 12px/1.2 'Segoe UI',sans-serif;color:#213a50;white-space:nowrap}
+.hud-orb[data-key=chat]{--x:28%;--y:24%}
+.hud-orb[data-key=study]{--x:22%;--y:48%;--orb:#9160df}
+.hud-orb[data-key=team]{--x:28%;--y:72%;--orb:#d16a80}
+.hud-orb[data-key=daily]{--x:72%;--y:24%;--orb:#3f87da}
+.hud-orb[data-key=phone]{--x:78%;--y:48%;--orb:#00a78e}
+.hud-orb[data-key=settings]{--x:72%;--y:72%;--orb:#6175c6}
+.hud-orb:hover{transform:translate(-50%,-50%) scale(1.07);box-shadow:inset 0 1px 2px white,0 0 18px color-mix(in srgb,var(--orb) 40%,transparent),0 4px 12px #183e662b}
+#hud-root button:focus-visible,#hud-root input:focus-visible{outline:2px solid var(--action,#008b9a);outline-offset:4px}
+.hud-composer{position:absolute;left:19%;right:19%;bottom:4%;height:46px;display:flex;align-items:center;gap:11px;padding:6px 8px 6px 16px;border:1px solid #f4ffff;border-radius:24px;background:linear-gradient(135deg,#f2f8fff7,#dfeefbf5);box-shadow:inset 0 1px white,0 3px 14px #224e7729,0 0 0 1px #69dce752;backdrop-filter:blur(14px);z-index:4}
+.hud-composer input{flex:1;min-width:0;background:none;border:0;outline:0;font:400 13px 'Segoe UI',sans-serif;color:#203b54;user-select:text;touch-action:auto}
+.hud-composer input::placeholder{color:#677d93;opacity:1}
+.hud-composer button{display:grid;place-items:center;flex:none;background:none;border:0;padding:2px;color:var(--action,#008b9a)}
+.hud-composer button svg{width:20px;height:20px}
+.hud-composer .hud-send{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--glow,#08ecdd),var(--glow-end,#00bbce));border:1px solid white;color:#004f5d;box-shadow:0 0 10px #00d9d84d}
+.hud-composer input:read-only{cursor:wait}
+.hud-notice{position:absolute;left:19%;right:19%;bottom:15%;padding:8px 11px;border-radius:12px;background:#eff9fff5;color:#23475d;border:1px solid #a2e9ed;font-size:12px;text-align:center;z-index:5}
+@media(max-width:600px){
+ body.hud-open #stage{left:27%;width:46%}
+ .hud-orb[data-key=chat],.hud-orb[data-key=team]{--x:19%}
+ .hud-orb[data-key=study]{--x:12%}
+ .hud-orb[data-key=daily],.hud-orb[data-key=settings]{--x:81%}
+ .hud-orb[data-key=phone]{--x:88%}
+ .hud-composer,.hud-notice{left:5%;right:5%}
+ .hud-close{right:4%}
+}

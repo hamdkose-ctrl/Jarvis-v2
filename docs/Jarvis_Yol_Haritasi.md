@@ -1029,3 +1029,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynakta bağlı: mevcut masaüstü baloncuğunda 30–60 dakika arayla kısa kullanım eğitimi, 18–30 saniye okunma süresi ve fare üzerinde bekletme. Gerçek yanıt/iş/araç penceresi önceliği, tekrar önleme ve yerel kalıcı kapatma ayarı aynı UI sahibindedir. Eski konuşma baloncuğu yolu korunur; ikinci bildirim/sohbet/model sahibi kurulmadı.
 - Kaynak göçü ve kullanıcı bağlantısı mevcut; yeni SHA CI/PC watcher, gerçek Windows ve kullanıcı kabulü ayrıca bekler.
+
+### 4 Aralık — Dairesel Masaüstü Menüsü Düzeltmesi
+
+- Kart ızgarası ve büyük giriş paneli emekli; maskotun çevresinde altı küçük düğme, ince komut çubuğu ve gerçek durumlu ses/mikrofon kontrolleri bağlandı. Tek saydam menü sahibidir; GLB/FBX ve diğer araç ekranları korunur. Beş boyutta gerçek model tarayıcı regresyonu ve zorunlu masaüstü paketiyle doğrulanır.
+- Kaynak düzeltmesi kullanıcı akışında; yeni SHA CI/PC ve fiziksel Windows/kullanıcı görsel kabulü ayrıca bekler.
