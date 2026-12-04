@@ -1296,3 +1296,13 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - 4 Aralık: Masaüstünde mesaj yazarken çıkan iç dikdörtgen odak çizgisi kaldırıldı; odak mevcut yuvarlak yazı çubuğunda gösterilir. Kaynak ve tarayıcı kontrolü hazır; fiziksel Windows görsel kabulü ayrıca açıktır.
 
 - 4 Aralık menü hizası: Altı sekme tek yay geometrisinden eşit uzaklıkta, eşit düşey aralıklarla yerleşir. Beş boyutta yay açıklığı/satır boşluğu ve taşmama kontrolü eklendi; canlı Windows görsel kabulü ayrıca açıktır.
+
+### Ayarlar Bölümleri Ve Açılan Formlar — 4 Aralık 2026
+
+- Kaynak/akış düzeltmesi: Yeni bölüm eski kaydırma yerinde açılmaz. Yenile sabit başlıktadır ve açık form/okuma konumunu korur; gelişmiş bölümlere geri dönüş eklenmiştir. Arama doğru bölümü ve eşleşen paneli açar. Dar formlar, uzun seçiciler, onay kutuları ve uzun hata alanı düzenlendi.
+- Kabul kanıtı: Gerçek tarayıcıda altı bölüm/üç genişlik, panel açma, özel API formu, arama/geri, yenileme, renk, bağlantı/okuma hatası ve güvenli onay iptali kontrol edilir. Zorunlu masaüstü testleri ayrıca çalıştırılır. Gerçek sağlayıcı çağrısı/ayar değişimi yapılmadı; fiziksel Windows kabulü açıktır.
+
+### Sohbet, Çalışma, Günlük, Ekip Ve Telefon Kontrolü — 4 Aralık 2026
+
+- Kaynak/akış: Gizli kalan Yenile/Geri araçları görünür. Günlük yenileme/işlem sonrası liste konumunu korur; yeni sekme eski konuma atlamaz. Ekip uzman düzenleyicisi görünür alana açılır. Gizlenen Telefon geç kamera görüntüsünü göstermez. Uzun hata metinleri ortak alt bilgide sınırlı kayar, çalışma alanını kapatmaz.
+- Tarayıcı kontrolünde önce hatalar üretildi, ardından gerçek HTML/CSS/JS ile düzeltmeler sınandı. Genel ekran/okuma/geçmiş/onay kontrolleri ve zorunlu masaüstü paketi tamamlayıcı kanıttır. Gerçek hesaplara/görevlere/cihazlara yazılmadı; canlı Windows kabulü ayrıca açıktır.
