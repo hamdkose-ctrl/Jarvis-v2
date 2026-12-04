@@ -1,3 +1,26 @@
+### 2026-12-04 — T158: Adım sınırında çalışma izi yenileme (Faz 3 · OTO-1)
+
+- **Sorun:** T157 sabit 900 saniyelik kiralama yazıyordu; meşru ama uzun süren çok
+  adımlı iş 15 dakikayı aşınca sonraki `run_due` onu yarıda kalmış sanıp
+  duraklatabiliyordu. Kiralama yalnız bir kez yazıldığı için canlı süreçle ölmüş
+  süreç ayırt edilemiyordu.
+- **Ekleme:** `run_due` durdurma geri çağrısı artık her adım sınırında
+  `_refresh_running` üzerinden `lease_until` alanını yeniler. Yalnız
+  `waiting`/`running` işe dokunur; `started` değişmez. İş duraklatılmış, iptal
+  edilmiş veya kuyruktan silinmişse `False` döner ve hiçbir alan yazılmaz; böylece
+  kullanıcı kararı geri açılmaz. Süresi dolmuş iz süpürmesi fail-closed kalır.
+- **Kanıt:** `test_pc_autonomy_queue` 18/18 (adım sınırı yenileme, duraklatma/iptal
+  sırasında geri açmama testleri dâhil), `test_autonomy_control` 7/7,
+  `test_autonomy_status` 5/5; mimari kapı ve yol haritası sapma kontrolü OK; tam
+  suite 8.290 test yeşil.
+- **Dürüst sınır:** Kiralama yalnız adım sınırında yenilenir. 15 dakikadan uzun tek
+  bir sağlayıcı/UI çağrısı sürerse iş yine `paused` olabilir; çağrı ortasından
+  kesilmez, geç sonuç terminal durumu geri açmaz. Gerçek orta-adım iptali, otomatik
+  uyanma, parent/child bütçesi ve `serbest` mod yoktur; ücretli yönlendirici
+  değişmedi.
+
+---
+
 ### 2026-12-04 — T157: Çalışma izi ve bayat iş kurtarma (Faz 3 · OTO-1)
 
 - **Sorun:** Çalışan iş kalıcı kuyrukta `waiting` kalıyor, yalnız `started` zamanını
@@ -13,11 +36,12 @@
 - **Kanıt:** `test_pc_autonomy_queue` 17/17, `test_autonomy_control` 7/7,
   `test_autonomy_status` 5/5; mimari kapı ve yol haritası sapma kontrolü OK; tam suite
   8.289 test yeşil (skipped=5).
-- **Dürüst sınır:** Kiralama sabittir, adım sınırında yenilenmez; yalnız `run_due`
-  bayat izi süpürür. Süreç 15 dakikadan uzun tek bir sağlayıcı/UI çağrısında kilitli
-  kalırsa iş paused olur, fakat çalışan çağrı ortasından kesilmez; geç sonuç terminal
-  durumu geri açmaz. Devam açık kullanıcı kararıdır ve işi baştan çalıştırır. Gerçek
-  orta-adım iptali, parent/child bütçesi ve otomatik uyanma yoktur.
+- **Dürüst sınır:** T157 diliminde kiralama sabitti; T158 artık adım sınırında
+  yeniliyor. Bayat izi yine yalnız `run_due` süpürür. Süreç 15 dakikadan uzun tek
+  bir sağlayıcı/UI çağrısında kilitli kalırsa iş paused olur, fakat çalışan çağrı
+  ortasından kesilmez; geç sonuç terminal durumu geri açmaz. Devam açık kullanıcı
+  kararıdır ve işi baştan çalıştırır. Gerçek orta-adım iptali, parent/child bütçesi
+  ve otomatik uyanma yoktur.
 
 ---
 
