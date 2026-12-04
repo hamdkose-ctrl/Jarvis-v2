@@ -1,3 +1,21 @@
+### 2026-12-03 — T154: GitHub yayın API gövdesi egress kapısı (Faz 3 · OTO-2)
+
+- **Sorun:** `git_publish._api` dal/PR/commit yazma gövdelerini GitHub'a doğrudan gönderiyordu;
+commit içeriğine gömülü credential dışarı çıkabiliyordu. Token başlıkta taşındığı için gövde
+taranmıyordu.
+- **Ekleme:** `_api`, token okumadan ve taşımadan önce `egress_gate.require(destination="api.github.com",
+purpose="GitHub yayını", operation=API_WRITE/HTTP_REQUEST, CONVERSATION, body=payload,
+permission=True)` çağırır. `GET` `HTTP_REQUEST`, diğer metotlar `API_WRITE` sayılır. Credential
+`RESTRICTED` olduğu için izinle bile geçmez; reddedilirse `PermissionError` yükselir, `_token` ve
+`urlopen` çağrılmaz. PII açık yayın komutunun izniyle geçer.
+- **Bağlama:** `git_publish` dal oluşturma, commit, PR ve yayın durumu yollarının tamamı `_api`
+üzerinden bu kapıya bağlıdır.
+- **Kanıt:** `test_git_publish_egress` 4/4, `test_brain_pr3b_legacy_front_door_authority` 93/93;
+`architecture_guard` OK; tam suite 8114 test yeşil.
+- **Dürüst sınır:** GitHub token'ı `Authorization` başlığındadır ve bilinçli taranmaz; aksi hâlde her
+gerçek yayın kendi kimlik bilgisinden reddedilirdi. Tarama desen tabanlıdır; kullanıcı onayı/approval
+economy yoktur; `serbest` kapalıdır. Diğer HTTP/form/upload/webhook yolları ve `urllib` tabanlı
+updater indirme yolu bağlı değildir.
 ### 2026-12-03 — T153: Telefon bildirimi egress kapısı (Faz 3 · OTO-2)
 
 - **Sorun:** `notify.send` ntfy'ye başlık ve mesajı doğrudan gönderiyordu; hatırlatma/uyarı metnine

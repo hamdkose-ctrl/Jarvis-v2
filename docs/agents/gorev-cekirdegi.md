@@ -1,3 +1,18 @@
+# T154 — GitHub yayın API gövdesi egress kapısı (3 Aralık 2026)
+
+`git_publish._api`, token okumadan ve taşımadan önce
+`egress_gate.require(destination="api.github.com", purpose="GitHub yayını",
+operation=API_WRITE/HTTP_REQUEST, CONVERSATION, body=payload, permission=True)` çağırır. `GET`
+`HTTP_REQUEST`, diğer metotlar `API_WRITE` sayılır. Credential RESTRICTED olduğu için izinle bile
+geçmez; reddedilirse `PermissionError` yükselir, `_token` ve `urlopen` çağrılmaz. PII açık yayın
+komutunun izniyle geçer. Dal oluşturma, commit, PR ve yayın durumu yollarının tamamı `_api`
+üzerindendir. Kanıt: git_publish_egress 4/4, brain_pr3b_legacy_front_door_authority 93/93,
+architecture OK, tam suite 8114 yeşil. Dürüst sınır: GitHub token'ı Authorization başlığındadır ve
+bilinçli taranmaz; tarama desen tabanlıdır; kullanıcı onayı/approval economy yoktur; `serbest`
+kapalıdır; diğer HTTP/form/upload/webhook yolları ve `urllib` tabanlı updater indirme yolu bağlı
+değildir.
+
+---
 # T153 — Telefon bildirimi egress kapısı (3 Aralık 2026)
 
 `notify.send` gönderimden önce
