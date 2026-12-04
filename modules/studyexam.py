@@ -281,6 +281,7 @@ def set_courses(profile, keys) -> list[dict]:
     try:
         profile.save()
     except Exception:
+        _record_failure('modules/studyexam.py:set_courses')
         state.clear()
         state.update(previous)
         raise
@@ -937,9 +938,7 @@ def plan_cfg(profile) -> dict:
     return c
 
 
-@_locked_exam
-@_bank_operation
-def set_plan_cfg(profile, cfg: dict) -> dict:
+def _validate_plan_cfg(cfg: dict) -> None:
     if "time" in cfg:
         from datetime import time as _time
         try:
@@ -947,7 +946,22 @@ def set_plan_cfg(profile, cfg: dict) -> dict:
         except ValueError:
             raise ValueError("Geçerli saat gir: 00:00–23:59")
     if cfg.get("exam_date"):
-        _date.fromisoformat(str(cfg["exam_date"]))
+        try:
+            _date.fromisoformat(str(cfg["exam_date"]))
+        except ValueError:
+            raise ValueError("Geçerli bir sınav tarihi gir (YYYY-AA-GG).")
+
+
+@_locked_exam
+def set_plan_cfg(profile, cfg: dict) -> dict:
+    # Validate before the bank snapshot or any profile write: a rejected
+    # setting must not leave an empty study state behind.
+    _validate_plan_cfg(cfg)
+    return _set_plan_cfg(profile, cfg)
+
+
+@_bank_operation
+def _set_plan_cfg(profile, cfg: dict) -> dict:
     # Resolve any existing automatic course selection before staging config.
     selected(profile)
     state=_study()._state(profile)
@@ -1070,7 +1084,9 @@ def _reconcile_plan_reminders(profile, prepared):
     managed=state.get("plan_reminders") or []
     now=_dt.now().strftime("%Y-%m-%dT%H:%M")
     desired={}
-    for d in prepared["days"]:
+    for d in (prepared or {}).get("days") or []:
+        if not isinstance(d, dict) or not d.get('date') or not d.get('time'):
+            continue
         when=f"{d['date']}T{d['time']}"
         if when<=now:continue
         txt=" + ".join(f"{b.get('topic') or b['text']} {b['minutes']} dk" for b in d["blocks"])

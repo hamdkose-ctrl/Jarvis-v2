@@ -177,8 +177,12 @@ def start(profile, topic: str, level: str = "", source: dict | None = None, cour
         raise HocaError("Hangi konuyu çalışmak istediğini söyler misin?")
     from modules.personalization import _LOCK
     with _LOCK:
-        prior_lesson=active(profile)
-        prior_state=_state(profile).get('lesson')
+        data = getattr(profile, 'data', None)
+        snapshot = data.get('hoca') if isinstance(data, dict) else None
+        prior_state = snapshot.get('lesson') if isinstance(snapshot, dict) else None
+        if not isinstance(prior_state, dict):
+            prior_state = None
+        prior_lesson = prior_state if prior_state is not None and not prior_state.get('done') else None
         prior_version=_lesson_version(prior_state)
     course_signature = None
     explicit_source = source is not None
@@ -580,7 +584,10 @@ def _review_result(profile,wid,correct,now):
     for w in weak:
         if not isinstance(w, dict) or w.get("id") != wid:
             continue
-        if w.get("due",0)>now:
+        due = w.get("due")
+        if isinstance(due, bool) or not isinstance(due, (int, float)):
+            return
+        if due > now:
             raise HocaError("Bu tekrarın zamanı henüz gelmedi.")
         w["review_token"]=""
         if not correct:
@@ -636,6 +643,7 @@ def review_start(profile,wid,course_id=None,now=None):
             try:
                 profile.save()
             except Exception:
+                _record_failure('modules/hoca.py:review_start')
                 row.clear()
                 row.update(before)
                 raise

@@ -215,9 +215,11 @@ class SchedulerTests(unittest.TestCase):
     def test_plan_change_refreshes_existing_reminders(self):
         from modules import studyexam
         proof={'id':1,'title':'Çalışma: konu','when':'2027-01-01T20:00'}
-        prof=SimpleNamespace(data={'events':[dict(proof)],'study':{'plan_reminders':[dict(proof)]}},save=Mock())
-        with patch.object(studyexam,'plan_cfg',return_value={}),patch.object(studyexam,'plan',return_value={}),patch.object(studyexam,'set_reminders') as reminders:
-            studyexam.set_plan_cfg(prof,{'time':'21:30'});reminders.assert_called_once_with(prof)
+        prof=SimpleNamespace(data={'events':[dict(proof)],'study':{'plan_reminders':[dict(proof)]}},save=Mock(),delete_event=Mock())
+        with patch.object(studyexam,'plan_cfg',return_value={}),patch.object(studyexam,'plan',return_value={}):
+            studyexam.set_plan_cfg(prof,{'time':'21:30'})
+        prof.delete_event.assert_called_once_with(1,_persist=False)
+        self.assertEqual(prof.data['study']['plan_reminders'],[])
 
 class FieldNoteTests(unittest.TestCase):
     def test_duplicate_note_is_saved_once_and_users_remain_separate(self):

@@ -220,8 +220,8 @@ def rebind_source(profile,course_id,index,token,ref):
         try:
             profile.save()
         except Exception:
-            sources[index]=old
             _record_failure("modules/hoca_workspace.py:rebind_source")
+            sources[index]=old
             raise
         return replacement
 

@@ -242,6 +242,7 @@ def _add(profile, path, kind="book", year=None, period="", session="", *, title=
                             state.pop('quiz_attempt', None)
                         profile.save()
                     except Exception:
+                        _record_failure('modules/study.py:_add:rollback')
                         state.clear()
                         state.update(previous)
                         raise
@@ -296,6 +297,7 @@ def add_async(profile, path, kind="book", year=None, period="", session="") -> d
             for chunk in iter(lambda:fh.read(1024*1024),b''): digest.update(chunk)
         source_hash=digest.hexdigest()
     except Exception:
+        _record_failure('modules/study.py:import_path')
         snapshot.unlink(missing_ok=True)
         raise
     slug=profile.slug

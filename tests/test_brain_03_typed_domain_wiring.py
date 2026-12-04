@@ -731,7 +731,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         self.assertEqual(feedback.result_status, "handled")
         raw_handler.assert_not_called()
         advance.assert_called_once_with(self.ctx.profile)
-        teach.assert_called_once_with(self.ctx.profile)
+        teach.assert_called_once_with(self.ctx.profile,(lesson,lesson['steps'][0]))
 
     def test_turkish_casefold_reminder_title_uses_existing_tr_lower_contract(self):
         from modules import main_planner

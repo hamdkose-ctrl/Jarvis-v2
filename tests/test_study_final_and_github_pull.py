@@ -79,14 +79,14 @@ class FinalStudyTests(unittest.TestCase):
             for q in studyexam.bank(p)[mk]["items"]:
                 p.data["study"].setdefault("topics", {}).setdefault(mk, {})[q["id"]] = "Temel Konu"
             q = studyexam.quiz_next(p, mk)
-            studyexam.quiz_answer(p, q["id"], next(c for c in q["options"] if c != studyexam._find(p,q["id"])[1]["answer"]))
+            studyexam.quiz_answer(p, q["id"], next(c for c in q["options"] if c != studyexam._find(p,q["id"])[1]["answer"]), attempt_id=q["attempt_id"])
             w = studyexam.wrong_summary(p)
             self.assertEqual(len(w["active"]), 1)
             m = studyexam.mock_start(p, 10)
             self.assertTrue(m["active"]); self.assertEqual(m["total"], 3)
             cur = m["current"]
             ans = studyexam._find(p, cur["id"])[1]["answer"]
-            r = studyexam.mock_answer(p, cur["id"], ans)
+            r = studyexam.mock_answer(p, cur["id"], ans, m["id"])
             self.assertEqual(r["status"]["answered"], 1)
 
     def test_pdf_page_metadata_is_used_in_search(self):

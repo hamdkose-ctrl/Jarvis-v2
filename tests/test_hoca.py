@@ -939,7 +939,7 @@ class ExactResumeTests(unittest.TestCase):
             self.assertEqual(resumed['pending'],expected)
             hoca.teach(p)
         hoca.advance(p)
-        self.assertNotIn('checkpoint',hoca_workspace.get_session(p,c['id'],'Hücre'))
+        self.assertEqual(hoca_workspace.get_session(p,c['id'],'Hücre')['checkpoint']['active'],2)
 
     def test_stop_preserves_unanswered_question(self):
         p=Profile();c=hoca_workspace.add_course(p,'Biyoloji')

@@ -166,7 +166,9 @@ def panel_output_proof(path):
     from pathlib import Path
     p=Path(path).resolve(strict=True)
     def identity(st):
-        return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+        # Keep path/contents identity portable: Windows can report a newer
+        # ctime for the same handle after publication, so ctime is not stable.
+        return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns
     before=p.stat()
     if not stat.S_ISREG(before.st_mode):
         raise ValueError('Çıktı normal bir dosya değil.')
