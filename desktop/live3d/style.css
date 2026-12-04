@@ -14,8 +14,8 @@ body.hud-open #stage canvas{cursor:default}
 .hud-arc{position:absolute;left:2%;top:3%;width:34%;height:87%;overflow:visible;pointer-events:none;z-index:0;filter:drop-shadow(0 0 2px #63fff8b3) drop-shadow(0 0 6px #00e5e45c)}
 .hud-arc path{stroke:#ceffff;stroke-width:1.8;vector-effect:non-scaling-stroke}.hud-arc circle{fill:#eaffff}
 .hud-identity{position:absolute;left:55%;right:3%;top:25%;display:flex;align-items:center;gap:8px;z-index:3;padding:5px 0;text-shadow:0 1px 5px #002f3e}
-.hud-identity>img{width:36px;height:36px;flex:none;filter:drop-shadow(0 0 5px #00ffee66)}
-.hud-identity strong{display:block;color:#fff;font:650 20px/1.2 'Segoe UI',sans-serif;letter-spacing:.3px}.hud-state{font:500 13px/1.35 'Segoe UI',sans-serif;color:#f2ffff}
+.hud-identity>img{width:44px;height:44px;flex:none;filter:drop-shadow(0 0 5px #00ffee66)}
+.hud-identity strong{display:block;color:#fff;font:650 24px/1.2 'Segoe UI',sans-serif;letter-spacing:.3px}.hud-state{font:500 13px/1.35 'Segoe UI',sans-serif;color:#f2ffff}
 .hud-voice{display:flex;gap:5px;margin-left:auto}
 .hud-voice button{display:grid;place-items:center;width:27px;height:27px;padding:5px;border:1px solid #c3ffffa3;border-radius:50%;background:#073849c4;color:#eaffff;box-shadow:inset 0 1px 2px #ffffff30,0 2px 8px #00273444;backdrop-filter:blur(12px)}
 .hud-voice svg{width:15px;height:15px}.hud-voice button[aria-pressed=false]{color:#c4d4dc;background:#163746d6}
@@ -45,7 +45,7 @@ body.hud-open #stage canvas{cursor:default}
  body.hud-open #stage{left:29%;top:25%;width:42%;height:72%}
  .hud-orb{width:clamp(107px,25cqw,135px);height:35px}.hud-icon{width:35px;height:35px}.hud-icon svg{width:20px;height:20px}.hud-label{font-size:14px}
  .hud-orb[data-key=chat]{--x:18%;--y:10%}.hud-orb[data-key=study]{--x:12%;--y:22%}.hud-orb[data-key=team]{--x:8%;--y:34%}.hud-orb[data-key=daily]{--x:6%;--y:46%}.hud-orb[data-key=phone]{--x:5%;--y:58%}.hud-orb[data-key=settings]{--x:6%;--y:70%}
- .hud-arc{left:0;width:38%;height:85%}.hud-identity{left:60%;right:2%;top:16%;gap:5px}.hud-identity>img{width:25px;height:25px}.hud-identity strong{font-size:15px}.hud-state{font-size:11px}.hud-voice{gap:3px}.hud-voice button{width:23px;height:23px;padding:4px}
+ .hud-arc{left:0;width:38%;height:85%}.hud-identity{left:58%;right:2%;top:16%;gap:4px}.hud-identity>img{width:32px;height:32px}.hud-identity strong{font-size:18px}.hud-state{font-size:11px}.hud-voice{gap:3px}.hud-voice button{width:23px;height:23px;padding:4px}
  .hud-conversation{left:62%;right:2%;top:30%;bottom:22%;gap:7px}.hud-question{font-size:12px;padding:7px 9px}.hud-reply{padding:8px 9px;gap:5px}.hud-reply img{display:none}.hud-reply span{font-size:12px;-webkit-line-clamp:4}
  .hud-composer{left:3%;right:3%;bottom:3%;height:44px;padding-left:14px;gap:8px}.hud-composer input{font-size:14px}.hud-composer .hud-send{width:32px;height:32px}.hud-composer button svg{width:20px;height:20px}.hud-notice{left:3%;right:3%;bottom:17%;font-size:11px}
 }

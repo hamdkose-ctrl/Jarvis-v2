@@ -1204,5 +1204,5 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 ### Masaüstü Menü Logo Ve Ad Görünürlüğü — 4 Aralık 2026
 
-- Kaynak değişikliği: Masaüstü menüsündeki X kaldırıldı; Jarvis adı ve kapüşon logosu küçük ekranlarda da görünür. Ses/mikrofon ile mevcut Escape/boş alan kapatma korundu.
+- Kaynak değişikliği: Masaüstü menüsündeki X kaldırıldı; Jarvis adı ve kapüşon logosu büyütüldü: normalde 24/44 px, dar menüde 18/32 px. Ses/mikrofon ile mevcut Escape/boş alan kapatma korundu.
 - Doğrulama: Gerçek GLB menü kontrolü beş boyutta marka görünürlüğü/çakışmama ve normal boyuta dönüşü sınar; zorunlu masaüstü paketi ayrıca çalıştırılır. Canlı Windows görsel kabulü açıktır.

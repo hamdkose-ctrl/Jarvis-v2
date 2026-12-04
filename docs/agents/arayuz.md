@@ -230,5 +230,5 @@ Masaüstü yayı Sohbet, Çalışma, Ekip, Günlük, Telefon ve Ayarlar rotalar�
 
 ### Masaüstü Menü Markası — 4 Aralık 2026
 
-- HUD kapatma X’i ve kullanılmayan olay/CSS kaldırıldı. Kapüşon logosu ve Jarvis adı normal ve dar menüde görünür; gerçek ses/mikrofon kontrolleri aynı başlıkta kalır. Menü, mevcut Escape ve boş alan davranışlarıyla kapanır.
+- HUD kapatma X’i ve kullanılmayan olay/CSS kaldırıldı. Kapüşon logosu/isim normalde 44/24 px, dar menüde 32/18 px ile görünür; gerçek ses/mikrofon kontrolleri aynı başlıkta kalır. Menü, mevcut Escape ve boş alan davranışlarıyla kapanır.
 - Mevcut gerçek GLB tarayıcı kontrolü beş boyutta logo/ad görünürlüğü, başlık öğelerinin çakışmaması ve Escape ile normal maskota dönüşü kapsar. Windows fiziksel kabulü ayrıca açıktır.
