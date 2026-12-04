@@ -164,3 +164,5 @@ Uygulama sırası (rehberlik maddesi çıkarılmış hâliyle):
 - Kullanıcının son gerçek PC ProviderExhaustedError nedeni henüz bilinmiyor; router durumu çıktısı bekleniyor. Kısa merhaba yerel kabulünün geçmesi 900-token ders çağrısının geçtiğini kanıtlamaz.
 
 - Hoca açık araştırmada search_public hatası HocaError olarak güvenli/redakte bildirilir; kaynak yokken ders/model çağrısı yapılmaz ve genel planlayıcıya None ile düşülmez. Search/extract izin reddi ve iptal engine_tools._study_intent sınırında da aynen yayılır. Arama retry, yeni sağlayıcı veya süre artışı yoktur. İzole regresyon gerçek PC ReadTimeout nedenini kanıtlamaz; canlı Hoca kabulü hâlâ açıktır.
+
+- 4 Aralık 2026 PDF önizleme düzeltmesi: `study_preview.image_url`, ayrıntılı sayfaların PNG boyutu masaüstü RPC sınırını aşınca yüksek kaliteli JPEG’e geçer; özgün PDF’yi ve modelin okuduğu görüntüyü değiştirmez. Yedi sayfalık PDF’de 1/5/6/7. sayfalar gerçek render + bounded `_reply` yolunda doğrulanır. UI geçici yükleme hatasında önceki okunabilir sayfayı tutar. Özgün kullanıcı belgesiyle fiziksel kabul ayrıca açıktır.
