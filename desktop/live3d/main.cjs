@@ -16,7 +16,9 @@ const sendParent=kind=>{if(managed)writeParent(JSON.stringify({v:1,kind})+'\n');
 let lastVisualState='',lastWorkspaceState='';
 let connection={mode:managed?'connecting':'demo',state:'idle'};
 const officeRPC=createOfficeRPC(writeParent,()=>managed&&connection.mode==='connected');
-function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state,...(state.owner?{owner:state.owner}:{})};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,owner,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
+let lastHUDCaption='';
+function publishHUDCaption(){if(!menuBounds||!win||win.isDestroyed())return;const data={owner:connection.owner||'',text:connection.mode==='connected'?String(connection.state==='speaking'&&connection.speech?.text||connection.reply?.text||'').slice(0,1200):''},signature=JSON.stringify(data);if(signature!==lastHUDCaption){lastHUDCaption=signature;win.webContents.send('demo:hud-caption',data);}}
+function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state,...(state.owner?{owner:state.owner}:{})};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,owner,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}publishHUDCaption();if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
 const sizes=[['Biraz küçük',0.65],['İdeal',0.70],['Biraz büyük',0.75]];
 const {dimensions,clamp,resizeNormal,danceBounds,compactDimensions,workspaceDimensions}=require('./layout.cjs');
 let workspace=null,workspaceLoading=null,officeWindow=null,officeLoading=null,settingsWindow=null,settingsLoading=null,phoneWindow=null,phoneLoading=null,dropBusy=false;
@@ -115,10 +117,10 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:menu',e=>{if(!trusted(e))return;drag=null;if(menuBounds){closeHUD();return;}openHUD();});
   function openHUD(){if(captureBusy||menuBounds)return;selectSurface('hud');hudGeneration++;
     const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;menuBounds=b;
-    const width=Math.min(740,area.width),height=Math.min(500,area.height);
-    const sceneCenter=width/2;
-    win.setBounds(clamp({width,height,x:b.x+b.width/2-sceneCenter,y:b.y+b.height/2-height/2},area),false);
-    win.webContents.send('demo:hud',true);updateSpeechBubble();
+    const width=Math.min(900,area.width),height=Math.min(500,area.height);
+    const sceneCenter=width*(width<=600?.5:.405);
+    win.setBounds(clamp({width,height,x:b.x+b.width/2-sceneCenter,y:b.y+b.height/2-height*.61},area),false);
+    win.webContents.send('demo:hud',true);lastHUDCaption='';publishHUDCaption();updateSpeechBubble();
   }
   function showNativeChat(){if(!win||win.isDestroyed())return;if(captureBusy){revealPending=true;return;}void openWorkspace('chat');}
   function closeHUD(){if(!menuBounds)return;cancelNotice();win.webContents.send('demo:surface-hidden');hudGeneration++;const old=menuBounds;menuBounds=null;win.webContents.send('demo:hud',false);win.setBounds(clamp(old,screen.getDisplayMatching(old).workArea),false);publishLayout();updateSpeechBubble();}
@@ -253,8 +255,8 @@ app.whenReady().then(async()=>{
     if(!args.text.trim()||!managed||connection.mode!=='connected'||captureBusy)return {ok:false,error:'JARVIS Motoru Bağlı Değil Veya Mesaj Boş.'};
     if(quickBusy)return {ok:false,error:'Önceki Hızlı Mesaj İsteği Sürüyor.'};
     quickBusy=true;
-    const generation=hudGeneration,session=connectionGeneration;
-    const current=()=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===session;
+    const generation=hudGeneration,session=connectionGeneration,profile=connection.owner;
+    const current=()=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===session&&connection.owner===profile;
     try{
       // Use the same profile-bound chat authority as the full workspace. No window or second chat engine.
       const read=await officeRPC.call('chat',{action:'read',past:false});
@@ -264,7 +266,7 @@ app.whenReady().then(async()=>{
       const result=await officeRPC.call('chat',{action:'send',owner,text:args.text.trim()});
       if(!result.ok)return result;
       if(!current()||result.data?.owner!==owner||typeof result.data.queued!=='boolean')return {ok:false,error:'Mesaj Durumu Doğrulanamadı. Tekrar Göndermeden Önce Sohbet Geçmişini Kontrol Et.'};
-      if(generation===hudGeneration&&menuBounds)closeHUD();
+      if(generation===hudGeneration&&menuBounds)publishHUDCaption();
       return {ok:true,queued:result.data.queued};
     }catch(err){return {ok:false,error:String(err.message||err)};}
     finally{quickBusy=false;}

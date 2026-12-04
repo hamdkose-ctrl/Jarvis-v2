@@ -25,7 +25,7 @@ function init(){
  async function ok(test,label){assert(await test,label);count++;console.log('PASS',label);}
  async function open(route){await page.goto(base+route);await page.evaluate(()=>testUI.cb.state({mode:'connected',state:'idle'}));}
  async function pause(){await page.waitForTimeout(100);}
- await open('/workspace.html?view=study');await page.locator('#study-img').waitFor();await pause();
+ await open('/workspace.html?view=study');await page.getByLabel('Kaynak',{exact:true}).selectOption('7');await page.locator('#study-img').waitFor();await pause();
  await ok(page.evaluate(()=>{const i=document.querySelector('#study-img').getBoundingClientRect(),d=document.querySelector('#doc').getBoundingClientRect();return i.height<=d.height&&i.width<=d.width&&i.top>=d.top&&i.bottom<=d.bottom;}),'portrait page fits completely');
  const original=await page.locator('.study-source').boundingBox();
  await ok(Promise.resolve(original.width>720),'source owns most of the wider workspace');

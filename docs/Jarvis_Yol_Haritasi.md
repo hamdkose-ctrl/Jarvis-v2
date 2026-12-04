@@ -1167,3 +1167,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynak akışına bağlandı: ekran alanına sığan 1280×840 ortak pencere, sürüklenebilir belge/anlatım ve belge/sohbet ayırıcıları, sayfa/genişlik sığdırma, yerinde yakınlaştırma ve tek belge odağı. Çalışmada büyük düğme/boşluk ve alttaki geçmiş şeridi emekli; sohbetin sabit dar önizlemesi ile uzun yanıtı otomatik kırpan yol kaldırıldı. Aynı sayfadaki yanıt sonrasında okuma konumu/seçim ve mesaj gönderirken önizleme korunur.
 - Yerel kaynak regresyonu ve gerçek Chromium görünümüyle ölçülür; motor/izin/veri sahipleri değişmedi. Yeni SHA CI/PC watcher, fiziksel Windows/DPI ve kullanıcı görsel kabulü ayrıca açık.
+
+### 4 Aralık — Ana Menünün Referans Sol Yay Yerleşimi
+
+- İki yana dağılmış daire menüsü emekli; kullanıcı referansındaki sol yay, altı renkli simge/koyu cam etiket ve maskotun sağındaki kısa konuşma/yazı çubuğu kaynak akışına bağlandı. Zemini saydam, aynı gerçek model/kamera/klip sahibidir. Hızlı mesaj mevcut owner-bound köprüden gönderilir, menü açık kalır ve mevcut gerçek yanıt gösterilir. Kullanıcı değişimi soru/yanıtı temizler. Yeni örnek konuşma/LLM sahibi yoktur.
+- Güncel main’in belge/sohbet bağlamı, çıktı ve ders sahipleriyle entegrasyon korundu. Kaynak/birim ve gerçek model Chromium kabulü ölçülür; yeni SHA CI/PC watcher, Windows/DPI ve görsel kullanıcı kabulü ayrıca açık.

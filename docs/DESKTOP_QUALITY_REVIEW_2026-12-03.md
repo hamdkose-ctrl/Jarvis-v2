@@ -59,3 +59,11 @@ Sohbetin dar, sabit dosya önizlemesi genişletilebilir okuma alanına taşınd�
 - `scripts/check_desktop_design.cjs`: 70 Chromium kontrolü geçti; minimum 740×520 pencere ve diğer araçların görünümü dahil.
 - `scripts/check_workspace_room.cjs`: 28 gerçek DOM kontrolü geçti. Portre sayfanın tamamen sığması, klavye/sürükleme, yakınlaştırırken ve yanıt alırken okuma yeri, seçimin kaynak kimliği/normalize koordinatı, üç pencere boyutu, belge odağı/geri dönüş, açık belgeyle mesaj ve geçici panel geri dönüşü ölçüldü.
 - Görüntüler çalışan kaynak arayüzden örnek belge/mesaj taşıyıcısıyla alındı. Fiziksel Windows, gerçek kullanıcı belgesi, DPI ve kullanıcı görsel kabulü ayrıca açık.
+
+## 4 Aralık — Referanstaki Sol Yay Ana Menü
+
+Kullanıcının referansındaki altı renkli simge/koyu cam etiket, tek sol yay ve maskotun sağındaki konuşma/yazı çubuğu uygulandı. Önceki çift taraflı daire düzeni kaldırıldı; masaüstü zemini saydamdır. Mevcut GLB/PBR/FBX/canvas ve normal maskot piksel boyutu korunur. Menü en çok 900×500 alana sığar.
+
+Hızlı mesajdan sonra menü açık kalır; soru yerel başarılı gönderimden, yanıt mevcut motor reply/speech alanından gelir. Örnek toplantı metni yalnız test taşıyıcısındadır. Caption ayrı küçük IPC’dir, metin değişince gönderilir; ses örnekleri/3B frame verisine metin eklenmedi. Kullanıcı/bağlantı kaybı eski baloncukları temizler. Tıklanan yanıt mevcut sohbeti açar.
+
+Gerçek modelle 1.5× DPR ve beş boyutta sol yay yerleşimi, saydamlık, çakışmama, tek canvas, sabit model piksel boyutu/geri dönüş, altı rota, hızlı gönderim, gerçek ses/mikrofon bayrakları ve baloncuk kullanıcı temizliği geçti. Native hızlı gönderim/owner çitleri ve mevcut performans testi korunur. Güncel main’in bağlam/çıktı/ders değişiklikleriyle entegrasyonda cam onaylar ve geniş okuma alanı ayrıca sınanır. Kaynak görüntüsü gerçek Windows/DPI veya kullanıcı görsel kabulü değildir.
