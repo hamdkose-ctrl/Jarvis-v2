@@ -10,7 +10,8 @@ Kurulum (bir kez):
 İlk komutta tarayıcı açılır, izni sen onaylarsın; şifren Jarvis'e hiç verilmez. İzin dosyası ~/.jarvis/google_token.json.
 
 Tüm Gmail/Takvim/Görevler REST çağrıları (keşif dahil) merkezi egress kapısından
-geçer. OAuth token yenileme/ilk izin akışı bu taşımanın dışındadır.
+geçer. OAuth token yenileme de aynı kapıdan ve yalnız Google token uç
+noktalarından geçer; ilk tarayıcı izin akışı bu taşımanın dışındadır.
 """
 from __future__ import annotations
 from modules.diagnostics import record_failure as _diagnostic_failure
@@ -106,7 +107,9 @@ def _creds(token=None, scopes=None, interactive: bool = True):
     granted = False
     if creds and creds.expired and creds.refresh_token:
         try:
-            creds.refresh(Request())
+            creds.refresh(_OAuthEgressRequest(Request(), service="OAuth"))
+        except egress_gate.EgressDenied:
+            raise
         except Exception as exc:          # noqa: BLE001 - izin süresi dolmuş/geri alınmış: yeniden izin iste
             _record_failure('modules/google_api.py:credential_refresh', credential_error=True)
             if not interactive or "invalid_grant" not in str(exc):
@@ -174,6 +177,8 @@ def health() -> list[str]:
             continue
         try:
             _creds(token, scopes, interactive=False)
+        except egress_gate.EgressDenied:
+            continue                      # gizli/yerel mod: izin bozuk değil, ağ bilinçli kapalı
         except Exception as exc:          # noqa: BLE001
             _record_failure('modules/google_api.py:health')
             if "invalid_grant" in str(exc) or isinstance(exc, PermissionError):
@@ -198,6 +203,35 @@ def health() -> list[str]:
 
 _SERVICE_HTTP_TIMEOUT_SECONDS = 20
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_GOOGLE_TOKEN_ENDPOINTS = frozenset({
+    "https://oauth2.googleapis.com/token",
+    "https://accounts.google.com/o/oauth2/token",
+    "https://www.googleapis.com/oauth2/v4/token",
+})
+
+
+class _OAuthEgressRequest:
+    """google-auth'ın token yenileme isteğini ağdan önce egress kapısına bağlar.
+
+    Kapıya refresh token gövdesi verilmez: bu, kimlik bilgisinin kendi
+    sağlayıcısına yaptığı zorunlu bir değişimdir. Hedef allowlist'i yalnız
+    Google token uç noktalarına izin verir; mod/izin kararı yine kapıdadır.
+    """
+
+    def __init__(self, inner, *, service: str):
+        self._inner = inner
+        self._service = str(service or "Google")
+
+    def __call__(self, url, method="POST", body=None, headers=None, **kwargs):
+        egress_gate.require(
+            destination=str(url),
+            purpose=f"Google {self._service} token yenileme",
+            operation=egress_gate.API_WRITE,
+            data_class=egress_gate.PRIVATE,
+            permission=True,
+            destination_allowlist=_GOOGLE_TOKEN_ENDPOINTS,
+        )
+        return self._inner(url, method=method, body=body, headers=headers, **kwargs)
 
 
 def _gate_authorized_client(client, *, service: str):
@@ -236,6 +270,9 @@ def _authorized_http(creds, *, service: str):
     client = AuthorizedHttp(
         creds, http=httplib2.Http(timeout=_SERVICE_HTTP_TIMEOUT_SECONDS),
     )
+    inner = getattr(client, "_request", None)
+    if inner is not None:
+        client._request = _OAuthEgressRequest(inner, service=service)
     return _gate_authorized_client(client, service=service)
 
 
