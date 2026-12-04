@@ -1,6 +1,7 @@
 """Egress kararları kısa, redakte edilmiş oturum izinde görünür."""
 import json
 import unittest
+from unittest import mock
 
 from modules import egress_gate
 
@@ -9,6 +10,9 @@ class EgressAuditTests(unittest.TestCase):
     def setUp(self):
         with egress_gate._AUDIT_LOCK:
             egress_gate._AUDIT.clear()
+        mode = mock.patch.object(egress_gate.privacy, "mode", return_value="normal")
+        mode.start()
+        self.addCleanup(mode.stop)
 
     def test_allowed_and_denied_decisions_are_visible_newest_first(self):
         allowed = egress_gate.check(destination="https://api.example.net/v1", purpose="okuma",

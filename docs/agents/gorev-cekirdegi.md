@@ -1,3 +1,18 @@
+# T165 — Gizlilik modu tek egress kapısında (4 Aralık 2026)
+
+`egress_gate` yerel olmayan hedeflerde `privacy.mode()` kararını uygular:
+`yerel` hiçbir uzak çağrıya izin vermez; `gizli` web işlemlerini kapatır.
+`gizli` modda `MODEL_CALL` açık kalır (bulut metni maskelenir sözleşmesi);
+`yerel` modda model çağrısı da kapalıdır. Loopback serbesttir;
+`privacy.mode()` hata verirse fail-closed `EGRESS_PRIVACY_MODE_UNKNOWN`; ayar
+dosyası okunamazsa mevcut `privacy` davranışı geçerlidir (mod `normal`). Kanıt: `test_egress_privacy_mode`
+10/10, `test_egress_gate` 23/23, `test_egress_audit` 4/4; etkilenen dokuz
+test dosyası yeşil. Dürüst sınır: gizli modda model metninin maskelendiğini
+kapı doğrulamaz; `public_sources` kendi kapısını kullanır; LAN uzak sayılır;
+çağrı başına onay/approval economy ve `serbest` yoktur.
+
+---
+
 # T164 — Egress kararları güvenlik ekranında (4 Aralık 2026)
 
 `egress_gate` son 30 kararı yalnız bellekte tutar; `/api/egress_recent` ve

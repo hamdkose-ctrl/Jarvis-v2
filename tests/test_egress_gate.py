@@ -1,5 +1,6 @@
 """Egress sözleşmesi: sınıf, taint, izin, secret/credential ve arama sorgusu kapısı."""
 import unittest
+from unittest import mock
 
 from modules import egress_gate, privacy_sources
 from modules.research_providers import search_all, search_request, weekly_research_request
@@ -9,6 +10,9 @@ class EgressGateTests(unittest.TestCase):
     def setUp(self):
         self.public = privacy_sources.mark_public("web_search", "kamuya açık makale")
         self.private = privacy_sources.mark_private("note", "özel plan")
+        mode = mock.patch.object(egress_gate.privacy, "mode", return_value="normal")
+        mode.start()
+        self.addCleanup(mode.stop)
 
     def test_public_search_remains_allowed(self):
         result = egress_gate.check_search("yapay zeka", provider="searxng")
