@@ -1,7 +1,7 @@
 """Bounded bot/account statistics reads; no fallback to browser or personal sessions."""
 import time
 from config import DATA_DIR
-from modules import publish_services as services, account_tools
+from modules import egress_gate, publish_services as services, account_tools
 _record_failure=services._record_failure
 
 
@@ -15,6 +15,15 @@ def youtube(interactive=False):
 
 def _get(url,headers):
     import requests
+    try:
+        # Okuma isteği kullanıcının sosyal hesap sorgusudur; kimlik başlığı bu
+        # modülün kendi yetkili taşıyıcısıdır. Gate URL'ye gömülü gizli değeri
+        # ve veri sınıfını denetler; reddi RuntimeError'a gizlemeden yükseltir.
+        egress_gate.require(destination=url, purpose="sosyal medya okuma",
+                            operation=egress_gate.HTTP_REQUEST,
+                            data_class=egress_gate.CONVERSATION, permission=True)
+    except egress_gate.EgressDenied as exc:
+        raise PermissionError(str(exc)) from exc
     try:
         response=requests.get(url,headers=headers,timeout=30,allow_redirects=False)
         response.raise_for_status();result=response.json()

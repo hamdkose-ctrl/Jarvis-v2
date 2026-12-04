@@ -1,3 +1,20 @@
+### 2026-12-04 — T161: Sosyal medya okumalarını egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** `modules/social_reads.py:_get` doğrudan `requests.get` çağırıyordu.
+  Instagram/Telegram okumaları kimlik taşıyabilir; URL'ye gömülü bir jeton tek
+  outbound karar noktasından geçmeden ağa çıkabilirdi.
+- **Ekleme:** `_get` artık `HTTP_REQUEST` olarak `egress_gate.require` çağırır.
+  URL'de gizli değer varsa istek ağa çıkmadan `PermissionError` ile durur; kendi
+  yetkili kimlik başlığı (Bearer) taşıyıcı tarafından eklenmeye devam eder.
+- **Kanıt:** `test_social_reads_egress` 2/2 (kapı çağrısı, kimlikli URL bloklama),
+  hava durumu 3/3, publish egress 4/4, mimari kapı ve yol haritası kontrolü OK.
+- **Dürüst sınır:** Onay, açık sosyal okuma isteğinin kendisidir; çağrı başına
+  etkileşimli onay yok. Kimlik başlığı gate'e verilmez (kendi yetkili taşıyıcı),
+  bu yüzden başlık taraması sağlayıcı auth'unu kapsamaz. Approval economy ve
+  `serbest` mod yoktur; diğer outbound sahiplerinin bir kısmı hâlâ bağlı değildir.
+
+---
+
 ### 2026-12-04 — T160: Hava durumu dış çağrılarını egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** `modules/weather.py` IP konumu, şehir araması ve tahmin için doğrudan

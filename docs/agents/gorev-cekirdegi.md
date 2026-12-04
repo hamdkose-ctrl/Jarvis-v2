@@ -1,3 +1,16 @@
+# T161 — Sosyal medya okumaları egress kapısında (4 Aralık 2026)
+
+`modules/social_reads.py:_get` artık her okuma isteğini `HTTP_REQUEST` olarak
+`egress_gate.require` üzerinden geçirir. URL'de gizli değer varsa istek ağa
+çıkmadan `PermissionError` ile durur; kendi yetkili Bearer başlığı taşıyıcı
+tarafından eklenmeye devam eder ve gate'e verilmez. Kanıt:
+`test_social_reads_egress` 2/2, hava durumu 3/3, publish egress 4/4, mimari kapı
+ve yol haritası kontrolü OK. Dürüst sınır: onay açık sosyal okuma isteğinin
+kendisidir; çağrı başına etkileşimli onay yok. Approval economy ve `serbest`
+yoktur; diğer outbound sahiplerinin bir kısmı hâlâ bağlı değildir.
+
+---
+
 # T160 — Hava durumu dış çağrıları egress kapısında (4 Aralık 2026)
 
 `modules/weather.py` artık üç dış çağrısını da `egress_gate` üzerinden yapar:
