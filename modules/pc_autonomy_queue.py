@@ -33,6 +33,11 @@ MODES = (MODE_OFF, MODE_OTONOM)
 QUEUED = "“{goal}” kuyruğa eklendi."
 NOTHING = "Sırası gelen iş yok."
 
+# In-process fence for queue reads/writes. Work itself runs outside this lock;
+# cancellation only needs to make the terminal decision durable, not abort a
+# provider/UI call mid-flight.
+_LOCK = threading.RLock()
+
 
 def _load() -> dict:
     try:
@@ -73,12 +78,13 @@ def set_mode(value: str) -> dict:
         return {"status": "blocked", "text": "Serbest mod SER-1 hazır olmadan açılmaz."}
     if value not in MODES:
         raise ValueError("Otonomi modu geçersiz.")
-    state = _load()
-    state["mode"] = value
-    state["enabled"] = value == MODE_OTONOM
-    _save(state)
-    return {"status": "ok", "text": "Otonomi açıldı." if enabled() else "Otonomi kapatıldı.",
-            "mode": value}
+    with _LOCK:
+        state = _load()
+        state["mode"] = value
+        state["enabled"] = value == MODE_OTONOM
+        _save(state)
+        return {"status": "ok", "text": "Otonomi açıldı." if enabled() else "Otonomi kapatıldı.",
+                "mode": value}
 
 
 def set_enabled(flag: bool) -> dict:
@@ -94,12 +100,13 @@ def enqueue(goal: str, *, when: float | None = None) -> dict:
     text = str(goal or "").strip()
     if not text:
         return {"status": "empty", "text": "Hangi işi kuyruğa ekleyeceğimi söylemedin."}
-    state = _load()
-    due = when or time.time()
-    goal_id = _goal_id(text, due)
-    state.setdefault("goals", []).append({"id": goal_id, "goal": text, "due": due, "status": "waiting"})
-    _save(state)
-    return {"status": "queued", "text": QUEUED.format(goal=text[:60]), "goal_id": goal_id}
+    with _LOCK:
+        state = _load()
+        due = when or time.time()
+        goal_id = _goal_id(text, due)
+        state.setdefault("goals", []).append({"id": goal_id, "goal": text, "due": due, "status": "waiting"})
+        _save(state)
+        return {"status": "queued", "text": QUEUED.format(goal=text[:60]), "goal_id": goal_id}
 
 def pending() -> list[dict]:
     return [g for g in _load().get("goals", []) if g.get("status") in ("waiting", "paused")]
@@ -122,18 +129,19 @@ def _find(state: dict, ref: str):
 
 
 def _status_change(ref, *, allowed, target, success, blocked):
-    state = _load()
-    goal, error = _find(state, ref)
-    if goal is None:
-        return {"status": "not_found", "text": error}
-    current = goal.get("status")
-    if current == target:
-        return {"status": "already", "text": "Bu iş zaten " + target + ".", "goal_id": goal.get("id")}
-    if current not in allowed:
-        return {"status": "blocked", "text": blocked, "goal_id": goal.get("id")}
-    goal["status"] = target
-    _save(state)
-    return {"status": "ok", "text": success, "goal_id": goal.get("id")}
+    with _LOCK:
+        state = _load()
+        goal, error = _find(state, ref)
+        if goal is None:
+            return {"status": "not_found", "text": error}
+        current = goal.get("status")
+        if current == target:
+            return {"status": "already", "text": "Bu iş zaten " + target + ".", "goal_id": goal.get("id")}
+        if current not in allowed:
+            return {"status": "blocked", "text": blocked, "goal_id": goal.get("id")}
+        goal["status"] = target
+        _save(state)
+        return {"status": "ok", "text": success, "goal_id": goal.get("id")}
 
 
 def pause_goal(ref) -> dict:
@@ -161,26 +169,71 @@ def _roll_day(state: dict) -> dict:
     return state
 
 
+def _queued_status(goal_id) -> str | None:
+    with _LOCK:
+        for goal in _load().get("goals", []):
+            if isinstance(goal, dict) and goal.get("id") == goal_id:
+                return goal.get("status")
+    return None
+
+
 def run_due(*, abort=None, now: float | None = None) -> dict:
     """Sırası gelen ilk işi çalıştırır (günlük bütçe içinde)."""
     if not enabled():
         return {"status": "disabled", "text": DISABLED}
-    state = _roll_day(_load())
-    if state.get("spent_today", 0) >= DAILY_STEP_BUDGET:
-        return {"status": "budget", "text": f"Günlük otonomi bütçesi ({DAILY_STEP_BUDGET} adım) doldu."}
-    moment = now or time.time()
-    goal = next((g for g in state.get("goals", [])
-                 if g.get("status") == "waiting" and float(g.get("due") or 0) <= moment), None)
-    if goal is None:
-        return {"status": "idle", "text": NOTHING}
-    result = pc_autonomy.execute(goal["goal"], abort=abort,
-                                 stop=lambda: mode() != MODE_OTONOM)
-    goal["status"] = {"done": "done", "paused": "paused"}.get(result["status"], "failed")
-    goal["last"] = {"status": result["status"], "text": result.get("text", "")[:200],
+    with _LOCK:
+        state = _roll_day(_load())
+        if state.get("spent_today", 0) >= DAILY_STEP_BUDGET:
+            return {"status": "budget", "text": f"Günlük otonomi bütçesi ({DAILY_STEP_BUDGET} adım) doldu."}
+        moment = now or time.time()
+        goal = next((g for g in state.get("goals", [])
+                     if g.get("status") == "waiting" and float(g.get("due") or 0) <= moment), None)
+        if goal is None:
+            return {"status": "idle", "text": NOTHING}
+        goal_id = goal["id"]
+        goal_text = goal["goal"]
+        goal["started"] = time.time()
+        _save(state)
+
+    def stop():
+        # A pause/cancel is durable before the worker returns. Besides the mode
+        # gate, the exact job must remain waiting/running; a control decision
+        # must stop the next step and must never be overwritten by a late result.
+        if mode() != MODE_OTONOM:
+            return True
+        return _queued_status(goal_id) not in ("waiting", "running")
+
+    result = pc_autonomy.execute(goal_text, abort=abort, stop=stop)
+    with _LOCK:
+        state = _roll_day(_load())
+        goal = next((g for g in state.get("goals", [])
+                     if isinstance(g, dict) and g.get("id") == goal_id), None)
+        if goal is None:
+            return {"status": "not_found", "text": "Otonomi işi kuyrukta bulunamadı."}
+        spent = int(state.get("spent_today", 0)) + len(result.get("steps") or [])
+        state["spent_today"] = spent
+        goal["last"] = {"status": result.get("status", "failed"), "text": result.get("text", "")[:200],
+                        "report": result.get("report", "")}
+        goal.pop("started", None)
+        if goal.get("status") == "cancelled":
+            # A cancel that became durable during execution is terminal; the
+            # late result is recorded for audit but cannot reopen the job.
+            _save(state)
+            return {"status": "cancelled",
+                    "text": "İptal edildi; geç gelen sonuç terminal durumu geri açmadı.",
                     "report": result.get("report", "")}
-    state["spent_today"] = int(state.get("spent_today", 0)) + len(result.get("steps") or [])
-    _save(state)
-    return {"status": goal["status"], "text": result.get("text", ""), "report": result.get("report", "")}
+        if goal.get("status") == "paused":
+            # A pause that became durable during execution is preserved for
+            # resume; the late result is only audit data, not a completion.
+            _save(state)
+            return {"status": "paused",
+                    "text": "Duraklatıldı; geç gelen sonuç işi tamamlamış sayılmadı.",
+                    "report": result.get("report", "")}
+        goal["status"] = {"done": "done", "paused": "paused", "stopped": "paused"}.get(
+            result.get("status"), "failed")
+        _save(state)
+        return {"status": goal["status"], "text": result.get("text", ""),
+                "report": result.get("report", "")}
 
 
 _GOAL_STATES = ("waiting", "running", "paused", "done", "failed", "cancelled")
