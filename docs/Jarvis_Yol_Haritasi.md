@@ -9,7 +9,8 @@
 - **Ekleme:** `_OAuthEgressRequest`, google-auth'ın token yenileme çağrısını
   ağdan önce `API_WRITE` / `PRIVATE` olarak kapıya verir. Hedef
   `destination_allowlist` ile yalnız üç Google token uç noktasına sınırlanır;
-  liste dışı hedef `EGRESS_DESTINATION_NOT_ALLOWED` ile reddedilir. Hem
+  liste dışı hedef `EGRESS_DESTINATION_NOT_ALLOWED` ile reddedilir. Redirect
+  kapalıdır; allowlist dışına yönlendirme ile çıkılamaz. Hem
   `_creds` doğrudan refresh yolu hem `AuthorizedHttp._request` sarılır.
   `EgressDenied` `PermissionError`'a çevrilmez; `health()` gizli/yerel modda
   yanlış “izin çalışmıyor” uyarısı üretmez.

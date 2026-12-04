@@ -216,6 +216,7 @@ class _OAuthEgressRequest:
     Kapıya refresh token gövdesi verilmez: bu, kimlik bilgisinin kendi
     sağlayıcısına yaptığı zorunlu bir değişimdir. Hedef allowlist'i yalnız
     Google token uç noktalarına izin verir; mod/izin kararı yine kapıdadır.
+    Yönlendirmeler kapalıdır; allowlist dışına redirect ile çıkılamaz.
     """
 
     def __init__(self, inner, *, service: str):
@@ -231,6 +232,7 @@ class _OAuthEgressRequest:
             permission=True,
             destination_allowlist=_GOOGLE_TOKEN_ENDPOINTS,
         )
+        kwargs["allow_redirects"] = False  # allowlist dışına redirect ile çıkılamaz
         return self._inner(url, method=method, body=body, headers=headers, **kwargs)
 
 

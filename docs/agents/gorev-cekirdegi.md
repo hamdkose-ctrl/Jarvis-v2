@@ -5,7 +5,7 @@
 `egress_gate` kararından geçiyor. Hedef allowlist yalnız üç Google token uç
 noktasına izin verir; liste dışı `EGRESS_DESTINATION_NOT_ALLOWED`. Refresh
 gövdesi kapıya verilmez (credential'ın kendi sağlayıcısına zorunlu değişimi);
-`gizli`/`yerel` modda ağ çağrısı oluşmaz. `EgressDenied` `PermissionError`'a
+redirect kapalı; `gizli`/`yerel` modda ağ çağrısı oluşmaz. `EgressDenied` `PermissionError`'a
 çevrilmez; `health()` yanlış izin uyarısı vermez. Kanıt: yeni testler 6/6,
 `test_google_egress_gate` 13/13, `test_egress_gate` 24/24, hedefli 58/58;
 tam paket 8.350 OK (skipped=5). Dürüst sınır: ilk tarayıcı izin akışı dışarıda; refresh

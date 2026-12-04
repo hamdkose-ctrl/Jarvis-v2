@@ -126,6 +126,7 @@ class GoogleEgressGateTests(unittest.TestCase):
         inner.assert_called_once_with(
             "https://oauth2.googleapis.com/token", method="POST",
             body=b"refresh_token=secret", headers=headers,
+            allow_redirects=False,
         )
 
     def test_oauth_refresh_rejects_unknown_destination_before_network(self):
@@ -159,7 +160,7 @@ class GoogleEgressGateTests(unittest.TestCase):
                              {"ok": True})
         self.assertEqual(require.call_args.kwargs["purpose"], "Google gmail token yenileme")
         inner.assert_called_once_with("https://oauth2.googleapis.com/token", method="POST",
-                                      body=None, headers=None)
+                                      body=None, headers=None, allow_redirects=False)
 
     def test_creds_gates_direct_refresh_before_browser_or_network(self):
         class Expired:
