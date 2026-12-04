@@ -1,7 +1,52 @@
-html,body,#stage{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;user-select:none;touch-action:none}canvas{display:block;width:100%;height:100%;cursor:grab}canvas:active{cursor:grabbing}#message{position:absolute;top:12px;left:12px;right:12px;padding:10px;color:#dbf5ff;background:#101922ee;font:13px Segoe UI,sans-serif;border-radius:8px;pointer-events:none}#message[hidden]{display:none}
-[hidden]{display:none!important}body.hud-open{background:transparent;touch-action:auto}body.hud-open #stage{position:absolute;left:32%;top:12%;width:36%;height:64%;z-index:2;touch-action:none}body.hud-open #stage canvas{cursor:default}#hud-root{position:absolute;inset:0;overflow:hidden;font-family:'Segoe UI',Arial,sans-serif;color:#e8faff;background:transparent;container-type:inline-size}#hud-root *{box-sizing:border-box}#hud-root button{font:inherit;color:inherit;cursor:pointer}#hud-root svg{display:block} .hud-title{position:absolute;top:2.1%;left:0;right:0;display:flex;justify-content:center;align-items:center;color:#e8faff;pointer-events:none;z-index:3}.hud-wordmark{display:flex;align-items:center;justify-content:center}.hud-wordmark img{display:block;width:11cqw;height:11cqw;object-fit:contain}.hud-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.hud-orb{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);width:8.6%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.36cqw;padding:.5cqw .35cqw;border:1px solid #53cfde;border-radius:50%;background:radial-gradient(circle at 42% 30%,#102e38 0%,#081e28 68%,#10404b 100%);box-shadow:inset 0 0 0 2px #2b697540;z-index:3;transition:filter .15s,box-shadow .15s}.hud-orb svg{width:2.65cqw;height:2.65cqw;color:#63e1ee}.hud-orb span{font-size:1.3cqw;font-weight:600;white-space:normal;text-align:center;max-width:100%;line-height:1.14;text-shadow:0 1px 3px #000}.hud-orb:hover,.hud-orb:focus-visible{filter:brightness(1.15);box-shadow:inset 0 0 0 2px #53cfde70}.hud-orb.muted svg{opacity:.4}.hud-composer{position:absolute;left:19%;right:19%;bottom:8%;height:8.8%;display:flex;align-items:center;gap:1.3cqw;padding:.65cqw 1.25cqw;background:linear-gradient(180deg,#09333f,#061b24);border:1px solid #53cfde;border-radius:999px;box-shadow:inset 0 0 0 2px #23617066;z-index:4}.hud-brand{padding-right:1.4cqw;border-right:1px solid #27c8e8}.hud-brand img{display:block;width:4.2cqw;height:4.2cqw;object-fit:contain}.hud-composer input{flex:1;min-width:0;background:none;border:none;outline:none;font:400 1.65cqw 'Segoe UI',Arial;color:white;user-select:text;touch-action:auto}.hud-composer input::placeholder{color:#d6ebf3}.hud-composer button{background:none;border:none;padding:0;color:#66edf9}.hud-composer button svg{width:2.35cqw;height:2.35cqw}.hud-composer .hud-send{width:4.5cqw;height:4.5cqw;border-radius:50%;background:#104959;border:1px solid #50cfdf;display:grid;place-items:center;box-shadow:none}.hud-notice{position:absolute;bottom:2%;left:12%;right:12%;text-align:center;color:#bdeff7;font-size:1.45cqw;z-index:5}
-
-/* Center the single radial surface; the full chat now lives in the workspace. */
-.hud-scene{position:absolute;inset:0 max(0px,calc((100% - 880px)/2));container-type:inline-size;z-index:2}
-
-.hud-composer .hud-send:disabled{opacity:.55;cursor:wait}.hud-composer input:read-only{cursor:wait}
+html,body,#stage{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;user-select:none;touch-action:none}
+canvas{display:block;width:100%;height:100%;cursor:grab}canvas:active{cursor:grabbing}
+#message{position:absolute;top:12px;left:12px;right:12px;padding:10px;color:#dbf5ff;background:#101922ee;font:13px Segoe UI,sans-serif;border-radius:8px;pointer-events:none}
+[hidden]{display:none!important}
+/* The desktop itself is the background. A single arc, character and quick conversation. */
+body.hud-open{background:transparent;touch-action:auto}
+body.hud-open #stage{position:absolute;left:25%;top:25%;width:31%;height:72%;z-index:1;touch-action:none}
+body.hud-open #stage canvas{cursor:default}
+#hud-root{position:absolute;inset:0;background:transparent;overflow:hidden;font-family:'Segoe UI',Arial,sans-serif;color:#fff;container-type:inline-size}
+#hud-root *{box-sizing:border-box}
+#hud-root button{font:inherit;cursor:pointer;touch-action:manipulation}
+#hud-root svg{display:block}
+.hud-scene{position:absolute;inset:0;background:none;border:0;box-shadow:none;container-type:inline-size}
+.hud-arc{position:absolute;left:2%;top:3%;width:34%;height:87%;overflow:visible;pointer-events:none;z-index:0;filter:drop-shadow(0 0 2px #63fff8b3) drop-shadow(0 0 6px #00e5e45c)}
+.hud-arc path{stroke:#ceffff;stroke-width:1.8;vector-effect:non-scaling-stroke}.hud-arc circle{fill:#eaffff}
+.hud-identity{position:absolute;left:55%;right:3%;top:25%;display:flex;align-items:center;gap:8px;z-index:3;padding:5px 0;text-shadow:0 1px 5px #002f3e}
+.hud-identity>img{width:44px;height:44px;flex:none;filter:drop-shadow(0 0 5px #00ffee66)}
+.hud-identity strong{display:block;color:#fff;font:650 24px/1.2 'Segoe UI',sans-serif;letter-spacing:.3px}.hud-state{font:500 13px/1.35 'Segoe UI',sans-serif;color:#f2ffff}
+.hud-voice{display:flex;gap:5px;margin-left:auto}
+.hud-voice button{display:grid;place-items:center;width:27px;height:27px;padding:5px;border:1px solid #c3ffffa3;border-radius:50%;background:#073849c4;color:#eaffff;box-shadow:inset 0 1px 2px #ffffff30,0 2px 8px #00273444;backdrop-filter:blur(12px)}
+.hud-voice svg{width:15px;height:15px}.hud-voice button[aria-pressed=false]{color:#c4d4dc;background:#163746d6}
+#hud-root button:disabled{opacity:.48;cursor:default}
+.companion-actions{position:absolute;inset:0;pointer-events:none;z-index:3}
+.hud-orb{--orb:#00eadc;position:absolute;left:var(--x);top:var(--y);width:clamp(135px,17.5cqw,170px);height:46px;display:flex;align-items:center;gap:0;padding:0;border:1px solid #83fff25c;border-radius:28px;background:linear-gradient(155deg,#0b566bc9,#052a3bd9);color:white;box-shadow:inset 0 1px 1px #d9ffff42,inset 0 -1px 3px #001f3e66,0 3px 9px #0029394d;backdrop-filter:blur(14px) saturate(135%);pointer-events:auto;transition:transform .16s,box-shadow .16s}
+.hud-icon{height:46px;width:46px;flex:none;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 30% 20%,color-mix(in srgb,var(--orb) 65%,white),var(--orb) 70%);border:1px solid #ffffffaa;color:#052d3b;box-shadow:inset 0 2px 3px #ffffff55,0 1px 5px #001b39aa;transform:scale(1.04)}
+.hud-icon svg{width:25px;height:25px}.hud-label{flex:1;text-align:center;font:600 18px/1.1 'Segoe UI',sans-serif;white-space:nowrap;text-shadow:0 1px 3px #002638}
+.hud-orb[data-key=chat]{--x:22%;--y:12%}
+.hud-orb[data-key=study]{--x:16%;--y:24%;--orb:#aaa0ff}
+.hud-orb[data-key=team]{--x:11%;--y:36%;--orb:#ff9a6e}
+.hud-orb[data-key=daily]{--x:8%;--y:48%;--orb:#ffe3a4}
+.hud-orb[data-key=phone]{--x:7%;--y:60%;--orb:#8dd4f5}
+.hud-orb[data-key=settings]{--x:8%;--y:72%;--orb:#f49bce}
+.hud-orb:hover{transform:translateX(4px);box-shadow:inset 0 1px 2px #fff8,0 0 16px color-mix(in srgb,var(--orb) 52%,transparent),0 4px 12px #00243c66}
+#hud-root button:focus-visible,#hud-root input:focus-visible{outline:2px solid #e9ffff;outline-offset:4px}
+.hud-conversation{position:absolute;left:55%;right:3%;top:37%;bottom:29%;z-index:3;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:11px;pointer-events:none}
+.hud-question{align-self:flex-end;position:relative;max-width:92%;margin:0;padding:10px 15px;border:1px solid #e0ffffd9;border-radius:22px 22px 22px 5px;background:linear-gradient(155deg,#438b9cbd,#123b50d9);box-shadow:inset 0 1px 3px #ffffff45,0 0 8px #00ffe94d;color:#fff;font-size:15px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.hud-reply{position:relative;display:flex;align-items:flex-start;gap:9px;max-width:100%;padding:12px 16px;border:1px solid #d6fffc;border-radius:23px 23px 23px 5px;background:linear-gradient(130deg,#9ffff8f0,#3befdfeb);box-shadow:inset 0 2px 3px #ffffff8a,0 0 10px #00e5d738,0 4px 12px #004d5670;color:#072c39;text-align:left;pointer-events:auto}
+.hud-reply img{width:24px;height:24px;object-fit:contain;flex:none}.hud-reply span{font-size:16px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.hud-composer{position:absolute;left:54%;right:2%;bottom:11%;height:54px;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 18px;border:1.5px solid #d5ffff;border-radius:30px;background:linear-gradient(155deg,#2a6378c9,#082b41df);box-shadow:inset 0 1px 4px #d8ffff38,0 0 0 1px #00f9ec88,0 0 10px #00e5d738,0 4px 14px #002a435c;backdrop-filter:blur(18px) saturate(140%);z-index:4}
+.hud-composer input{flex:1;min-width:0;background:none;border:0;outline:0;font:400 17px 'Segoe UI',sans-serif;color:#fff;user-select:text;touch-action:auto}.hud-composer input::placeholder{color:#efffff;opacity:.95}
+.hud-composer button{display:grid;place-items:center;flex:none;background:none;border:0;padding:2px;color:#e1ffff}.hud-composer button svg{width:23px;height:23px}.hud-composer [data-key=attach]{width:20px}.hud-composer [data-key=attach] svg{width:18px;height:18px}
+.hud-composer .hud-send{width:40px;height:40px;border-radius:50%;background:linear-gradient(145deg,#00ffdf,#00dacd);border:1px solid #a5fff9;color:#003d4b;box-shadow:inset 0 1px 3px #e6ffff66,0 0 11px #00f9e58c}.hud-composer input:read-only{cursor:wait}
+.hud-notice{position:absolute;left:54%;right:2%;bottom:3%;padding:5px 10px;border-radius:12px;background:#083949e8;color:#eaffff;border:1px solid #86fff7a8;font-size:12px;text-align:center;z-index:5;box-shadow:0 2px 8px #00273b33}
+@media(max-width:600px){
+ body.hud-open #stage{left:29%;top:25%;width:42%;height:72%}
+ .hud-orb{width:clamp(107px,25cqw,135px);height:35px}.hud-icon{width:35px;height:35px}.hud-icon svg{width:20px;height:20px}.hud-label{font-size:14px}
+ .hud-orb[data-key=chat]{--x:18%;--y:10%}.hud-orb[data-key=study]{--x:12%;--y:22%}.hud-orb[data-key=team]{--x:8%;--y:34%}.hud-orb[data-key=daily]{--x:6%;--y:46%}.hud-orb[data-key=phone]{--x:5%;--y:58%}.hud-orb[data-key=settings]{--x:6%;--y:70%}
+ .hud-arc{left:0;width:38%;height:85%}.hud-identity{left:58%;right:2%;top:16%;gap:4px}.hud-identity>img{width:32px;height:32px}.hud-identity strong{font-size:18px}.hud-state{font-size:11px}.hud-voice{gap:3px}.hud-voice button{width:23px;height:23px;padding:4px}
+ .hud-conversation{left:62%;right:2%;top:30%;bottom:22%;gap:7px}.hud-question{font-size:12px;padding:7px 9px}.hud-reply{padding:8px 9px;gap:5px}.hud-reply img{display:none}.hud-reply span{font-size:12px;-webkit-line-clamp:4}
+ .hud-composer{left:3%;right:3%;bottom:3%;height:44px;padding-left:14px;gap:8px}.hud-composer input{font-size:14px}.hud-composer .hud-send{width:32px;height:32px}.hud-composer button svg{width:20px;height:20px}.hud-notice{left:3%;right:3%;bottom:17%;font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){.hud-orb{transition:none}}

@@ -1171,3 +1171,38 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynakta bağlı: mevcut masaüstü baloncuğunda 30–60 dakika arayla kısa kullanım eğitimi, 18–30 saniye okunma süresi ve fare üzerinde bekletme. Gerçek yanıt/iş/araç penceresi önceliği, tekrar önleme ve yerel kalıcı kapatma ayarı aynı UI sahibindedir. Eski konuşma baloncuğu yolu korunur; ikinci bildirim/sohbet/model sahibi kurulmadı.
 - Kaynak göçü ve kullanıcı bağlantısı mevcut; yeni SHA CI/PC watcher, gerçek Windows ve kullanıcı kabulü ayrıca bekler.
+
+### 4 Aralık — Dairesel Masaüstü Menüsü Düzeltmesi
+
+- Kart ızgarası ve büyük giriş paneli emekli; maskotun çevresinde altı küçük düğme, ince komut çubuğu ve gerçek durumlu ses/mikrofon kontrolleri bağlandı. Tek saydam menü sahibidir; GLB/FBX ve diğer araç ekranları korunur. Beş boyutta gerçek model tarayıcı regresyonu ve zorunlu masaüstü paketiyle doğrulanır.
+- Kaynak düzeltmesi kullanıcı akışında; yeni SHA CI/PC ve fiziksel Windows/kullanıcı görsel kabulü ayrıca bekler.
+
+### 4 Aralık — Tek Görünür Menü Ve Temalı Onay
+
+- Masaüstünde tek araç görünümü ve geç yükleme sırası bağlandı; pencere/taslaklar korunarak diğer araçlar gizlenir. Çalışan uygulamadaki native onay/bilgi kutuları ortak cam modalına taşındı, eski confirm yolu kaldırıldı. İptal, profil değişimi ve mevcut Core sahipleri korunur.
+- Kaynak geçişi kullanıcı akışında; gerçek Windows, yeni SHA CI/PC ve kullanıcı görsel kabulü ayrıca bekler.
+
+### 4 Aralık — Çalışma Ve Sohbette Geniş Okuma Alanı
+
+- Kaynak akışına bağlandı: ekran alanına sığan 1280×840 ortak pencere, sürüklenebilir belge/anlatım ve belge/sohbet ayırıcıları, sayfa/genişlik sığdırma, yerinde yakınlaştırma ve tek belge odağı. Çalışmada büyük düğme/boşluk ve alttaki geçmiş şeridi emekli; sohbetin sabit dar önizlemesi ile uzun yanıtı otomatik kırpan yol kaldırıldı. Aynı sayfadaki yanıt sonrasında okuma konumu/seçim ve mesaj gönderirken önizleme korunur.
+- Yerel kaynak regresyonu ve gerçek Chromium görünümüyle ölçülür; motor/izin/veri sahipleri değişmedi. Yeni SHA CI/PC watcher, fiziksel Windows/DPI ve kullanıcı görsel kabulü ayrıca açık.
+
+### 4 Aralık — Ana Menünün Referans Sol Yay Yerleşimi
+
+- İki yana dağılmış daire menüsü emekli; kullanıcı referansındaki sol yay, altı renkli simge/koyu cam etiket ve maskotun sağındaki kısa konuşma/yazı çubuğu kaynak akışına bağlandı. Zemini saydam, aynı gerçek model/kamera/klip sahibidir. Hızlı mesaj mevcut owner-bound köprüden gönderilir, menü açık kalır ve mevcut gerçek yanıt gösterilir. Kullanıcı değişimi soru/yanıtı temizler. Yeni örnek konuşma/LLM sahibi yoktur.
+- Güncel main’in belge/sohbet bağlamı, çıktı ve ders sahipleriyle entegrasyon korundu. Kaynak/birim ve gerçek model Chromium kabulü ölçülür; yeni SHA CI/PC watcher, Windows/DPI ve görsel kullanıcı kabulü ayrıca açık.
+
+### 4 Aralık — Video Sonrası Maskot Boyut/Sürükleme Ve Fermuar
+
+- Kaynakta bağlandı: boyut referansı yalnız açık tercih; menü/dans/bozuk viewport’tan normal boyut mirası kaldırıldı, dönüşte kanonik boyut ve menü sırasında geç ayar korunur. Pointer burst’ü birleştirme ve native aynı konuma tekrar yazmayı atlama gerçek sürükleme yolundadır.
+- Mevcut modelin 141 fermuar köşesinin kalça bağı runtime kopyasında Spine2 bağına göç etti. Kaynak GLB/PBR/FBX/pozisyon ve diğer gövde ağırlıkları korunur. Gerçek GLB/animasyon ve native handler regresyonu kaynak kabulüdür; başlangıç büyüme anı kayıtta yoktur, gerçek Windows/DPI/DWM ve kullanıcı kabulü açıktır.
+
+### 4 Aralık — Konuşma Geçmişi Sohbette
+
+- Kullanıcı akışına bağlandı: Sohbet → Geçmiş içinde gün filtresi ve açık Günü Sil/Tüm Geçmişi Sil eylemleri. Aynı temalı onay ve profil bağlı mevcut silme sahibi kullanılır. İptal, profil/bağlantı değişimi ve başarısız cevap mutasyon/başarı üretmez; gerçek kayıtlar yeniden okunur, gönderilmemiş taslak korunur.
+- Ayarlar’daki eski geçmiş paneli ve gereksiz snapshot okuması emekli; Yeni Sohbet kayıt silmez. Native/ortak backend ve 27 tarayıcı kontrolü kaynak kabulüdür; Windows ve kullanıcı kabulü ayrıca açıktır. Önceki menü, çalışma/dosya ve maskot regresyonları yeniden çalıştırılır.
+
+### Masaüstü Menü Logo Ve Ad Görünürlüğü — 4 Aralık 2026
+
+- Kaynak değişikliği: Masaüstü menüsündeki X kaldırıldı; Jarvis adı ve kapüşon logosu büyütüldü: normalde 24/44 px, dar menüde 18/32 px. Ses/mikrofon ile mevcut Escape/boş alan kapatma korundu.
+- Doğrulama: Gerçek GLB menü kontrolü beş boyutta marka görünürlüğü/çakışmama ve normal boyuta dönüşü sınar; zorunlu masaüstü paketi ayrıca çalıştırılır. Canlı Windows görsel kabulü açıktır.

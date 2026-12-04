@@ -2,7 +2,7 @@
 #workbench{min-width:0}#app{flex:1}#app[hidden]{display:none}.panel{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
 .brand{white-space:nowrap}.brand b{color:inherit}.switch{display:flex;gap:6px}.top-right{display:flex;gap:8px}
 .conversation-message{flex:none}.conversation-message small{display:block;font-size:11px}.conversation-message p{user-select:text}.conversation-message.system{max-width:100%;background:transparent;border-style:dashed}
-.conversation-hint{text-align:center}.conversation-head small{font-size:11px}.conversation-send{margin-left:auto}.conversation-tools{margin:0}
+.conversation-hint{text-align:center}.conversation-head small{font-size:11px}.conversation-send{margin-left:auto}
 #conversation-files button{text-transform:none}#conversation-recovery{display:flex;gap:8px;align-items:center;padding:10px 15px;flex:none;max-height:100px;overflow:auto}#conversation-recovery span{flex:1;white-space:pre-wrap;overflow-wrap:anywhere}
 .file-type{flex:none}.attachment-preview img{flex:none}.attachment-preview p{white-space:pre-wrap}.attachment-chip input{flex:none}
 .study-text{white-space:pre-wrap;overflow-wrap:anywhere}.study-image-wrap{position:relative;width:fit-content;line-height:0}.study-image-wrap img{display:block;max-width:none;touch-action:none;user-select:none;cursor:crosshair}.study-region{position:absolute;border:2px solid var(--action);background:#27cdcf33;pointer-events:none}

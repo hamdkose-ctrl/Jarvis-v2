@@ -15,7 +15,7 @@ class Personal(unittest.TestCase):
   self.runtime=SimpleNamespace(_p=lambda:self.p,bridge=self.b)
  def runop(self,op,params,owner='alice'):return perform(self.runtime,{'action':'run','owner':owner,'op':op,'params':params})
  def test_read_projects_only_current_profile(self):
-  r=perform(self.runtime,{'action':'read','section':'personal'});self.assertEqual(r['memory']['facts'][0],{'index':0,'text':'known'});self.assertEqual(r['users'],['Alice','Bob']);self.assertEqual(r['history'][0]['day'],'2026-11-30');self.assertNotIn('HIDDEN',str(r));self.b.history.assert_called_once_with('',30)
+  r=perform(self.runtime,{'action':'read','section':'personal'});self.assertEqual(r['memory']['facts'][0],{'index':0,'text':'known'});self.assertEqual(r['users'],['Alice','Bob']);self.assertNotIn('history',r);self.assertNotIn('HIDDEN',str(r));self.b.history.assert_not_called()
  def test_edit_and_delete(self):
   self.b.fact_update.return_value=True;self.b.fact_delete.return_value=True
   self.assertTrue(self.runop('memory_edit',{'key':'facts','index':0,'expected':'known','text':'corrected'})['success']);self.b.fact_update.assert_called_once_with(0,'known','corrected')
@@ -41,6 +41,7 @@ class Personal(unittest.TestCase):
  def test_history(self):
   with self.assertRaises(ValueError):self.runop('conversation_clear',{'confirmed':False})
   with self.assertRaises(ValueError):self.runop('conversation_delete',{'day':'bad','confirmed':True})
+  with self.assertRaises(ValueError):self.runop('conversation_delete',{'day':'2026-02-30','confirmed':True})
   self.b.history_clear.assert_not_called();self.b.history_delete_conversation.assert_not_called()
   self.b.history_delete_conversation.return_value={'ok':True,'removed':1};self.runop('conversation_delete',{'day':'2026-11-30','confirmed':True});self.b.history_delete_conversation.assert_called_once_with('2026-11-30')
  def test_persona_contract(self):

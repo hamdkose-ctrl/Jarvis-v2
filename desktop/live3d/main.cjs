@@ -16,16 +16,19 @@ const sendParent=kind=>{if(managed)writeParent(JSON.stringify({v:1,kind})+'\n');
 let lastVisualState='',lastWorkspaceState='';
 let connection={mode:managed?'connecting':'demo',state:'idle'};
 const officeRPC=createOfficeRPC(writeParent,()=>managed&&connection.mode==='connected');
-function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state,...(state.owner?{owner:state.owner}:{})};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,owner,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
+let lastHUDCaption='';
+function publishHUDCaption(){if(!menuBounds||!win||win.isDestroyed())return;const data={owner:connection.owner||'',text:connection.mode==='connected'?String(connection.state==='speaking'&&connection.speech?.text||connection.reply?.text||'').slice(0,1200):''},signature=JSON.stringify(data);if(signature!==lastHUDCaption){lastHUDCaption=signature;win.webContents.send('demo:hud-caption',data);}}
+function publishState(state){const before=connection,was=before.mode;connection=state;if(was!==state.mode)connectionGeneration++;if(was==='connected'&&state.mode!=='connected'){officeRPC.clear();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.webContents.send('demo:phone-disconnected');if(officeWindow&&!officeWindow.isDestroyed())officeWindow.webContents.send('demo:office-disconnected');if(workspace&&!workspace.isDestroyed())workspace.webContents.send('demo:workspace-disconnected');if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-disconnected');}if(was!=='connected'&&state.mode==='connected'&&settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.webContents.send('demo:settings-connected');if(workspace&&!workspace.isDestroyed()){const snapshot={mode:state.mode,state:state.state,...(state.owner?{owner:state.owner}:{})};const key=JSON.stringify(snapshot);if(key!==lastWorkspaceState){lastWorkspaceState=key;workspace.webContents.send('demo:workspace-state',snapshot);}}if(win&&!win.isDestroyed()){const {speech,reply,owner,...visualState}=state;const sig=JSON.stringify(visualState);if(visualState.state==='speaking'||sig!==lastVisualState){win.webContents.send('demo:jarvis-state',visualState);lastVisualState=sig;}publishHUDCaption();if(!captureBusy&&visualReady&&typeof state.visible==='boolean'){if(state.visible&&!win.isVisible())win.showInactive();else if(!state.visible&&win.isVisible())win.hide();}}if(before.mode!==state.mode||before.state!==state.state||before.visible!==state.visible||before.speech?.id!==state.speech?.id||before.speech?.text!==state.speech?.text||before.reply?.id!==state.reply?.id||before.reply?.text!==state.reply?.text)updateSpeechBubble();}
 const sizes=[['Biraz küçük',0.65],['İdeal',0.70],['Biraz büyük',0.75]];
-const {dimensions,clamp,resizeNormal,danceBounds,compactDimensions}=require('./layout.cjs');
+const {dimensions,clamp,resizeNormal,danceBounds,compactDimensions,workspaceDimensions}=require('./layout.cjs');
 let workspace=null,workspaceLoading=null,officeWindow=null,officeLoading=null,settingsWindow=null,settingsLoading=null,phoneWindow=null,phoneLoading=null,dropBusy=false;
 const droppedFiles=require('./drop-files.cjs');
 let win,drag=null,top=true,diagnostic='Yükleniyor',sizeScale=0.70,danceWide=false,normalBounds=null,menuBounds=null; 
 function publishLayout(){
   if(!win||win.isDestroyed())return;
-  const b=win.getBounds();
-  win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:(normalBounds||b).height});
+  const base=normalBounds||menuBounds||win.getBounds(),area=screen.getDisplayMatching(base).workArea;
+  // Only the explicit size setting owns model height; HUD/dance viewports never do.
+  win.webContents.send('demo:layout-info',{wide:danceWide,normalHeight:dimensions(sizeScale,area).height});
 }
 function setDanceLayout(wide){
   if(!win||win.isDestroyed())return;
@@ -43,10 +46,12 @@ function setMascotSize(scale){
   if(!win||win.isDestroyed())return;
   drag=null;
   const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;
-  const base=resizeNormal(normalBounds||b,scale,area);
+  const base=resizeNormal(normalBounds||menuBounds||b,scale,area);
+  sizeScale=scale;
+  if(menuBounds){normalBounds=danceWide?base:null;menuBounds=danceWide?danceBounds(base,area):base;publishLayout();return;}
   if(danceWide){normalBounds=base;win.setBounds(danceBounds(base,area));}
   else win.setBounds(base);
-  sizeScale=scale;publishLayout();
+  publishLayout();
 }
 function bubbleBounds(b,a){
  const width=Math.min(324,a.width),height=Math.min(186,a.height),gap=8;
@@ -94,7 +99,7 @@ app.whenReady().then(async()=>{
   protocol.handle('jarvisdemo',async request=>{try{
     const u=new URL(request.url);if(u.hostname!=='local'||request.method!=='GET')return new Response('Forbidden',{status:403});
     const name=decodeURIComponent(u.pathname).slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(name)||name.split('/').some(s=>s==='..'||s==='.'))return new Response('Forbidden',{status:403});
-    const allowed=['design-system.css','design-system.js','assets/jarvis-mark.svg','assets/mascot-preview.png','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/layout.mjs','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','face-layout.mjs','face-motion.mjs','assets/face_clean.png','assets/face_surface.json','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
+    const allowed=['design-system.css','design-system.js','ui-dialog.js','workspace-room.js','assets/jarvis-mark.svg','assets/mascot-preview.png','compact-ui.css','office/index.html','office/office.css','office/office.js','office/state.mjs','office/ofis3d.css','office/ofis3d.js','office/layout.mjs','office/ofis-mesai.js','office/vendor/OrbitControls.js','office/vendor/three.module.min.js','settings.html','settings.css','settings.js','phone.html','phone.css','phone.js','workspace.html','workspace.css','workspace.js','workspace-chat.js','study-math.js','world-map.js','index.html','bubble.html','bubble.js','renderer.js','render-budget.mjs','style.css','hud.js','motion-catalog.mjs','assets/model_glb.glb','face-live.mjs','garment-skin.mjs','face-layout.mjs','face-motion.mjs','assets/face_clean.png','assets/face_surface.json','assets/face_normal_clean.png','assets/face_mr_clean.png','assets/jarvis_logo.png'].includes(name)||motionFiles.has(name)||/^node_modules\/three\/(?:build|examples\/jsm)\/[A-Za-z0-9_./-]+\.js$/.test(name);
     if(!allowed)return new Response('Not found',{status:404});
     return new Response(await fs.readFile(path.join(__dirname,name)),{headers:{'content-type':mime[path.extname(name)]||'application/octet-stream','Cache-Control':'no-store'}});
   }catch{return new Response('Not found',{status:404});}});
@@ -104,32 +109,45 @@ app.whenReady().then(async()=>{
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.on('render-process-gone',()=>{officeRPC.clear('Maskot görüntüleme süreci kapandı.');app.quit();});win.webContents.session.setPermissionRequestHandler((_wc,_permission,cb)=>cb(false));
   win.on('move',updateSpeechBubble);win.on('resize',updateSpeechBubble);win.on('hide',updateSpeechBubble);win.on('show',updateSpeechBubble);win.on('closed',()=>{if(speechBubble&&!speechBubble.isDestroyed())speechBubble.destroy();});
   win.once('ready-to-show',()=>{if(!managed)win.show();});win.webContents.on('did-fail-load',(_e,code,desc)=>{dialog.showErrorBox('JARVIS 3D',`Pencere yüklenemedi: ${code} ${desc}`);app.quit();});
-  ipcMain.on('demo:ready',e=>{if(!trusted(e)||visualReady)return;visualReady=true;if(managed){sendParent('ready_v55');sendParent('ready');if(connection.visible!==false)win.showInactive();win.webContents.setBackgroundThrottling(true);}});
+  ipcMain.on('demo:ready',e=>{if(!trusted(e)||visualReady)return;visualReady=true;publishLayout();if(managed){sendParent('ready_v55');sendParent('ready');if(connection.visible!==false)win.showInactive();win.webContents.setBackgroundThrottling(true);}});
   ipcMain.on('demo:talk',e=>{if(trusted(e)&&managed&&connection.mode==='connected')sendParent('talk');});
   ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};});
-  ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;win.setPosition(drag.bounds.x+dx,drag.bounds.y+dy);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
+  ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;const x=Math.round(drag.bounds.x+dx),y=Math.round(drag.bounds.y+dy),before=win.getBounds(),changed=drag.lastX!==x||drag.lastY!==y;drag.lastX=x;drag.lastY=y;if(changed&&(before.x!==x||before.y!==y))win.setPosition(x,y,false);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
   ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;if(typeof pending==='boolean')setDanceLayout(pending);});
   ipcMain.on('demo:dance-layout',(e,wide)=>{if(trusted(e)&&typeof wide==='boolean')setDanceLayout(wide);});
   ipcMain.on('demo:status',(e,s)=>{if(trusted(e)&&typeof s==='string')diagnostic=s.slice(0,350);});
   // The radial HUD contains only quick commands and shortcuts. Full chat is in the shared workspace.
   ipcMain.on('demo:menu',e=>{if(!trusted(e))return;drag=null;if(menuBounds){closeHUD();return;}openHUD();});
-  function openHUD(){if(menuBounds)return;hudGeneration++;
+  function openHUD(){if(captureBusy||menuBounds)return;selectSurface('hud');hudGeneration++;
     const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;menuBounds=b;
-    const width=Math.min(740,area.width),height=Math.min(500,area.height);
-    const sceneCenter=width/2;
-    win.setBounds(clamp({width,height,x:b.x+b.width/2-sceneCenter,y:b.y+b.height/2-height/2},area),false);
-    win.webContents.send('demo:hud',true);updateSpeechBubble();
+    const width=Math.min(900,area.width),height=Math.min(500,area.height);
+    const sceneCenter=width*(width<=600?.5:.405);
+    win.setBounds(clamp({width,height,x:b.x+b.width/2-sceneCenter,y:b.y+b.height/2-height*.61},area),false);
+    win.webContents.send('demo:hud',true);publishLayout();lastHUDCaption='';publishHUDCaption();updateSpeechBubble();
   }
   function showNativeChat(){if(!win||win.isDestroyed())return;if(captureBusy){revealPending=true;return;}void openWorkspace('chat');}
-  function closeHUD(){if(!menuBounds)return;hudGeneration++;const old=menuBounds;menuBounds=null;win.webContents.send('demo:hud',false);win.setBounds(clamp(old,screen.getDisplayMatching(old).workArea),false);publishLayout();updateSpeechBubble();}
+  function closeHUD(){if(!menuBounds)return;cancelNotice();win.webContents.send('demo:surface-hidden');hudGeneration++;const old=menuBounds,area=screen.getDisplayMatching(old).workArea,base=clamp({...(normalBounds||old),...dimensions(sizeScale,area)},area);menuBounds=null;if(danceWide)normalBounds=base;win.webContents.send('demo:hud',false);win.setBounds(danceWide?danceBounds(base,area):base,false);publishLayout();updateSpeechBubble();}
   ipcMain.on('demo:hud-close',e=>{if(trusted(e))closeHUD();});
+  let surfaceEpoch=0,surfaceKey=null,noticeNumber=0,noticeWaiter=null;
+  const toolWindows=()=>({workspace,office:officeWindow,settings:settingsWindow,phone:phoneWindow});
+  function cancelNotice(){if(!noticeWaiter)return;const old=noticeWaiter;noticeWaiter=null;old.resolve({response:old.cancelId});}
+  function hideOtherTools(key){for(const [name,w] of Object.entries(toolWindows()))if(name!==key&&w&&!w.isDestroyed()&&w.isVisible?.()){w.webContents.send('demo:surface-hidden');w.hide?.();}}
+  function selectSurface(key){const token=++surfaceEpoch;surfaceKey=key;cancelNotice();hideOtherTools(key);if(key!=='hud')closeHUD();return token;}
+  function showSurface(key,target,token){if(token!==surfaceEpoch||surfaceKey!==key||target.isDestroyed())return false;target.show();target.focus();return true;}
+  function showNotice(options){
+    if(!win||win.isDestroyed()||!visualReady||captureBusy)return Promise.resolve({response:options.cancelId??Math.max(0,(options.buttons?.length||1)-1)});
+    const restore=noticeWaiter?.restore??!menuBounds;cancelNotice();openHUD();const token=surfaceEpoch,id=++noticeNumber;
+    const buttons=options.buttons||['Tamam'],cancelId=options.cancelId??buttons.length-1;
+    return new Promise(resolve=>{noticeWaiter={id,resolve,cancelId,restore,count:buttons.length};win.webContents.send('demo:notice',{id,title:options.title||'Jarvis',message:options.message||'',detail:options.detail||'',buttons,cancelId});}).finally(()=>{if(restore&&id===noticeNumber&&token===surfaceEpoch)closeHUD();});
+  }
+  ipcMain.on('demo:notice-answer',(e,id,response)=>{if(!trusted(e)||!noticeWaiter||id!==noticeWaiter.id||!Number.isInteger(response)||response<0||response>=noticeWaiter.count)return;const pending=noticeWaiter;noticeWaiter=null;pending.resolve({response});});
   function presentPage(){if(visualReady&&win&&!win.isDestroyed())win.webContents.send('demo:presentation');}
   async function openWorkspace(kind,entries=[],tab=null,extra={}){
     if(kind==='files'){kind='chat';if(!entries.length&&!extra.attachment&&!extra.quick)extra={...extra,quick:{action:'pick'}};}
     if(!win||win.isDestroyed()||captureBusy)return false;
-    closeHUD();
+    const token=selectSurface('workspace');
     const area=screen.getDisplayMatching(win.getBounds()).workArea;
-    const dims=compactDimensions(area);
+    const dims=workspaceDimensions(area);
     if(!workspace||workspace.isDestroyed()){
       workspace=new BrowserWindow({...dims,minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'workspace-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
       workspace.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -139,11 +157,11 @@ app.whenReady().then(async()=>{
       workspaceLoading=created.loadURL('jarvisdemo://local/workspace.html?view='+kind);
     }
     const target=workspace;
-    try{await workspaceLoading;if(target.isDestroyed())return false;const state={mode:connection.mode,state:connection.state,...(connection.owner?{owner:connection.owner}:{})};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);presentPage();target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});target.show();target.focus();return true;}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS',String(err));}return false;}
+    try{await workspaceLoading;if(target.isDestroyed()||token!==surfaceEpoch)return false;const state={mode:connection.mode,state:connection.state,...(connection.owner?{owner:connection.owner}:{})};lastWorkspaceState=JSON.stringify(state);target.webContents.send('demo:workspace-state',state);presentPage();target.webContents.send('demo:workspace-open',{kind,entries,tab,...extra});return showSurface('workspace',target,token);}catch(err){if(!target.isDestroyed()&&token===surfaceEpoch){target.close();void showNotice({title:'Sohbet Açılamadı',message:String(err)});}return false;}
   }
   async function openOffice(){
-    if(!win||win.isDestroyed())return;
-    closeHUD();
+    if(!win||win.isDestroyed()||captureBusy)return false;
+    const token=selectSurface('office');
     if(!officeWindow||officeWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
       const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS / Ajanlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'office-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
@@ -154,7 +172,7 @@ app.whenReady().then(async()=>{
       officeLoading=created.loadURL('jarvisdemo://local/office/index.html');
     }
     const target=officeWindow;
-    try{await officeLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ajanlar',String(err));}}
+    try{await officeLoading;if(showSurface('office',target,token))presentPage();}catch(err){if(!target.isDestroyed()&&token===surfaceEpoch){target.close();void showNotice({title:'Ekip Açılamadı',message:String(err)});}}
   }
   const officeTrusted=e=>officeWindow&&!officeWindow.isDestroyed()&&e.sender===officeWindow.webContents&&e.senderFrame===officeWindow.webContents.mainFrame;
   ipcMain.handle('demo:office-map',e=>{if(!officeTrusted(e))return {ok:false};void openWorkspace('daily',[],4);return {ok:true};});
@@ -175,7 +193,8 @@ app.whenReady().then(async()=>{
     }catch(err){return {ok:false,error:String(err.message||err)};}finally{exporting=false;}
   });
   async function openSettings(){
-    closeHUD();
+    if(!win||win.isDestroyed()||captureBusy)return false;
+    const token=selectSurface('settings');
     if(!settingsWindow||settingsWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
       const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS / Ayarlar',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'settings-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
@@ -183,7 +202,7 @@ app.whenReady().then(async()=>{
       created.on('closed',()=>{if(settingsWindow===created){settingsWindow=null;settingsLoading=null;}});
       settingsLoading=created.loadURL('jarvisdemo://local/settings.html');
     }
-    const target=settingsWindow;try{await settingsLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Ayarlar',String(err));}}
+    const target=settingsWindow;try{await settingsLoading;if(showSurface('settings',target,token))presentPage();}catch(err){if(!target.isDestroyed()&&token===surfaceEpoch){target.close();void showNotice({title:'Ayarlar Açılamadı',message:String(err)});}}
   }
   const settingsTrusted=e=>settingsWindow&&!settingsWindow.isDestroyed()&&e.sender===settingsWindow.webContents&&e.senderFrame===settingsWindow.webContents.mainFrame;
   ipcMain.handle('demo:settings',(e,args)=>{if(!settingsTrusted(e)||!args||typeof args!=='object'||args.action==='phone_run'||args.section==='phone')return {ok:false,error:'Geçersiz ayar isteği.'};return officeRPC.call('settings',args);});
@@ -201,7 +220,8 @@ app.whenReady().then(async()=>{
     return {ok:true,data:{size:sizeScale,top,coach:coach.preferences().enabled,connected:managed&&connection.mode==='connected'}};
   });
   async function openPhone(){
-    closeHUD();
+    if(!win||win.isDestroyed()||captureBusy)return false;
+    const token=selectSurface('phone');
     if(!phoneWindow||phoneWindow.isDestroyed()){
       const area=screen.getDisplayMatching(win.getBounds()).workArea;
       const created=new BrowserWindow({...compactDimensions(area),minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS / Telefon',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'phone-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
@@ -209,7 +229,7 @@ app.whenReady().then(async()=>{
       created.on('closed',()=>{if(phoneWindow===created){phoneWindow=null;phoneLoading=null;}});
       phoneLoading=created.loadURL('jarvisdemo://local/phone.html');
     }
-    const target=phoneWindow;try{await phoneLoading;if(!target.isDestroyed()){target.show();target.focus();presentPage();}}catch(err){if(!target.isDestroyed()){target.close();dialog.showErrorBox('JARVIS / Telefon',String(err));}}
+    const target=phoneWindow;try{await phoneLoading;if(showSurface('phone',target,token))presentPage();}catch(err){if(!target.isDestroyed()&&token===surfaceEpoch){target.close();void showNotice({title:'Telefon Açılamadı',message:String(err)});}}
   }
   const phoneTrusted=e=>phoneWindow&&!phoneWindow.isDestroyed()&&e.sender===phoneWindow.webContents&&e.senderFrame===phoneWindow.webContents.mainFrame;
   ipcMain.handle('demo:phone',(e,args)=>{
@@ -218,7 +238,13 @@ app.whenReady().then(async()=>{
   });
   const workspaceTrusted=e=>workspace&&!workspace.isDestroyed()&&e.sender===workspace.webContents&&e.senderFrame===workspace.webContents.mainFrame;
   ipcMain.handle('demo:chat',(e,args)=>{
-    if(!workspaceTrusted(e)||!args||!['read','send','reset'].includes(args.action))return {ok:false,error:'Geçersiz sohbet isteği.'};
+    if(!workspaceTrusted(e)||!args||!['read','send','reset','history-delete','history-clear'].includes(args.action))return {ok:false,error:'Geçersiz sohbet isteği.'};
+    if(args.action==='history-delete'||args.action==='history-clear'){
+      const day=args.action==='history-delete',fields=day?['action','confirmed','day','owner']:['action','confirmed','owner'];
+      if(Object.keys(args).sort().join(',')!==fields.join(',')||args.confirmed!==true||typeof args.owner!=='string'||!args.owner||args.owner.length>120||day&&(typeof args.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(args.day)))return {ok:false,error:'Geçersiz geçmiş silme isteği.'};
+      // Reuse the existing profile-pinned history authority, not a second delete path.
+      return officeRPC.call('settings',{action:'run',owner:args.owner,op:day?'conversation_delete':'conversation_clear',params:{confirmed:true,...(day?{day:args.day}:{})}});
+    }
     return officeRPC.call('chat',args);
   });
   let chatPicking=false;
@@ -238,8 +264,8 @@ app.whenReady().then(async()=>{
     if(!args.text.trim()||!managed||connection.mode!=='connected'||captureBusy)return {ok:false,error:'JARVIS Motoru Bağlı Değil Veya Mesaj Boş.'};
     if(quickBusy)return {ok:false,error:'Önceki Hızlı Mesaj İsteği Sürüyor.'};
     quickBusy=true;
-    const generation=hudGeneration,session=connectionGeneration;
-    const current=()=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===session;
+    const generation=hudGeneration,session=connectionGeneration,profile=connection.owner;
+    const current=()=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===session&&connection.owner===profile;
     try{
       // Use the same profile-bound chat authority as the full workspace. No window or second chat engine.
       const read=await officeRPC.call('chat',{action:'read',past:false});
@@ -249,19 +275,19 @@ app.whenReady().then(async()=>{
       const result=await officeRPC.call('chat',{action:'send',owner,text:args.text.trim()});
       if(!result.ok)return result;
       if(!current()||result.data?.owner!==owner||typeof result.data.queued!=='boolean')return {ok:false,error:'Mesaj Durumu Doğrulanamadı. Tekrar Göndermeden Önce Sohbet Geçmişini Kontrol Et.'};
-      if(generation===hudGeneration&&menuBounds)closeHUD();
+      if(generation===hudGeneration&&menuBounds)publishHUDCaption();
       return {ok:true,queued:result.data.queued};
     }catch(err){return {ok:false,error:String(err.message||err)};}
     finally{quickBusy=false;}
   });
   ipcMain.handle('demo:workspace-talk',e=>{if(!workspaceTrusted(e)||connection.mode!=='connected'||!managed)return {ok:false,error:'JARVIS motoru bağlı değil.'};sendParent('talk');return {ok:true};});
   ipcMain.on('demo:page-presented',(e,kind)=>{if(workspaceTrusted(e)&&['chat','study','daily'].includes(kind))presentPage();});
-  ipcMain.handle('demo:workspace-route',(e,kind)=>{if(!workspaceTrusted(e)||!['chat','team','settings'].includes(kind))return {ok:false};if(kind==='chat'){return openWorkspace('chat').then(ok=>({ok}));}workspace.hide();if(kind==='team')void openOffice();else void openSettings();return {ok:true};});
+  ipcMain.handle('demo:workspace-route',(e,kind)=>{if(!workspaceTrusted(e)||!['chat','team','settings'].includes(kind))return {ok:false};if(kind==='chat'){return openWorkspace('chat').then(ok=>({ok}));}if(kind==='team')void openOffice();else void openSettings();return {ok:true};});
   ipcMain.handle('demo:daily',async(e,args)=>{
     if(!workspaceTrusted(e)||!args||!['read','event_add','event_text','event_delete','task_add','task_toggle','task_delete','task_clear','note_add','note_image','note_delete','contact_add','contact_delete','whatsapp','map_read','map_policy','vision_read','vision_share','vision_preview','vision_capture','pc_command','news','stop_task','reflection'].includes(args.action))return {ok:false,error:'Geçersiz günlük isteği.'};
     if(args.action==='vision_capture'){
       if(captureBusy||connection.mode!=='connected'||!managed)return {ok:false,error:'Ekran seçimi için gerçek motor bağlantısı gerekli.'};
-      captureBusy=true;const visible=[];
+      captureBusy=true;const visible=[],captureSurface=surfaceEpoch;
       try{
         for(const w of [win,workspace,officeWindow,settingsWindow,phoneWindow,speechBubble])if(w&&!w.isDestroyed()&&w.isVisible()){visible.push(w);w.hide();}
         if(visible.some(w=>!w.isDestroyed()&&w.isVisible()))throw Error('JARVIS pencereleri gizlenemedi.');
@@ -269,7 +295,7 @@ app.whenReady().then(async()=>{
         if(!workspaceTrusted(e)||connection.mode!=='connected')throw Error('Bağlantı değişti.');
         return await officeRPC.call('daily',{action:'vision_capture',owner:args.owner});
       }catch(err){return {ok:false,error:String(err.message||err)};}
-      finally{captureBusy=false;for(const w of visible)if(!w.isDestroyed()&&w!==speechBubble&&(w!==win||connection.visible!==false))w.showInactive();if(workspace&&!workspace.isDestroyed()&&visible.includes(workspace))workspace.focus();updateSpeechBubble();if(revealPending){revealPending=false;showNativeChat();}}
+      finally{captureBusy=false;for(const w of visible)if(!w.isDestroyed()&&w!==speechBubble&&(w===win?connection.visible!==false:captureSurface===surfaceEpoch&&w===toolWindows()[surfaceKey]))w.showInactive();if(surfaceKey==='workspace'&&captureSurface===surfaceEpoch&&workspace&&!workspace.isDestroyed()&&visible.includes(workspace))workspace.focus();updateSpeechBubble();if(revealPending){revealPending=false;showNativeChat();}}
     }
     return officeRPC.call('daily',args);
   });
@@ -318,14 +344,14 @@ app.whenReady().then(async()=>{
     const current=owner=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===generation&&(!connection.owner||connection.owner===owner);
     try{
       const entries=await droppedFiles.describe(paths);
-      if(!entries.length){await dialog.showMessageBox(win,{type:'info',title:'JARVIS',message:'Okunabilir bir dosya bulunamadı.'});return;}
+      if(!entries.length){await showNotice({type:'info',title:'JARVIS',message:'Okunabilir bir dosya bulunamadı.'});return;}
       const detail=entries.map(x=>x.name).join('\n')+(paths.length>10?'\nEn fazla 10 dosya alınır.':'');
-      const answer=await dialog.showMessageBox(win,{type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Sohbet','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
+      const answer=await showNotice({type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Sohbet','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
       if(answer.response!==0&&answer.response!==1)return;
       if(win.isDestroyed()||connectionGeneration!==generation||(initialOwner&&connection.owner!==initialOwner))return;
       if(answer.response===0&&managed&&connection.mode==='connected'){
         const read=await officeRPC.call('files',{action:'list',force:false});if(!read.ok)throw Error(read.error);
-        const consent=await dialog.showMessageBox(win,{type:'question',message:'Seçilen dosyalar Jarvis Dosyaları klasörüne kopyalansın mı?',buttons:['Yükle','Vazgeç'],defaultId:0,cancelId:1});
+        const consent=await showNotice({type:'question',message:'Seçilen dosyalar Jarvis Dosyaları klasörüne kopyalansın mı?',buttons:['Yükle','Vazgeç'],defaultId:0,cancelId:1});
         if(consent.response!==0)return;
         if(!current(read.data.owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
         const uploaded=await officeRPC.call('chat',{action:'upload',owner:read.data.owner,paths:entries.map(x=>x.file)});
@@ -337,7 +363,7 @@ app.whenReady().then(async()=>{
         const read=await officeRPC.call('study',{action:'read'});if(!read.ok)throw Error(read.error);
         const owner=read.data.owner,math=read.data.result.status.mode==='math';
         if(math&&entries.length!==1)throw Error('Matematik için tek dosya bırak.');
-        const consent=await dialog.showMessageBox(win,{type:'question',message:math?'Dosya matematik çözümü için JARVIS’e gönderilsin mi?':'Seçilen dosyalar çalışma kaynağı olarak eklensin mi?',buttons:['Ekle','Vazgeç'],defaultId:0,cancelId:1});
+        const consent=await showNotice({type:'question',message:math?'Dosya matematik çözümü için JARVIS’e gönderilsin mi?':'Seçilen dosyalar çalışma kaynağı olarak eklensin mi?',buttons:['Ekle','Vazgeç'],defaultId:0,cancelId:1});
         if(consent.response!==0)return;
         if(!current(owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
         const sources=[];let error='';try{
@@ -348,7 +374,7 @@ app.whenReady().then(async()=>{
       }
       const data=await droppedFiles.previews(entries);
       await openWorkspace(answer.response===0?'chat':'study',data);
-    }catch(err){if(win&&!win.isDestroyed())dialog.showErrorBox('JARVIS','Dosya açılamadı: '+String(err.message||err));}
+    }catch(err){if(win&&!win.isDestroyed())await showNotice({title:'Dosya Açılamadı',message:String(err.message||err)});}
     finally{dropBusy=false;}
   });
   win.on('closed',()=>{if(workspace&&!workspace.isDestroyed())workspace.close();if(officeWindow&&!officeWindow.isDestroyed())officeWindow.close();if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.close();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.close();});
@@ -361,7 +387,7 @@ app.whenReady().then(async()=>{
     {label:'Boyut',submenu:sizes.map(([label,scale])=>({label:`${label} (%${Math.round(scale*100)})`,type:'radio',checked:sizeScale===scale,click:()=>setMascotSize(scale)}))},
     {label:'Her zaman üstte',type:'checkbox',checked:top,click:item=>{top=item.checked;win.setAlwaysOnTop(top);if(speechBubble&&!speechBubble.isDestroyed())speechBubble.setAlwaysOnTop(top);}},
     {label:'Kullanım İpuçları',type:'checkbox',checked:coach.preferences().enabled,click:item=>{coach.setEnabled(item.checked);updateSpeechBubble();}},
-    {label:'Tanılama',click:()=>dialog.showMessageBox(win,{type:'info',title:'JARVIS 3D',message:diagnostic+'\nBağlantı: '+connection.mode+' / '+connection.state+(connection.error?'\n'+connection.error:'')})},
+    {label:'Tanılama',click:()=>showNotice({type:'info',title:'JARVIS 3D',message:diagnostic+'\nBağlantı: '+connection.mode+' / '+connection.state+(connection.error?'\n'+connection.error:'')})},
     {label:'Kapat',click:()=>{if(managed)sendParent('hide');else app.quit();}}
   ]).popup({window:win});});
   await win.loadURL('jarvisdemo://local/index.html');

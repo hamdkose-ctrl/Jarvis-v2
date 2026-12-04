@@ -303,7 +303,6 @@ def perform(runtime,args):
                     result['memory_counts']={key:len(_memory_rows(p,key)) for key in MEMORY_GROUPS}
                     from modules.personalization import list_users
                     result['users']=list_users()[:100]
-                    result['history']=[{'day':str(x.get('ts',''))[:10],'role':str(x.get('role',''))[:20],'text':str(x.get('text',''))[:500]} for x in bridge.history('',30) if isinstance(x,dict)]
             elif section=='connections':
                 r=bridge.google_setup_status();result['google']=pick(r,('cred','token','production','cred_msg','packages','next'));result['google']['steps']=[pick(x,('id','title','text')) for x in r.get('steps',[])];result['handoff']=pick(bridge.handoff_status(),('place','chosen','ready'))
             elif section=='system':
