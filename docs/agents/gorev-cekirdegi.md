@@ -1,3 +1,17 @@
+# T160 — Hava durumu dış çağrıları egress kapısında (4 Aralık 2026)
+
+`modules/weather.py` artık üç dış çağrısını da `egress_gate` üzerinden yapar:
+IP konumu PUBLIC `HTTP_REQUEST`, şehir araması `SEARCH_QUERY` (açık hava durumu
+isteği onay sayılır), tahmin koordinatları PRIVATE `HTTP_REQUEST`. Gizli değer
+taşıyan şehir sorgusu ağa çıkmadan reddedilir; kapı reddi sessiz başarı değil,
+`None`/`{}` dönüşüdür. Kanıt: `test_weather_egress` 3/3, `test_cleanup_security`
+10/10, `test_oto_preflight` 8/8, `test_publish_egress` 4/4, mimari kapı ve yol
+haritası sapma kontrolü OK. Dürüst sınır: onay açık isteğin kendisidir; çağrı
+başına etkileşimli onay yok ve diğer HTTP/form/upload/message/webhook/API-write
+yollarının tamamı hâlâ bağlı değildir. Approval economy ve `serbest` yoktur.
+
+---
+
 # T159 — Belge çakışma artıkları temizliği (4 Aralık 2026)
 
 T153 merge'inden kalan iki çakışma işareti Yol Haritası ve bu belgeden
