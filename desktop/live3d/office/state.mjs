@@ -31,3 +31,15 @@ export function initializeHistory(scene,jobs){
  for(const j of jobs)(j.adimlar||[]).forEach((s,i)=>{if(s.durum==='sirada')scene.gorulen.delete(`${j.id}-${s.id??i}`);});
 }
 export function validTime(s){return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);}
+export function acceptanceSummary(jobs,llm){
+ const rows=Array.isArray(jobs)?jobs:[], terminal=new Set(['done','failed','cancelled','interrupted']);
+ const state=j=>j&&typeof j.state==='string'?j.state:'';
+ const shape=j=>({id:jobKey(j),request:String(j.request||'Görev').slice(0,180),state:state(j),steps:(j.steps||[]).length,
+   artifacts:(j.steps||[]).reduce((n,s)=>n+(Array.isArray(s.artifacts)?s.artifacts.length:0),0)});
+ const counts={total:rows.length,active:0,pending:0,done:0,failed:0};
+ for(const j of rows){const s=state(j);if(active.has(s))counts.active++;if(s==='approval'||s==='question')counts.pending++;if(s==='done')counts.done++;if(s==='failed')counts.failed++;}
+ return {counts,
+   llm:{up:!!llm?.ollama_up,model:String(llm?.local_model||llm?.ollama_model||'')},
+   pending:rows.filter(j=>['approval','question'].includes(state(j))).map(shape),
+   recent:rows.filter(j=>terminal.has(state(j))).slice(0,6).map(shape)};
+}
