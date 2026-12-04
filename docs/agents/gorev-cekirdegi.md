@@ -1,3 +1,17 @@
+# T164 — Egress kararları güvenlik ekranında (4 Aralık 2026)
+
+`egress_gate` son 30 kararı yalnız bellekte tutar; `/api/egress_recent` ve
+Ayarlar › Güvenlik › **Dış çağrı kararları** kartı gösterir. Kayıtta işlem,
+ana makine adı, amaç, veri sınıfı, izin/ret, gerekçe kodu ve redakte gerekçe
+vardır; tam URL, sorgu, istek gövdesi ve credential yoktur. Kanıt:
+`test_egress_audit` 4/4, `test_egress_gate` 23/23, köprü kayması 5/5
+(186 çağrı, 142 ad), `node --check` OK. Dürüst sınır: kayıt oturumludur,
+diske yazılmaz ve yeniden başlatmada sıfırlanır; kalıcı denetim defteri
+değildir. Çağrı başına etkileşimli onay, approval economy ve `serbest` yoktur;
+V1.1 otonomi tasarımı değişmedi.
+
+---
+
 # T163 — Kalan egress sahipleri ve envanter (4 Aralık 2026)
 
 Font ve uyandırma modeli indirmeleri `PUBLIC / HTTP_REQUEST` olarak

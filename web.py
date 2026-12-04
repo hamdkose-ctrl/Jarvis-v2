@@ -867,6 +867,10 @@ class Bridge(WebStudy, WebMemory, WebPhone, WebFiles, WebChat, WebModels, WebInt
     def audit(self, limit: int = 100) -> list:
         return privacy.read_audit(int(limit))
 
+    def egress_recent(self, limit: int = 20) -> dict:
+        """Son egress kararları; yalnız bu oturumun belleği, tam URL/gövde yok."""
+        return {"items": egress_gate.recent(limit), "session_only": True}
+
     def audit_clear(self) -> bool:
         privacy.clear_audit()
         return True

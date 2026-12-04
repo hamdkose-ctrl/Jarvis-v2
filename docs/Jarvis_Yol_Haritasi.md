@@ -1,3 +1,22 @@
+### 2026-12-04 — T164: Egress kararlarını güvenlik ekranında görünür kıl (Faz 3 · OTO-2)
+
+- **Sorun:** Kapı reddetse bile karar çoğu yolda genel hataya veya sessiz
+  yedeğe dönüşüyordu; kullanıcı hangi çağrının neden durduğunu göremiyordu.
+- **Ekleme:** `egress_gate` son **30** kararı yalnız bellekte tutar
+  (`recent`). Kayıtta işlem, ana makine adı, amaç, veri sınıfı, izin/ret,
+  gerekçe kodu ve redakte gerekçe var; tam URL, sorgu, istek gövdesi ve
+  credential yok. `/api/egress_recent` ve **Ayarlar › Güvenlik › Dış çağrı
+  kararları** kartı bunu gösterir.
+- **Kanıt:** `test_egress_audit` 4/4 (ret/izin, secret ve tam URL sızmıyor,
+  halka boyutu, tek kayıt), `test_egress_gate` 23/23, köprü kayması 5/5
+  (186 çağrı, 142 ad, eksik yok), `node --check` OK.
+- **Dürüst sınır:** Kayıt oturumludur, diske yazılmaz ve yeniden başlatmada
+  sıfırlanır; bu bir kalıcı denetim defteri değildir. Hedef yalnız ana makine
+  adıdır; yol/query gösterilmez. Çağrı başına etkileşimli onay, approval
+  economy ve `serbest` mod yoktur; V1.1 otonomi tasarımı değişmedi.
+
+---
+
 ### 2026-12-04 — T163: Egress kapsamını kalan sahipler ve envanterle kapat (Faz 3 · OTO-2)
 
 - **Sorun:** Yazı tipi ve uyandırma modeli indirmeleri doğrudan ağa çıkıyordu;
