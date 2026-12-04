@@ -147,6 +147,32 @@ class CreateVisualTests(unittest.TestCase):
         self.assertFalse(destination.exists())
         self.assertFalse(list(destination.parent.glob('.jarvis-visual-*')))
 
+    def test_file_panel_visual_publication_records_real_output(self):
+        from modules import nxapi, requests_state
+        with patch.object(requests_state,"_journal",Path(self._tmp.name)/"requests.json"), \
+             patch.object(requests_state,"_records",{}), \
+             patch.object(nxapi,"invalidate_file_inventory") as invalidate, self._fake_generate():
+            self.assertTrue(requests_state.register("hamdi","visual",panel={"operation":"gorsellestir","name":"test"}))
+            with requests_state.activate("hamdi","visual"):
+                result=vc.create_visual("görselleştir","x",slug="hamdi",kind="visualize")
+            proof=requests_state.panel_output_proof(result.path)
+            self.assertEqual(requests_state.panel_outputs("hamdi","visual"),[proof])
+            self.assertEqual(requests_state.panel_outputs("other","visual"),[])
+            invalidate.assert_called_once_with()
+
+    def test_cancelled_visual_never_publishes_or_records_output(self):
+        from modules import requests_state
+        destination=self.files_dir/"Görseller"/"cancelled.png"
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        with self._fake_generate(), patch.object(vc,"_destination",return_value=destination), \
+             patch.object(requests_state,"check",side_effect=requests_state.Cancelled("cancelled")), \
+             patch.object(requests_state,"record_panel_output") as record:
+            with self.assertRaises(requests_state.Cancelled):
+                vc.create_visual("görselleştir","x",slug="hamdi",kind="visualize")
+        self.assertFalse(destination.exists())
+        self.assertFalse(list(destination.parent.glob(".jarvis-visual-*")))
+        record.assert_not_called()
+
     def test_filename_never_collides(self):
         with self._fake_generate():
             r1 = vc.create_visual("zihin haritası", "x", slug="hamdi")

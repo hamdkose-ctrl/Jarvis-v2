@@ -14,6 +14,146 @@ def _profile():
     return p
 
 
+class ConcurrentWorkspaceTests(unittest.TestCase):
+    def test_parallel_course_and_assignment_ids_are_unique(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        p=_profile()
+        gate=Barrier(8)
+        def course(i):
+            gate.wait(timeout=5)
+            return hw.add_course(p, f"Ders {i}")["id"]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            ids=list(pool.map(course,range(8)))
+        self.assertEqual(sorted(ids),list(range(1,9)))
+        gate=Barrier(8)
+        def assignment(i):
+            gate.wait(timeout=5)
+            return hw.add_assignment(p,ids[0],f"Ödev {i}")["id"]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            ids2=list(pool.map(assignment,range(8)))
+        self.assertEqual(sorted(ids2),list(range(1,9)))
+
+    def test_failed_write_cannot_rollback_another_successful_write(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        p=_profile()
+        course=hw.add_course(p,"Fizik")
+        entered,release,second_started,second_saved=Event(),Event(),Event(),Event()
+        def save():
+            if not entered.is_set():
+                entered.set()
+                if not release.wait(timeout=5):
+                    raise RuntimeError("test timeout")
+                raise OSError("disk")
+            second_saved.set()
+        p.save=save
+        def second():
+            second_started.set()
+            return hw.add_assignment(p,course["id"],"Başarılı")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first=pool.submit(hw.add_assignment,p,course["id"],"Başarısız")
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                other=pool.submit(second)
+                self.assertTrue(second_started.wait(timeout=5))
+                self.assertFalse(second_saved.wait(timeout=.1))
+            finally:
+                release.set()
+            with self.assertRaises(OSError):
+                first.result(timeout=5)
+            result=other.result(timeout=5)
+        self.assertEqual(hw.list_assignments(p,course["id"]),[result])
+        self.assertEqual(result["id"],1)
+
+    def test_two_model_plans_commit_only_one_set_of_subtasks(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from modules import llm
+        p=_profile()
+        course=hw.add_course(p,"Fizik")
+        parent=hw.add_assignment(p,course["id"],"Proje")
+        gate=Barrier(2)
+        def answer(*args,**kwargs):
+            gate.wait(timeout=5)
+            return '{"subtasks":[{"title":"Araştır"},{"title":"Yaz"}]}'
+        with patch.object(llm,"ask",side_effect=answer), ThreadPoolExecutor(max_workers=2) as pool:
+            futures=[pool.submit(hw.decompose_assignment,p,course["id"],"",assignment_id=parent["id"]) for _ in range(2)]
+            first,second=[f.result(timeout=10) for f in futures]
+        self.assertEqual(first["subtasks"],second["subtasks"])
+        self.assertEqual(len(course["assignments"]),3)
+
+    def test_model_wait_does_not_hold_profile_lock_and_done_parent_rejects_plan(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from modules import llm
+        p=_profile()
+        course=hw.add_course(p,"Fizik")
+        parent=hw.add_assignment(p,course["id"],"Proje")
+        entered,release=Event(),Event()
+        def answer(*args,**kwargs):
+            entered.set()
+            if not release.wait(timeout=5):
+                raise RuntimeError("test timeout")
+            return '{"subtasks":[{"title":"Araştır"},{"title":"Yaz"}]}'
+        with patch.object(llm,"ask",side_effect=answer), ThreadPoolExecutor(max_workers=2) as pool:
+            planning=pool.submit(hw.decompose_assignment,p,course["id"],"",assignment_id=parent["id"])
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                pool.submit(hw.set_assignment_done,p,course["id"],parent["id"],True).result(timeout=2)
+            finally:
+                release.set()
+            with self.assertRaises(hw.HocaWorkspaceError):
+                planning.result(timeout=5)
+        self.assertEqual(course["assignments"],[parent])
+        self.assertTrue(parent["done"])
+
+
+class SaveRollbackTests(unittest.TestCase):
+    def test_failed_course_creation_does_not_reserve_name_or_id(self):
+        p = _profile()
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.add_course(p, "Fizik")
+        self.assertEqual(hw.list_courses(p), [])
+        self.assertEqual(hw.add_course(p, "Fizik")["id"], 1)
+
+    def test_failed_source_and_assignment_do_not_leave_phantom_records(self):
+        p = _profile()
+        c = hw.add_course(p, "Fizik")
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.add_source(p, c["id"], "çıkmış_soru", "exam.pdf")
+            with self.assertRaises(OSError):
+                hw.add_assignment(p, c["id"], "Proje")
+        self.assertEqual(c["sources"], [])
+        self.assertFalse(c["exam_enabled"])
+        self.assertEqual(hw.list_assignments(p, c["id"]), [])
+        self.assertEqual(hw.add_assignment(p, c["id"], "Proje")["id"], 1)
+
+    def test_failed_credit_and_grade_preserve_previous_or_absent_values(self):
+        p = _profile()
+        c = hw.add_course(p, "Fizik")
+        a = hw.add_assignment(p, c["id"], "Proje")
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.set_course_credit(p, c["id"], 3)
+            with self.assertRaises(OSError):
+                hw.set_assignment_grade(p, c["id"], a["id"], 80)
+        self.assertNotIn("credit", c)
+        self.assertNotIn("grade", a)
+        hw.set_course_credit(p, c["id"], 2)
+        hw.set_assignment_grade(p, c["id"], a["id"], 70)
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.set_course_credit(p, c["id"], 5)
+            with self.assertRaises(OSError):
+                hw.set_assignment_grade(p, c["id"], a["id"], 90)
+        self.assertEqual(c["credit"], 2)
+        self.assertEqual(a["grade"]["score"], 70)
+        self.assertEqual(hw.gpa_projection(p)["value"], 70)
+
+
 class CourseTests(unittest.TestCase):
     def test_add_and_list_course(self):
         p = _profile()
@@ -114,6 +254,23 @@ class AssignmentTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_failed_session_save_restores_previous_memory(self):
+        p = _profile()
+        c = hw.add_course(p, "Biyoloji")
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.record_session(p, c["id"], "Hücre", solved="Soru")
+        self.assertIsNone(hw.get_session(p, c["id"], "Hücre"))
+        original = hw.record_session(p, c["id"], "Hücre", next_step="Birinci adım")
+        original["checkpoint"] = {"active": 0}
+        before = dict(original)
+        with patch.object(p, "save", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.record_session(p, c["id"], "Hücre", solved="Soru", next_step="İkinci adım")
+        self.assertIs(hw.get_session(p, c["id"], "Hücre"), original)
+        self.assertEqual(original, before)
+
+
     def test_record_and_get_session(self):
         p = _profile()
         c = hw.add_course(p, "Biyoloji")
@@ -162,6 +319,46 @@ class SourceReadingTests(unittest.TestCase):
         self._patch.stop()
         self._tmp.cleanup()
 
+    def test_rebind_existing_book_preserves_course_and_other_source(self):
+        p=_profile()
+        course=hw.add_course(p,"Biyoloji")
+        old=hw.add_source(p,course["id"],"kitap",str(self.root/"missing.txt"))
+        other=hw.add_source(p,course["id"],"video","https://example.com/video")
+        book=self.root/"new.txt"
+        book.write_text("Hücre zarı.",encoding="utf-8")
+        token=hw.source_token(old)
+        self.assertFalse(hw.source_accessible(old))
+        with patch.object(p,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                hw.rebind_source(p,course["id"],0,token,str(book))
+        self.assertIs(course["sources"][0],old)
+        new=hw.rebind_source(p,course["id"],0,token,str(book))
+        self.assertEqual(len(course["sources"]),2)
+        self.assertIs(course["sources"][1],other)
+        self.assertTrue(hw.source_accessible(new))
+        self.assertEqual(new["label"],"new.txt")
+        self.assertEqual(new["added"],old["added"])
+        self.assertEqual(book.read_text(encoding="utf-8"),"Hücre zarı.")
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],0,token,str(book))
+
+    def test_rebind_rejects_duplicate_other_course_record_and_unreadable_file(self):
+        p=_profile()
+        course=hw.add_course(p,"Biyoloji")
+        old=hw.add_source(p,course["id"],"kitap",str(self.root/"missing.txt"))
+        book=self.root/"book.txt"
+        book.write_text("Kitap metni.",encoding="utf-8")
+        hw.add_source(p,course["id"],"kitap",str(book))
+        exam=hw.add_source(p,course["id"],"çıkmış_soru",str(book))
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],0,hw.source_token(old),str(book))
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],0,hw.source_token(old),str(self.root/"unknown.txt"))
+        with self.assertRaises(hw.HocaWorkspaceError):
+            hw.rebind_source(p,course["id"],2,hw.source_token(exam),str(book))
+        self.assertIs(course["sources"][0],old)
+        self.assertIs(course["sources"][2],exam)
+
     def test_read_source_text_from_txt_file(self):
         f = self.root / "ders-notu.txt"
         f.write_text("Mitokondri ATP üretir.", encoding="utf-8")
@@ -199,11 +396,24 @@ class SourceReadingTests(unittest.TestCase):
         self.assertTrue(ctx["full"])
         self.assertEqual(ctx["warnings"], [])
 
-    def test_course_context_skips_unreadable_and_reports_warning(self):
+    def test_course_context_all_registered_books_unreadable_is_explicit(self):
         p = _profile()
         c = hw.add_course(p, "Biyoloji")
         hw.add_source(p, c["id"], "kitap", str(self.root / "yok.pdf"), label="Eksik kitap")
-        self.assertIsNone(hw.course_context(hw.get_course(p, c["id"])))
+        with self.assertRaisesRegex(hw.HocaWorkspaceError,"Eksik kitap"):
+            hw.course_context(hw.get_course(p, c["id"]))
+
+    def test_course_context_partial_failure_retains_readable_source_and_warning(self):
+        p = _profile()
+        c = hw.add_course(p, "Biyoloji")
+        hw.add_source(p,c["id"],"kitap",str(self.root/"yok.pdf"),label="Eksik kitap")
+        book=self.root/"kitap.txt"
+        book.write_text("Mitokondri ATP üretir.",encoding="utf-8")
+        hw.add_source(p,c["id"],"kitap",str(book),label="Mevcut kitap")
+        ctx=hw.course_context(c)
+        self.assertIn("Mitokondri",ctx["text"])
+        self.assertEqual(ctx["label"],"Mevcut kitap")
+        self.assertIn("Eksik kitap",ctx["warnings"][0])
 
 
 SUBTASK_PLAN = '{"subtasks":[{"title":"Kaynak araştırması","due":"2026-11-01"},{"title":"Taslak yazımı","due":"2026-11-05"},{"title":"Son okuma","due":"2026-11-08"}]}'
@@ -256,6 +466,57 @@ class DecomposeAssignmentTests(unittest.TestCase):
         with patch.object(llm, "ask", side_effect=RuntimeError("ağ hatası")):
             with self.assertRaises(hw.HocaWorkspaceError):
                 hw.decompose_assignment(p, c["id"], "Dönem projesi")
+
+
+class SyllabusTests(unittest.TestCase):
+    def test_preview_is_evidence_bound_and_apply_is_explicit_course_scoped(self):
+        from modules import llm
+        import json
+        p=_profile()
+        a=hw.add_course(p,"Fizik");b=hw.add_course(p,"Kimya")
+        response={"items":[{"title":"Vize","due":"2027-01-12","evidence":"Vize 12.01.2027"},
+                           {"title":"Proje","due":"2027-02-01","evidence":"Proje tarihi sonra"},
+                           {"title":"Uydurma","due":"2027-01-01","evidence":"Belgede yok"}]}
+        with patch.object(hw,"read_source_text",return_value="Vize 12.01.2027\nProje tarihi sonra"),patch.object(llm,"ask",return_value=json.dumps(response)):
+            proposal=hw.syllabus_preview(p,a["id"],"program.pdf")
+        self.assertEqual([x["due"] for x in proposal["items"]],["2027-01-12",""])
+        self.assertEqual(hw.list_assignments(p,a["id"]),[])
+        with self.assertRaises(hw.HocaWorkspaceError):hw.syllabus_apply(p,b["id"],proposal["token"],[1])
+        with patch.object(p,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):hw.syllabus_apply(p,a["id"],proposal["token"],[1])
+        self.assertEqual(hw.list_assignments(p,a["id"]),[])
+        self.assertEqual(hw.syllabus_apply(p,a["id"],proposal["token"],[1])["added"],1)
+        self.assertEqual(hw.list_assignments(p,a["id"])[0]["evidence"],"Vize 12.01.2027")
+        with self.assertRaises(hw.HocaWorkspaceError):hw.syllabus_apply(p,a["id"],proposal["token"],[2])
+        self.assertNotIn("events",p.data)
+
+
+class NativeAssignmentTests(unittest.TestCase):
+    def test_decompose_existing_assignment_is_idempotent_and_atomic(self):
+        from modules import llm
+        p=_profile()
+        c=hw.add_course(p,"Tarih")
+        a=hw.add_assignment(p,c["id"],"Proje",due="2026-11-10")
+        with patch.object(llm,"ask",return_value=SUBTASK_PLAN) as model:
+            with patch.object(p,"save",side_effect=OSError("disk")):
+                with self.assertRaises(OSError):hw.decompose_assignment(p,c["id"],"",assignment_id=a["id"])
+            self.assertEqual(hw.list_assignments(p,c["id"]),[a])
+            first=hw.decompose_assignment(p,c["id"],"",assignment_id=a["id"])
+            second=hw.decompose_assignment(p,c["id"],"",assignment_id=a["id"])
+            self.assertEqual(first,second)
+            self.assertEqual(model.call_count,2)
+        hw.set_assignment_done(p,c["id"],a["id"],True)
+        self.assertTrue(a["done"])
+        self.assertNotIn(a["id"],[x["id"] for x in hw.term_overview(p)])
+
+    def test_nonfinite_grade_and_credit_rejected(self):
+        p=_profile()
+        c=hw.add_course(p,"Tarih")
+        a=hw.add_assignment(p,c["id"],"Vize")
+        for value in (float("nan"),float("inf")):
+            with self.assertRaises(hw.HocaWorkspaceError):hw.set_course_credit(p,c["id"],value)
+            with self.assertRaises(hw.HocaWorkspaceError):hw.set_assignment_grade(p,c["id"],a["id"],value)
+        self.assertIsNone(hw.gpa_projection(p)["value"])
 
 
 class TermOverviewTests(unittest.TestCase):

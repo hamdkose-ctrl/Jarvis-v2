@@ -22,9 +22,9 @@ FILES_DIR = HOME / "Documents" / "Jarvis Dosyaları"          # arayüzden yükl
 CATS = {
     "pdf": {".pdf"},
     "word": {".docx", ".doc", ".odt", ".rtf"},
-    "excel": {".xlsx", ".xls", ".csv", ".ods"},
+    "excel": {".xlsx", ".xlsm", ".xls", ".csv", ".ods"},
     "image": {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".heic"},
-    "other": {".txt", ".md", ".pptx", ".ppt", ".dwg", ".dxf", ".json", ".xml", ".log", ".zip"},
+    "other": {".txt", ".md", ".pptx", ".ppt", ".dwg", ".dxf", ".json", ".xml", ".html", ".htm", ".log", ".zip"},
 }
 _ALL = set().union(*CATS.values())
 
@@ -93,8 +93,44 @@ def _cat(ext: str) -> str:
     return next((k for k, v in CATS.items() if ext in v), "other")
 
 
+def upload_dir(owner: str | None = None) -> Path:
+    """New UI uploads are profile-owned; historical shared files are not moved."""
+    if owner is None:
+        return FILES_DIR
+    import re
+    if not isinstance(owner,str) or not re.fullmatch(r'[a-z0-9]{1,128}',owner):
+        raise ValueError('Dosya sahibi geçersiz.')
+    base=FILES_DIR/'.profile-uploads'
+    target=base/owner
+    if FILES_DIR.is_symlink() or base.is_symlink() or target.is_symlink() or target.resolve()!=FILES_DIR.resolve()/'.profile-uploads'/owner:
+        raise ValueError('Profil yükleme klasörü yönlendirilmiş.')
+    return target
+
+
+def profile_upload_allowed(path, owner=None) -> bool:
+    """Fence the app's profile-upload namespace, not ordinary Windows files."""
+    try:
+        raw=Path(path).absolute()
+        resolved=raw.resolve()
+        lexical=FILES_DIR.absolute()/'.profile-uploads'
+        private=FILES_DIR.resolve()/'.profile-uploads'
+        if not (raw==lexical or lexical in raw.parents or resolved==private or private in resolved.parents):
+            return True
+        if owner is None:
+            from modules import llm
+            owner=llm.current_user()
+        if not owner:
+            return False
+        target=upload_dir(owner)
+        return resolved==target.resolve() or target.resolve() in resolved.parents
+    except (OSError,ValueError,RuntimeError):
+        return False
+
+
 def allowed(path: str | Path) -> Path | None:
     """Yol kullanıcının klasörlerinden birinde mi? Değilse None (arayüzden rastgele sistem dosyası açılmasın)."""
+    if not profile_upload_allowed(path):
+        return None
     try:
         p = Path(path).resolve()
     except (OSError, ValueError):
@@ -115,7 +151,9 @@ def _where(folder: Path) -> str:
     """Kısa, okunur konum: 'Jarvis Dosyaları › Proje', 'Masaüstü › jarvis V5'."""
     try:
         rel = folder.relative_to(FILES_DIR)
-        return " › ".join(("Jarvis Dosyaları",) + rel.parts)
+        if len(rel.parts)>=2 and rel.parts[0]=='.profile-uploads':
+            return ' › '.join(('Jarvis Dosyaları','Profil yüklemeleri')+rel.parts[2:])
+        return " › ".join(("Jarvis Dosyaları", "Ortak/eski dosyalar") + rel.parts)
     except ValueError:
         pass
     try:
@@ -125,21 +163,31 @@ def _where(folder: Path) -> str:
     return " › ".join(_TR.get(p, p) for p in parts) or "Ana klasör"
 
 
-_FILE_CACHE: dict = {"rows": None, "ts": 0.0}          # tam tarama sonucu (items, limit öncesi)
 _FILE_CACHE_LOCK = threading.Lock()
-_FILE_TTL = 45.0                                        # saniye; kısa ömürlü, arayüz tepkisi korunur
-_file_generation = 0
-_file_refreshing = threading.Event()                    # arka plan taraması sürüyor mu
+_FILE_TTL = 45.0
+_SCOPE_CACHE = {}  # key=(scope, roots, excludes); bounded shared snapshots
+_SCAN_TOKENS = {}  # per-snapshot in-flight identity; older scans cannot overwrite newer ones
 
 
-def _scan_files() -> list[dict]:
+def invalidate_file_inventory():
+    """A published local file effect invalidates snapshots and older in-flight scans.
+
+    Ordinary chat still never scans; the next explicit file lookup refreshes.
+    """
+    with _FILE_CACHE_LOCK:
+        _SCOPE_CACHE.clear()
+        _SCAN_TOKENS.clear()
+
+
+def _scan_files(roots=None, *, exclude=()) -> list[dict]:
     """Ağır kısım: tüm kökleri dolaşır, dosya satırlarını üretir. Sıralama/limit yok — önbelleğe ham gider."""
     seen, items = set(), []
-    for root in _roots():
+    for root in (_roots() if roots is None else roots):
         for dirpath, dirnames, filenames in os.walk(root):
             depth = len(Path(dirpath).relative_to(root).parts)
             dirnames[:] = [d for d in dirnames if not d.startswith((".", "$", "node_modules", "__pycache__"))
                            and d not in ("AppData", "venv", ".venv")] if depth < 2 else []
+            dirnames[:] = [d for d in dirnames if Path(dirpath,d) not in exclude]
             for fn in filenames:
                 ext = Path(fn).suffix.lower()
                 if ext not in _ALL or fn.startswith(("~$", ".")):
@@ -147,8 +195,14 @@ def _scan_files() -> list[dict]:
                 p = Path(dirpath) / fn
                 try:
                     st = p.stat()
-                    key = str(p.resolve()).lower()
-                except OSError:
+                    resolved = p.resolve()
+                    private=FILES_DIR.resolve()/'.profile-uploads'
+                    if private in resolved.parents and private not in root.resolve().parents:
+                        continue
+                    if not (root.resolve() in resolved.parents) or any(x == resolved or x in resolved.parents for x in exclude):
+                        continue
+                    key = str(resolved).lower()
+                except (OSError, RuntimeError):
                     continue
                 if key in seen:
                     continue
@@ -156,10 +210,74 @@ def _scan_files() -> list[dict]:
                 items.append({"path": str(p), "name": fn, "ext": ext.lstrip("."), "cat": _cat(ext),
                               "size": st.st_size, "mtime": st.st_mtime,
                               "folder": str(p.parent).replace(str(HOME), "~"),
-                              "mine": root == FILES_DIR, "where": _where(p.parent)})
+                              "mine": root == FILES_DIR or FILES_DIR in root.parents, "where": _where(p.parent)})
                 if len(items) >= 4000:
                     return items
     return items
+
+
+def _scope_spec(scope,owner=None):
+    if type(scope) is not int or scope not in (0,1,2,3,4,6):
+        raise ValueError('Geçersiz dosya konumu.')
+    roots = _roots()
+    own=upload_dir(owner) if owner else None
+    if scope == 0:
+        candidates = ([own] if own else [])+[FILES_DIR]
+    elif scope == 6:
+        candidates = ([own] if own else [])+roots
+    else:
+        name = ('Desktop','Documents','Downloads','Pictures')[scope-1]
+        translated = {'Desktop':'Masaüstü','Documents':'Belgeler','Downloads':'İndirilenler','Pictures':'Resimler'}[name]
+        known = home_folder(name)
+        candidates = [r for r in roots if r != FILES_DIR and
+                      (r == known or r.name.casefold() in (name.casefold(), translated.casefold()))]
+    # JARVIS uploads are a separate UI location even inside Documents.
+    excluded = (FILES_DIR.resolve(),) if scope in (1,2,3,4) else ()
+    key = (scope, tuple(str(r.resolve()) for r in candidates), excluded)
+    return key,candidates,excluded,own
+
+
+def cached_file_rows(owner=None):
+    """Read only the fresh all-locations snapshot; never scan on ordinary chat."""
+    key,_,_,_=_scope_spec(6,owner)
+    with _FILE_CACHE_LOCK:
+        cached=_SCOPE_CACHE.get(key)
+        if cached is not None and time.monotonic()-cached[0]<_FILE_TTL:
+            return [dict(row) for row in cached[1]]
+    return None
+
+
+def scoped_files(scope: int, query: str = '', *, force=False, owner=None) -> dict:
+    """One inventory cache for Brain observations, both UIs, and paging."""
+    key,candidates,excluded,own=_scope_spec(scope,owner)
+    with _FILE_CACHE_LOCK:
+        cached=_SCOPE_CACHE.get(key)
+        if not force and cached is not None and time.monotonic()-cached[0]<_FILE_TTL:
+            rows=cached[1]
+            token=None
+        else:
+            token=object()
+            _SCAN_TOKENS[key]=token
+    if token is not None:
+        try:
+            rows=sorted(_scan_files(candidates,exclude=excluded),key=lambda r:(-r['mtime'],r.get('path','')))
+            with _FILE_CACHE_LOCK:
+                if _SCAN_TOKENS.get(key) is token:
+                    _SCOPE_CACHE.pop(key,None)
+                    _SCOPE_CACHE[key]=(time.monotonic(),rows)
+                    while len(_SCOPE_CACHE)>24:
+                        _SCOPE_CACHE.pop(next(iter(_SCOPE_CACHE)))
+                elif key in _SCOPE_CACHE:
+                    rows=_SCOPE_CACHE[key][1]
+        finally:
+            with _FILE_CACHE_LOCK:
+                if _SCAN_TOKENS.get(key) is token:
+                    _SCAN_TOKENS.pop(key,None)
+    capped=len(rows)>=4000
+    from modules.turkish_text import lower
+    needle=lower(query.strip())
+    return {'files':[dict(r) for r in rows if not needle or needle in lower(r['name'])],
+            'dir':str(own or FILES_DIR),'scan_limited':capped}
 
 
 def describe_file(path) -> dict | None:
@@ -175,53 +293,10 @@ def describe_file(path) -> dict | None:
             "mine": FILES_DIR in p.parents, "where": _where(p.parent)}
 
 
-def list_files(limit: int = 400, force: bool = False) -> dict:
-    """Kullanıcının klasörlerindeki belgeler/görseller, en yeniden eskiye (alt klasörlere 2 seviye iner).
-
-    Sonuç TTL önbelleğinden gelir; süresi dolmuşsa İLK yanıtı önbellekteki (eski ama hızlı) liste
-    verir ve aynı anda arka planda yeni tarama başlatır — arayüz asla disk beklemesin.
-    force=True doğrudan senkron tarama yapar (arayüzde "yenile" düğmesi gibi).
-    """
-    global _file_generation
-    FILES_DIR.mkdir(parents=True, exist_ok=True)
-    now = time.monotonic()
-    with _FILE_CACHE_LOCK:
-        rows, cached_at = _FILE_CACHE["rows"], _FILE_CACHE["ts"]
-        fresh = rows is not None and not force and (now - cached_at) < _FILE_TTL
-        if rows is None or force or ((now - cached_at) >= _FILE_TTL and not _file_refreshing.is_set()):
-            _file_generation += 1
-            generation = _file_generation
-            _file_refreshing.set()
-            if fresh or rows is None or force:
-                # İlk istek (önbellek boş) ya da zorla: senkron tarama.
-                try:
-                    rows = _scan_files()
-                    _FILE_CACHE["rows"], _FILE_CACHE["ts"] = rows, time.monotonic()
-                finally:
-                    _file_refreshing.clear()
-            else:
-                # Bayat önbellek: eski listeyi hemen ver, arkada tazele.
-                import threading
-                threading.Thread(target=_background_refresh, args=(generation,), daemon=True, name="dosya-onbellek").start()
-    if rows is None:   # arka plan taraması ilk kez çalışıyorsa ve boş döndüyse
-        rows = []
-    return _shape_files(rows, limit)
-
-
-def _background_refresh(generation=None) -> None:
-    """Scan outside the UI lock; an obsolete scan cannot replace a forced refresh."""
-    if generation is None:
-        with _FILE_CACHE_LOCK:
-            generation = _file_generation
-    try:
-        rows = _scan_files()
-        with _FILE_CACHE_LOCK:
-            if generation == _file_generation:
-                _FILE_CACHE["rows"], _FILE_CACHE["ts"] = rows, time.monotonic()
-    finally:
-        with _FILE_CACHE_LOCK:
-            if generation == _file_generation:
-                _file_refreshing.clear()
+def list_files(limit: int = 400, force: bool = False, *, owner=None) -> dict:
+    """Recovery UI keeps its list/count shape, not a second inventory."""
+    data=scoped_files(6,force=force,owner=owner)
+    return {**_shape_files(data['files'],limit),'dir':data['dir']}
 
 
 _SHAPE_CACHE = {}
@@ -243,16 +318,17 @@ def _shape_files(rows: list[dict], limit: int) -> dict:
 
 # Arayüz düğmesi -> komut cümlesi (main._file_route bunları yapay zekâya sormadan doğrudan çalıştırır)
 ACTIONS = {
-    "analiz": "dosyasını kapsamlı analiz et",
+    "analiz": "dosyasını analiz et",
     "ozet": "dosyasını özetle",
     "excel": "dosyasını Excel'e dönüştür",
     "word": "dosyasını Word'e dönüştür",
     "pdf": "dosyasını PDF'e dönüştür",
     "cevir": "dosyasını İngilizceye çevir",
     "cevir_tr": "dosyasını Türkçeye çevir",
-    "gorsel": "görselini analiz et",
-    "metin": "görselindeki metni çıkar",
-    "telefon": "dosyasını telefona gönder",
+    "gorsel": "analiz et",
+    "metin": "metni çıkar",
+    "ocr": "yerel OCR ile oku",
+    "telefon": "telefona gönder",
     "gorsellestir": "dosyasını görselleştir",
 }
 
@@ -381,12 +457,18 @@ def folder_files(path: str, limit: int = 300) -> list[Path]:
     if not root.is_dir():
         return []
     out: list[Path] = []
+    boundary = root.resolve()
+    def inside(p):
+        try:
+            return not p.is_symlink() and boundary in p.resolve().parents
+        except (OSError, RuntimeError):
+            return False
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith((".", "$", "__pycache__", "node_modules"))]
+        dirnames[:] = [d for d in dirnames if not d.startswith((".", "$", "__pycache__", "node_modules")) and inside(Path(dirpath)/d)]
         for fn in filenames:
             p = Path(dirpath) / fn
             try:
-                if fn.startswith(("~$", ".")) or not (0 < p.stat().st_size < 200_000_000):
+                if fn.startswith(("~$", ".")) or not inside(p) or not p.is_file() or not (0 < p.stat().st_size <= 200_000_000):
                     continue
             except OSError:
                 continue
@@ -396,18 +478,30 @@ def folder_files(path: str, limit: int = 300) -> list[Path]:
     return out
 
 
-def import_folder(path: str) -> dict:
+def import_folder(path: str, *, owner=None) -> dict:
     """Seçilen klasörü (alt klasörleriyle) Jarvis Dosyaları altına kopyalar; aslına dokunmaz."""
     import shutil
     root = Path(path)
-    files = folder_files(path)
+    if not profile_upload_allowed(root,owner):
+        raise ValueError('Başka profilin yükleme klasörü seçilemez.')
+    candidates = folder_files(path,limit=301)
+    limited = len(candidates)>300
+    files = [p for p in candidates[:300] if profile_upload_allowed(p,owner)]
     if not files:
         raise ValueError("Klasörde yüklenecek dosya bulunamadı.")
-    base = FILES_DIR / root.name
-    n = 1
-    while base.exists():
-        base = FILES_DIR / f"{root.name}_{n}"
-        n += 1
+    destination=upload_dir(owner)
+    destination.mkdir(parents=True, exist_ok=True)
+    # Claim a unique directory before copying: concurrent imports must not share it.
+    label = root.name or 'klasor'
+    for n in range(10000):
+        base = destination / (label if n == 0 else f'{label}_{n}')
+        try:
+            base.mkdir()
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError('Klasör aktarımı için benzersiz ad bulunamadı.')
     ok = 0
     for p in files:
         dest = base / p.relative_to(root)
@@ -417,7 +511,9 @@ def import_folder(path: str) -> dict:
             ok += 1
         except OSError:
             continue
-    return {"ok": ok, "total": len(files), "dir": str(base)}
+    if ok:
+        invalidate_file_inventory()
+    return {"ok": ok, "total": len(files), "dir": str(base), "limited": limited}
 
 
 def save_upload(name: str, data: bytes) -> Path:
@@ -425,7 +521,7 @@ def save_upload(name: str, data: bytes) -> Path:
     return save_upload_stream(name, BytesIO(data))
 
 
-def save_upload_stream(name: str, source) -> Path:
+def save_upload_stream(name: str, source, *, owner=None) -> Path:
     """Complete a streamed user upload before exposing its final filename.
 
     The old open('xb') path reserved a public name before transfer completed,
@@ -436,26 +532,28 @@ def save_upload_stream(name: str, source) -> Path:
     import tempfile
     from modules import file_resource_guard, resource_leases
 
-    if FILES_DIR.is_symlink():
+    destination=upload_dir(owner)
+    if destination.is_symlink():
         raise ValueError('Yükleme klasörü sembolik bağ olamaz.')
-    FILES_DIR.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True, exist_ok=True)
     name = Path(name).name or "dosya"
     staged = None
     try:
         with tempfile.NamedTemporaryFile(
                 mode='wb', prefix='.jarvis-upload-',
-                suffix='.tmp', dir=FILES_DIR, delete=False) as stream:
+                suffix='.tmp', dir=destination, delete=False) as stream:
             staged = Path(stream.name)
             shutil.copyfileobj(source, stream, length=1 << 20)
             stream.flush()
             os.fsync(stream.fileno())
         n = 0
         while n < 10000:
-            dest = FILES_DIR / (name if n == 0 else
+            dest = destination / (name if n == 0 else
                                 f"{Path(name).stem}_{n}{Path(name).suffix}")
             try:
                 with file_resource_guard.claim_paths(dest):
                     os.link(staged, dest)
+                    invalidate_file_inventory()
                     return dest
             except (FileExistsError, resource_leases.LeaseConflict):
                 # Concurrent uploads must choose another filename instead of

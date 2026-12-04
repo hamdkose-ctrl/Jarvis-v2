@@ -171,9 +171,11 @@ def _agenda_text(runtime, day: str, label: str) -> str:
     from modules import main_planner
     return main_planner._agenda_text(runtime, day, label)
 
-def _add_event(runtime, title: str, when: str) -> str:
+def _add_event(runtime, title: str, when: str, *, hoca_assignment=None) -> str:
     from modules import main_planner
-    return main_planner._add_event(runtime, title, when)
+    if hoca_assignment is None:
+        return main_planner._add_event(runtime, title, when)
+    return main_planner._add_event(runtime, title, when, hoca_assignment=hoca_assignment)
 
 def load_approve(runtime) -> bool:
     """Hassas işlemlerde (mesaj gönderme, kapatma, dosya taşıma) onay iste. Ayarlar -> approve_sensitive (varsayılan açık)."""

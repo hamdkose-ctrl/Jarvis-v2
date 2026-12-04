@@ -111,10 +111,18 @@ def _roots() -> list[Path]:
         folder = files.folder_path(candidates)
         if folder:
             out.append(folder)
-    shared = Path.home() / "Documents" / "Jarvis Dosyaları"
+    from modules import llm, nxapi
+    shared = nxapi.FILES_DIR
     if shared.is_dir():
         out.append(shared)
-    return out
+    owner = llm.current_user()
+    # Receipt owners may be wider than actual profile slugs. Ordinary roots
+    # remain usable, but only canonical profile slugs get a private upload root.
+    if isinstance(owner,str) and re.fullmatch(r'[a-z0-9]{1,128}',owner):
+        own = nxapi.upload_dir(owner)
+        if own.is_dir():
+            out.append(own)
+    return list(dict.fromkeys(out))
 
 
 def _clean(text: str) -> str:
@@ -123,6 +131,7 @@ def _clean(text: str) -> str:
 
 def _find(name: str, only: Path | None = None) -> list[Path]:
     """Ada (uzantılı ya da uzantısız, Türkçe ekli ya da eksiz) göre dosya arar."""
+    from modules import nxapi
     wanted = _fold(_clean(name))
     variants = [wanted]
     trimmed = re.sub(r"['’]?(?:y?[ıiuü]|n[ıiuü])$", "", wanted).strip(" '’")
@@ -133,7 +142,7 @@ def _find(name: str, only: Path | None = None) -> list[Path]:
         for folder in _roots():
             if only and folder.resolve() != only.resolve():
                 continue
-            hits += [f for f in files._real_files(folder) if not f.is_symlink() and (_fold(f.name) == variant or _fold(f.stem) == variant)]
+            hits += [f for f in files._real_files(folder) if not f.is_symlink() and nxapi.profile_upload_allowed(f) and (_fold(f.name) == variant or _fold(f.stem) == variant)]
         if hits:
             return list({h.resolve(): h for h in hits}.values())
     return []
@@ -185,6 +194,9 @@ def _require_safe_receipt(owner: str) -> None:
 
 def _move_verified(source: Path, target: Path, owner: str) -> None:
     """Write intent BEFORE a no-clobber same-volume physical move."""
+    from modules import nxapi
+    if not nxapi.profile_upload_allowed(source,owner or None) or not nxapi.profile_upload_allowed(target,owner or None):
+        raise OSError('Dosya başka bir profile ait.')
     if (source.is_symlink() or not source.is_file() or target.is_symlink()
             or target.exists() or source == target):
         raise OSError('Kaynak veya hedef değişti; dosya taşınmadı.')
@@ -194,13 +206,19 @@ def _move_verified(source: Path, target: Path, owner: str) -> None:
     # Atomic destination creation: a noncooperating process cannot be overwritten.
     # A crash after os.link but before unlink stays as an unresolved intent.
     files._move_create_only(source, target)
+    nxapi.invalidate_file_inventory()
     _record([row], owner)
+    from modules import requests_state
+    requests_state.record_panel_output(target)
 
 
 def _create_verified(target: Path, text: str, owner: str) -> None:
     """Build a complete temp file, then publish with no-replace under claim."""
     import hashlib
     import tempfile
+    from modules import nxapi
+    if not nxapi.profile_upload_allowed(target,owner or None):
+        raise OSError('Dosya başka bir profile ait.')
     payload = text.encode('utf-8', errors='strict')
     digest = hashlib.sha256(payload).hexdigest()
     if target.exists() or target.is_symlink():
@@ -217,10 +235,13 @@ def _create_verified(target: Path, text: str, owner: str) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.link(tmp, target)
+        nxapi.invalidate_file_inventory()
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
     _record([row], owner)
+    from modules import requests_state
+    requests_state.record_panel_output(target)
 
 
 def _valid_name(new: str, old: Path) -> tuple[str | None, str]:
@@ -377,6 +398,10 @@ def _undo_claimed(owner: str) -> str:
             pending.append(entry)
             continue
         new, old = entry[0], entry[1]
+        from modules import nxapi
+        if not nxapi.profile_upload_allowed(new,owner or None) or (old and not nxapi.profile_upload_allowed(old,owner or None)):
+            pending.append(entry)
+            continue
         try:
             # Undo must participate in the SAME path ownership as the
             # original operation. No stale receipt can authorize a blind move.
@@ -389,6 +414,7 @@ def _undo_claimed(owner: str) -> str:
                     # Delete only if Jarvis-owned content still matches.
                     if len(entry) > 2 and _digest(Path(new)) == entry[2]:
                         os.remove(new)
+                        nxapi.invalidate_file_inventory()
                         done += 1
                     else:
                         pending.append(entry)
@@ -398,6 +424,9 @@ def _undo_claimed(owner: str) -> str:
                     pending.append(entry)
                 else:
                     files._move_create_only(Path(new), Path(old))
+                    nxapi.invalidate_file_inventory()
+                    from modules import requests_state
+                    requests_state.record_panel_output(Path(old))
                     done += 1
         except (OSError, resource_leases.LeaseConflict):
             pending.append(entry)
@@ -426,12 +455,22 @@ def execute_typed(operation: str, *, owner: str = "", path: str = "",
     if operation in {"move", "rename"}:
         if not isinstance(path, str) or not path or "\x00" in path or len(path) > 4096:
             return "Dosya yolu doğrulanamadı; işlem başlatılmadı."
+        from modules import llm, nxapi
         source = Path(path)
         try:
-            roots = [root.resolve() for root in _roots()]
-            if source.is_symlink() or not source.is_file() or source.parent.resolve() not in roots:
+            with llm.owner_context(owner or llm.current_user()):
+                roots = [root.resolve() for root in _roots()]
+            def allowed_source():
+                try:
+                    parent=source.parent.resolve()
+                    return (source.is_absolute() and not source.is_symlink() and source.is_file()
+                            and nxapi.profile_upload_allowed(source,owner or None)
+                            and any(parent==root or root in parent.parents for root in roots))
+                except (OSError,ValueError,RuntimeError):
+                    return False
+            if not allowed_source():
                 return "Dosya artık izinli konumda değil; işlem başlatılmadı."
-        except OSError:
+        except (OSError,ValueError,RuntimeError):
             return "Dosya konumu doğrulanamadı; işlem başlatılmadı."
         if operation == "move":
             hit = files.match_folder(_fold(folder))
@@ -441,7 +480,7 @@ def execute_typed(operation: str, *, owner: str = "", path: str = "",
             if source.parent.resolve() == destination.resolve():
                 return f"{source.name} zaten {label} klasöründe."
             def apply_move():
-                if not source.is_file() or source.is_symlink():
+                if not allowed_source():
                     return "Dosya değişti; taşıma yapılmadı."
                 if reason := _permission_decision(owner, "Taşı", str(source)):
                     return reason
@@ -459,7 +498,7 @@ def execute_typed(operation: str, *, owner: str = "", path: str = "",
             return problem
         target = source.with_name(new)
         def apply_rename():
-            if not source.is_file() or source.is_symlink():
+            if not allowed_source():
                 return "Dosya değişti; yeniden adlandırma yapılmadı."
             if target.exists() and target.resolve() != source.resolve():
                 return f"{new} adında bir dosya zaten var; üzerine yazmadım."
@@ -501,10 +540,11 @@ def handle(command: str, owner: str = "") -> str | None:
     ve içine merhaba yaz”, “son dosya işlemini geri al”. İlgisizse None."""
     from modules import llm
     owner = owner or llm._key_context.get() or ''
-    if re.search(r"\bson dosya işlemi\w*\s+geri\s+al", _fold(command)):
-        return undo(owner)
-    for fn in (_move, _rename, _create):
-        reply = fn(command, owner)
-        if reply is not None:
-            return reply
-    return None
+    with llm.owner_context(owner or llm.current_user()):
+        if re.search(r"\bson dosya işlemi\w*\s+geri\s+al", _fold(command)):
+            return undo(owner)
+        for fn in (_move, _rename, _create):
+            reply = fn(command, owner)
+            if reply is not None:
+                return reply
+        return None

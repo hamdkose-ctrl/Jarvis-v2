@@ -42,7 +42,7 @@ def _notify_waiting_while_busy(runtime, owner, user, source, rid):
         lock.release()
         return False
     try:
-        if source in ('ses', 'yazı'):
+        if source in ('ses', 'yazı', 'dosyalar'):
             profile = runtime.pc_profile()
             if profile.slug != owner:
                 return False
@@ -86,10 +86,28 @@ def queue_free_request(text: str) -> bool:
     return value in _QUEUE_FREE_COMMANDS
 
 
-def submit(runtime, text: str, source: str = "yazı", user: str | None = None, rid: str | None = None) -> bool:
+def submit(runtime, text: str, source: str = "yazı", user: str | None = None, rid: str | None = None, *, file_selection=None) -> bool:
     """Arayüzden ya da telefondan gelen komutu motora iletir; 'dur' okumayı keser.
     user: komutu gönderen kişi (telefonlar). Boşsa bilgisayardaki aktif kullanıcı.
     Kuyruğa alındıysa True, doğrudan durdurulduysa veya reddedildiyse False döner."""
+    if file_selection is not None or source == 'dosyalar':
+        from modules import main_documents
+        if source!='dosyalar':
+            return False
+        try:
+            selected=main_documents.validate_file_selection(file_selection)
+        except ValueError:
+            return False
+        user=user or runtime.pc_profile().name
+        owner=runtime.slugify(user)
+        rid=rid or runtime.secrets.token_hex(16)
+        from pathlib import Path
+        panel={'operation':selected['operation'],'name':(', '.join(Path(p).name for p in selected['paths']) or selected.get('name') or ('Klasör izleme' if selected['operation']=='watcher' else 'Son dosya işlemi'))[:600]}
+        if not runtime.requests_state.register(owner,rid,seconds=300,execution_seconds=90,panel=panel):
+            return False
+        runtime.events.put(('command',main_documents.file_selection_label(selected),source,user,rid,selected))
+        _notify_waiting_while_busy(runtime,owner,user,source,rid)
+        return True
     text = text.strip()
     if not text:
         return False

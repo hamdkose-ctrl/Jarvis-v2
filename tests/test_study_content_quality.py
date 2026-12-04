@@ -43,6 +43,17 @@ class StudyContentQualityTests(unittest.TestCase):
                 (folder / '1.txt').write_text('ISBN 123456\nHer hakkı saklıdır.', encoding='utf8')
                 study.source_info(Profile(), 1)
 
+    def test_empty_media_results_are_not_cached_for_six_hours(self):
+        from modules import studymedia as media
+        media.reset_cache()
+        try:
+            with patch.object(media,'get_youtube_key',return_value=''),patch.object(media,'_wiki_summary',side_effect=[{}, {'title':'Motor'}]) as wiki,patch.object(media,'_wiki_images',return_value=[]),patch.object(media.time,'time',side_effect=[1000,1061,1061]):
+                self.assertFalse(media.media('Motor')['wiki'])
+                self.assertEqual(media.media('Motor')['wiki']['title'],'Motor')
+                self.assertEqual(wiki.call_count,2)
+        finally:
+            media.reset_cache()
+
     def test_biology_media_does_not_reuse_statistics_cache(self):
         from modules import studymedia as media
         media.reset_cache()

@@ -15,7 +15,7 @@ def _tasks(profile) -> list[dict]:
     return profile.data.setdefault("tasks", [])
 
 
-def add(profile, text: str, when: str = "") -> dict:
+def add(profile, text: str, when: str = "", *, hoca_assignment: dict | None = None) -> dict:
     if not text.strip():
         raise ValueError("Görev açıklaması gerekli.")
     if when:
@@ -27,6 +27,8 @@ def add(profile, text: str, when: str = "") -> dict:
             when, text = parsed, title or text
     t = {"id": profile._new_id(), "text": text.strip(), "done": False,
          "ts": datetime.now().strftime("%Y-%m-%d %H:%M"), "when": when}
+    if hoca_assignment is not None:
+        t["hoca_assignment"] = dict(hoca_assignment)
     rows = _tasks(profile)
     rows.append(t)
     try:
@@ -40,9 +42,15 @@ def add(profile, text: str, when: str = "") -> dict:
 def toggle(profile, tid: int) -> None:
     for t in _tasks(profile):
         if t["id"] == tid:
+            previous=dict(t)
             t["done"] = not t["done"]
             t["done_ts"] = datetime.now().strftime("%Y-%m-%d %H:%M") if t["done"] else ""
-            profile.save()
+            try:
+                profile.save()
+            except BaseException:
+                t.clear()
+                t.update(previous)
+                raise
             return
     raise ValueError('Bu kullanıcıda seçilen görev bulunamadı.')
 
@@ -80,8 +88,13 @@ def complete_exact(profile, text: str) -> str | None:
 def delete(profile, tid: int) -> None:
     if not any(t['id'] == tid for t in _tasks(profile)):
         raise ValueError('Bu kullanıcıda seçilen görev bulunamadı.')
-    profile.data["tasks"] = [t for t in _tasks(profile) if t["id"] != tid]
-    profile.save()
+    previous=_tasks(profile)
+    profile.data["tasks"] = [t for t in previous if t["id"] != tid]
+    try:
+        profile.save()
+    except BaseException:
+        profile.data["tasks"]=previous
+        raise
 
 
 def clear_done(profile) -> int:

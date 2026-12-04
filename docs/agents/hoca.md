@@ -1,5 +1,14 @@
 # Hoca modu (AGENTS.md alan notları)
 
+## Güncel uygulama notu — 2 Aralık 2026 (#995, kabul bekleyen dal)
+
+- Masaüstü Çalışma ekranındaki Hoca bölümü kayıtlı dersleri yönetir; genel Çalışma kaynakları ve kayıtlı ders kaynakları ayrı kalır.
+- Ham `hoca.handle`, `hoca.intent` ve `_source_from` fiziksel olarak kaldırıldı. Sesli başlatma mevcut Brain semantik sözleşmesi → typed Core → `hoca.start`; aktif ders kontrolü State Gate → `hoca.control_typed`. Hoca katalog yüzeyi salt okunur `snapshot` sunar.
+- Dosya kaynağı ve altyazı izni mevcut file_worker yol kontrolünü kullanır; ayrı Hoca izin fonksiyonu yoktur. Genel çalışma konusu için tek kalıcı profil `study.last_topic` kaydı vardır.
+- Ödev görev/hatırlatma düğmeleri mevcut görev ve takvim altyapısına bağlıdır; çakışmada mevcut sohbet onayı kullanılır. Google Takvim'e otomatik yazılmaz.
+- Aşağıdaki tarihli bölümler gelişim geçmişidir; kaldırılmış giriş noktalarını yeniden oluşturma talimatı değildir. Güncel uygulamanın ayrıntıları `docs/Jarvis_Yol_Haritasi.md` içindeki Faz 5 notlarındadır. Windows CI, aynı SHA PC ve fiziksel kullanıcı kabulü henüz doğrulanmadı.
+
+
 - **Masaüstü görünümü (23 Kasım):** Çalışma Modu sağ bölmede tek soru girişi, kaynak önizlemesi ve çalışma bölümü seçicisiyle açılır. Kitap ve çıkmış soru mevcut çalışma deposuna eklenir.
 
 Plan: `raporlar/hoca-modu-plan-2026-10-18.md` (Hamdi 2026-10-18: seçenek B; önce A kısmı küçük PR'larla, altyazı ayrı PR). Hiçbiri PC'de denenmedi.

@@ -153,7 +153,7 @@ class UploadTests(unittest.TestCase):
     def handler(self, root, stream, target='files'):
         ns={'BaseHTTPRequestHandler':BaseHTTPRequestHandler,'parse_qs':parse_qs,'urlparse':urlparse,'Path':Path,
             'UPLOAD_DIR':root/'uploads','DATA_DIR':root,'tempfile':tempfile,'os':os,'shutil':shutil,
-            '_record_failure':Mock(),'kb':Mock(),'_p':lambda:'profile','threading':Mock(),'_index_upload':Mock()}
+            '_record_failure':Mock(),'kb':Mock(),'_p':lambda:SimpleNamespace(slug='profile'),'threading':Mock(),'_index_upload':Mock()}
         Handler=web_class('Handler',ns)
         obj=Handler.__new__(Handler);obj.path='/upload?to='+target+'&name=test.png';obj.rfile=stream;obj._json=Mock();obj.close_connection=False
         return obj,ns
@@ -304,19 +304,19 @@ class MiscTests(unittest.TestCase):
     def test_stale_background_scan_cannot_overwrite_forced_refresh(self):
         old_started, release_old = threading.Event(), threading.Event()
         old=[{'mtime':1,'cat':'pdf','name':'old'}]; new=[{'mtime':2,'cat':'pdf','name':'new'}]
-        def scan():
+        def scan(*args,**kwargs):
             if threading.current_thread().name=='old-scan':
                 old_started.set();self.assertTrue(release_old.wait(3));return old
             return new
         with tempfile.TemporaryDirectory() as td, patch.object(nxapi,'FILES_DIR',Path(td)), \
-             patch.object(nxapi,'_FILE_CACHE',{'rows':old,'ts':0}),patch.object(nxapi,'_file_generation',0), \
+             patch.object(nxapi,'_SCOPE_CACHE',{}),patch.object(nxapi,'_SCAN_TOKENS',{}), \
              patch.object(nxapi,'_scan_files',side_effect=scan):
-            thread=threading.Thread(target=nxapi._background_refresh,args=(0,),name='old-scan');thread.start()
+            thread=threading.Thread(target=nxapi.list_files,name='old-scan');thread.start()
             try:
                 self.assertTrue(old_started.wait(2))
                 result=nxapi.list_files(force=True);self.assertEqual(result['files'][0]['name'],'new')
             finally:release_old.set();thread.join(3)
-            self.assertFalse(thread.is_alive());self.assertEqual(nxapi._FILE_CACHE['rows'],new)
+            self.assertFalse(thread.is_alive());self.assertEqual(nxapi.cached_file_rows(),new)
 
     def test_invalid_audio_path_does_not_escape_cleanup_and_next_audio_is_handed_off(self):
         from modules import engine_loop

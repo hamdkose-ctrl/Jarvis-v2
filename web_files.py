@@ -1,13 +1,12 @@
 """Files page actions; dependencies are provided by the owning bridge."""
 from __future__ import annotations
 
-import threading
-
-from modules.diagnostics import record_failure as _record_failure
-
-_INDEXING = threading.Event()
-
 class WebFiles:
+
+    def _files_owner(self):
+        runtime=getattr(self,'_runtime',None)
+        current=getattr(runtime,'_p',None)
+        return getattr(current(),'slug',None) if callable(current) else None
 
     def screen_capture(self) -> dict:
         from modules import screen_capture
@@ -16,36 +15,53 @@ class WebFiles:
     def files_list(self, force: bool=False) -> dict:
         runtime = self._runtime
         from modules import nxapi
-        return nxapi.list_files(force=bool(force))
+        return nxapi.list_files(force=bool(force),owner=self._files_owner())
 
     def files_search(self, query: str) -> list:
-        """Belge içeriğinde arama (Dosyalar arama kutusu). Jarvis'e yüklenenler arka planda dizinlenir; isabet yoksa boş liste."""
-        runtime = self._runtime
+        """Recovery UI compatibility: same local content scanner, all locations."""
+        return self.files_scope_search(6,str(query)[:200])['files']
+
+    def files_scope(self, scope: int, query: str='', offset: int=0, *, force=False) -> dict:
         from modules import nxapi
-        owner = runtime._p()
-        self._index_uploads(owner)
-        rows = []
-        for hit in runtime.kb.file_hits(owner, str(query)[:200]):
-            row = nxapi.describe_file(hit["path"])
-            if row:
-                rows.append({**row, "snippet": hit["snippet"], "hit_where": hit["where"]})
-        return rows
+        data = nxapi.scoped_files(scope, query, force=force, owner=self._files_owner())
+        rows = data['files']
+        return {**data, 'files':rows[offset:offset+100], 'total':len(rows), 'offset':offset}
 
-    def _index_uploads(self, owner) -> None:
-        if _INDEXING.is_set():
-            return
-        _INDEXING.set()
-        runtime = self._runtime
-
-        def work():
+    def files_scope_search(self, scope: int, query: str) -> dict:
+        """Explicit local literal content search; do not add PC documents to KB."""
+        import time
+        from pathlib import Path
+        from modules import docs, kb, nxapi
+        from modules.turkish_text import lower
+        source = nxapi.scoped_files(scope, force=True, owner=self._files_owner())
+        needle = lower(query.strip())
+        if not needle:
+            raise ValueError('Aranacak içeriği yaz.')
+        candidates = [r for r in source['files'] if Path(r['path']).suffix.lower() in kb.INDEXABLE]
+        deadline = time.monotonic() + 35
+        hits = []
+        scanned = skipped = 0
+        for row in candidates[:100]:
+            if time.monotonic() >= deadline or len(hits) >= 30:
+                break
+            scanned += 1
+            path = nxapi.allowed(row['path'])
+            if path is None or row['size'] > 20*1024*1024:
+                skipped += 1
+                continue
             try:
-                from modules import nxapi
-                runtime.kb.index_files(owner, [x for x in nxapi.FILES_DIR.rglob("*") if x.is_file()])
-            except OSError:
-                _record_failure('web_files.py:_index_uploads')
-            finally:
-                _INDEXING.clear()
-        threading.Thread(target=work, daemon=True, name="belge-dizin").start()
+                body = docs.read_document(str(path), deadline=deadline)
+            except (OSError, ValueError, RuntimeError):
+                skipped += 1
+                continue
+            if not body.strip():
+                skipped += 1
+                continue
+            at = lower(body).find(needle)
+            if at >= 0:
+                hits.append({**row,'snippet':' '.join(body[max(0,at-70):at+len(needle)+100].split())})
+        return {'files':hits,'scanned':scanned,'skipped':skipped,
+                'limited':source['scan_limited'] or scanned < len(candidates) or bool(skipped)}
 
     def file_inventory_run(self, folder: str) -> dict:
         """Salt-okunur klasör envanteri özeti (Dosyalar › Envanter raporu).
@@ -79,13 +95,43 @@ class WebFiles:
                 'old': len(report.old_file_candidates),
                 'temp': len(report.temp_name_candidates)}
 
-    def file_do(self, path: str, action: str) -> str:
+    def file_do(self, path: str, action: str, rid: str='') -> str:
         runtime = self._runtime
         from modules import nxapi
-        cmd = nxapi.action_command(str(path), str(action))
-        accepted = runtime.engine.submit(cmd, 'yazı', runtime._p().name)
-        if accepted is False:
+        if rid:
+            from modules import main_documents
+            selection=main_documents.file_selection(action,[str(path)])
+            cmd=main_documents.file_selection_label(selection)
+            accepted=runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection)
+        else:
+            cmd=nxapi.action_command(str(path),str(action))
+            accepted=runtime.engine.submit(cmd,'yazı',runtime._p().name)
+        if accepted is not True:
             raise ValueError('İstek kuyruğa alınmadı; işlemi yeniden gönder.')
+        return cmd
+
+    def file_mutation(self, operation, paths, folder, name, content, rid: str) -> str:
+        from modules import main_documents
+        runtime = self._runtime
+        selection=main_documents.file_mutation(operation,paths,folder=folder,name=name,content=content)
+        cmd=main_documents.file_selection_label(selection)
+        if runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection) is not True:
+            raise ValueError('İstek kuyruğa alınmadı; işlemi yeniden gönder.')
+        return cmd
+
+    def file_watch(self, proposal: dict, rid: str) -> str:
+        return self.file_workbench('watcher',[],rid,options=proposal)
+
+    def file_compare(self, paths: list, rid: str) -> str:
+        return self.file_workbench('compare',paths,rid)
+
+    def file_workbench(self, operation: str, paths: list, rid: str, options=None) -> str:
+        from modules import main_documents
+        runtime = self._runtime
+        selection=main_documents.file_selection(operation,paths,options)
+        cmd=main_documents.file_selection_label(selection)
+        if runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection) is not True:
+            raise ValueError('İstek kuyruğa alınmadı.')
         return cmd
 
     def file_open(self, path: str, reveal: bool=False) -> bool:
@@ -110,12 +156,20 @@ class WebFiles:
         suffix = file.suffix.lower()
         formats = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG',
                    '.webp': 'WEBP', '.gif': 'GIF', '.bmp': 'BMP'}
-        if suffix != '.pdf' and suffix not in formats:
+        text_formats = {'.docx','.xlsx','.xlsm','.csv','.txt','.md','.pptx','.rtf','.odt','.json','.html','.htm'}
+        if suffix != '.pdf' and suffix not in formats and suffix not in text_formats:
             raise ValueError('Bu türün önizlemesi yok. Dosyayı Aç düğmesiyle inceleyebilirsin.')
 
         limit = 20 * 1024 * 1024
         if file.stat().st_size > limit:
             raise ValueError('Önizleme 20 MB’ye kadar desteklenir.')
+        if suffix in text_formats:
+            import time
+            from modules import docs
+            text = docs.read_document(str(file), deadline=time.monotonic()+25)
+            if not text.strip():
+                raise ValueError('Belgede okunabilir metin bulunamadı.')
+            return {'owner':owner,'text':text[:24000],'truncated':len(text)>24000}
         with file.open('rb') as source:
             content = source.read(limit + 1)
         if len(content) > limit:
@@ -151,10 +205,11 @@ class WebFiles:
     def folder_import(self, path: str) -> dict:
         runtime = self._runtime
         from modules import nxapi
-        return nxapi.import_folder(str(path))
+        return nxapi.import_folder(str(path),owner=self._files_owner())
 
     def files_dir_open(self) -> bool:
         runtime = self._runtime
         from modules import nxapi
-        nxapi.FILES_DIR.mkdir(parents=True, exist_ok=True)
-        return nxapi.open_path(str(nxapi.FILES_DIR))
+        root=nxapi.upload_dir(self._files_owner())
+        root.mkdir(parents=True, exist_ok=True)
+        return nxapi.open_path(str(root))

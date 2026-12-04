@@ -286,7 +286,152 @@ class ReminderCommandTests(ProfileCase):
             title="toplantı", when="2026-10-18T09:00"))
 
 
+class HocaRealReminderTests(ProfileCase):
+    """The actual EngineContext facade and canonical approval, not a mock writer."""
+
+    def setup_export(self, conflict=False):
+        from modules import hoca_workspace
+        from web_study_exams import WebStudyExams
+        due=(datetime.now()+timedelta(days=2)).date().isoformat()
+        course=hoca_workspace.add_course(self.profile,"Biyoloji")
+        assignment=hoca_workspace.add_assignment(self.profile,course["id"],"Proje",due=due)
+        if conflict:
+            self.profile.add_event("Toplantı",due+"T14:00")
+        rt=_runtime(self,self.profile,datetime.now())
+        bridge=WebStudyExams()
+        bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.profile)
+        bridge._runtime=SimpleNamespace(engine=rt)
+        def export():
+            return bridge.study_hoca_assignment(course["id"],"reminder",
+                                                 assignment_id=assignment["id"],time="14:00")
+        return rt,course,assignment,export
+
+    def test_no_conflict_reaches_actual_calendar_writer(self):
+        rt,course,assignment,export=self.setup_export()
+        result=export()
+        self.assertFalse(result["pending"])
+        self.assertIn("Takvime ekledim",result["text"])
+        self.assertTrue(export()["existing"])
+        events=self.reload().data["events"]
+        self.assertEqual(len(events),1)
+        self.assertEqual(events[0]["hoca_assignment"],
+                         {"course_id":course["id"],"assignment_id":assignment["id"]})
+
+    def test_conflict_approval_uses_real_brain_core_and_calendar_writer(self):
+        rt,course,assignment,export=self.setup_export(conflict=True)
+        self.assertTrue(export()["pending"])
+        self.assertEqual(len(self.reload().data["events"]),1)
+        self.assertIn("Takvime ekledim",bounded_reminder_answer(rt,"evet"))
+        self.assertIsNone(rt._session().pending_event_title)
+        events=self.reload().data["events"]
+        self.assertEqual(len(events),2)
+        self.assertEqual(events[1]["hoca_assignment"],
+                         {"course_id":course["id"],"assignment_id":assignment["id"]})
+        self.assertTrue(export()["existing"])
+
+    def test_conflict_rejects_completed_assignment_through_real_brain(self):
+        from modules import hoca_workspace
+        rt,course,assignment,export=self.setup_export(conflict=True)
+        self.assertTrue(export()["pending"])
+        hoca_workspace.set_assignment_done(self.profile,course["id"],assignment["id"],True)
+        self.assertIn("eklemedim",bounded_reminder_answer(rt,"evet"))
+        self.assertIsNone(rt._session().pending_event_title)
+        self.assertEqual(len(self.reload().data["events"]),1)
+
+    def test_conflict_decline_leaves_calendar_unchanged(self):
+        rt,course,assignment,export=self.setup_export(conflict=True)
+        self.assertTrue(export()["pending"])
+        self.assertIn("eklemedim",bounded_reminder_answer(rt,"hayır"))
+        self.assertEqual(len(self.reload().data["events"]),1)
+        self.assertIsNone(rt._session().pending_event_title)
+
+
+class StudyPlanCalendarTransactionTests(ProfileCase):
+    def setUp(self):
+        super().setUp()
+        from modules import studyexam
+        self.exam=studyexam
+        self.day=(datetime.now()+timedelta(days=3)).date().isoformat()
+        self.manual=self.profile.add_event("Çalışma: Hücre 60 dk",self.day+"T12:00")
+        self.state=self.profile.data.setdefault("study",{"mode":"teacher","docs":[],"progress":[]})
+
+    def disk(self):
+        import json
+        return json.loads(self.profile.path.read_text(encoding='utf-8'))
+
+    def plan_at(self,time):
+        return {"days":[{"date":self.day,"time":time,"blocks":[{"topic":"Hücre","minutes":60}]}]}
+
+    def test_batch_failure_cannot_leave_unowned_event_or_duplicate(self):
+        with patch.object(self.exam,"plan",return_value=self.plan_at("12:00")):
+            with patch.object(self.profile,"save",side_effect=OSError("disk")) as save:
+                with self.assertRaises(OSError):
+                    self.exam.set_reminders(self.profile)
+                save.assert_called_once()
+            self.assertNotIn("plan_reminders",self.state)
+            self.assertEqual(self.profile.data["events"],[self.manual])
+            self.assertEqual(self.disk()["events"],[self.manual])
+            with patch.object(self.profile,"save",wraps=self.profile.save) as save:
+                self.assertEqual(self.exam.set_reminders(self.profile),1)
+                save.assert_called_once()
+            self.assertEqual(self.exam.set_reminders(self.profile),1)
+        events=self.disk()["events"]
+        self.assertEqual(len(events),2)
+        self.assertEqual(events[0],self.manual)
+        self.assertEqual(self.state["plan_reminders"][0]["id"],events[1]["id"])
+
+    def test_config_and_reminders_rollback_then_commit_together(self):
+        with patch.object(self.exam,"plan",return_value=self.plan_at("12:00")):
+            self.exam.set_reminders(self.profile)
+        self.state["plan_cfg"]={"time":"12:00","days":[0,1,2,3,4,5,6],"minutes":60}
+        self.profile.save()
+        import copy
+        before=copy.deepcopy(self.profile.data)
+        with patch.object(self.exam,"plan",return_value=self.plan_at("13:00")), \
+             patch.object(self.exam,"bank",return_value={}):
+            with patch.object(self.profile,"save",side_effect=OSError("disk")) as save:
+                with self.assertRaises(OSError):
+                    self.exam.set_plan_cfg(self.profile,{"time":"13:00"})
+                save.assert_called_once()
+            for key in ("study","events"):
+                self.assertEqual(self.profile.data[key],before[key])
+                self.assertEqual(self.disk()[key],before[key])
+            with patch.object(self.profile,"save",wraps=self.profile.save) as save:
+                self.exam.set_plan_cfg(self.profile,{"time":"13:00"})
+                save.assert_called_once()
+        saved=self.disk()
+        self.assertEqual(saved["study"]["plan_cfg"]["time"],"13:00")
+        self.assertEqual(len(saved["events"]),2)
+        self.assertEqual(saved["events"][0],self.manual)
+        self.assertEqual(saved["events"][1]["when"],self.day+"T13:00")
+        self.assertEqual(saved["study"]["plan_reminders"][0]["id"],saved["events"][1]["id"])
+
+    def test_changed_event_is_not_deleted_and_failed_manual_delete_rolls_back(self):
+        with patch.object(self.exam,"plan",return_value=self.plan_at("12:00")):
+            self.exam.set_reminders(self.profile)
+        managed=self.profile.data["events"][1]
+        managed["title"]="Kişisel çalışma"
+        self.profile.save()
+        with patch.object(self.exam,"plan",return_value={"days":[]}):
+            self.assertEqual(self.exam.set_reminders(self.profile),0)
+        self.assertEqual(self.disk()["events"],[self.manual,managed])
+        with patch.object(self.profile,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.profile.delete_event(self.manual["id"])
+        self.assertEqual(self.profile.data["events"],[self.manual,managed])
+
+
 class RepeatingDueTests(ProfileCase):
+    def test_failed_event_creation_leaves_no_phantom_event(self):
+        self.profile.add_event('Var olan', '2026-10-18T09:00')
+        before=list(self.profile.data['events'])
+        with patch.object(self.profile,'save',side_effect=OSError('disk')):
+            with self.assertRaises(OSError):
+                self.profile.add_event('Kaydedilemeyen','2026-10-18T10:00')
+        self.assertEqual(self.profile.data['events'],before)
+        self.assertEqual(self.reload().data['events'],before)
+
+
     def test_fires_and_moves_to_next_day(self):
         self.profile.add_event('İlaç', '2026-10-18T09:00', repeat='daily')
         due = self.profile.due_events(datetime(2026, 10, 18, 9, 0, 5))

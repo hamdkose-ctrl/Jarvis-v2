@@ -48,6 +48,16 @@ class ArithmeticTests(unittest.TestCase):
         work=self.work();work['steps'][0]['expression']='z=3=5'
         self.assertEqual(verifier.verify(work)['steps'][0]['status'],'incorrect')
 
+    def test_typed_arithmetic_is_not_replaced_by_models_different_question(self):
+        work={'goal':'solve','scope':'question','given':[],'problem':'3+3','steps':[{'kind':'final','expression':'3+3=6'}]}
+        result=verifier.verify(work,request='2+2 çöz')
+        self.assertEqual(result['basis'],'typed_arithmetic')
+        self.assertEqual(result['status'],'incorrect')
+        self.assertEqual(result['steps'][-1]['expected'],'4')
+        self.assertEqual(verifier.verify(work,request='Önceki soruyu çöz')['status'],'checked')
+        self.assertIsNone(verifier.request_value('2x+4=10 çöz'))
+        self.assertEqual(verifier.request_value('Bu soruyu adım adım çöz: 2(3+1)'),8)
+
     def test_zero_division_cannot_be_presented_as_numeric_result(self):
         self.assertEqual(verifier.verify(None,'1/0=2')['status'],'incorrect')
 
@@ -73,6 +83,13 @@ class TutorVerificationTests(unittest.TestCase):
         self.assertIn('Bağımsız aritmetik',model.call_args.args[0])
         self.assertEqual(result['verification']['status'],'checked')
         self.assertNotIn('2+2=5',result['text'])
+
+    def test_wrong_starting_expression_is_retried_even_if_its_arithmetic_is_correct(self):
+        wrong=json.dumps({'text':'Çözüm','work':{'given':[],'problem':'3+3','steps':[{'title':'Topla','expression':'3+3=6','kind':'final'}]}})
+        with patch.object(tutor.llm,'ask',side_effect=[wrong,self.reply('2+2=4')]) as model:
+            result=tutor.solve(self.profile,'2+2 çöz')
+        self.assertEqual(model.call_count,2)
+        self.assertEqual(result['verification']['basis'],'typed_arithmetic')
 
     def test_two_wrong_responses_never_save_progress(self):
         with patch.object(tutor.llm,'ask',return_value=self.reply('2+2=5')) as model:

@@ -2,6 +2,7 @@
 import base64
 import copy
 import io
+import hashlib
 import os
 import json
 import math
@@ -96,7 +97,7 @@ def _number(value):
 def wants_solution(question):
     from modules.turkish_text import fold
     text = fold(question)
-    if re.search(r'\b(?:cozme|cozmeden|cozmeni istemiyorum|coz istemiyorum|cozumu verme)\b', text):
+    if re.search(r'\b(?:cozme|cozmeden|cozmeni istemiyorum|coz istemiyorum|(?:cozumu|sonucu|cevabi) verme|(?:sadece|yalniz|yalnizca) ipucu)\b', text):
         return False
     return bool(re.search(r'\b(?:coz|cozsene|cozer misin|cozebilir misin|cozumunu goster|cozumu goster)\b', text))
 
@@ -252,19 +253,45 @@ def _attachment(path):
     reference = {'name': source.name, 'text':'', 'note':note}
     if suffix == '.pdf':
         reference['_pdf_bytes'] = original_pdf
+        reference['pdf_hash'] = hashlib.sha256(original_pdf).hexdigest()
     return reference, stream.getvalue()
+
+
+def _verified_pdf(folder, reference):
+    """Use the same immutable bytes for verification and rendering."""
+    path = folder / Path(reference['pdf']).name
+    with file_resource_guard.claim_paths(path):
+        data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if reference.get('pdf_hash') and reference['pdf_hash'] != digest:
+        raise ValueError('Matematik PDF kaynağı değişti; dosyayı yeniden yükle.')
+    return data, digest
 
 
 def clear(profile):
     with _LOCK:
         state = study._state(profile)
-        state['math_turns'] = []; state.pop('math_attachment', None)
+        before = dict(state)
+        state['math_turns'] = []; state.pop('math_attachment', None); state.pop('math_scope', None)
         state['math_revision'] = state.get('math_revision',0)+1
-        profile.save()
+        if state.get('mode') == 'math':
+            state.pop('last_topic', None)
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/math_tutor.py:clear_save')
+            state.clear()
+            state.update(before)
+            raise
         folder = study._dir(profile)/'math'
         if folder.is_dir():
+            from modules import resource_leases
             for file in list(folder.glob('*.png')) + list(folder.glob('*.pdf')):
-                file.unlink(missing_ok=True)
+                try:
+                    with file_resource_guard.claim_paths(file):
+                        file.unlink(missing_ok=True)
+                except (OSError, resource_leases.LeaseConflict):
+                    _record_failure('modules/math_tutor.py:clear_cleanup')
     return True
 
 
@@ -276,8 +303,9 @@ def preview(profile, page=1):
         result = {'name': reference.get('name',''), 'text': reference.get('text',''), 'note': reference.get('note',''), 'image_id': reference.get('image','')}
         if reference.get('pdf'):
             from modules.study_preview import pdf_page, image_url
-            image, count = pdf_page(str(study._dir(profile)/'math'/Path(reference['pdf']).name), page)
-            result.update(image=image_url(image), image_id=f"{reference['pdf']}:{page}", page=page, pages=count, source_page=True)
+            data, digest = _verified_pdf(study._dir(profile)/'math', reference)
+            image, count = pdf_page(data, page)
+            result.update(image=image_url(image), image_id=f"{reference['pdf']}:{digest}:{page}", page=page, pages=count, source_page=True)
             return result
         if str(reference.get('name','')).lower().endswith('.pdf'):
             result['note'] = 'Eski kayıtta özgün PDF saklanmamış. Sayfa düzeni için PDF’yi yeniden yükle.'
@@ -307,28 +335,49 @@ def _crop(image, selection, reference):
         return source.crop(bounds).convert('RGB')
 
 
-def solve(profile, question='', attachment_path='', selection=None):
+def solve(profile, question='', attachment_path='', selection=None, *, fresh=False):
     llm.set_user_context(profile.slug)
     with _LOCK:
         state = study._state(profile)
         turns = list(state.get('math_turns', []))[-8:]
         revision = state.get('math_revision',0)
+        original_mode = state.get('mode')
+        source_generation = state.get('source_generation',0)
+        previous_scope = state.get('math_scope')
         reference = dict(state.get('math_attachment') or {})
+    if fresh:
+        if selection is not None or attachment_path:
+            raise ValueError('Yeni kaynaksız soru eski alan veya dosya içeremez.')
+        reference = {}
     data = b''
+    implicit_pdf_selection = False
     if selection and not isinstance(selection, dict):
         raise ValueError('Geçersiz sayfa veya alan seçimi.')
     if selection and attachment_path:
         raise ValueError('Yeni ek yüklerken eski alan seçimi kullanılamaz.')
     if attachment_path:
         reference, data = _attachment(attachment_path)
+    elif reference.get('pdf') and selection is None and not fresh:
+        # A follow-up without UI coordinates must not silently fall back to page one.
+        scope=previous_scope or {}
+        page=scope.get('page') or 1
+        selection={'page':page}
+        implicit_pdf_selection = True
+        if scope.get('box') is not None:
+            selection['box']=scope['box']
+        else:
+            selection['full_page']=True
     pdf_bytes = reference.pop('_pdf_bytes', b'')
     folder = study._dir(profile) / 'math'; folder.mkdir(exist_ok=True)
     if not question.strip() and not reference:
         raise ValueError('Bir soru yaz veya dosya/görsel ekle.')
     question = question.strip() or 'Ekteki ilk sorunun ne istediğini ve yöntemini anlat; tam çözümü veya sonucu verme. Uygunsa kavramı görselle açıkla.'
-    history = [{'role':t['role'], 'text':re.sub(r'!\[[^\]]*\]\([^\s]+\)', '', t['text'])[:5000]} for t in turns]
-    if attachment_path:
-        history = []  # A new source starts a new problem; old turns remain only in the UI history.
+    visual_scope = {'page':selection.get('page',1) if selection else 1, 'box':selection.get('box') if selection and selection.get('full_page') is not True else None}
+    if not (reference.get('pdf') or pdf_bytes):
+        visual_scope['page'] = None
+    same_scope = previous_scope == visual_scope or (previous_scope is None and not selection and not reference.get('pdf'))
+    active_turns = turns if same_scope and not attachment_path and not fresh else []
+    history = [{'role':t['role'], 'text':re.sub(r'!\[[^\]]*\]\([^\s]+\)', '', t['text'])[:5000]} for t in active_turns]
     goal = 'solve' if wants_solution(question) else 'explain_only'
     scope = 'selection' if selection and not (reference.get('pdf') and selection.get('full_page') is True) else 'question'
     prompt = json.dumps({'response_goal':goal, 'scope':scope, 'request':question,'previous':history,'attachment':{k:v for k,v in reference.items() if k!='image'}}, ensure_ascii=False)
@@ -336,7 +385,7 @@ def solve(profile, question='', attachment_path='', selection=None):
         image = None
         if data:
             image = Path(temp)/'input.png'; image.write_bytes(data)
-        elif reference.get('image'):
+        elif reference.get('image') and not (selection and reference.get('pdf')):
             image = folder / Path(reference['image']).name
             if not image.is_file():
                 raise ValueError('Önceki görsel bulunamadı; yeniden yükle.')
@@ -344,8 +393,12 @@ def solve(profile, question='', attachment_path='', selection=None):
             if reference.get('pdf'):
                 from modules.study_preview import selected_page
                 page = selection.get('page', 1)
-                key = f"{reference['pdf']}:{page}"
-                cropped, _ = selected_page(folder/Path(reference['pdf']).name, selection, key)
+                verified, digest = _verified_pdf(folder, reference)
+                key = f"{reference['pdf']}:{digest}:{page}"
+                if implicit_pdf_selection:
+                    selection['image_id'] = key
+                cropped, _ = selected_page(verified, selection, key)
+                reference['pdf_hash'] = digest
             else:
                 if not image:
                     raise ValueError('Alan seçmek için görsel ekle.')
@@ -374,7 +427,7 @@ def solve(profile, question='', attachment_path='', selection=None):
             if not work and isinstance(legacy, dict) and legacy.get('kind') == 'steps' and isinstance(legacy.get('steps'), list):
                 work = _work({'steps': [{'title': str(legacy.get('title') or 'İşlem adımı')[:80], 'expression': value, 'kind': 'intermediate'} for value in legacy['steps']]}, goal, scope)
                 if work: work['legacy'] = True
-            verification = verify(work, answer)
+            verification = verify(work, answer, request=question if not reference and not selection and goal=='solve' else '')
             if verification['status'] != 'incorrect':
                 break
             if attempt:
@@ -401,6 +454,10 @@ def solve(profile, question='', attachment_path='', selection=None):
         answer += '\n\n![Çözüm görseli](data:image/svg+xml;base64,'+base64.b64encode(svg.encode()).decode()+')'
     if verification['status'] == 'checked':
         answer += f"\n\nHesap kontrolü: {verification['checked']} işlem bağımsız aritmetik denetiminden geçti."
+        if verification.get('basis')=='typed_arithmetic':
+            answer += ' Kullanıcının yazdığı sayısal ifade esas alındı.'
+        else:
+            answer += ' Kaynak sorunun doğru okunması veya tüm çözümün doğruluğu bu denetimle kanıtlanmaz.'
         if verification['unverified']:
             answer += f" {verification['unverified']} adım bu denetimin kapsamında değil."
     else:
@@ -409,7 +466,8 @@ def solve(profile, question='', attachment_path='', selection=None):
         answer += '\n\n'+reference['note']
     with _LOCK:
         state = study._state(profile)
-        if state.get('math_revision',0)!=revision or list(state.get('math_turns',[]))[-8:]!=turns:
+        if (state.get('math_revision',0)!=revision or list(state.get('math_turns',[]))[-8:]!=turns
+                or state.get('mode')!=original_mode or state.get('source_generation',0)!=source_generation):
             raise ValueError('Matematik çalışması değişti; eski yanıt kaydedilmedi.')
         before = copy.deepcopy(state)
         published = []
@@ -425,8 +483,9 @@ def solve(profile, question='', attachment_path='', selection=None):
                 published.append(folder / pdf_name)
                 reference['pdf'] = pdf_name
             state['math_attachment'] = reference
+            state['math_scope'] = visual_scope
             state['math_turns'] = (
-                turns + [
+                active_turns + [
                     {'role': 'Öğrenci', 'text': (
                         (reference.get('name', '') + ' — ' if attachment_path else '')
                         + question
@@ -447,8 +506,12 @@ def solve(profile, question='', attachment_path='', selection=None):
                 with file_resource_guard.claim_paths(target):
                     target.unlink(missing_ok=True)
             raise
+        from modules import resource_leases
         for old in list(folder.glob('*.png')) + list(folder.glob('*.pdf')):
             if old.name not in {reference.get('image'), reference.get('pdf')}:
-                with file_resource_guard.claim_paths(old):
-                    old.unlink(missing_ok=True)
-        return {'text':answer,'work':work,'goal':goal,'scope':scope,'turns':state['math_turns'],'topic':state['last_topic'],'attachment':reference.get('name',''),'verification':verification}
+                try:
+                    with file_resource_guard.claim_paths(old):
+                        old.unlink(missing_ok=True)
+                except (OSError, resource_leases.LeaseConflict):
+                    _record_failure('modules/math_tutor.py:old_attachment_cleanup')
+        return {'text':answer,'work':work,'goal':goal,'scope':scope,'turns':state['math_turns'],'topic':state['last_topic'],'attachment':reference.get('name',''),'verification':verification,'revision':state['math_revision']}

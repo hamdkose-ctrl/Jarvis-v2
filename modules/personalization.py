@@ -346,19 +346,31 @@ class Profile:
             self.data['items'] = previous
             raise
 
-    def _add_event(self, title: str, when: str, repeat: str | None = None) -> dict:
+    def _add_event(self, title: str, when: str, repeat: str | None = None, *, hoca_assignment: dict | None = None, _persist: bool = True) -> dict:
         ev = {"id": self._new_id(), "title": title.strip() or "Etkinlik", "when": when, "notified": False}
         if repeat:                        # "daily" / "weekdays" / "weekly:N" / "monthly:N" (when.parse_repeat)
             ev["repeat"] = repeat
+        if hoca_assignment is not None:
+            ev["hoca_assignment"] = dict(hoca_assignment)
         self.data["events"].append(ev)
-        self.save()
+        try:
+            if _persist:
+                self.save()
+        except BaseException:
+            self.data["events"].remove(ev)
+            raise
         return ev
 
-    def _delete_event(self, eid: int) -> bool:
-        before = len(self.data["events"])
-        self.data["events"] = [e for e in self.data["events"] if e["id"] != eid]
-        self.save()
-        return len(self.data["events"]) < before
+    def _delete_event(self, eid: int, *, _persist: bool = True) -> bool:
+        previous = self.data["events"]
+        self.data["events"] = [e for e in previous if e["id"] != eid]
+        try:
+            if _persist:
+                self.save()
+        except BaseException:
+            self.data["events"] = previous
+            raise
+        return len(self.data["events"]) < len(previous)
 
     def _reschedule_event(self, eid: int, when: str, base: str | None = None) -> bool:
         """Kaydı yeni zamana erteler (bildirildi işareti kalkar); kayıt yazılamazsa eski hâline döner.

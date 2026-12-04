@@ -7,10 +7,10 @@ parçası yapay zekâya özetletiliyordu; sonuç yanlış dersleri karıştırı
 from __future__ import annotations
 
 import re
-import threading
 import uuid
+from modules.diagnostics import record_failure as _record_failure
 
-_ANSWER_LOCK=threading.RLock()
+from modules.personalization import _LOCK as _ANSWER_LOCK
 
 _HDR = re.compile(r"^\s*\((\d{3})\)\s*(.*)$")
 _NAME_END = re.compile(r"–\s*(\d+)(?:\s+\d+)?\s*$")          # "… – 1" (içindekilerde sonda sayfa no da olur)
@@ -108,16 +108,21 @@ def parse(text: str) -> dict:
     if key:
         klines = key.split("\n")
         khdrs = _headers(klines)
+        # Keep contradictory keys unknown, not whichever entry happened to be last.
+        candidates = {}
         for k, (i, code, name, j) in enumerate(khdrs):
             end = khdrs[k + 1][0] if k + 1 < len(khdrs) else len(klines)
-            ans = {}
+            mk = _match_key(code, name)
+            if mk not in courses:
+                continue
+            ans = candidates.setdefault(mk, {})
             for ln in klines[j + 1:end]:
                 m = _KEY_LINE.match(ln)
                 if m:
-                    ans[int(m.group(1))] = m.group(2)
-            mk = _match_key(code, name)
-            if mk in courses and ans:
-                courses[mk]["answers"] = ans
+                    ans.setdefault(int(m.group(1)), set()).add(m.group(2))
+        for mk, ans in candidates.items():
+            courses[mk]["answers"] = {q["n"]:next(iter(ans[q["n"]])) for q in courses[mk]["questions"]
+                if len(ans.get(q["n"], ())) == 1 and next(iter(ans[q["n"]])) in q["options"]}
     return courses
 
 
@@ -132,10 +137,36 @@ import random as _random
 import time as _time
 from datetime import date as _date, datetime as _dt, timedelta as _td
 
-_BANK_V = 1
+_BANK_V = 2
 from contextvars import ContextVar
+from contextlib import contextmanager
 from functools import wraps
 _bank_snapshot = ContextVar('jarvis_exam_snapshot', default=None)
+_course_exam = ContextVar('jarvis_course_exam', default=None)
+
+
+def _exam_state(profile):
+    scoped=_course_exam.get()
+    return scoped[1] if scoped is not None and scoped[0] is profile else _study()._state(profile)
+
+
+@contextmanager
+def course_scope(profile, course_id):
+    from modules import hoca_workspace
+    # Course bank construction is in-memory only. Hold the profile lock until
+    # the scoped quiz operation commits, so a source selection cannot race it.
+    with _ANSWER_LOCK:
+        course=hoca_workspace.get_course(profile,course_id)
+        if not course:raise ValueError('Ders bulunamadı.')
+        snapshot=hoca_workspace.exam_bank(course)
+        state=course.setdefault('exam_state',{})
+        token=_course_exam.set((profile,state))
+        bank_token=_bank_snapshot.set((profile,snapshot))
+        try:
+            yield
+        finally:
+            _bank_snapshot.reset(bank_token)
+            _course_exam.reset(token)
 
 
 def _bank_operation(fn):
@@ -152,6 +183,14 @@ def _bank_operation(fn):
             _bank_snapshot.reset(token)
     return run
 
+
+def _locked_exam(fn):
+    """Keep bank snapshot creation and short exam transactions under one lock."""
+    @wraps(fn)
+    def run(profile,*args,**kwargs):
+        with _ANSWER_LOCK:
+            return fn(profile,*args,**kwargs)
+    return run
 
 
 def _study():
@@ -174,9 +213,16 @@ def _exam_bank(profile, item) -> dict:
     except OSError:
         return {}
     courses = parse(text)
+    from modules import file_resource_guard, resource_leases
+    import release_guard
+    # The claim is nonblocking, including when a caller owns the profile lock.
     try:
-        f.write_text(_json.dumps({"v": _BANK_V, "courses": courses}, ensure_ascii=False), encoding="utf-8")
-    except OSError:
+        with file_resource_guard.claim_paths(f):
+            with _ANSWER_LOCK:
+                if item not in st._state(profile)['docs']:
+                    return {}
+                release_guard.atomic(f, _json.dumps({"v": _BANK_V, "courses": courses}, ensure_ascii=False).encode("utf-8"))
+    except (OSError, resource_leases.LeaseConflict):
         pass
     return courses
 
@@ -212,18 +258,33 @@ def bank(profile) -> dict:
 @_bank_operation
 def courses(profile) -> list[dict]:
     """Kitapçıklarda bulunan dersler (seçim listesi için)."""
-    sel = set(_study()._state(profile).get("courses") or [])
+    sel = set(selected(profile)) if _course_exam.get() is not None and _course_exam.get()[0] is profile else set(_exam_state(profile).get("courses") or [])
     rows = [{"key": k, "label": v["label"], "count": len(v["items"]), "years": sorted({q["year"] for q in v["items"]}, reverse=True),
              "selected": k in sel} for k, v in bank(profile).items()]
     return sorted(rows, key=lambda r: (not r["selected"], r["label"]))
 
 
+@_locked_exam
 def set_courses(profile, keys) -> list[dict]:
+    if _course_exam.get() is not None and _course_exam.get()[0] is profile:
+        raise ValueError('Hoca dersinin soru havuzu kaynak seçiminden belirlenir.')
     st = _study()
     valid = set(bank(profile))
-    st._state(profile)["courses"] = [k for k in (keys or []) if k in valid][:8]
-    st._state(profile).pop("exam_analysis", None)
-    profile.save()
+    state = st._state(profile)
+    previous=dict(state)
+    chosen=list(dict.fromkeys(k for k in (keys or []) if k in valid))[:8]
+    if chosen != state.get("courses") or not state.get("courses_explicit"):
+        state.pop("quiz_attempt",None)
+    state["courses"] = chosen
+    state["courses_explicit"] = True
+    state.pop("exam_analysis", None)
+    try:
+        profile.save()
+    except Exception:
+        _record_failure('modules/studyexam.py:set_courses')
+        state.clear()
+        state.update(previous)
+        raise
     return courses(profile)
 
 
@@ -244,17 +305,30 @@ def suggest_courses(profile) -> list[str]:
     return out[:4]
 
 
+@_locked_exam
 @_bank_operation
 def selected(profile) -> list[str]:
-    st = _study()
-    s = st._state(profile)
+    s = _exam_state(profile)
     b = bank(profile)
+    scoped=_course_exam.get()
+    if scoped is not None and scoped[0] is profile:
+        return list(b)
     sel = [k for k in (s.get("courses") or []) if k in b]
-    if not sel:
+    if not sel and not s.get("courses_explicit"):
         sel = suggest_courses(profile)
         if sel:
+            had_courses = "courses" in s
+            previous = s.get("courses")
             s["courses"] = sel
-            profile.save()
+            try:
+                profile.save()
+            except Exception:
+                _record_failure("modules/studyexam.py:selected_save")
+                if had_courses:
+                    s["courses"] = previous
+                else:
+                    s.pop("courses", None)
+                raise
     return sel
 
 
@@ -262,14 +336,20 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
     """Bir dersin bütün çıkmış sorularını tek yapay zekâ isteğiyle konulara ayırır (önbellekli)."""
     from modules import llm
     st = _study()
-    s = st._state(profile)
-    b = bank(profile).get(mk)
-    if not b:
-        return {}
-    cache = s.setdefault("topics", {}).get(mk) or {}
-    ids = [q["id"] for q in b["items"]]
-    if not force and ids and all(i in cache for i in ids):
-        return cache
+    if _course_exam.get() is not None and _course_exam.get()[0] is profile:
+        raise ValueError('Genel sınav konu etiketleme işlemi Hoca dersinde kullanılamaz.')
+    with _ANSWER_LOCK:
+        s = st._state(profile)
+        b = bank(profile).get(mk)
+        if not b:
+            return {}
+        previous = (s.get("topics") or {}).get(mk)
+        cache = previous or {}
+        ids = [q["id"] for q in b["items"]]
+        source_signature=st._exam_signature(s)
+        generation=s.get("source_generation",0)
+        if not force and ids and all(i in cache for i in ids):
+            return cache
     lines = []
     for q in b["items"]:
         opts = " | ".join(f"{k}) {v[:60]}" for k, v in q["options"].items())
@@ -282,17 +362,32 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
     data = st._json_object(raw) or {}
     tags = data.get("t") if isinstance(data.get("t"), dict) else data
     out = {i: str(tags.get(i) or "").strip()[:40] for i in ids if isinstance(tags, dict) and str(tags.get(i) or "").strip()}
-    if out:
-        s["topics"][mk] = out
-        profile.save()
-    return out
+    with _ANSWER_LOCK:
+        if st._state(profile) is not s or s.get("source_generation",0)!=generation or st._exam_signature(s)!=source_signature:
+            raise ValueError("Sınav kaynakları veya ders seçimi değişti; eski analiz kaydedilmedi.")
+        if (s.get("topics") or {}).get(mk) is not previous:
+            raise ValueError("Konu etiketleri değişti; eski analiz kaydedilmedi.")
+        if out:
+            had = "topics" in s
+            old_topics = s.get("topics")
+            s["topics"] = {**(old_topics or {}), mk:out}
+            try:
+                profile.save()
+            except Exception:
+                _record_failure("modules/studyexam.py:tag_topics_save")
+                if had:
+                    s["topics"] = old_topics
+                else:
+                    s.pop("topics",None)
+                raise
+        return out
 
 
 @_bank_operation
 def course_analysis(profile, mk: str, tags: dict | None = None) -> dict:
     """Konu ağırlıkları (yüzde), yıl yıl sayılar ve yükselen konular — yapay zekâsız, etiketlerden hesaplanır."""
     b = bank(profile).get(mk) or {"items": [], "label": mk}
-    tags = tags if tags is not None else (_study()._state(profile).get("topics", {}).get(mk) or {})
+    tags = tags if tags is not None else (_exam_state(profile).get("topics", {}).get(mk) or {})
     years = sorted({q["year"] for q in b["items"]}, reverse=True)
     total, per_year = {}, {y: {} for y in years}
     for q in b["items"]:
@@ -311,27 +406,29 @@ def course_analysis(profile, mk: str, tags: dict | None = None) -> dict:
                 rising.append({"name": t, "delta_pct": round(d * 100, 1), "newest_count": c})
         rising.sort(key=lambda x: -x["delta_pct"])
     return {"key": mk, "label": b["label"], "years": years, "question_count": len(b["items"]), "top_topics": top,
-            "rising_topics": rising[:5], "with_key": sum(1 for q in b["items"] if q.get("answer"))}
+            "rising_topics": rising[:5], "with_key": sum(1 for q in b["items"] if q.get("answer") in q["options"])}
 
 
 # ============================================================ soru çözme ve başarı
 def _results(profile) -> list:
-    return _study()._state(profile).setdefault("results", [])
+    return _exam_state(profile).setdefault("results", [])
 
 
 @_bank_operation
 def stats(profile) -> dict:
     """Ders ve konu bazında başarı: {ders: {"label", "topics":[{name, weight, asked, correct, pct}], "asked","correct"}}"""
     st = _study()
-    s = st._state(profile)
+    s = _exam_state(profile)
     res = _results(profile)
     out = {}
     for mk in selected(profile):
         an = course_analysis(profile, mk)
         tags = s.get("topics", {}).get(mk) or {}
         rows = {t["name"]: {"name": t["name"], "weight": t["pct"], "asked": 0, "correct": 0} for t in an["top_topics"]}
+        scoped=_course_exam.get()
+        valid_ids={q['id'] for q in bank(profile).get(mk,{}).get('items',[])} if scoped is not None and scoped[0] is profile else None
         for r in res:
-            if r.get("mk") != mk:
+            if r.get("mk") != mk or (valid_ids is not None and r.get('q') not in valid_ids):
                 continue
             t = r.get("topic") or tags.get(r.get("q")) or "Diğer"
             row = rows.setdefault(t, {"name": t, "weight": 0, "asked": 0, "correct": 0})
@@ -352,15 +449,20 @@ def stats(profile) -> dict:
 def related_questions(profile, text: str, k: int = 5, mk: str | None = None, topic: str | None = None) -> list[dict]:
     """Seçili derslerin çıkmış sorularından metne en yakın olanlar (kelime eşleşmesi; yapay zekâ/kota kullanmaz).
     topic verilirse önce o konuya etiketlenmiş sorular gelir."""
-    s = _study()._state(profile)
+    s = _exam_state(profile)
     words = {w[:6] for w in re.findall(r"\w{3,}", (text or "").replace("I", "ı").replace("İ", "i").lower())}
     out = []
-    for key in ([mk] if mk else selected(profile)):
+    reserved=_active_mock_questions(profile)
+    selected_keys = selected(profile)
+    keys = [mk] if mk and mk in selected_keys else [] if mk else selected_keys
+    for key in keys:
         b = bank(profile).get(key)
         if not b:
             continue
         tags = s.get("topics", {}).get(key) or {}
         for q in b["items"]:
+            if q['id'] in reserved or q.get('legacy_id') in reserved:
+                continue
             body = q["text"] + " " + " ".join(q["options"].values())
             qw = {w[:6] for w in re.findall(r"\w{3,}", body.replace("I", "ı").replace("İ", "i").lower())}
             qtopic = tags.get(q["id"]) or tags.get(q.get("legacy_id"))
@@ -397,22 +499,38 @@ def focus(profile, limit: int = 3) -> list[dict]:
     return rows[:limit]
 
 
+def _active_mock_questions(profile):
+    sess=_exam_state(profile).get('mock_session') or {}
+    qids=sess.get('qids') or []
+    if sess.get('finished') or len(sess.get('answers') or {})>=len(qids):
+        return set()
+    questions=sess.get('questions') or {}
+    return set(qids)|{q.get('legacy_id') for q in questions.values() if q.get('legacy_id')}
+
+
+@_locked_exam
 @_bank_operation
 def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict | None:
-    s = _study()._state(profile)
-    keys = [mk] if mk else selected(profile)
+    s = _exam_state(profile)
+    selected_keys = selected(profile)
+    keys = [mk] if mk and mk in selected_keys else [] if mk else selected_keys
     b = bank(profile)
-    recent_ok = {r["q"] for r in _results(profile)[-200:] if r.get("ok")}
+    # A newer wrong answer must not be hidden by an older correct answer.
+    recent = {r["q"]:r.get("ok") for r in _results(profile)[-200:]}
+    recent_ok = {qid for qid,ok in recent.items() if ok}
     last = {r["q"] for r in _results(profile)[-15:]}
     st = stats(profile)
     pool, weights = [], []
     repeats, repeat_weights = [], []
+    reserved = _active_mock_questions(profile)
     for k in keys:
         if k not in b:
             continue
         tags = s.get("topics", {}).get(k) or {}
         trow = {t["name"]: t for t in (st.get(k) or {}).get("topics", [])}
         for q in b[k]["items"]:
+            if q['id'] in reserved or q.get('legacy_id') in reserved:
+                continue
             if not q.get("answer") or q["answer"] not in q["options"]:
                 continue
             t = tags.get(q["id"]) or tags.get(q.get("legacy_id")) or "Diğer"
@@ -433,7 +551,19 @@ def quiz_next(profile, mk: str | None = None, topic: str | None = None) -> dict 
         return None
     k, q, t = _random.choices(pool, weights=weights, k=1)[0]
     attempt=uuid.uuid4().hex
-    s["quiz_attempt"]={"id":attempt,"qid":q["id"]};profile.save()
+    with _ANSWER_LOCK:
+        had_attempt = 'quiz_attempt' in s
+        before = s.get('quiz_attempt')
+        s['quiz_attempt'] = {'id': attempt, 'qid': q['id']}
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/studyexam.py:quiz_next_save')
+            if had_attempt:
+                s['quiz_attempt'] = before
+            else:
+                s.pop('quiz_attempt', None)
+            raise
     return {"attempt_id":attempt,"id": q["id"], "course": b[k]["label"], "mk": k, "year": q["year"],
             "period": q.get("period", ""), "session": q.get("session", ""),
             "n": q["n"], "text": q["text"], "options": q["options"], "topic": t}
@@ -449,35 +579,53 @@ def _find(profile, qid: str):
     return (mk, legacy[0]) if len(legacy) == 1 else (mk, None)
 
 
+@_locked_exam
 @_bank_operation
 def quiz_answer(profile, qid: str, choice: str, attempt_id: str = '') -> dict:
     with _ANSWER_LOCK:
-        attempt=_study()._state(profile).get('quiz_attempt') or {}
-        if attempt_id and (attempt.get('id')!=attempt_id or attempt.get('qid')!=qid):
+        attempt=_exam_state(profile).get('quiz_attempt') or {}
+        mk,question=_find(profile,qid)
+        reserved=_active_mock_questions(profile)
+        if qid in reserved or (question and question['id'] in reserved):
+            raise ValueError('Bu soru devam eden denemeye ait; önce denemeyi tamamla.')
+        if not attempt_id or attempt.get('id')!=attempt_id or attempt.get('qid')!=qid:
             raise ValueError('Bu soru denemesi artık aktif değil; yeni soruyu cevapla.')
+        if mk not in selected(profile):
+            raise ValueError('Bu soru artık seçili derslere ait değil.')
         if attempt.get('qid')==qid and attempt.get('result'):
             return dict(attempt['result'])
-        result=_grade(profile,qid,choice)
-        if attempt.get('qid')==qid:
-            attempt['result']=result;profile.save()
+        before=list(_results(profile))
+        previous=dict(attempt)
+        try:
+            result=_grade(profile,qid,choice,persist=False)
+            if attempt.get('qid')==qid:
+                attempt['result']=result
+            profile.save()
+        except Exception:
+            _record_failure('modules/studyexam.py:quiz_answer_save')
+            _results(profile)[:]=before
+            attempt.clear()
+            attempt.update(previous)
+            raise
         return result
 
 
-def _grade(profile, qid: str, choice: str, question=None) -> dict:
+def _grade(profile, qid: str, choice: str, question=None, *, persist=True) -> dict:
     mk, q = _find(profile, qid) if question is None else (question['mk'],question)
-    if not q or not q.get("answer"):
-        raise ValueError("Bu sorunun cevap anahtarı bulunamadı.")
+    if not q or not q.get("answer") or q["answer"] not in q["options"]:
+        raise ValueError("Bu sorunun geçerli cevap anahtarı bulunamadı.")
     choice = str(choice or "").strip().upper()
     if choice not in q["options"]:
         raise ValueError("Soruda bulunan şıklardan birini seç.")
     ok = choice == q["answer"]
-    tags = _study()._state(profile).get("topics", {}).get(mk) or {}
+    tags = _exam_state(profile).get("topics", {}).get(mk) or {}
     topic = q.get("topic") or tags.get(qid) or tags.get(q.get("legacy_id")) or "Diğer"
     res = _results(profile)
     res.append({"q": qid, "mk": mk, "topic": topic, "ok": ok, "choice": choice,
                 "ts": _dt.now().strftime("%Y-%m-%d %H:%M")})
     del res[:-2000]
-    profile.save()
+    if persist:
+        profile.save()
     return {"ok": ok, "answer": q["answer"], "topic": topic}
 
 
@@ -487,6 +635,11 @@ def explain(profile, qid: str, choice: str = "") -> str:
     mk, q = _find(profile, qid)
     if not q:
         raise ValueError("Soru bulunamadı.")
+    reserved=_active_mock_questions(profile)
+    if qid in reserved or q['id'] in reserved:
+        raise ValueError("Bu soru devam eden denemeye ait; açıklama deneme sonunda açılır.")
+    if mk not in selected(profile):
+        raise ValueError("Bu soru artık seçili derslere ait değil.")
     opts = "\n".join(f"{k}) {v}" for k, v in q["options"].items())
     ask = (f"Şu sınav sorusunu açıkla. Doğru cevap (resmî cevap anahtarı): {q.get('answer') or 'bilinmiyor'}."
            + (f" Öğrencinin cevabı: {choice}." if choice else "")
@@ -510,20 +663,19 @@ def readiness(profile) -> int:
 
 
 @_bank_operation
-def today(profile) -> dict:
-    """Tek tuşluk bugünkü çalışma hedefi: en önemli zayıf konu + anlatım/soru adımı."""
-    rows = focus(profile, 1)
-    p = plan(profile, 1)
-    target = rows[0] if rows else None
+def today(profile, prepared_plan=None) -> dict:
+    """Use the same plan snapshot when the overview already computed it."""
+    p = prepared_plan if prepared_plan is not None else plan(profile, 1)
+    target = p.get("target")
     if not target:
         return {"target": None, "readiness": readiness(profile), "days_left": p.get("days_left"),
-                "note": "Önce dersini seçip son 3 yıl sorularını analiz et."}
-    minutes = int(plan_cfg(profile).get("minutes") or 60)
-    lesson_min = max(10, round(minutes * .45))
-    question_count = max(5, round((minutes - lesson_min) / 3))
+                "note": p.get("note") or "Önce dersini seçip son 3 yıl sorularını analiz et."}
+    minutes = int(p["cfg"]["minutes"])
+    lesson_min = round(minutes * .6)
+    question_count = max(1, (minutes - lesson_min) // 3)
     return {"target": target, "readiness": readiness(profile), "days_left": p.get("days_left"),
-            "lesson_minutes": lesson_min, "questions": question_count,
-            "note": f"{lesson_min} dk konu anlatımı + {question_count} çıkmış soru"}
+            "lesson_minutes": lesson_min, "question_minutes": minutes-lesson_min, "questions": question_count,
+            "weighting":p.get("weighting"), "note": f"{lesson_min} dk konu anlatımı + {question_count} çıkmış soru (hedef)"}
 
 
 def _public_question(profile, qid: str) -> dict | None:
@@ -531,7 +683,7 @@ def _public_question(profile, qid: str) -> dict | None:
     if not q:
         return None
     b = bank(profile).get(mk) or {}
-    tags = _study()._state(profile).get("topics", {}).get(mk) or {}
+    tags = _exam_state(profile).get("topics", {}).get(mk) or {}
     topic = q.get("topic") or tags.get(qid) or tags.get(q.get("legacy_id")) or "Diğer"
     return {"id": q["id"], "course": b.get("label", mk), "mk": mk, "year": q["year"],
             "period": q.get("period", ""), "session": q.get("session", ""), "n": q["n"],
@@ -549,47 +701,67 @@ def wrong_summary(profile) -> dict:
         grouped.setdefault(str(r.get("q") or ""), []).append(r)
     now = _dt.now()
     active, learned = [], 0
+    selected_keys = set(selected(profile))
     for qid, rows in grouped.items():
         if not qid or not any(not r.get("ok") for r in rows):
             continue
         last_wrong = max(i for i, r in enumerate(rows) if not r.get("ok"))
-        after = rows[last_wrong + 1:]
+        def timestamp(row):
+            try:
+                return _dt.strptime(str(row.get("ts") or ""), "%Y-%m-%d %H:%M")
+            except ValueError:
+                return None
+        base_row = rows[last_wrong]
+        base_dt = timestamp(base_row) or now - _td(days=7)
         correct_after = 0
-        for r in after:
-            if r.get("ok"):
+        due = base_dt + _td(days=1)
+        for r in rows[last_wrong + 1:]:
+            at = timestamp(r)
+            # Immediate practice is allowed but is not spaced mastery evidence.
+            if r.get("ok") and at is not None and at >= due:
                 correct_after += 1
-            else:
-                correct_after = 0
+                base_row = r
+                due = at + _td(days=3)
+                if correct_after >= 2:
+                    break
+        q = _public_question(profile, qid)
+        _, source = _find(profile,qid)
+        if not q or q["mk"] not in selected_keys or not source or source.get("answer") not in source["options"]:
+            continue
         if correct_after >= 2:
             learned += 1
             continue
-        base_row = after[-1] if after else rows[last_wrong]
-        try:
-            base_dt = _dt.strptime(str(base_row.get("ts") or ""), "%Y-%m-%d %H:%M")
-        except ValueError:
-            base_dt = now - _td(days=7)
-        wait = 3 if correct_after == 1 else 1
-        due = base_dt + _td(days=wait)
         # Hiç dönülmeyen yanlış 7 günü aşınca sürekli gecikmiş olarak önde kalır.
-        q = _public_question(profile, qid)
-        if not q:
-            continue
         active.append({**q, "correct_after": correct_after, "due": due.strftime("%Y-%m-%d"),
                        "due_now": due <= now, "last": str(base_row.get("ts") or "")})
     active.sort(key=lambda x: (not x["due_now"], x["due"], x["course"], x["n"]))
     return {"active": active, "due": [x for x in active if x["due_now"]], "learned": learned}
 
 
+@_locked_exam
 @_bank_operation
 def wrong_next(profile) -> dict | None:
     w = wrong_summary(profile)
-    rows = w["due"] or w["active"]
+    reserved=_active_mock_questions(profile)
+    rows = [q for q in w["due"] if q["id"] not in reserved]
     if not rows:return None
     q=dict(rows[0]);attempt=uuid.uuid4().hex
-    _study()._state(profile)['quiz_attempt']={'id':attempt,'qid':q['id']};profile.save()
+    with _ANSWER_LOCK:
+        state=_exam_state(profile)
+        had='quiz_attempt' in state
+        before=state.get('quiz_attempt')
+        state['quiz_attempt']={'id':attempt,'qid':q['id']}
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/studyexam.py:wrong_next_save')
+            if had:state['quiz_attempt']=before
+            else:state.pop('quiz_attempt',None)
+            raise
     q['attempt_id']=attempt;return q
 
 
+@_locked_exam
 @_bank_operation
 def mock_start(profile, count: int = 10) -> dict:
     """Son 3 yılın gerçek soru havuzundan dağılımı koruyan 10/20/tam deneme başlatır."""
@@ -600,7 +772,7 @@ def mock_start(profile, count: int = 10) -> dict:
         for q in (b.get(mk) or {}).get("items", []):
             if q.get("answer") and q["answer"] in q["options"]:
                 pool.append(q["id"])
-                tags = _study()._state(profile).get('topics', {}).get(mk) or {}
+                tags = _exam_state(profile).get('topics', {}).get(mk) or {}
                 topic = tags.get(q['id']) or tags.get(q.get('legacy_id')) or 'Diğer'
                 snapshots[q['id']] = {**q, 'mk': mk, 'course': b[mk]['label'], 'topic': topic}
     if not pool:
@@ -612,16 +784,28 @@ def mock_start(profile, count: int = 10) -> dict:
     else:
         chosen = pool[:min(max(1, count), len(pool))]
     sess = {"id": uuid.uuid4().hex, "qids": chosen, "answers": {},
+            "requested": count, "available": len(pool), "deferred_grading": True,
             "started": _dt.now().strftime("%Y-%m-%d %H:%M"), "finished": "",
             "questions":{qid:snapshots[qid] for qid in chosen}}
-    _study()._state(profile)["mock_session"] = sess
-    profile.save()
-    return mock_status(profile)
+    with _ANSWER_LOCK:
+        state=_exam_state(profile)
+        previous=dict(state)
+        state["mock_session"]=sess
+        state.pop("quiz_attempt",None)
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/studyexam.py:mock_start_save')
+            state.clear()
+            state.update(previous)
+            raise
+        return mock_status(profile)
 
 
+@_locked_exam
 @_bank_operation
 def mock_status(profile) -> dict:
-    sess = _study()._state(profile).get("mock_session") or {}
+    sess = _exam_state(profile).get("mock_session") or {}
     qids = list(sess.get("qids") or [])
     ans = dict(sess.get("answers") or {})
     if not qids:
@@ -632,23 +816,54 @@ def mock_status(profile) -> dict:
         stored=(sess.get('questions') or {}).get(remaining)
         current={k:v for k,v in stored.items() if k not in ('answer','legacy_id','doc_id')} if stored else _public_question(profile,remaining)
         if not current:raise ValueError('Denemenin kaynağı artık mevcut değil; yeni deneme başlat.')
-    correct = sum(1 for x in ans.values() if x.get("ok"))
     finished = len(ans) >= len(qids)
-    if finished and not sess.get("finished"):
-        sess["finished"] = _dt.now().strftime("%Y-%m-%d %H:%M")
-        profile.save()
-    topics = {}
-    for qid, a in ans.items():
-        t = str(a.get("topic") or "Diğer")
-        row = topics.setdefault(t, {"topic": t, "asked": 0, "correct": 0})
-        row["asked"] += 1; row["correct"] += 1 if a.get("ok") else 0
-    breakdown = sorted(({**r, "pct": round(r["correct"] * 100 / r["asked"])} for r in topics.values()),
-                       key=lambda r: (r["pct"], -r["asked"], r["topic"]))
-    return {"active": True, "id": sess.get("id"), "total": len(qids), "answered": len(ans), "correct": correct,
-            "finished": finished, "current": current, "breakdown": breakdown, "started": sess.get("started", ""),
-            "finished_at": sess.get("finished", "")}
+    if not finished:
+        return {"active":True,"id":sess.get("id"),"total":len(qids),"answered":len(ans),
+                "requested":sess.get("requested"),"available":sess.get("available"),
+                "finished":False,"current":current,"started":sess.get("started","")}
+    questions=sess.get("questions") or {}
+    topics, courses, review = {}, {}, []
+    for qid in qids:
+        a=ans[qid]
+        q=questions.get(qid) or {}
+        mk=q.get("mk") or qid.split("#",1)[0]
+        course=q.get("course") or mk
+        topic=str(a.get("topic") or q.get("topic") or "Diğer")
+        row=topics.setdefault((mk,topic),{"course":course,"topic":topic,"asked":0,"correct":0})
+        crow=courses.setdefault(mk,{"course":course,"asked":0,"correct":0})
+        for entry in (row,crow):
+            entry["asked"]+=1
+            entry["correct"]+=int(bool(a.get("ok")))
+        review.append({"id":qid,"course":course,"topic":topic,"text":q.get("text",""),
+                       "options":q.get("options",{}),"choice":a.get("choice"),
+                       "answer":a.get("answer"),"ok":bool(a.get("ok"))})
+    breakdown=sorted(({**r,"pct":round(r["correct"]*100/r["asked"])} for r in topics.values()),
+                     key=lambda r:(r["pct"],-r["asked"],r["course"],r["topic"]))
+    return {"active":True,"id":sess.get("id"),"total":len(qids),"answered":len(ans),
+            "requested":sess.get("requested"),"available":sess.get("available"),
+            "correct":sum(int(bool(a.get("ok"))) for a in ans.values()),"finished":True,
+            "current":None,"breakdown":breakdown,"courses":list(courses.values()),"review":review,
+            "started":sess.get("started",""),"finished_at":sess.get("finished","")}
 
 
+def mock_abandon(profile, session_id: str) -> dict:
+    """Explicitly discard an unfinished attempt without grading it."""
+    with _ANSWER_LOCK:
+        state=_exam_state(profile)
+        sess=state.get("mock_session")
+        if not sess or not session_id or sess.get("id")!=session_id or sess.get("finished"):
+            raise ValueError("Bırakılacak aktif deneme bulunamadı.")
+        state.pop("mock_session")
+        try:
+            profile.save()
+        except Exception:
+            _record_failure('modules/studyexam.py:mock_abandon_save')
+            state["mock_session"]=sess
+            raise
+        return {"abandoned":True}
+
+
+@_locked_exam
 @_bank_operation
 def mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
     with _ANSWER_LOCK:
@@ -656,18 +871,52 @@ def mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
 
 
 def _mock_answer(profile, qid: str, choice: str, session_id: str = '') -> dict:
-    sess = _study()._state(profile).get("mock_session") or {}
-    if session_id and session_id!=sess.get('id'):
+    sess = _exam_state(profile).get("mock_session") or {}
+    if not session_id or session_id!=sess.get('id'):
         raise ValueError('Bu deneme artık aktif değil; güncel denemeyi cevapla.')
     if qid not in (sess.get("qids") or []):
         raise ValueError("Bu soru aktif denemeye ait değil.")
-    if qid in (sess.get("answers") or {}):
-        return mock_status(profile)
-    r = _grade(profile, qid, choice, (sess.get('questions') or {}).get(qid))
-    sess.setdefault("answers", {})[qid] = {"choice": str(choice or "").upper()[:1], "ok": bool(r["ok"]),
-                                             "answer": r["answer"], "topic": r["topic"]}
-    profile.save()
-    return {"result": r, "status": mock_status(profile)}
+    answers=sess.setdefault("answers", {})
+    if qid in answers:
+        return {"result":{"recorded":True},"status":mock_status(profile)}
+    if qid!=next((q for q in sess["qids"] if q not in answers),None):
+        raise ValueError("Önce ekrandaki soruyu cevapla.")
+    q=(sess.get("questions") or {}).get(qid)
+    if q is None:
+        mk,source=_find(profile,qid)
+        if not source:
+            raise ValueError("Deneme sorusu artık mevcut değil.")
+        q={**source,"mk":mk}
+    choice=str(choice or "").strip().upper()
+    if choice not in q["options"] or q.get("answer") not in q["options"]:
+        raise ValueError("Geçerli bir şık ve cevap anahtarı gerekli.")
+    before_answers={k:dict(v) for k,v in answers.items()}
+    before_results=list(_results(profile))
+    before_finished=sess.get("finished","")
+    try:
+        if sess.get("deferred_grading"):
+            answers[qid]={"choice":choice}
+            if len(answers)==len(sess["qids"]):
+                # Grade the fixed snapshot once, on completion, without intermediate saves.
+                for key in sess["qids"]:
+                    snapshot=sess["questions"][key]
+                    result=_grade(profile,key,answers[key]["choice"],snapshot,persist=False)
+                    answers[key].update(result)
+        else:
+            # Older sessions already recorded their earlier answers. Never grade them twice.
+            result=_grade(profile,qid,choice,q,persist=False)
+            answers[qid]={"choice":choice,**result}
+        if len(answers)==len(sess["qids"]):
+            sess["finished"]=_dt.now().strftime("%Y-%m-%d %H:%M")
+        profile.save()
+    except Exception:
+        _record_failure('modules/studyexam.py:mock_answer_save')
+        answers.clear()
+        answers.update(before_answers)
+        _results(profile)[:]=before_results
+        sess["finished"]=before_finished
+        raise
+    return {"result":{"recorded":True},"status":mock_status(profile)}
 
 
 # ============================================================ ders programı
@@ -675,7 +924,7 @@ DAYS_TR = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi",
 
 
 def plan_cfg(profile) -> dict:
-    c = _study()._state(profile).setdefault("plan_cfg", {})
+    c = dict(_study()._state(profile).get("plan_cfg") or {})
     c.setdefault("minutes", 60)
     c.setdefault("days", [0, 1, 2, 3, 4, 5])
     c.setdefault("time", "20:00")
@@ -689,7 +938,7 @@ def plan_cfg(profile) -> dict:
     return c
 
 
-def set_plan_cfg(profile, cfg: dict) -> dict:
+def _validate_plan_cfg(cfg: dict) -> None:
     if "time" in cfg:
         from datetime import time as _time
         try:
@@ -697,8 +946,26 @@ def set_plan_cfg(profile, cfg: dict) -> dict:
         except ValueError:
             raise ValueError("Geçerli saat gir: 00:00–23:59")
     if cfg.get("exam_date"):
-        _date.fromisoformat(str(cfg["exam_date"]))
-    had_reminders = any(str(ev.get("title", "")).startswith("Çalışma: ") for ev in profile.data.get("events", []))
+        try:
+            _date.fromisoformat(str(cfg["exam_date"]))
+        except ValueError:
+            raise ValueError("Geçerli bir sınav tarihi gir (YYYY-AA-GG).")
+
+
+@_locked_exam
+def set_plan_cfg(profile, cfg: dict) -> dict:
+    # Validate before the bank snapshot or any profile write: a rejected
+    # setting must not leave an empty study state behind.
+    _validate_plan_cfg(cfg)
+    return _set_plan_cfg(profile, cfg)
+
+
+@_bank_operation
+def _set_plan_cfg(profile, cfg: dict) -> dict:
+    # Resolve any existing automatic course selection before staging config.
+    selected(profile)
+    state=_study()._state(profile)
+    had_reminders = bool(state.get("plan_reminders"))
     c = plan_cfg(profile)
     if "minutes" in cfg:
         c["minutes"] = max(15, min(480, int(cfg["minutes"] or 60)))
@@ -709,21 +976,67 @@ def set_plan_cfg(profile, cfg: dict) -> dict:
     if "exam_date" in cfg:
         d = str(cfg["exam_date"] or "")
         c["exam_date"] = d if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) else ""
-    profile.save()
-    if had_reminders:
-        set_reminders(profile)
-    return plan(profile)
+    previous=dict(state)
+    previous_events=list(profile.data.get("events",[]))
+    try:
+        state["plan_cfg"]=c
+        prepared=plan(profile)
+        if had_reminders:
+            _reconcile_plan_reminders(profile,prepared)
+        profile.save()
+    except BaseException:
+        state.clear()
+        state.update(previous)
+        profile.data["events"]=previous_events
+        raise
+    return prepared
+
+
+@_bank_operation
+def _plan_priorities(profile):
+    """70/30 exam frequency and bounded lexical book evidence, then learning need.
+    Book matches are a local relevance signal, not a curriculum completeness claim.
+    No embeddings, model calls or new persistent index in the plan.
+    """
+    st = _study()
+    rows = []
+    for mk, c in stats(profile).items():
+        for t in c["topics"]:
+            if t["name"] != "Diğer" and t["weight"] > 0:
+                rows.append({"course":c["label"],"mk":mk,"topic":t["name"],
+                             "weight":t["weight"],"asked":t["asked"],"correct":t["correct"],
+                             "book_hits":0})
+    terms = [st._words(r["topic"]) for r in rows]
+    remaining=1_000_000
+    for item in st._state(profile).get("docs", []):
+        if remaining<=0 or not rows:break
+        if item.get("kind")!="book":continue
+        try:
+            with (st._dir(profile)/f"{item['id']}.txt").open(encoding="utf-8") as stream:
+                text=stream.read(remaining)
+        except (OSError,UnicodeError):continue
+        remaining-=len(text)
+        for chunk in st._chunks(text):
+            words=st._words(chunk)
+            for row, needed in zip(rows,terms):
+                if needed and needed <= words:row["book_hits"]+=1
+    total_exam=sum(r["weight"] for r in rows) or 1
+    total_book=sum(r["book_hits"] for r in rows)
+    exam_share=st.EXAM_PRIORITY/100 if total_book else 1.0
+    for row in rows:
+        signal=exam_share*row["weight"]/total_exam
+        if total_book:signal+=(1-exam_share)*row["book_hits"]/total_book
+        row["score"]=_priority({**row,"weight":signal*100})
+    rows.sort(key=lambda row:-row["score"])
+    return rows, {"exam":round(exam_share*100),"book":round((1-exam_share)*100),
+                  "book_evidence":bool(total_book),"method":"bounded_topic_word_matches"}
 
 
 @_bank_operation
 def plan(profile, days_ahead: int = 7) -> dict:
     """Haftalık program: sık çıkan ve zayıf konulara daha çok zaman. Yapay zekâ kullanmaz (anında, kotasız)."""
     cfg = plan_cfg(profile)
-    rows = []
-    for mk, c in stats(profile).items():
-        for t in c["topics"]:
-            if t["name"] != "Diğer":
-                rows.append({"course": c["label"], "mk": mk, "topic": t["name"], "score": _priority(t)})
+    rows, weighting = _plan_priorities(profile)
     today = _date.today()
     exam = None
     try:
@@ -731,12 +1044,13 @@ def plan(profile, days_ahead: int = 7) -> dict:
     except ValueError:
         exam = None
     left = (exam - today).days if exam else None
-    if not rows:
-        return {"cfg": cfg, "days": [], "days_left": left, "note": "Program için önce Derslerim'den dersini seç ve soruları analiz et."}
+    if not rows or (exam and exam<today):
+        return {"cfg": cfg, "days": [], "days_left": left, "target":None, "weighting":weighting,
+                "note": "Sınav tarihi geçti; yeni tarih seç." if exam and exam<today else "Program için önce Derslerim'den dersini seç ve soruları analiz et."}
     rows.sort(key=lambda r: -r["score"])
     tot = sum(r["score"] for r in rows) or 1
     # konuları puanlarıyla orantılı sıraya diz (en büyük kalan yöntemi), sonra günlere dağıt
-    seq, acc = [], {r["topic"] + r["mk"]: 0.0 for r in rows}
+    seq, acc = [], {(r["mk"],r["topic"]): 0.0 for r in rows}
     study_days = []
     d = today
     while len(study_days) < days_ahead and (not exam or d <= exam):
@@ -745,34 +1059,70 @@ def plan(profile, days_ahead: int = 7) -> dict:
         d += _td(days=1)
     for _ in study_days:
         for r in rows:
-            acc[r["topic"] + r["mk"]] += r["score"] / tot
-        best = max(rows, key=lambda r: acc[r["topic"] + r["mk"]])
-        acc[best["topic"] + best["mk"]] -= 1
+            acc[(r["mk"],r["topic"])] += r["score"] / tot
+        best = max(rows, key=lambda r: acc[(r["mk"],r["topic"])])
+        acc[(best["mk"],best["topic"])] -= 1
         seq.append(best)
     m = cfg["minutes"]
     out = []
-    for i, (day, main) in enumerate(zip(study_days, seq)):
-        review = rows[(i + 1) % len(rows)] if len(rows) > 1 else main
+    for day, main in zip(study_days, seq):
+        review = main
         is_exam_eve = exam and (exam - day).days <= 2
         out.append({"date": day.isoformat(), "day": DAYS_TR[day.weekday()], "time": cfg["time"],
                     "blocks": ([{"kind": "deneme", "text": "Genel tekrar + karışık çıkmış soru denemesi", "minutes": m}]
                                if is_exam_eve else
                                [{"kind": "konu", "course": main["course"], "topic": main["topic"], "minutes": round(m * .6)},
                                 {"kind": "soru", "course": review["course"], "topic": review["topic"], "minutes": m - round(m * .6),
-                                 "questions": max(5, (m - round(m * .6)) // 3)}])})
-    return {"cfg": cfg, "days": out, "days_left": left}
+                                 "questions": max(1, (m - round(m * .6)) // 3)}])})
+    return {"cfg": cfg, "days": out, "days_left": left, "target":rows[0], "weighting":weighting}
 
 
 @_bank_operation
+def _reconcile_plan_reminders(profile, prepared):
+    """Stage only plan-owned events; caller holds the profile lock and saves once."""
+    state=_study()._state(profile)
+    managed=state.get("plan_reminders") or []
+    now=_dt.now().strftime("%Y-%m-%dT%H:%M")
+    desired={}
+    for d in (prepared or {}).get("days") or []:
+        if not isinstance(d, dict) or not d.get('date') or not d.get('time'):
+            continue
+        when=f"{d['date']}T{d['time']}"
+        if when<=now:continue
+        txt=" + ".join(f"{b.get('topic') or b['text']} {b['minutes']} dk" for b in d["blocks"])
+        desired[when]="Çalışma: "+txt
+    kept=[]
+    for proof in managed:
+        ev=next((e for e in profile.data.get("events",[]) if e.get("id")==proof.get("id")),None)
+        if (not ev or ev.get("title")!=proof.get("title") or ev.get("when")!=proof.get("when")
+                or any(ev.get(k) for k in ("repeat","hoca_assignment","snooze","base"))):
+            continue
+        when=proof["when"]
+        if desired.get(when)==proof["title"]:
+            kept.append(proof)
+            desired.pop(when)
+        elif when>now:
+            profile.delete_event(proof["id"],_persist=False)
+    for when,title in desired.items():
+        created=profile.add_event(title,when,_persist=False)
+        kept.append({k:created[k] for k in ("id","title","when")})
+    state["plan_reminders"]=kept
+    return len(kept)
+
+
+@_locked_exam
 def set_reminders(profile) -> int:
-    """Programdaki önümüzdeki günler için Jarvis hatırlatmaları kurar (bilgisayar + telefon bildirimi)."""
-    p = plan(profile)
-    for ev in list(profile.data.get("events", [])):
-        if str(ev.get("title", "")).startswith("Çalışma: ") and ev.get("when", "") >= _date.today().isoformat():
-            profile.delete_event(ev["id"])
-    n = 0
-    for d in p["days"]:
-        txt = " + ".join(f"{b.get('topic') or b['text']} {b['minutes']} dk" for b in d["blocks"])
-        profile.add_event("Çalışma: " + txt, f"{d['date']}T{d['time']}")
-        n += 1
-    return n
+    """Commit the calendar changes and their ownership proof together."""
+    prepared=plan(profile)
+    state=_study()._state(profile)
+    previous=dict(state)
+    previous_events=list(profile.data.get("events",[]))
+    try:
+        count=_reconcile_plan_reminders(profile,prepared)
+        profile.save()
+    except BaseException:
+        state.clear()
+        state.update(previous)
+        profile.data["events"]=previous_events
+        raise
+    return count

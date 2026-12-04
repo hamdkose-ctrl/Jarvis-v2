@@ -52,6 +52,14 @@ class ExamParseTests(unittest.TestCase):
         self.assertEqual(len(c), 2)                       # içindekiler satırları ders sayılmaz
 
 
+    def test_conflicting_and_invalid_key_entries_are_not_gradeable(self):
+        from modules import studyexam as se
+        text=SAMPLE.replace("1.  C\n2.  D\n3.  A","1.  C\n1.  B\n2.  E\n3.  A")
+        bio=next(v for v in se.parse(text).values() if v["code"]=="441")
+        self.assertEqual(bio["answers"],{3:"A"})
+        self.assertEqual(len(bio["questions"]),3)
+
+
 class _Profile:
     slug = "deneme"
 
@@ -65,11 +73,17 @@ class _Profile:
     def save(self):
         pass
 
-    def add_event(self, title, when):
-        self.data["events"].append({"id": self._new_id(), "title": title, "when": when})
+    def add_event(self, title, when, *, _persist=True):
+        row={"id": self._new_id(), "title": title, "when": when, "notified": False}
+        self.data["events"].append(row)
+        if _persist:self.save()
+        return row
 
-    def delete_event(self, eid):
-        self.data["events"] = [e for e in self.data["events"] if e["id"] != eid]
+    def delete_event(self, eid, *, _persist=True):
+        previous=self.data["events"]
+        self.data["events"] = [e for e in previous if e["id"] != eid]
+        if _persist:self.save()
+        return len(previous)!=len(self.data["events"])
 
 
 class StudyFlowTests(unittest.TestCase):
@@ -95,13 +109,15 @@ class StudyFlowTests(unittest.TestCase):
                 self.assertEqual(a["question_count"], 3)
                 q = se.quiz_next(prof)
                 self.assertIn(q["year"], (2025,))
-                r = se.quiz_answer(prof, q["id"], next(c for c in q["options"] if c != se._find(prof,q["id"])[1]["answer"]))
+                r = se.quiz_answer(prof, q["id"], next(c for c in q["options"] if c != se._find(prof,q["id"])[1]["answer"]), q["attempt_id"])
                 self.assertFalse(r["ok"])
                 self.assertIn(r["answer"], "ACD")
                 p = se.set_plan_cfg(prof, {"minutes": 60, "days": [0, 1, 2, 3, 4, 5, 6], "time": "19:00"})
                 self.assertEqual(len(p["days"]), 7)
                 self.assertTrue(all(b["minutes"] > 0 for d in p["days"] for b in d["blocks"]))
-                self.assertEqual(se.set_reminders(prof), 7)
+                count=se.set_reminders(prof)
+                self.assertIn(count,(6,7))  # elapsed local time is not scheduled
+                self.assertEqual(len(prof.data["events"]),count)
                 with patch.object(llm, "ask", lambda *a, **k: "## Konu nedir?\nUzun anlatım"):
                     les = study.lesson(prof, "Hücre", "BİYOLOJİ – 1", q["mk"])
                 self.assertIn("Konu nedir", les["text"])
@@ -109,6 +125,29 @@ class StudyFlowTests(unittest.TestCase):
                 rq = se.related_questions(prof, "hücre zarı", k=3)
                 self.assertTrue(rq and "Cevap" in rq[0]["chunk"])
                 self.assertTrue(prof.data["events"][0]["when"].endswith("T19:00"))
+
+
+class AutomaticCourseSelectionTests(unittest.TestCase):
+    def test_failed_automatic_selection_restores_state_and_retries(self):
+        from modules import studyexam as se
+        for existing in (None, []):
+            with self.subTest(existing=existing):
+                prof = _Profile([])
+                state = prof.data["study"]
+                if existing is not None:
+                    state["courses"] = existing
+                with patch.object(se, "bank", return_value={"bio": {}}), \
+                     patch.object(se, "suggest_courses", return_value=["bio"]), \
+                     patch.object(prof, "save", side_effect=[OSError("disk full"), None]) as save:
+                    with self.assertRaises(OSError):
+                        se.selected(prof)
+                    if existing is None:
+                        self.assertNotIn("courses", state)
+                    else:
+                        self.assertIs(state["courses"], existing)
+                    self.assertEqual(se.selected(prof), ["bio"])
+                    self.assertEqual(state["courses"], ["bio"])
+                    self.assertEqual(save.call_count, 2)
 
 
 if __name__ == "__main__":

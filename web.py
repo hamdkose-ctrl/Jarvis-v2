@@ -1390,6 +1390,7 @@ class Handler(BaseHTTPRequestHandler):
         folder = None
         dest = None
         reserved = False
+        owner = _p()
         try:
             UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             folder = Path(tempfile.mkdtemp(prefix="upload_", dir=UPLOAD_DIR))
@@ -1398,8 +1399,7 @@ class Handler(BaseHTTPRequestHandler):
             if target == "files":
                 from modules import nxapi
                 with temporary.open('rb') as source:
-                    dest = nxapi.save_upload_stream(name, source)
-                threading.Thread(target=_index_upload, args=(dest,), daemon=True, name="belge-dizin").start()
+                    dest = nxapi.save_upload_stream(name, source, owner=owner.slug)
                 return self._json({"ok": True, "data": {"path": str(dest), "name": dest.name}})
             if target == "phone":
                 from modules import filesend
@@ -1417,7 +1417,7 @@ class Handler(BaseHTTPRequestHandler):
             with output, temporary.open('rb') as source:
                 shutil.copyfileobj(source, output, length=1 << 20)
             try:
-                entry = kb.add(_p(), str(dest))
+                entry = kb.add(owner, str(dest))
             except BaseException:
                 dest.unlink(missing_ok=True)
                 raise
@@ -1434,13 +1434,6 @@ class Handler(BaseHTTPRequestHandler):
             if folder is not None:
                 shutil.rmtree(folder, ignore_errors=True)
 
-
-def _index_upload(path) -> None:
-    """Dosyalar'a yüklenen belge aranabilir olsun (arka planda; başarısızlık yüklemeyi bozmaz)."""
-    try:
-        kb.index_files(_p(), [path])
-    except Exception:
-        _record_failure('web.py:_index_upload')
 
 
 class Server(ThreadingHTTPServer):

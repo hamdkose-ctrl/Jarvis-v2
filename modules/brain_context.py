@@ -446,6 +446,18 @@ def _profile_refs(owner: str, profile: Any) -> tuple[list[ContextReference], lis
     step = steps[active]
     if not isinstance(step, Mapping):
         return memory, tasks, pending
+    # Stale lessons retain only their control identity (exit is still possible).
+    # Never present a stale question, step title or goal to the semantic model.
+    from modules import hoca as hoca_engine
+    stale=hoca_engine.source_stale(profile,lesson)
+    if stale:
+        tasks.append(_ref(
+            owner=owner,ident="lesson",kind="lesson",source="profile.hoca",
+            provenance={"active":active,"course_id":lesson.get("course_id"),
+                        "started":lesson.get("started"),"has_pending":False,
+                        "source_stale":True},
+        ))
+        return memory,tasks,pending
     tasks.append(_ref(
         owner=owner,
         ident="lesson",

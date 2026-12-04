@@ -147,9 +147,9 @@ def load_table(path: str) -> tuple[list[str], list[dict]]:
     for i, v in enumerate(list(raw[0]) + [None] * (width - len(raw[0]))):
         name = str(v).strip() if v not in (None, "") else f"Sütun {i + 1}"
         base, n = name, 2
-        while name in seen:
+        while _header(name) in seen:
             name, n = f"{base} {n}", n + 1
-        seen.add(name)
+        seen.add(_header(name))
         header.append(name)
     rows = [dict(zip(header, list(r) + [None] * (width - len(r)))) for r in raw[1:]]
     return header, rows
@@ -194,16 +194,22 @@ def op_merge(tables) -> tuple[list[str], list[dict]]:
             if key not in canon:
                 canon[key] = name
                 header.append(name)
-    header.append("Kaynak dosya")
+    # Keep a user column with the same label; provenance gets its own unique name.
+    provenance = "Kaynak dosya"
+    suffix = 2
+    while _header(provenance) in canon:
+        provenance = f"Kaynak dosya ({suffix})"
+        suffix += 1
+    header.append(provenance)
     rows = []
     for source, h, table_rows in tables:
         for r in table_rows:
-            rows.append({**{canon[_header(k)]: v for k, v in r.items()}, "Kaynak dosya": source})
+            rows.append({**{canon[_header(k)]: v for k, v in r.items()}, provenance: source})
     return header, rows
 
 
-def op_dedupe(header, rows, columns=None):
-    keys = _resolve(header, columns) if columns else [h for h in header if h != "Kaynak dosya"]
+def op_dedupe(header, rows, columns=None, *, provenance=None):
+    keys = _resolve(header, columns) if columns else [h for h in header if h != provenance]
     pd = _pandas()
     if pd is not None and rows:
         marks = pd.DataFrame([[norm_text(r.get(k)) for k in keys] for r in rows])
@@ -227,7 +233,14 @@ def op_group_sum(header, rows, by, sums):
     pd = _pandas()
     if pd is not None and rows:
         frame = pd.DataFrame(rows, columns=header)
-        keys = [f"__k{i}" for i in range(len(by))]
+        keys = []
+        used = set(header)
+        for i in range(len(by)):
+            key = f"__k{i}"
+            while key in used:
+                key += "_"
+            used.add(key)
+            keys.append(key)
         for k, b in zip(keys, by):
             frame[k] = frame[b].map(norm_text)
         for s in sums:
@@ -315,15 +328,17 @@ def plan_steps(instruction: str, tables) -> list[dict]:
 def run_steps(steps, tables):
     if len(tables) == 1 and steps and steps[0]["op"] == "merge":
         steps = steps[1:]
+    provenance = None
     if len(tables) > 1:
         header, rows = op_merge(tables)
+        provenance = header[-1]
         steps = [s for s in steps if s["op"] != "merge"]
     else:
         header, rows = tables[0][1], tables[0][2]
     for s in steps:
         op = s["op"]
         if op == "dedupe":
-            header, rows = op_dedupe(header, rows, [str(c) for c in s.get("columns") or []])
+            header, rows = op_dedupe(header, rows, [str(c) for c in s.get("columns") or []], provenance=provenance)
         elif op == "group_sum":
             header, rows = op_group_sum(header, rows, [str(c) for c in s.get("by") or []], [str(c) for c in s.get("sum") or []])
         elif op == "join_columns":
@@ -459,7 +474,12 @@ def write_output(destination: Path, title: str, sheets: list[tuple[str, list[lis
             write_content(content, temp)
             with open(temp, 'rb+') as source:
                 os.fsync(source.fileno())
+            from modules import requests_state
+            requests_state.check()
             os.link(temp, destination)
+            from modules import nxapi
+            nxapi.invalidate_file_inventory()
+            requests_state.record_panel_output(destination)
         finally:
             Path(temp).unlink(missing_ok=True)
 
@@ -474,7 +494,45 @@ def preview(header: list[str], rows: list[list], limit: int = 10) -> str:
 
 # ------------------------------------------------------------------ giriş noktaları
 
-def handle(owner: str, paths: list[str], instruction: str, ext: str | None = None) -> str:
+def validate_typed_parameters(operation, parameters):
+    """Validate explicit column selections without model planning or fuzzy guessing."""
+    fields={'group_sum':{'by','sum'},'join_columns':{'columns','name'},'dedupe':{'columns'}}
+    if operation not in fields or not isinstance(parameters,dict) or set(parameters)!=fields[operation]:
+        raise ValueError('Sütun işlem bilgileri geçersiz.')
+    for key,value in parameters.items():
+        if key=='name':
+            if not isinstance(value,str) or not value.strip() or len(value)>60 or '\x00' in value:
+                raise ValueError('Yeni sütun adı geçersiz.')
+        elif not isinstance(value,list) or not 1<=len(value)<=30 or not all(isinstance(v,str) and v.strip() and len(v)<=200 and '\x00' not in v for v in value) or len({_header(v) for v in value})!=len(value):
+            raise ValueError('Sütun adlarını birer satıra yaz.')
+    if operation=='group_sum' and set(map(_header,parameters['by']))&set(map(_header,parameters['sum'])):
+        raise ValueError('Grup ve toplam sütunları farklı olmalı.')
+    if operation=='join_columns' and len(parameters['columns'])<2:
+        raise ValueError('En az iki sütun seç.')
+
+
+def explicit_table_step(operation, parameters, tables):
+    if operation=='merge' or (operation=='dedupe' and not parameters):
+        if parameters:
+            raise ValueError('Bu işlem ek sütun alanı almaz.')
+        return {'op':operation}
+    validate_typed_parameters(operation,parameters)
+    # Match the exact normalized headers used by the existing merge engine.
+    headers={_header(h):h for _,header,_ in reversed(tables) for h in reversed(header)}
+    step={'op':operation}
+    for key,value in parameters.items():
+        if key=='name':
+            if _header(value) in headers or _header(value)==_header('Kaynak dosya'):
+                raise ValueError('Yeni sütun adı mevcut bir sütunu ezemez.')
+            step[key]=value.strip()
+        else:
+            if any(_header(v) not in headers for v in value):
+                raise ValueError('Sütun bulunamadı. Mevcut sütunlar: '+', '.join(headers.values()))
+            step[key]=[headers[_header(v)] for v in value]
+    return step
+
+
+def handle(owner: str, paths: list[str], instruction: str, ext: str | None = None, *, typed_operation: str | None = None, typed_parameters=None) -> str:
     """Dosyalar + istek → yeni dosya ve sohbet önizlemesi. Hata durumunda ValueError ile açık mesaj."""
     paths = [str(p) for p in paths]
     exts = {Path(p).suffix.lower() for p in paths}
@@ -482,10 +540,14 @@ def handle(owner: str, paths: list[str], instruction: str, ext: str | None = Non
     if unsupported:
         raise ValueError("Bu dosyalarla tablo işi yapamam: " + ", ".join(unsupported))
     ext = ext or output_ext(instruction)
+    if ext not in ('.xlsx','.docx','.pdf'):
+        raise ValueError('Çıktı biçimi geçersiz.')
     notes = []
-    if exts <= TABULAR and _TABLE_OPS.search(instruction) and not re.search(r"karşılaştır|karsilastir|önemli", instruction, re.I):
+    if typed_operation is not None and (typed_operation not in _OPS or not paths or not exts <= TABULAR or (typed_operation=='merge' and len(paths)<2)):
+        raise ValueError('Açık tablo işlemi için uygun Excel/CSV kaynaklarını seç.')
+    if typed_operation is not None or (exts <= TABULAR and _TABLE_OPS.search(instruction) and not re.search(r"karşılaştır|karsilastir|önemli", instruction, re.I)):
         tables = [(Path(p).name, *load_table(p)) for p in paths]
-        steps = plan_steps(instruction, tables)
+        steps = [explicit_table_step(typed_operation,typed_parameters,tables)] if typed_operation is not None else plan_steps(instruction, tables)
         header, dict_rows = run_steps(steps, tables)
         rows = [[r.get(h) for h in header] for r in dict_rows]
         names = {"merge": "birlesik", "dedupe": "tekrarsiz", "group_sum": "grup_toplam", "join_columns": "sutunlar"}
@@ -506,6 +568,8 @@ def handle(owner: str, paths: list[str], instruction: str, ext: str | None = Non
     first = Path(paths[0])
     destination = unique_path(first.parent, first.stem + "_" + label, ext, paths)
     write_output(destination, first.stem.replace("_", " ") + " · " + label.replace("_", " "), sheets)
+    if typed_parameters:
+        instruction += '. Seçilen alanlar: '+json.dumps(typed_parameters,ensure_ascii=False)
     with _LOCK:
         _LAST[owner] = {"paths": paths, "instruction": instruction, "at": time.monotonic(), "ext": ext}
     more = f"\n\n(İlk 10 satır gösteriliyor; toplam {len(rows)} satır.)" if len(rows) > 10 else ""

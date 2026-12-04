@@ -73,6 +73,31 @@ class RetiredSymbolIsGoneTests(unittest.TestCase):
         self.assertIn("news_pipeline.enough_evidence", text)
 
 
+class WorkspaceRetiredSymbolsTests(unittest.TestCase):
+    """Only domain-qualified removals: unrelated intent/handle/age APIs survive."""
+    def test_retired_workspace_symbols_do_not_return(self):
+        from modules import filesend, hoca, hoca_video, study
+        for mod, names in ((filesend, ("_ago",)),
+                           (hoca, ("handle", "intent", "_source_from")),
+                           (hoca_video, ("_allowed", "_ID")),
+                           (study, ("_LAST_TOPIC",))):
+            for name in names:
+                self.assertFalse(hasattr(mod, name), f"{mod.__name__}.{name} is retired")
+        for rel, path in _production_py():
+            tree=ast.parse(path.read_text(encoding="utf-8"))
+            retired={"filesend": {"_ago"}, "hoca": {"handle","intent","_source_from"},
+                     "hoca_video": {"_allowed","_ID"}, "study": {"_LAST_TOPIC"}}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                    self.assertNotIn(node.attr, retired.get(node.value.id,set()),
+                                     f"{rel}:{node.lineno} references retired symbol")
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    module=node.module.rsplit(".",1)[-1]
+                    for alias in node.names:
+                        self.assertNotIn(alias.name,retired.get(module,set()),
+                                         f"{rel}:{node.lineno} imports retired symbol")
+
+
 class SingleOwnerStillLiveTests(unittest.TestCase):
     def test_two_publisher_threshold_lives_in_enough_evidence(self):
         from modules import news_pipeline
@@ -113,19 +138,13 @@ class SingleOwnerStillLiveTests(unittest.TestCase):
         from modules import nxapi
         with TemporaryDirectory() as td, patch.object(nxapi, "FILES_DIR", Path(td)), \
                 patch.object(nxapi, "_scan_files", return_value=[]) as scan:
-            saved = dict(nxapi._FILE_CACHE)
-            with nxapi._FILE_CACHE_LOCK:
-                nxapi._FILE_CACHE.update(rows=None, ts=0.0)
-            try:
+            with patch.object(nxapi,'_SCOPE_CACHE',{}):
                 nxapi.list_files()
                 nxapi.list_files()
-                self.assertEqual(scan.call_count, 1, "taze önbellek ikinci isteği taramamalı")
+                self.assertEqual(scan.call_count,1,"taze önbellek ikinci isteği taramamalı")
                 nxapi.list_files(force=True)
-                self.assertEqual(scan.call_count, 2, "force gerçek tarama yapmalı")
-            finally:
-                with nxapi._FILE_CACHE_LOCK:
-                    nxapi._FILE_CACHE.update(saved)
-        self.assertIn("nxapi.list_files(force=bool(force))", Path("web_files.py").read_text(encoding="utf-8"))
+                self.assertEqual(scan.call_count,2,"force gerçek tarama yapmalı")
+        self.assertIn("nxapi.list_files(force=bool(force),owner=self._files_owner())",Path("web_files.py").read_text(encoding="utf-8"))
 
 
 class OrphanModuleIsGoneTests(unittest.TestCase):
