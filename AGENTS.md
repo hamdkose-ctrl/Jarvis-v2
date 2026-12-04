@@ -41,7 +41,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - `docs/agents/pr-test-bekleme.md`: PR/test sonucu bekleme kuralı (3 bölüm)
 - `docs/agents/mail-takvim.md`: Mail, takvim ve hatırlatma (24 bölüm)
 - `docs/agents/haber.md`: Haber araştırması ve kaynaklar (18 bölüm)
-- `docs/agents/gorev-cekirdegi.md`: Görev çekirdeği, hedef yürütücüsü ve araçlar; şehir tercihinde koşul/soru ve kibar reset sınırları ve BRAIN-05 Goal Resolver (29 bölüm)
+- `docs/agents/gorev-cekirdegi.md`: Görev çekirdeği, hedef yürütücüsü ve araçlar; şehir tercihinde koşul/soru ve kibar reset sınırları ve BRAIN-05 Goal Resolver (30 bölüm)
 - `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (8 bölüm)
 - `docs/agents/ses-video.md`: Ses ve video (11 bölüm)
 - `docs/agents/pc-masaustu.md`: PC, masaüstü ve tarayıcı kontrolü (12 bölüm)
@@ -111,6 +111,7 @@ Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştir
 - Güncelleme ZIP'indeki `.gitignore` ve `.gitattributes` kaynak dosyaları kapsam içindedir; klasör atlama listesi bunları düşürmez. Aday testleri sırasında asıl kaynak değişirse kurulum durmaya devam eder; bu kontrol gevşetilmez.
 - Masaüstü pencere düzeltmesi: DWM tarafından gizlenmiş UWP pencereleri listelenmez. Aynı adlı birden çok gerçek pencerede yalnız hedefe uyan öndeki pencere seçilir; işlem seçilmiş HWND içindeki gerçek UIA kontrolüne gider. Önde hedef yoksa kullanıcı hedefi öne getirip devam eder. `PC görevi hesap makinesi 12 ile 7'yi topla` sesli biçimi `:` ve `|` olmadan tanınır; diğer doğal ifadeler bağlamlı yönlendiriciye bırakılır.
 - Görev yaşam döngüsü: yeni açık `PC görevi: …` yarım kalmış (blocked/waiting/paused/question/approval) eski görevin yerine geçer, elle iptal gerekmez; gerçekten çalışan görev varsa (`_BUSY`) ikinci görev başlamaz. Sesli yanıt (`desktop_agent.spoken`) görevin gerçek durumunu söyler; başarısız görev için "sohbet ekranında hazır" denmez.
+- Otonomi kuyruğu çalışma izi taşır: `started` + 900 sn `lease_until`; taze izli iş ikinci kez seçilmez, süresi dolmuş/bozuk izli iş `paused` + `last.status=stale` olur ve otomatik yeniden denenmez. `otonomi devam` açık kullanıcı kararıdır, işi baştan çalıştırabilir; gerçek orta-adım iptali yoktur.
 - UIA hızı: `desktop_uia._call` tek uzun ömürlü PowerShell sürecini kullanır (`desktop_uia.ps1` satır satır JSON okur/yazar); okuma ~0,55 sn'den ~0,2 sn'ye indi. Zaman aşımı, iptal veya hata olursa süreç öldürülür ve sonraki çağrıda yeniden başlar; tazelik, kimlik ve sonuç doğrulama kontrolleri değişmedi.
 - Masaüstü uygulama izinleri ve kapsamı: bkz. `docs/agents/pc-masaustu.md` (onay, engelli uygulamalar, UIA güvenliği).
 - Windows/Jarvis sayfaları model önerisi → Core kapalı allowlist → mevcut adapter yolundan açılır. `selfctl.execute` typed eylem alır; eski doğal dil page selector sahibi değildir.

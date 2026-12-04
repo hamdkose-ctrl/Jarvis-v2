@@ -1,3 +1,26 @@
+### 2026-12-04 — T157: Çalışma izi ve bayat iş kurtarma (Faz 3 · OTO-1)
+
+- **Sorun:** Çalışan iş kalıcı kuyrukta `waiting` kalıyor, yalnız `started` zamanını
+  taşıyordu. Süreç/oturum adım ortasında çökerse bu iz kalıcı oluyor ve bir sonraki
+  `run_due` aynı işi görünürde hiçbir şey olmamış gibi baştan çalıştırıyordu; yarıda
+  kalan adımın etkisi bilinmediği hâlde kör tekrar mümkündü.
+- **Ekleme:** `run_due` işe başlarken `started` + `lease_until` yazar
+  (`RUNNING_LEASE_SECONDS = 900`). Taze kiralamalı iş seçimde atlanır. Süresi dolmuş
+  veya bozuk izli iş `_recover_stale` ile **paused** olur, `last.status = "stale"` ve
+  sonuç bilinmiyor açıklaması alır; otomatik yeniden denenmez. `resume_goal` kiralamayı
+  temizler ve işin **baştan** deneneceğini açıkça söyler. Manuel duraklat/iptal/devam
+  geçişleri de çalışma izini temizler.
+- **Kanıt:** `test_pc_autonomy_queue` 17/17, `test_autonomy_control` 7/7,
+  `test_autonomy_status` 5/5; mimari kapı ve yol haritası sapma kontrolü OK; tam suite
+  8.289 test yeşil (skipped=5).
+- **Dürüst sınır:** Kiralama sabittir, adım sınırında yenilenmez; yalnız `run_due`
+  bayat izi süpürür. Süreç 15 dakikadan uzun tek bir sağlayıcı/UI çağrısında kilitli
+  kalırsa iş paused olur, fakat çalışan çağrı ortasından kesilmez; geç sonuç terminal
+  durumu geri açmaz. Devam açık kullanıcı kararıdır ve işi baştan çalıştırır. Gerçek
+  orta-adım iptali, parent/child bütçesi ve otomatik uyanma yoktur.
+
+---
+
 ### 2026-12-04 — T156: Kuyruk iptali/duraklatması çalışan işte de terminal (Faz 3 · OTO-1)
 
 - **Sorun:** `run_due` işi `waiting` durumunda çalıştırıyordu; `otonomi iptal <iş>` veya
