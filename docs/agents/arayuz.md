@@ -116,7 +116,7 @@ Masaüstü yayı Sohbet, Çalışma, Ekip, Günlük, Telefon ve Ayarlar rotalar�
 - Önizleme aynı izinli preview servisiyle ve owner/epoch çitiyle açılır. Çıktı dosyası yolu sohbet cevabında gelirse aynı önizleme düğmesi gösterilir. İşleme ait gerçek tablo/sonuç motor yanıtından gelir, UI örnek sonuç üretmez.
 - Dosya Masası'na bırakılan dosya `webUtils.getPathForFile` ile gerçek yoldan alınır, en fazla 10 dosya aynı profil yükleme hattına gider; bağlantı yoksa/dosya yolu okunamazsa yerel hata gösterilir. Bırakma sırasında görünen çerçeve dosya bırakılınca kaldırılır.
 - Dosya isteği gönderildikten sonra sohbet durumu yalnız "kuyruğa alındı" ile bırakılmaz; aynı owner+RID sonucu 2 saniyelik aralıklarla yoklanır, bitince geçmiş tazelenir. Kullanıcı/owner değişirse eski yoklama bırakılır.
-- Model yanıtı güvenli Markdown düğümleriyle (başlık, liste, kod, tablo, bağlantı) gösterilir; ham HTML çalıştırılmaz. Çıktı kartı `open_result` çağrısında owner, RID, yol, SHA-256, boyut ve mtime kanıtını yeniden doğrular.
+- Model yanıtı düz metin olarak gösterilir; ham HTML çalıştırılmaz ve yeni bir Markdown renderer yoktur. Başlık, liste, kod veya tablo biçimi uygulanmaz. Çıktı kartı `open_result` çağrısında owner, RID, yol, SHA-256, boyut ve mtime kanıtını yeniden doğrular.
 
 ### Yeni Maskot ve Hareket Akışı — 3 Aralık 2026
 
