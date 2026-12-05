@@ -1,5 +1,5 @@
 import ast
-import engine_source
+import inspect
 import sys
 import unittest
 from types import SimpleNamespace
@@ -176,13 +176,14 @@ class SystemRuntimeGateTests(unittest.TestCase):
         (`tests/test_brain_pr3_raw_text_authority.py`). Buradaki ölçüm motor yüzeyinin kendisi:
         öneri üreticisi yalnız doğrulanmış `app_close` intent dalında durur, pencere etkisi tek
         ve `pending_confirm` sahibi içindedir."""
-        handle = next(node for node in engine_source.tree().body
-                      if isinstance(node, ast.FunctionDef) and node.name == 'handle')
-        proposal = [node for node in ast.walk(handle)
+        from modules import engine_commands, engine_intents
+        dispatch = ast.parse(inspect.getsource(engine_intents.dispatch))
+        handle = ast.parse(inspect.getsource(engine_commands.handle))
+        proposal = [node for node in ast.walk(dispatch)
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id == 'request_close_app']
         self.assertEqual(len(proposal), 1)
-        statement = next(node for node in ast.walk(handle) if isinstance(node, ast.Match))
+        statement = next(node for node in ast.walk(dispatch) if isinstance(node, ast.Match))
         app_close = [case for case in statement.cases if ast.unparse(case.pattern) == "'app_close'"]
         self.assertEqual(len(app_close), 1)
         self.assertTrue(any(proposal[0] is row for row in ast.walk(app_close[0])))
@@ -199,7 +200,7 @@ class SystemRuntimeGateTests(unittest.TestCase):
             if isinstance(cursor, ast.If):
                 gates.append(ast.unparse(cursor.test))
             cursor = parent.get(cursor)
-        self.assertIn("_session().pending_confirm", gates)
+        self.assertIn("runtime._session().pending_confirm", gates)
         self.assertIn("brain_entry.pending_answer_owned('pending_confirm')", gates)
 
     def test_brightness_verified_requires_set_then_exact_readback(self):

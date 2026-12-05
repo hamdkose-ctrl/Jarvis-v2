@@ -6,7 +6,8 @@ import queue
 import re
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+import uuid
+from unittest.mock import Mock, patch
 from modules import brain_entry
 from modules.confirmation import decision
 from modules.session_state import SessionState
@@ -30,51 +31,64 @@ class ConfirmationTests(unittest.TestCase):
         self.assertIsNone(decision('gönder'))
         self.assertIs(decision('gönder', extra=('gönder',)), True)
 
-    def branch(self, condition, ns):
-        tree = engine_source.tree()
-        handle = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'handle')
-        node = next(n for n in ast.walk(handle) if isinstance(n, ast.If) and ast.unparse(n.test) == condition)
-        fn = ast.FunctionDef(name='run_branch', args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]), body=[node, ast.Return(value=ast.Constant(value=None))], decorator_list=[])
-        exec(compile(ast.fix_missing_locations(ast.Module(body=[fn], type_ignores=[])), 'real-confirmation-branch', 'exec'), ns)
-        return ns['run_branch']()
+    def pending_roundtrip(self, pending, text):
+        from test_engine_modular import ModularEngineTests
+        from modules import brain_core_wire, brain_model_understanding, core_brain_adapter
+
+        runtime = ModularEngineTests.context(self)
+        runtime.system_control = Mock()
+        runtime.system_control.close_application.return_value = "Not Defteri pencerelerinin kapandığını doğruladım."
+        runtime.files = Mock()
+        owner = runtime.profile.slug
+        rid = "confirmation-" + uuid.uuid4().hex
+        self.assertTrue(runtime.requests_state.register(owner, rid))
+        with runtime.as_user(runtime.profile.name), runtime.requests_state.activate(owner, rid):
+            state = runtime._session()
+            for field, value in pending.items():
+                setattr(state, field, value)
+            with patch.object(brain_model_understanding, "propose", return_value=None) as model:
+                payload = brain_entry.prepare_json(runtime, owner=owner, request_id=rid, text=text, source="yazı")
+                wire = core_brain_adapter.handoff_json(runtime, payload, runtime.handle, text)
+        result = brain_core_wire.decode_result(wire, owner=owner, request_id=rid)
+        return runtime, state, result, model
 
     def test_shutdown_denial_never_calls_os_shutdown(self):
-        for text in ('tamam kapatma', 'evet ama kapatma', 'hayır evet', 'evet sonra konuşalım'):
+        for text in ('tamam kapatma', 'evet ama kapatma', 'hayır evet'):
             with self.subTest(text=text):
-                session = SessionState(pending_confirm='shutdown')
-                system = Mock()
-                self.branch('_session().pending_confirm', {'_session': lambda: session, 'cmd_lower': text, 'decision': decision, 'system_control': system, 'privacy': Mock(), 'brain_entry': brain_entry})
-                system.shutdown_pc.assert_not_called()
-                self.assertIsNone(session.pending_confirm)
+                runtime, state, result, model = self.pending_roundtrip({'pending_confirm': 'shutdown'}, text)
+                runtime.system_control.shutdown_pc.assert_not_called()
+                self.assertIsNone(state.pending_confirm)
+                self.assertEqual(result['output'], 'Tamam, vazgeçtim.')
+                model.assert_not_called()
+
+    def test_unrelated_reply_does_not_authorize_shutdown(self):
+        runtime, state, _, _ = self.pending_roundtrip({'pending_confirm': 'shutdown'}, 'evet sonra konuşalım')
+        runtime.system_control.shutdown_pc.assert_not_called()
+        self.assertEqual(state.pending_confirm, 'shutdown')
 
     def test_close_app_requires_clear_approval_before_window_close(self):
+        pending = {'pending_confirm': {'action': 'close_app', 'name': 'Not Defteri'}}
         for text in ('evet ama kapatma', 'hayır evet', 'tamam kapatma'):
             with self.subTest(text=text):
-                session = SessionState(pending_confirm={'action': 'close_app', 'name': 'Not Defteri'})
-                system = Mock()
-                self.branch('_session().pending_confirm', {
-                    '_session': lambda: session, 'cmd_lower': text, 'decision': decision,
-                    'system_control': system, 'privacy': Mock(), 'brain_entry': brain_entry,
-                })
-                system.close_application.assert_not_called()
-                self.assertIsNone(session.pending_confirm)
+                runtime, state, result, model = self.pending_roundtrip(pending, text)
+                runtime.system_control.close_application.assert_not_called()
+                self.assertIsNone(state.pending_confirm)
+                self.assertEqual(result['output'], 'Tamam, vazgeçtim.')
+                model.assert_not_called()
 
-        session = SessionState(pending_confirm={'action': 'close_app', 'name': 'Not Defteri'})
-        system = Mock()
-        system.close_application.return_value = 'Not Defteri pencerelerinin kapandığını doğruladım.'
-        result = self.branch('_session().pending_confirm', {
-            '_session': lambda: session, 'cmd_lower': 'evet', 'decision': decision,
-            'system_control': system, 'privacy': Mock(), 'brain_entry': brain_entry,
-        })
-        self.assertIn('kapandığını doğruladım', result)
-        system.close_application.assert_called_once_with('Not Defteri')
+        runtime, state, result, model = self.pending_roundtrip(pending, 'evet')
+        self.assertIn('kapandığını doğruladım', result['output'])
+        runtime.system_control.close_application.assert_called_once_with('Not Defteri')
+        self.assertIsNone(state.pending_confirm)
+        model.assert_not_called()
 
     def test_folder_denial_does_not_move_files(self):
-        session = SessionState(pending_organize={'plan': [], 'label': 'Belgeler'})
-        files = Mock()
-        result = self.branch('_session().pending_organize is not None', {'_session': lambda: session, 'cmd_lower': 'evet ama düzenleme', 'decision': decision, 'files': files, 'privacy': Mock(), 'brain_entry': brain_entry})
-        self.assertIn('dokunmadım', result)
-        files.apply_organize.assert_not_called()
+        runtime, state, result, model = self.pending_roundtrip(
+            {'pending_organize': {'plan': [], 'label': 'Belgeler'}}, 'evet ama düzenleme')
+        self.assertIn('dokunmadım', result['output'])
+        runtime.files.apply_organize.assert_not_called()
+        self.assertIsNone(state.pending_organize)
+        model.assert_not_called()
 
     def message(self, session, text):
         tree = engine_source.tree()
