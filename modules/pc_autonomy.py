@@ -24,6 +24,7 @@ from modules.diagnostics import record_failure as _record_failure
 MAX_STEPS = 6
 MAX_SECONDS = 120.0
 MAX_TRIES = 2
+STOP_POLL_SECONDS = 0.5
 REPORT_DIR = DATA_DIR / "autonomy"
 BUDGET_MSG = "{limit} sınırına ulaştım; {done} adım tamamlandı, kalanı yapmadım."
 ASK_MSG = "“{step}” adımı onay istiyor; otonomiyi durdurdum. Onay verirsen devam ederim."
@@ -39,12 +40,66 @@ def _stop_requested(stop) -> bool:
         return True
 
 
-def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None, stop=None) -> dict:
+class CancelToken:
+    """Adım ortasında da okunabilen, fail-closed iptal jetonu.
+
+    `abort` anlık olarak (Esc), `should_stop` ise en çok `poll_seconds` aralıkla
+    okunur; böylece her 50 ms'de kuyruk dosyası okunmaz. İlk True değeri kalıcıdır:
+    durdurma kararı sonradan geri alınmaz. `stop` geri çağrısı burada
+    çağrılmaz; onun kiralama yenileme yan etkisi adım sınırlarında kalır.
+    """
+
+    def __init__(self, abort=None, should_stop=None, *, poll_seconds: float | None = None,
+                 clock=time.monotonic):
+        self._abort = abort
+        self._should_stop = should_stop
+        try:
+            self._poll = max(0.0, float(STOP_POLL_SECONDS if poll_seconds is None else poll_seconds))
+        except (TypeError, ValueError, OverflowError):
+            self._poll = STOP_POLL_SECONDS
+        self._clock = clock
+        self._next_check = 0.0
+        self._cached = False
+
+    def is_set(self) -> bool:
+        if self._cached:
+            return True
+        if self._abort is not None:
+            try:
+                if self._abort.is_set():
+                    self._cached = True
+                    return True
+            except Exception:
+                _record_failure("modules/pc_autonomy.py:CancelToken.abort")
+                self._cached = True
+                return True
+        if self._should_stop is None:
+            return False
+        try:
+            now = float(self._clock())
+        except Exception:
+            _record_failure("modules/pc_autonomy.py:CancelToken.clock")
+            self._cached = True
+            return True
+        if now < self._next_check:
+            return False
+        self._next_check = now + self._poll
+        try:
+            self._cached = bool(self._should_stop())
+        except Exception:
+            _record_failure("modules/pc_autonomy.py:CancelToken.should_stop")
+            self._cached = True
+        return self._cached
+
+
+def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None, stop=None,
+            should_stop=None) -> dict:
     """Komutu sınırlı otonomiyle yürütür ve rapor döndürür."""
     started = time.time()
+    gate = CancelToken(abort=abort, should_stop=should_stop)
     if ledger is None:
         ledger = budget_ledger.start("pc-autonomy", budget_ledger.DEFAULT_PROFILE, now=started)
-    if _stop_requested(stop):
+    if _stop_requested(stop) or gate.is_set():
         return _finish({"status": "stopped", "text": "Durduruldu.", "steps": [], "command": command},
                        ledger=ledger)
     plan = pc_task.plan(command)
@@ -55,7 +110,10 @@ def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None, s
     steps = []
     for text, intent, args in plan["steps"]:
         now = time.time()
-        if abort is not None and abort.is_set():
+        # İlk adımın önündeki kapı `started` kontrolünde yoklandı; burada ikinci
+        # kez yoklamak, "ilk adımdan sonra dur" sözleşmesini ilk adımı hiç
+        # çalıştırmadan bozardı. Sonraki adımlarda karar mutlaka yeniden okunur.
+        if steps and (_stop_requested(stop) or gate.is_set()):
             return _finish({"status": "stopped", "text": "Durduruldu.", "steps": steps, "command": command},
                            ledger=ledger)
         if not budget.can_step() or now - started > MAX_SECONDS:
@@ -67,13 +125,16 @@ def execute(command: str, *, abort=None, budget: "Budget" = None, ledger=None, s
             return _finish({"status": "budget", "text": "Bütçe defteri doldu; kalan adımlar yapılmadı.",
                             "steps": steps, "command": command}, ledger=ledger)
         tick = time.time()
-        result = pc_task.pc_hands.attempt(lambda: pc_task._RUNNERS[intent](args),
-                                          window=str(args.get("window") or ""), abort=abort)
+        def _step(*, abort=None):
+            return pc_task._RUNNERS[intent](args, abort=abort if abort is not None else gate)
+
+        result = pc_task.pc_hands.attempt(
+            _step, window=str(args.get("window") or ""), abort=gate)
         status = result.get("status")
         steps.append({"step": text, "intent": intent, "status": status,
                       "ms": int((time.time() - tick) * 1000), "text": result.get("text", "")[:160]})
         ledger.record(seconds=max(0.0, time.time() - tick), now=time.time())
-        if _stop_requested(stop):
+        if _stop_requested(stop) or gate.is_set():
             return _finish({"status": "stopped", "text": "Durduruldu.", "steps": steps,
                             "command": command}, ledger=ledger)
         if status == "needs_confirmation":

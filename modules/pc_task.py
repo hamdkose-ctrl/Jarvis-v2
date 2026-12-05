@@ -7,7 +7,8 @@ Kurallar:
   **zincir durur**, kalanı çalışmaz ve ne olduğu tek tek söylenir.
 - Onay gerektiren adım (silme/ödeme/gönderme) zincirin ortasında olsa da durur:
   otomatik onay yok.
-- `abort` (Esc) her adımdan önce kontrol edilir.
+- `abort` (Esc) her adımdan önce kontrol edilir; adım içi beklemelerde de
+  `pc_hands._pause` üzerinden işbirlikçi olarak yoklanır.
 """
 from __future__ import annotations
 
@@ -30,25 +31,40 @@ UNPARSED = "“{part}” adımını anlayamadım; bu yüzden hiçbir şey yapmad
 TOO_LONG = "Bir seferde en çok {limit} adım yürütebilirim; komutu bölerek söyle."
 STOPPED = "“{step}” adımında durdum: {reason} Kalan adımları çalıştırmadım."
 
+def _invoke(fn, *args, abort=None, **kwargs):
+    """Eski test/çağrı biçimlerini bozmadan abort'u yalnız gerektiğinde geçir."""
+    if abort is None:
+        return fn(*args, **kwargs)
+    return fn(*args, abort=abort, **kwargs)
+
+
 _RUNNERS = {
-    "app_open": lambda args: _open_app(str(args.get("name") or "")),
-    "pc_save": lambda args: __import__("modules.pc_files", fromlist=["save_as"]).save_as(
-        str(args.get("window") or ""), str(args.get("name") or "")),
-    "pc_search": lambda args: __import__("modules.pc_hands", fromlist=["press_enter"]).press_enter(
-        str(args.get("window") or "")),
-    "pc_click": lambda args: pc_hands.click(str(args.get("window") or ""), str(args.get("target") or "")),
-    "pc_key": lambda args: pc_hands.press_key(str(args.get("window") or ""), str(args.get("key") or ""),
-                                             times=int(args.get("times") or 1)),
-    "pc_type": lambda args: pc_hands.type_text(str(args.get("window") or ""), str(args.get("target") or ""),
-                                               str(args.get("text") or "")),
+    "app_open": lambda args, abort=None: _invoke(
+        _open_app, str(args.get("name") or ""), abort=abort),
+    "pc_save": lambda args, abort=None: _invoke(
+        __import__("modules.pc_files", fromlist=["save_as"]).save_as,
+        str(args.get("window") or ""), str(args.get("name") or ""), abort=abort),
+    "pc_search": lambda args, abort=None: _invoke(
+        __import__("modules.pc_hands", fromlist=["press_enter"]).press_enter,
+        str(args.get("window") or ""), abort=abort),
+    "pc_click": lambda args, abort=None: _invoke(
+        pc_hands.click, str(args.get("window") or ""), str(args.get("target") or ""), abort=abort),
+    "pc_key": lambda args, abort=None: _invoke(
+        pc_hands.press_key, str(args.get("window") or ""), str(args.get("key") or ""),
+        times=int(args.get("times") or 1), abort=abort),
+    "pc_type": lambda args, abort=None: _invoke(
+        pc_hands.type_text, str(args.get("window") or ""), str(args.get("target") or ""),
+        str(args.get("text") or ""), abort=abort),
 }
 _OK = ("done",)
 APP_GATED = ("“{name}” uygulamasını ben açamıyorum (izin kapısı). Sen açarsan "
              "kalan adımları yaparım.")
 
 
-def _open_app(name: str) -> dict:
+def _open_app(name: str, *, abort=None) -> dict:
     """Uygulama açma onaylı yoldan geçer; kapı kapalıysa dürüstçe söylenir."""
+    if abort is not None and abort.is_set():
+        return {"status": "stopped", "text": "Durduruldu."}
     try:
         from modules.system_control import open_application
         text = open_application(name)
@@ -136,8 +152,12 @@ def run(command: str, *, abort=None) -> dict:
         if abort is not None and abort.is_set():
             return {"status": "stopped", "text": "Durduruldu.", "done": done}
         # Kurtarma: geçici aksaklıkta bir kez daha dene, sonra dürüstçe dur.
-        result = pc_hands.attempt(lambda: _RUNNERS[intent](args), window=str(args.get("window") or ""),
-                                  abort=abort)
+        def _step(*, abort=None):
+            if abort is None:
+                return _RUNNERS[intent](args)
+            return _RUNNERS[intent](args, abort=abort)
+
+        result = pc_hands.attempt(_step, window=str(args.get("window") or ""), abort=abort)
         if result.get("status") not in _OK:
             spoken.append(STOPPED.format(step=step_text, reason=result.get("text", "")))
             return {"status": "stop", "text": " ".join(spoken), "done": done}

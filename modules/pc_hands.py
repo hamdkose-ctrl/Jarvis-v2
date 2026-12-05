@@ -6,8 +6,10 @@ Kurallar (kullanıcı onaylı):
 - Yüksek riskli adımlar (silme, ödeme, gönderme, onay, kaldırma) **onay ister**; onay
   verilmeden işlem yapılmaz.
 - Aynı yere iki kez basmaz: 2 sn içinde aynı öğeye ikinci tıklama reddedilir (çift gönderim).
-- Esc/herhangi bir durdurma isteği `abort` olayıyla gelir; işlem başlamadan önce ve
-  işlemden hemen sonra kontrol edilir.
+- Esc/herhangi bir durdurma isteği `abort` olayıyla gelir; işlem başlamadan önce,
+  kısa beklemelerde ve işlemden hemen sonra kontrol edilir. Bekleme dilimi
+  (`SLEEP_SLICE`) kısa tutulur; böylece uzun bir bekleme iptalden sonra tüm
+  süreyi boşa harcamaz.
 - Hiçbir zaman şifre alanına yazmaz (`_secret` alanları hedef olamaz).
 """
 from __future__ import annotations
@@ -42,6 +44,36 @@ PENDING_SECS = 120.0
 NO_PENDING = "Onay bekleyen bir işlem yok."
 EXPIRED = "Onay süresi geçti; işlemi yeniden söyle."
 _repeat_window_secs = 2.0
+SLEEP_SLICE = 0.05
+
+
+def _pause(seconds: float, abort=None) -> bool:
+    """Kısa ve iptal edilebilir bekleme; süre dolduysa True döner.
+
+    `abort` bir Event ya da `pc_autonomy.CancelToken` olabilir. Yalnız
+    `is_set()` sözleşmesi kullanılır. Kontrol sırasında hata olursa
+    fail-closed davranırız: işlem devam etmez.
+    """
+    try:
+        timeout = max(0.0, float(seconds))
+    except (TypeError, ValueError, OverflowError):
+        _record_failure("modules/pc_hands.py:_pause")
+        return False
+    if abort is None:
+        time.sleep(timeout)
+        return True
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if abort.is_set():
+                return False
+        except Exception:
+            _record_failure("modules/pc_hands.py:_pause")
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        time.sleep(min(SLEEP_SLICE, remaining))
 
 
 _FOLD_TABLE = str.maketrans("ıİşŞçÇğĞüÜöÖ", "iissccgguuoo")
@@ -230,7 +262,7 @@ def _focus(window: dict) -> bool:
             import pyautogui
             pyautogui.press("alt")            # ön plan kilidini açar
             win32gui.SetForegroundWindow(hwnd)
-        time.sleep(0.2)
+        _pause(0.2)
         return win32gui.GetForegroundWindow() == hwnd
     except Exception:
         _record_failure("modules/pc_hands.py:_focus")
@@ -432,7 +464,8 @@ def attempt(fn, *args, window: str = "", abort=None, **kwargs) -> dict:
         if found.get("match"):
             _focus(found["match"])
     else:                                           # ekran değişmedi/başarısız: kısa bekle
-        time.sleep(0.6)
+        if not _pause(0.6, abort):
+            return {"status": "stopped", "text": "Durduruldu."}
     if abort is not None and abort.is_set():
         return {"status": "stopped", "text": "Durduruldu."}
     second = fn(*args, abort=abort, **kwargs) if abort is not None else fn(*args, **kwargs)
@@ -468,7 +501,8 @@ def type_address_bar(window: str, text: str, *, abort=None) -> dict:
     try:
         import pyautogui
         pyautogui.hotkey("ctrl", "l")
-        time.sleep(0.2)
+        if not _pause(0.2, abort):
+            return {"status": "stopped", "text": "Durduruldu."}
     except Exception:
         _record_failure("modules/pc_hands.py:type_address_bar")
         return {"status": "failed", "text": PASTE_FAILED.format(window=target["title"][:40], reason="adres çubuğu seçilemedi")}
@@ -506,8 +540,11 @@ def press_key(window: str, key: str, *, times: int = 1, abort=None) -> dict:
     try:
         import pyautogui
         for _ in range(max(1, int(times))):
+            if abort is not None and abort.is_set():
+                return {"status": "stopped", "text": "Durduruldu."}
             pyautogui.press(mapped)
-            time.sleep(0.05)
+            if not _pause(0.05, abort):
+                return {"status": "stopped", "text": "Durduruldu."}
     except Exception:
         _record_failure("modules/pc_hands.py:press_key")
         return {"status": "failed", "text": "Tuş gönderilemedi."}
@@ -530,7 +567,8 @@ def press_enter(window: str, *, abort=None) -> dict:
     except Exception:
         _record_failure("modules/pc_hands.py:press_enter")
         return {"status": "failed", "text": PASTE_FAILED.format(window=target["title"][:40], reason="Enter gönderilemedi")}
-    time.sleep(0.8)
+    if not _pause(0.8, abort):
+        return {"status": "stopped", "text": "Durduruldu."}
     return {"status": "done", "text": ENTERED.format(window=target["title"][:40])}
 
 
@@ -558,7 +596,8 @@ def ensure_window(window: str, *, timeout: float = 8.0, opener=None, abort=None)
                     opener(window)
                 except Exception:
                     _record_failure("modules/pc_hands.py:ensure_window_opener")
-                time.sleep(1.5)
+                if not _pause(1.5, abort):
+                    return {"status": "stopped", "text": "Durduruldu."}
                 continue
             return {"status": "no_window", "text": STILL_MISSING.format(window=window)}
         title = _fold(str(target.get("title") or ""))
@@ -567,7 +606,8 @@ def ensure_window(window: str, *, timeout: float = 8.0, opener=None, abort=None)
         tries += 1
         if time.time() > deadline:
             return {"status": "frozen", "text": FROZEN.format(window=target["title"][:40], tries=tries, limit=int(timeout))}
-        time.sleep(0.5)
+        if not _pause(0.5, abort):
+            return {"status": "stopped", "text": "Durduruldu."}
 
 
 # --- Kopyala / yapıştır zinciri (10 madde #3) -----------------------------
@@ -621,7 +661,8 @@ def copy_selection(window: str, *, abort=None) -> dict:
     try:
         import pyautogui
         pyautogui.hotkey("ctrl", "c")
-        time.sleep(0.3)
+        if not _pause(0.3, abort):
+            return {"status": "stopped", "text": "Durduruldu."}
     except Exception:
         _record_failure("modules/pc_hands.py:copy_selection")
         return {"status": "failed", "text": PASTE_FAILED.format(window=target["title"][:40], reason="kopyalama gönderilemedi")}
@@ -675,7 +716,8 @@ def click_search_result(query: str, *, abort=None) -> dict:
     try:
         import pyautogui
         pyautogui.click(int(top["x"]), int(top["y"]))
-        time.sleep(1.2)
+        if not _pause(1.2, abort):
+            return {"status": "stopped", "text": "Durduruldu."}
     except Exception:
         _record_failure("modules/pc_hands.py:click_search_result")
         return {"status": "failed", "text": PASTE_FAILED.format(window="ekran", reason="tıklama yapılamadı")}

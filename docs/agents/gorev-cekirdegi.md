@@ -1,3 +1,19 @@
+# T170 — Otonomi durdurmayı adım ortasına taşı (4 Aralık 2026)
+
+Durdurma artık yalnız adım sınırında değil: `pc_autonomy.CancelToken`
+`abort`u anında, kuyruk `should_stop`unu 0,5 sn aralıkla okur; ilk True
+kalıcıdır ve okuma hatası fail-closed durur. `pc_hands._pause` 50 ms'lik
+dilimlerle bekler; pencere/Enter/tıklama/kopyalama beklemeleri iptal edilebilir.
+`pc_task` runner'ları `abort`u `_invoke` ile yalnız gerektiğinde geçirir;
+eski test/çağrı biçimleri korunur. Kuyruk adım ortasında yalnız okur, kirayı
+dakikada bir yeniler; `stop()` yan etkisi adım sınırında kalır. Kanıt:
+`test_pc_autonomy_cancel` 23/23, PC/otonomi hedefli 132/132;
+`architecture_guard` OK; tam paket 8.373 OK (skipped=5). Dürüst sınır:
+OS/UI syscall'u ortasında kesilemez, zorla sonlandırma yok; kuyruk yoklaması
+0,5 sn, kira yenileme 60 sn; `serbest` modu açılmaz.
+
+---
+
 # T169 — Google OAuth token yenilemesi egress kapısında (4 Aralık 2026)
 
 `google_api._creds` doğrudan `creds.refresh` ve `AuthorizedHttp` iç
