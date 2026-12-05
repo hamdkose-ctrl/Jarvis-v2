@@ -39,10 +39,7 @@ belgelerden okunarak doğrulanmıştır:
 - `modules/effect_journal.py` (append-only effect intent/receipt sözleşmesi,
   "never executes, retries or reconciles effects" docstring'i)
 - `modules/permission_gate.py` (`CLASSES`, tek izin otoritesi)
-- `modules/specialist_orchestrator.py` ("This legacy convenience path has no
-  durable identity, DecisionContext, WorkerResult fence or effect journal. It
-  must never become a second executor" — dahili delegasyon için bile geçerli
-  olan ikinci-yürütücü yasağının emsali)
+- `modules/specialist_orchestrator.py:execute_step` (uzman adımı yalnız dayanıklı iş kimliği, etkin karar ve sonuç çitleriyle yürür)
 
 ## 1. Amaç ve çerçeve
 

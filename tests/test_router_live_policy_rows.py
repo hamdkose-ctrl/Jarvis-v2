@@ -13,7 +13,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from modules import failure_policy, llm, rate_limits, router_quota as quota, smart_router as router, usage_meter
+from modules import failure_policy, llm, router_quota as quota, smart_router as router, usage_meter
 
 NOW = 1796000000.                     # 30 Kas 2026; satırların geçerlilik penceresi içinde
 LIVE = {("groq", "openai/gpt-oss-120b"), ("groq", "openai/gpt-oss-20b"),
@@ -165,8 +165,6 @@ class BrakeRemovalTests(unittest.TestCase):
         with llm.owner_context("alice"), \
              patch.object(llm, "_send_provider", return_value="yanıt"), \
              patch.object(usage_meter, "recent_usage", return_value=(10_000, 10_000_000)), \
-             patch.object(rate_limits, "limit_for", return_value=(30, 8000)), \
-             patch.object(rate_limits, "should_wait", return_value=True), \
              patch("time.sleep", side_effect=slept.append):
             self.assertEqual(llm.dispatch(request, spec, "soru", "sistem"), "yanıt")
         self.assertEqual(slept, [])      # eski fren burada 2,5 sn beklerdi
