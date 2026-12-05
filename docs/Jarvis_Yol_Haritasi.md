@@ -1591,3 +1591,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Doğrulanan şehir cevabı ve kesin iptal, genel komut yorumlayıcısından mevcut Core hava durumu niyetine taşındı.
 - Model kesintisindeki doğrulanmış kısa şehir cevabı aynı niyeti kullanır. Kapanmış bir soruya gelen eski cevap reddedilir.
 - Aynı SHA için Windows CI ve PC Watcher kabulü açık.
+
+### Brain temizliği — genel komut işleyicisine geri dönüş
+
+- Serbest metni genel komut işleyicisine geri gönderen dal kaldırıldı. Sohbet mevcut Core akışından yürür.
+- Genel komut işleyicisi doğrulanmış State/Fast eşleşmelerini, sahibi belirlenmiş bekleyen cevapları ve açık işlem protokollerini yürütür.
