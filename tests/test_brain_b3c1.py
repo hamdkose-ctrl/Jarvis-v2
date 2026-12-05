@@ -196,7 +196,8 @@ class EndToEndTests(unittest.TestCase):
                 entry, out, handle = self.through_brain(text, handler=Mock())
             self.assertNotIn("operation", entry.understanding.arguments)
             handle.assert_not_called()
-            dispatch.assert_called_once_with(self.ctx, "chat", {}, text, text.casefold())
+            dispatch.assert_not_called()
+            self.assertIn("Hangi hedef", out)
 
 
 if __name__ == "__main__":

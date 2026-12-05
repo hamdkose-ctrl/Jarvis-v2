@@ -9,7 +9,7 @@ from modules import core_brain_adapter
 import unittest
 import uuid
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from modules import brain_entry, requests_state
 from brain_turn_fixture import note_change, reminder_change, turn
@@ -108,8 +108,11 @@ class NoteSearchTests(ProfileCase):
         before = self.texts()
         for text in ('market notunu düzelt: yeni metin', 'market notunu sil', 'o notu sil'):
             with self.subTest(text=text):
-                reply = say(self.rt(), text)
-                self.assertIn('Hangisini', reply) if 'market' in text else self.assertTrue(reply)
+                rt = self.rt()
+                rt.chat = Mock(side_effect=AssertionError('Çözümlenmemiş not işlemi sohbete ulaşamaz'))
+                reply = say(rt, text)
+                self.assertIn('Hangisini' if 'market' in text else 'Hangi hedef', reply)
+                rt.chat.assert_not_called()
                 self.assertEqual(self.texts(), before)
 
     def test_unique_keyword_delete(self):

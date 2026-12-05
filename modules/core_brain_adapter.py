@@ -556,6 +556,12 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
                     output = dispatch(runtime, lane_plan[0], dict(lane_plan[1]), command, command.casefold())
                 elif bounded_reply or _is_explicit_owner_protocol(runtime, command):
                     output = handler(command)
+                elif semantic is not None and semantic.request_kind is RequestKind.CAPABILITY:
+                    row = feedback(entry, result_status="failed", reason_code="CORE_PROPOSAL_REJECTED")
+                    _LAST_FEEDBACK.set(row)
+                    message = ("Hedefi veya işlem bilgilerini doğrulayamadım. "
+                               "Hangi hedef üzerinde ne yapmamı istiyorsun?")
+                    return message, row, None
                 elif entry.understanding is not None and entry.understanding.request_kind is RequestKind.CONTEXT_CONTROL:
                     output = "Tamam. Yeni isteğini mevcut business state'i değiştirmeden ayrı bağlamda ele alacağım."
                 else:
