@@ -377,6 +377,14 @@ def _file_args(arguments: Mapping[str, Any]) -> dict[str, Any] | None:
         if fmt not in _FILE_FORMATS:
             return None
         result["format"] = fmt
+    if "question" in arguments:
+        question = arguments.get("question")
+        if (operation != FILE_ANALYZE or not isinstance(question, str)
+                or not question.strip() or len(question.strip()) > 4000 or "\x00" in question):
+            return None
+        if "format" in result:
+            return None
+        result["question"] = question.strip()
     return result
 
 

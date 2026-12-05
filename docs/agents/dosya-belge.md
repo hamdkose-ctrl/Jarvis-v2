@@ -2,6 +2,8 @@
 
 - **Tek masaüstü konsolu (23 Kasım):** Ayrı dosya gezintisine bağlantı yok. Kullanıcı eki sohbete eklediğinde mevcut dosya komutları için seçenekler görünür. Var olan dosya sahipliği ve yükleme sınırları geçerlidir.
 
+- **Dosya Masası uzman sınırı:** Dosya Masası düğmeleri tipli işlem ve seçili dosya yollarını taşır; serbest sohbet cümlesi şablonla işleme çevrilmez. Brain `files.read` için yalnız `analyze` operasyonunda kullanıcının kendi sorusunu (`question`) önerebilir; Core boş, 4000 karakterden uzun, NUL içeren veya `format` ile birlikte gelen soruyu reddeder. Açık biçim istenmeyen `summarize`, `analyze` ve `ask` yürütmesi ortak uzman sınırı `main_documents.execute_file_selection` → `main_documents.file_selection` doğrulamasına gider; soru `runtime.docs.insights` ile yanıtlanır ve sonuç JARVIS kişiliğiyle sohbete döner. Açık `format` isteyen özet/analiz mevcut `output.save_text_result` dışa aktarımını kullanır. `Soru Sor`, `Sütunları Birleştir` ve PDF birleştirme aynı tipli yoldadır.
+
 - **BRAIN-03 #613 son gözlem bağlantısı:** Üretim turunda açık dosya/belge sözü veya desteklenen dosya adı salt-okunur envanter keşfine izin verir; bu gözlem intent/operation seçmez. Boş/bayat cache mevcut `nxapi._background_refresh` generation çitiyle yenilenir ve tekrar kullanılır; sıradan sohbet senkron disk taramaz. Candidate Builder toplam sınırı korurken türleri sırayla paylaştırır; görev/geçmiş sayısı tek dosyayı tamamen gizlemez. Dosya varlığı/izin sınırı Core ve mevcut işçide yeniden doğrulanır. Aynı komutun geçmiş metni, adı belirtilmiş dosya hedefinin önüne geçmez. Üretim regresyonu: `tests/test_brain_03_observation_parity.py`.
 
 ## BRAIN-03 son karar — #613, 13 Kasım 2026

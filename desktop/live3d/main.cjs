@@ -190,7 +190,6 @@ app.whenReady().then(async()=>{
   }
   function presentPage(){if(visualReady&&win&&!win.isDestroyed())win.webContents.send('demo:presentation',{active:true});}
   async function openWorkspace(kind,entries=[],tab=null,extra={}){
-    if(kind==='files'){kind='chat';if(!entries.length&&!extra.attachment&&!extra.quick)extra={...extra,quick:{action:'pick'}};}
     if(!win||win.isDestroyed()||captureBusy)return false;
     const token=selectSurface('workspace');
     const area=screen.getDisplayMatching(win.getBounds()).workArea;
@@ -400,48 +399,8 @@ app.whenReady().then(async()=>{
     }catch(err){return {ok:false,error:String(err.message||err)};}finally{dropBusy=false;}
   });
   ipcMain.on('demo:workspace',(e,kind)=>{
-    if(!trusted(e)||!menuBounds||!['chat','files','study','daily','team','settings','phone','vision','messages'].includes(kind))return;
+    if(!trusted(e)||!menuBounds||!['chat','study','daily','team','settings','phone','vision','messages'].includes(kind))return;
     if(kind==='team')void openOffice();else if(kind==='settings')void openSettings();else if(kind==='phone')void openPhone();else if(['vision','messages'].includes(kind))void openWorkspace('daily',[],kind==='vision'?5:3);else void openWorkspace(kind);
-  });
-  ipcMain.on('demo:file-drop',async(e,paths)=>{
-    if(!trusted(e)||dropBusy||!Array.isArray(paths)||!paths.length)return;
-    dropBusy=true;drag=null;
-    const generation=connectionGeneration,initialOwner=connection.owner;
-    const current=owner=>trusted(e)&&connection.mode==='connected'&&connectionGeneration===generation&&(!connection.owner||connection.owner===owner);
-    try{
-      const entries=await droppedFiles.describe(paths);
-      if(!entries.length){await showNotice({type:'info',title:'JARVIS',message:'Okunabilir bir dosya bulunamadı.'});return;}
-      const detail=entries.map(x=>x.name).join('\n')+(paths.length>10?'\nEn fazla 10 dosya alınır.':'');
-      const answer=await showNotice({type:'question',title:'JARVIS',message:'Dosyaları nerede açalım?',detail,buttons:['Sohbet','Çalışma','Vazgeç'],defaultId:0,cancelId:2,noLink:true});
-      if(answer.response!==0&&answer.response!==1)return;
-      if(win.isDestroyed()||connectionGeneration!==generation||(initialOwner&&connection.owner!==initialOwner))return;
-      if(answer.response===0&&managed&&connection.mode==='connected'){
-        const read=await officeRPC.call('files',{action:'list',force:false});if(!read.ok)throw Error(read.error);
-        const consent=await showNotice({type:'question',message:'Seçilen dosyalar Jarvis Dosyaları klasörüne kopyalansın mı?',buttons:['Yükle','Vazgeç'],defaultId:0,cancelId:1});
-        if(consent.response!==0)return;
-        if(!current(read.data.owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
-        const uploaded=await officeRPC.call('chat',{action:'upload',owner:read.data.owner,paths:entries.map(x=>x.file)});
-        if(!uploaded.ok)throw Error(uploaded.error);
-        if(uploaded.data?.owner!==read.data.owner||!Array.isArray(uploaded.data?.files))throw Error('Dosya yükleme sonucu doğrulanamadı.');
-        if(current(read.data.owner))await openWorkspace('chat',[],null,{attachment:{owner:read.data.owner,files:uploaded.data.files}});return;
-      }
-      if(answer.response===1&&managed&&connection.mode==='connected'){
-        const read=await officeRPC.call('study',{action:'read'});if(!read.ok)throw Error(read.error);
-        const owner=read.data.owner,math=read.data.result.status.mode==='math';
-        if(math&&entries.length!==1)throw Error('Matematik için tek dosya bırak.');
-        const consent=await showNotice({type:'question',message:math?'Dosya matematik çözümü için JARVIS’e gönderilsin mi?':'Seçilen dosyalar çalışma kaynağı olarak eklensin mi?',buttons:['Ekle','Vazgeç'],defaultId:0,cancelId:1});
-        if(consent.response!==0)return;
-        if(!current(owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');
-        const sources=[];let error='';try{
-          const uploaded=await officeRPC.call('chat',{action:'upload',owner,paths:entries.map(x=>x.file)});if(!uploaded.ok)throw Error(uploaded.error);
-          for(const file of uploaded.data.files){if(!current(owner))throw Error('Etkin kullanıcı veya bağlantı değişti.');const r=await officeRPC.call('study',math?{action:'math',owner,path:file.path,question:'Bu sorunun ne istediğini ve yöntemini anlat, tam çözümü ve sonucu verme.',selection:null,expected_mode:'math'}:{action:'add',owner,path:file.path,expected_mode:read.data.result.status.mode});if(!r.ok)throw Error(r.error);sources.push(r.data.result);}
-        }catch(err){error=String(err.message||err);}
-        if(current(owner))await openWorkspace('study',[],null,{imported:{owner,math,sources:math?[]:sources,error}});return;
-      }
-      const data=await droppedFiles.previews(entries);
-      await openWorkspace(answer.response===0?'chat':'study',data);
-    }catch(err){if(win&&!win.isDestroyed())await showNotice({title:'Dosya Açılamadı',message:String(err.message||err)});}
-    finally{dropBusy=false;}
   });
   win.on('closed',()=>{if(workspace&&!workspace.isDestroyed())workspace.close();if(officeWindow&&!officeWindow.isDestroyed())officeWindow.close();if(settingsWindow&&!settingsWindow.isDestroyed())settingsWindow.close();if(phoneWindow&&!phoneWindow.isDestroyed())phoneWindow.close();});
 

@@ -415,6 +415,49 @@ class BrainModelUnderstandingTests(unittest.TestCase):
                 ("file_action", {"operation": "analyze",
                                  "path": "C:/Users/hamdi/Documents/rapor.pdf"}))
 
+    def test_document_question_is_carried_from_the_model_to_core(self):
+        from modules.brain_contracts import ContextReference
+        from modules.brain_core_map import core_plan
+        file_ref = ContextReference(
+            id="file-ref-1", kind="file", source="candidate", owner=OWNER,
+            provenance={"path": "C:/Users/hamdi/Documents/rapor.pdf", "name": "rapor.pdf"},
+        )
+        text = "şu raporda kalan bütçe ne kadar?"
+        active = current(request_kind=RequestKind.CHAT, capability_hint=None,
+                         arguments={"original_text": text}, references=(file_ref,))
+        raw = answer(operation="direct_action", confidence="MEDIUM", actions=[{
+            "action_id": "a1", "capability_id": "files.read",
+            "arguments": {"operation": "analyze", "question": "kalan bütçe ne kadar?"},
+            "reference_slots": ["file_0"], "depends_on": [],
+            "argument_sources": {"question": "kalan bütçe ne kadar?"},
+        }])
+        with patch("modules.brain_core_map._validated_file_path", side_effect=lambda value: value):
+            result = self.ask(raw, text=text, active=active)
+            self.assertIsNotNone(result)
+            self.assertEqual(result.actions[0].arguments["question"], "kalan bütçe ne kadar?")
+            self.assertEqual(core_plan(result.actions[0].capability_id, result.actions[0].arguments),
+                             ("file_action", {"operation": "analyze",
+                                              "path": "C:/Users/hamdi/Documents/rapor.pdf",
+                                              "question": "kalan bütçe ne kadar?"}))
+
+    def test_document_question_must_be_in_the_user_text(self):
+        from modules.brain_contracts import ContextReference
+        file_ref = ContextReference(
+            id="file-ref-1", kind="file", source="candidate", owner=OWNER,
+            provenance={"path": "C:/Users/hamdi/Documents/rapor.pdf", "name": "rapor.pdf"},
+        )
+        text = "şu raporu incele"
+        active = current(request_kind=RequestKind.CHAT, capability_hint=None,
+                         arguments={"original_text": text}, references=(file_ref,))
+        raw = answer(operation="direct_action", confidence="MEDIUM", actions=[{
+            "action_id": "a1", "capability_id": "files.read",
+            "arguments": {"operation": "analyze", "question": "bütçe ne kadar?"},
+            "reference_slots": ["file_0"], "depends_on": [],
+            "argument_sources": {"question": "bütçe ne kadar?"},
+        }])
+        with patch("modules.brain_core_map._validated_file_path", side_effect=lambda value: value):
+            self.assertIsNone(self.ask(raw, text=text, active=active))
+
     def test_model_cannot_invent_file_slot_or_path(self):
         from modules.brain_contracts import ContextReference
         file_ref = ContextReference(

@@ -339,7 +339,6 @@ def _execute_file_paths(runtime, raw_paths, action):
 
 def _translate_file(runtime, path: str, target: str) -> str:
     """Excel dışı belgeyi çevirir, kaydetmeden gösterir; 'çıktı al' ile kaydedilir."""
-    pass
     if path.lower().endswith('.xlsx'):
         return runtime.tr.translate_document(path, target)
     result = runtime.tr.translate_text_document(path, target)

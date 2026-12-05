@@ -1,4 +1,5 @@
 """Behavior contracts across extracted bridges, without real provider/OS calls."""
+import re
 import tempfile
 import threading
 import time
@@ -83,7 +84,10 @@ class BridgeModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             document=Path(folder)/'document.pdf';document.write_bytes(b'%PDF-1.4 fixture')
             session=SimpleNamespace(last_doc=None)
-            runtime=SimpleNamespace(profile=SimpleNamespace(slug='hamdi'),
+            runtime=SimpleNamespace(profile=SimpleNamespace(slug='hamdi'), re=re,
+                _tr_lower=str.lower, _IMG_EXT=('.png', '.jpg', '.jpeg', '.webp'),
+                kb=SimpleNamespace(remember=Mock()),
+                tr=SimpleNamespace(target_from_command=Mock(return_value=None)),
                 docs=SimpleNamespace(summarize=Mock(return_value='summary')), _session=lambda:session)
             with patch.object(nxapi,'allowed',return_value=document):
                 result=engine_intents.dispatch(runtime,'file_action',{'operation':'summarize','path':str(document)},'özetle','özetle')

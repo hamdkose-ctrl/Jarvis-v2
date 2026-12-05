@@ -573,14 +573,26 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             if path is None:
                 return "Bu dosyaya artık erişemiyorum; işlem başlatılmadı."
             path_s = str(path)
+            from modules import main_documents
             if operation == "summarize":
-                result = runtime.docs.summarize(path_s)
-                runtime._session().last_doc = (result, path_s, "ozet")
-                return _result_or_file(runtime, result, path_s, "ozet", "Özeti", a.get("format"))
+                if a.get("format"):
+                    result = runtime.docs.summarize(path_s)
+                    runtime._session().last_doc = (result, path_s, "ozet")
+                    return _result_or_file(runtime, result, path_s, "ozet", "Özeti", a.get("format"))
+                return main_documents.execute_file_selection(
+                    runtime, {"operation": "ozet", "paths": [path_s]})
             if operation == "analyze":
-                result = runtime.docs.insights(path_s, "")
-                runtime._session().last_doc = (result, path_s, "analiz")
-                return _result_or_file(runtime, result, path_s, "analiz", "Analizi", a.get("format"))
+                question = a.get("question")
+                if isinstance(question, str) and question.strip():
+                    return main_documents.execute_file_selection(
+                        runtime, {"operation": "ask", "paths": [path_s],
+                                  "options": {"question": question.strip()}})
+                if a.get("format"):
+                    result = runtime.docs.insights(path_s, "")
+                    runtime._session().last_doc = (result, path_s, "analiz")
+                    return _result_or_file(runtime, result, path_s, "analiz", "Analizi", a.get("format"))
+                return main_documents.execute_file_selection(
+                    runtime, {"operation": "analiz", "paths": [path_s]})
             if operation == "open":
                 nxapi.open_path(path_s)
                 return f"{path.name} dosyasını açtım."
