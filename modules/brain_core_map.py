@@ -1736,24 +1736,6 @@ def state_plan(protocol: str | None, selection: Any, level: Any,
     return "level_set", {"property": selection, "level": max(0, min(100, level))}
 
 
-# Capability hints Understanding may emit that are NOT dispatched from the proposal. Each one has a
-# named legacy owner that parses the raw text itself; the hint stays advisory until that owner gets a
-# validated Core intent. A hint with neither a Core intent nor an owner here is a drift error (tested).
-LEGACY_OWNED_HINTS: dict[str, str] = {}
-
-
-# Hints that are Core-mapped for some operations; the rest of the hint is still owned by this legacy path.
-PARTIAL_CORE_HINTS: dict[str, str] = {
-    "research.search": "ara/bul cümleleri açık web araştırma ipucu taşımıyorsa (mail/dosya/sayfa/not/deiktik): eski handler + goal_executor",
-}
-
-
-def hint_owner(hint: str) -> str | None:
-    if hint in CORE_INTENTS:
-        return "core:" + CORE_INTENTS[hint][0]
-    return LEGACY_OWNED_HINTS.get(hint)
-
-
 def core_plan(hint: str | None, arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
     """Return (core_intent, validated_args) or None when the hint is not Core-mapped/invalid."""
     entry = CORE_INTENTS.get(hint or "")

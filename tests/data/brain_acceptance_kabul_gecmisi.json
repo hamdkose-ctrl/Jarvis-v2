@@ -376,5 +376,6 @@
  "rota-f7a8d2b21e": "Brain temizliği: serbest dil genel komut yorumlayıcısına geri dönmez. Core doğrudan dispatch eder. Önceki sürüme göre tek fark handoff_path; senaryo ölçütleri ve diğer karar alanları korunur.",
  "rota-f81daa2798": "Brain temizliği: serbest dil genel komut yorumlayıcısına geri dönmez. Core doğrudan dispatch eder. Önceki sürüme göre tek fark handoff_path; senaryo ölçütleri ve diğer karar alanları korunur.",
  "rota-f9d6c48f03": "Brain temizliği: serbest dil genel komut yorumlayıcısına geri dönmez. Core doğrudan dispatch eder. Önceki sürüme göre tek fark handoff_path; senaryo ölçütleri ve diğer karar alanları korunur.",
- "rota-fb68630434": "Brain temizliği: serbest dil genel komut yorumlayıcısına geri dönmez. Core doğrudan dispatch eder. Önceki sürüme göre tek fark handoff_path; senaryo ölçütleri ve diğer karar alanları korunur."
+ "rota-fb68630434": "Brain temizliği: serbest dil genel komut yorumlayıcısına geri dönmez. Core doğrudan dispatch eder. Önceki sürüme göre tek fark handoff_path; senaryo ölçütleri ve diğer karar alanları korunur.",
+ "k-foto-iptal": "Bekleyen telefon fotoğrafının iptalini aynı State protokolü seçer. Core seçilen fotoğrafa bağlı iptali doğrudan yürütür. Genel işleyiciye çağrı kalktı. Tek fark handoff_path."
 }

@@ -86,11 +86,6 @@ class ResearchCoreValidationTests(unittest.TestCase):
         ):
             self.assertIsNone(brain_core_map.core_plan("research.search", bad), bad)
 
-    def test_no_emitted_hint_is_left_without_a_core_or_named_owner(self):
-        self.assertEqual(brain_core_map.LEGACY_OWNED_HINTS, {})
-        self.assertEqual(brain_core_map.hint_owner("research.search"), "core:task")
-        self.assertIn("research.search", brain_core_map.PARTIAL_CORE_HINTS)
-
 
 class ResearchEndToEndTests(unittest.TestCase):
     def setUp(self):

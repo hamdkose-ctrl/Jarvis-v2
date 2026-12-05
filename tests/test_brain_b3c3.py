@@ -54,9 +54,6 @@ class CoreValidationTests(unittest.TestCase):
                     {"notes": {"which": "all", "extra": 1}}, {"notes": "all"}):
             self.assertIsNone(brain_core_map.core_plan("notes.read", bad), bad)
 
-    def test_hint_owner_is_core(self):
-        self.assertEqual(brain_core_map.hint_owner("notes.read"), "core:notes_read")
-
 
 class EndToEndTests(unittest.TestCase):
     def setUp(self):

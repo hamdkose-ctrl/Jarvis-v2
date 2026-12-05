@@ -7,7 +7,6 @@ from __future__ import annotations
 from modules import core_brain_adapter
 
 import ast
-import contextlib
 import tempfile
 import time
 import unittest
@@ -21,7 +20,7 @@ from unittest.mock import Mock, patch
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fixtures  # noqa: F401  (import ordering fixtures)
 from modules import brain_context, brain_core_map, brain_entry, brain_precedence, desktop_agent
-from modules import engine_commands, engine_runtime, job_front, main_documents, personalization, requests_state
+from modules import engine_runtime, job_front, main_documents, personalization, requests_state
 from modules import brain_understanding
 from modules.brain_contracts import RequestKind
 from modules.brain_gates import GateObservation
@@ -125,20 +124,6 @@ class _PhotoHarness(unittest.TestCase):
         with patch.object(brain_precedence, "claim", return_value=None), \
              requests_state.activate(entry.owner, entry.request_id):
             return core_brain_adapter.handoff(self.ctx, entry, self.ctx.handle, entry.text)
-
-    def handle_legacy(self, entry, text: str):
-        stack = contextlib.ExitStack()
-        self.addCleanup(stack.close)
-        stack.enter_context(patch("modules.llm.set_user_context"))
-        stack.enter_context(patch("modules.command_manager.engine_control", return_value=None))
-        stack.enter_context(patch("modules.job_front.wants", return_value=False))
-        stack.enter_context(patch("modules.goal_executor.active", return_value=False))
-        stack.enter_context(patch("modules.goal_executor.handle", return_value=None))
-        stack.enter_context(patch("modules.command_execution.continue_app", return_value=None))
-        stack.enter_context(patch("modules.command_manager.dispatch", return_value=None))
-        stack.enter_context(requests_state.activate(entry.owner, entry.request_id))
-        stack.enter_context(brain_entry.bind(entry))
-        return engine_commands.handle(self.ctx, text)
 
 
 class InitialPhotoCoreTests(_PhotoHarness):
@@ -273,13 +258,27 @@ class PendingPhotoCoreTests(_PhotoHarness):
         self.assertEqual(entry.state_gate.protocol, "phone_photo.cancel")
         self.assertIsNone(brain_entry.core_plan(entry))
 
-        result = self.handle_legacy(entry, "iptal")
+        with patch.object(self.ctx, "handle", side_effect=AssertionError("Photo cancel reached command handler")):
+            result, feedback, _ = self.run_core(entry)
 
         self.assertEqual(result, "Tamam, fotoğrafla bir şey yapmıyorum.")
+        self.assertEqual(feedback.result_status, "handled")
         self.executor.assert_not_called()
         self.ctx.ask_image.assert_not_called()
         self.ctx._add_note.assert_not_called()
         self.assertNotIn(self.owner, self.ctx._pending_photo)
+
+    def test_cancel_does_not_consume_a_replacement_photo(self):
+        entry, _ = self.prepare_pending("iptal")
+        replacement = {**self.ctx._pending_photo[self.owner], "origin_request_id": "new-photo"}
+        self.ctx._pending_photo[self.owner] = replacement
+
+        result, feedback, _ = self.run_core(entry)
+
+        self.assertIn("fotoğraf değişti", result)
+        self.assertEqual(feedback.result_status, "failed")
+        self.assertIs(self.ctx._pending_photo[self.owner], replacement)
+        self.executor.assert_not_called()
 
     def test_unrelated_model_chat_closes_pending_without_photo_execution(self):
         entry, _rid = self.prepare_pending("yarın toplantım var")

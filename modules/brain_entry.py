@@ -161,7 +161,6 @@ def _append_pending(active: ActiveContext, pending: ContextReference | None) -> 
 
 _PENDING_PHOTO_STATE = ("pending_photo", "pending_state", "engine_commands")
 PENDING_PHOTO_TTL = 600
-# Cevabı fotoğrafın kendi bounded tüketicisi yazan state protokolü (PR3B'de Core'a taşınacak).
 PHOTO_CANCEL_PROTOCOL = "phone_photo.cancel"
 
 
@@ -1013,6 +1012,11 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
     sınırlı cevabı vardır ve başka bir yüzeyin onu yeniden yorumlaması söz konusu değildir."""
     gate = entry.state_gate
     if gate.matched:
+        if gate.protocol == PHOTO_CANCEL_PROTOCOL and gate.selection == "cancel":
+            photo = _pending_photo_state(entry.active_context)
+            if photo is not None and photo.owner == entry.owner:
+                return "photo_cancel", dict(photo.provenance)
+            return None
         level: Any = None
         if gate.protocol == brain_core_map.LEVEL_SELECT_PROTOCOL:
             try:
