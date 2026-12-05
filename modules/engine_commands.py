@@ -12,12 +12,6 @@ def handle_request(runtime, command: str) -> str:
     return handle(runtime, command)
 
 
-def _typed_location_answer(text: str) -> bool:
-    """Kısa ve tek başına bir şehir cevabı mı? Kapalı sözcük kümeleriyle, model olmadan."""
-    from modules.brain_understanding import _looks_like_location_answer
-    return bool(text) and bool(_looks_like_location_answer(text))
-
-
 def _canonical_tail(runtime, command: str, cmd_lower: str):
     """Bu turn'ün tek kanonical rota kararı ve tek yürütmesi.
 
@@ -182,14 +176,6 @@ def handle(runtime, command: str):
             if approval is False:
                 return "Tamam, dosyalara dokunmadım."
 
-    # WhatsApp mesajı: eksik bilgi sorulur, göndermeden önce onay alınır
-    if runtime._session().pending_msg is not None:
-        # Açık mesaj alanı yalnız canonical olarak kendi cevabı olan turu tüketir; bağımsız yeni
-        # istek (NEW_REQUEST/CHAT/kontrol) ham metni mesaj gövdesine yazmaz, alan korunur.
-        if brain_entry.pending_answer_owned("pending_msg"):
-            reply = runtime._message_step(command, cmd_lower)
-            if reply is not None:
-                return reply
     # An open reminder-title question is a bounded State continuation, not
     # authority for a raw planner to scan every user utterance.
     if session.pending_event_title is not None and brain_entry.pending_answer_owned("pending_event_title"):
@@ -200,7 +186,7 @@ def handle(runtime, command: str):
 
     # Yeni WhatsApp mesajı ve rehber cümleleri artık ham cümleden seçilmez: Understanding
     # `message.send`/`contacts.manage` önerir, Core biçimi doğrular, etki `engine_intents`
-    # sahibinde yürür. Buradaki dal yalnız açık `pending_msg` oturumunun devamını tüketir.
+    # sahibinde yürür.
 
     # Learning semantics are model-proposed and Core-validated; exact pending
     # selections are handled by the canonical State Gate, never raw text here.
@@ -252,28 +238,6 @@ def handle(runtime, command: str):
 
     # "70 yap" sorusunun cevabı (ses mi parlaklık mı?) artık yalnız State Gate'in
     # `session.pending_level.select` protokolünden Core `level_set` intent'ine gider.
-
-    # Jarvis az önce şehir sorduysa bu mesaj şehir cevabıdır.
-    if runtime._session().pending_weather_location:
-        # Şehir sorusu yalnız semantik olarak cevap verilen turu tüketir; yeni istek şehir sanılmaz.
-        # Kanonik sahip seçimi birincil; ancak sağlayıcı yokken/asılı kaldığında (canlı kanıt
-        # 21 Kasım 09:48: ResponseValidationError -> ProviderExhausted) tur tümüyle düşüyordu.
-        # Bu slot zaten kapalı sözlüklü bir sınıflandırıcıyla ayrılıyor: kısa şehir cevabı
-        # ("istanbul") konumdur, "merhaba"/"hava nasıl"/"evet" değildir. Etki tek sahibinde:
-        # Core `weather` intent'i; burada yalnız okuma yapan bir niyet tetiklenir.
-        if (brain_entry.pending_answer_owned("pending_weather_location")
-                or _typed_location_answer(command)):
-            if brain_entry.matched_protocol("session.pending_weather_location.cancel") \
-                    or cmd_lower in ("iptal", "vazgeç", "boşver"):
-                runtime._session().pending_weather_location = False
-                return "Hava durumu aramasını iptal ettim."
-            if not command:
-                return "Hangi şehir için hava durumuna bakayım?"
-            runtime._session().pending_weather_location = False
-            # Cevabın şehir olduğuna buradaki ham cümle karar vermez: owner seçimi canonical.
-            # Etki tek sahibinden, Core `weather` intent'i üzerinden yürür.
-            from modules.engine_intents import dispatch as core_dispatch
-            return core_dispatch(runtime, "weather", {"location": command}, command, cmd_lower)
 
     # Free-language semantic ownership is exclusively the accepted Brain
     # proposal. There is no raw camera/share, note/calendar, fuzzy shortcut,

@@ -63,6 +63,17 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
                     self.assertEqual(result.reason_code, "BRAIN_MODEL_UNAVAILABLE")
                     forbidden.assert_not_called()
 
+    def test_model_outage_does_not_route_free_text_to_academic_worker(self):
+        with patch.object(brain_model_understanding, "propose", return_value=None), \
+             patch("modules.task_workers.search_academic_rows") as search:
+            _, _, _, result = self.turn(
+                "Yapay zeka makaleleri araştır",
+                handler=Mock(side_effect=AssertionError("raw handler called")),
+                model_understanding=True,
+            )
+        self.assertEqual(result.reason_code, "BRAIN_MODEL_UNAVAILABLE")
+        search.assert_not_called()
+
     def test_production_passes_no_legacy_intent_or_slots_to_primary_model(self):
         seen = []
         def inspect(*, owner, text, current, **kwargs):

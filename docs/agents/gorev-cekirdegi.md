@@ -1,3 +1,35 @@
+# T170 — Otonomi durdurmayı adım ortasına taşı (4 Aralık 2026)
+
+Durdurma artık yalnız adım sınırında değil: `pc_autonomy.CancelToken`
+`abort`u anında, kuyruk `should_stop`unu 0,5 sn aralıkla okur; ilk True
+kalıcıdır ve okuma hatası fail-closed durur. `pc_hands._pause` 50 ms'lik
+dilimlerle bekler; pencere/Enter/tıklama/kopyalama beklemeleri iptal edilebilir.
+`pc_task` runner'ları `abort`u `_invoke` ile yalnız gerektiğinde geçirir;
+eski test/çağrı biçimleri korunur. Kuyruk adım ortasında yalnız okur, kirayı
+dakikada bir yeniler; `stop()` yan etkisi adım sınırında kalır. Kanıt:
+`test_pc_autonomy_cancel` 23/23, PC/otonomi hedefli 132/132;
+`architecture_guard` OK; tam paket 8.373 OK (skipped=5). Dürüst sınır:
+OS/UI syscall'u ortasında kesilemez, zorla sonlandırma yok; kuyruk yoklaması
+0,5 sn, kira yenileme 60 sn; `serbest` modu açılmaz.
+
+---
+
+# T169 — Google OAuth token yenilemesi egress kapısında (4 Aralık 2026)
+
+`google_api._creds` doğrudan `creds.refresh` ve `AuthorizedHttp` iç
+`_request` üzerinden gelen token yenilemesi artık `API_WRITE/PRIVATE` olarak
+`egress_gate` kararından geçiyor. Hedef allowlist yalnız üç Google token uç
+noktasına izin verir; liste dışı `EGRESS_DESTINATION_NOT_ALLOWED`. Refresh
+gövdesi kapıya verilmez (credential'ın kendi sağlayıcısına zorunlu değişimi);
+redirect kapalı; `gizli`/`yerel` modda ağ çağrısı oluşmaz. `EgressDenied` `PermissionError`'a
+çevrilmez; `health()` yanlış izin uyarısı vermez. Kanıt: yeni testler 6/6,
+`test_google_egress_gate` 13/13, `test_egress_gate` 24/24, hedefli 58/58;
+tam paket 8.350 OK (skipped=5). Dürüst sınır: ilk tarayıcı izin akışı dışarıda; refresh
+gövdesi taranmıyor; allowlist tam URL; `_request` özel alan; diğer kütüphane
+içi taşımalar hâlâ envanterde görünmeyebilir.
+
+---
+
 # T168 — Edge TTS taşıması egress kapısında (4 Aralık 2026)
 
 Edge TTS'in sıcak `aiohttp` WebSocket bağlantısı `HTTP_REQUEST/PUBLIC` ve
@@ -766,4 +798,16 @@ Bu yalnız kaynak kod adayıdır; final Windows CI ve aynı SHA PC watcher PASS 
 
 
 
-- **Çağrısız uzman-yürütücü yardımcıları silindi (18 Kasım 2026, ölü sembol göçü):** `brain_delegate.try_run` ve yalnız ona hizmet eden `_safe`/`_render` (artık gereksiz olan `goal_tools` importuyla birlikte) üretimde hiç çağrılmıyordu; hedef yürütmenin tek sahibi durable `goal_executor` → `specialist_orchestrator.execute_step` hattıdır ve `replay_safe` denetimi orada kalır. `brain_delegate.plan/run` ile `specialist_orchestrator.run` durable-olmayan convenience yolu **bilinçli sınır** olarak durur (`docs/architecture/JARVIS_HERMES_ADAPTER_BOUNDARY_V1.md`); emekliliği "Scheduler tektir" açısından ayrıca karar ister ve `docs/BEKLEYEN_ISLER.md`'de kayıtlandı. Kanıt: `tests/test_dead_symbol_retirement.py` (fiziksel-yokluk + `catalog`/`assign`/`execute_step` sahiplerinin canlılığı) ve mevcut `tests/test_brain_delegate.py`.
+- **Uzman yürütme:** Hedef planlayıcısı uzman dizinini ve atamayı `brain_delegate.catalog/assign` üzerinden alır. Worker adımları `specialist_orchestrator.execute_step` üzerinden yürür. Eski bağımsız uzman planlayıcısı ve geçici yürütücüsü kaldırıldı.
+
+
+### Serbest turda model yoksa
+
+Core, sağlayıcı veya öneri hatasını mevcut hata koduyla kullanıcıya bildirir. Akademik araştırma serbest metinden model hatası sırasında yeniden açılmaz. Doğrulanmış araştırma isteği mevcut araştırma worker'ına gider. State/Fast, açık protokoller ve bağlanmış bekleyen cevaplar kendi doğrulamalarından geçer.
+
+
+### Fotoğraf alımı ve bekleyen şehir yanıtı
+
+Talimatsız fotoğraf alımında aktif isteğe bağlı artefakt kaydedilir ve kullanıcıdan işlem istenir. Bu tur anlamlandırma motoruna girmez. Sorulu fotoğraf mevcut Brain ve Core zincirine gider.
+
+Bekleyen şehir cevabı ve kesin iptal mevcut Core hava durumu niyetine gider. Aynı niyet, sağlayıcı kesintisinde doğrulanan şehir cevabını da tüketir. Bekleyen soru artık açık değilse eski cevap yeni bir okuma başlatmaz.

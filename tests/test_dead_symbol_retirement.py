@@ -152,12 +152,15 @@ class SingleOwnerStillLiveTests(unittest.TestCase):
         self.assertTrue(callable(codegen.generate) and callable(codegen.save))
         self.assertIn('```dil bloğunda ver', codegen.SYSTEM)
 
-    def test_the_specialist_directory_and_durable_step_owner_are_untouched(self):
+    def test_specialist_directory_and_durable_step_have_no_parallel_planner(self):
         from modules import brain_delegate, specialist_orchestrator
-        for name in ('plan', 'run', 'catalog', 'assign'):
-            self.assertTrue(callable(getattr(brain_delegate, name)), name)
-        for name in ('validate', 'run', 'execute_step'):
-            self.assertTrue(callable(getattr(specialist_orchestrator, name)), name)
+        self.assertTrue(callable(brain_delegate.catalog))
+        self.assertTrue(callable(brain_delegate.assign))
+        self.assertTrue(callable(specialist_orchestrator.execute_step))
+        for module, retired in ((brain_delegate, ('plan', 'run')),
+                                (specialist_orchestrator, ('validate', 'run'))):
+            for name in retired:
+                self.assertFalse(hasattr(module, name), f'{module.__name__}.{name}')
 
     def test_when_still_resolves_weekdays_from_the_single_tuple(self):
         from modules import when
@@ -180,7 +183,7 @@ class DeferredResidueIsRecordedTests(unittest.TestCase):
 
     def test_the_open_items_document_names_each_deferred_surface(self):
         text = (ROOT / 'docs' / 'BEKLEYEN_ISLER.md').read_text(encoding='utf-8')
-        for marker in ('engine_live_brain._live_command', 'specialist_orchestrator.run',
+        for marker in ('engine_live_brain._live_command',
                        'local_changes.json', 'verify_synthesis', 'stt_fixes'):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)

@@ -1,3 +1,66 @@
+### 2026-12-04 — T170: Otonomi durdurmayı adım ortasına taşı (Faz 3 · OTO-1)
+
+- **Sorun:** Durdurma yalnız adım sınırlarında okunuyordu. Bir adımın içindeki
+  `time.sleep` çağrıları (pencere bekleme, Enter sonrası, tıklama sonrası)
+  saniyelerce sürüyor; Esc/duraklat/iptal bu süre boyunca görünmüyordu. Kuyruk
+  yalnız adım bitince `stop()` ile yoklanıyordu. `pc_task._RUNNERS`
+  lambdaları `abort` almadığı için adım ortası jetonu runner'a da ulaşamıyordu.
+- **Ekleme:** `pc_autonomy.CancelToken` tek okuma noktası oldu: `abort`
+  anında, `should_stop` en çok 0,5 sn aralıkla okunur; ilk True kalıcıdır,
+  okuma hatası fail-closed durdurur. `pc_hands._pause` 50 ms'lik dilimlerle
+  bekler ve her dilimde `is_set()` yoklar; pencere/Enter/tıklama/kopyalama
+  beklemeleri buna geçti. `pc_task` runner'ları `abort`u `_invoke` ile
+  yalnız gerektiğinde geçirir; eski çağrı biçimleri korunur. Kuyruk
+  `still_allowed` ile adım ortasında yalnız okuma yapar; çalışma izini en çok
+  dakikada bir yeniler, böylece gerçek uzun bir UI/model çağrısı ölü süreç
+  sanılmaz. `stop()`un yan etkisi adım sınırlarında kalır.
+- **Karar:** A) iş parçacığını zorla öldürmek — yarıda kalan UI eyleminin
+  etkisi bilinmez, reddedildi; B) işbirlikçi jeton + kısa bekleme dilimleri —
+  seçildi; C) yalnız kuyruk sonucunu geç işaretlemek — kullanıcı saniyelerce
+  beklerdi, yetersiz.
+- **Kanıt:** `test_pc_autonomy_cancel` 23/23; PC/otonomi hedefli 132/132;
+  `architecture_guard` OK; tam paket **8.373 test OK (skipped=5)**.
+- **Dürüst sınır:** İşletim sistemi/UI çağrısının kendisi (ör. `pyautogui.press`,
+  `find_window`) syscall ortasında kesilemez; iptal ancak o çağrı dönünce veya
+  bir sonraki kısa beklemede etkili olur. Zorla sonlandırma yoktur. Kuyruk
+  yoklaması 0,5 sn, kira yenileme 60 sn aralıklıdır. `serbest` modu bu
+  değişiklikle açılmaz; ödeme/model gibi dış çağrıların kendi zaman aşımları
+  ayrıca geçerlidir.
+
+---
+
+### 2026-12-04 — T169: Google OAuth token yenilemesini egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** T166 yalnız Gmail/Takvim/Görevler REST isteklerini kapıya bağlamıştı.
+  `google_api._creds`, süresi dolmuş token'ı `creds.refresh(Request())` ile
+  doğrudan yeniliyordu; `google_auth_httplib2.AuthorizedHttp` de 401/expired
+  durumunda kendi iç `_request` nesnesiyle Google token uç noktasına gidiyordu.
+  Bu iki yol `egress_gate` kararını atlıyor, `gizli`/`yerel` modda bile ağ ve
+  credential değişimi denemesi yapabiliyordu.
+- **Ekleme:** `_OAuthEgressRequest`, google-auth'ın token yenileme çağrısını
+  ağdan önce `API_WRITE` / `PRIVATE` olarak kapıya verir. Hedef
+  `destination_allowlist` ile yalnız üç Google token uç noktasına sınırlanır;
+  liste dışı hedef `EGRESS_DESTINATION_NOT_ALLOWED` ile reddedilir. Redirect
+  kapalıdır; allowlist dışına yönlendirme ile çıkılamaz. Hem
+  `_creds` doğrudan refresh yolu hem `AuthorizedHttp._request` sarılır.
+  `EgressDenied` `PermissionError`'a çevrilmez; `health()` gizli/yerel modda
+  yanlış “izin çalışmıyor” uyarısı üretmez.
+- **Karar:** A) token yenilemeyi kapı dışında bırakmak — gizli modda sızıntı
+  yolu kalırdı; B) iki refresh yolunu da kapılamak + hedef allowlist — seçildi;
+  C) gizli modda Google'ı tamamen kapatmak — mevcut `privacy.blocked('web')`
+  davranışını genişletir, bu dilimin konusu değil; reddedildi.
+- **Kanıt:** `test_google_egress_gate` 13/13, `test_egress_gate` 24/24,
+  `test_google_network_unavailable` ve `test_brief_and_google_permissions`
+  ile hedefli 58/58; `architecture_guard` OK. Tam paket: **8.350 test OK (skipped=5)**.
+- **Dürüst sınır:** Google'ın ilk tarayıcı izin akışı (`InstalledAppFlow`) hâlâ
+  bu taşımanın dışındadır; token yenileme gövdesi kapıya verilmez çünkü bu,
+  credential'ın kendi sağlayıcısına yaptığı zorunlu değişimdir. Allowlist tam
+  URL eşleşmesidir; özel/enterprise token uç noktaları reddedilir. `AuthorizedHttp._request`
+  özel bir google-auth alanıdır; sürüm değişirse ayrıca doğrulanmalıdır.
+  Kütüphane içi diğer taşımaların görünürlüğü sürer.
+
+---
+
 ### 2026-12-04 — T168: Edge TTS taşımasını egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** Edge TTS iki taşıma kullanıyordu: `voice_edge_warm._connect` içinde
@@ -1499,3 +1562,34 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynak/akış: Şeffaf pencere bütünü yerine görünen GLB gövdesi ve HUD kontrolleri etkileşim sahibidir. Boş alan native mouse-ignore ile geçişlidir; eski tüm dikdörtgeni yakalama davranışı emekli edildi. Gövde sürüklemesi/metin seçimi ve modal/dock öncelikleri korunur; gerçek masaüstü tıklaması programdan üretilmez.
 - Gerçek GLB alfa/geometri tarayıcı eşleşmesi ve native yönlendirme/trust regresyonları hazırdır. Kaynak model/animasyon/kalite ayarları aynı kalır. Windows’un alttaki pencereye fiziksel tıklama iletimi ayrıca açık kabul maddesidir.
+
+
+### Mimari temizlik — model hatası ve Dosya Masası
+
+- Model hatasında serbest metni sözcüklerden akademik aramaya çeviren Core yolu kaldırıldı. Kabul edilen araştırma önerisi mevcut worker yolunu kullanır.
+- Dosya Masası düğmeleri seçili işlemi tipli IPC ile taşır. Serbest yazılan metin Brain’e gider. Belgeye soru mevcut `ask` işlemini kullanır.
+- Kullanılmayan eski hafta sorgusu yorumlayıcısı ve bekleyen durum sarmalayıcısı kaldırıldı.
+- Üretimden çağrılmayan bağımsız uzman planı ve yürütücüsü kaldırıldı. Uzman atama, Core doğrulaması ve dayanıklı adım yürütme güncel sahiplerinde çalışır.
+- Çağrısız yerel dosya modülü, Python görev özeti kopyası ve eski oran freni kaldırıldı. Kullanıcı dosya işlemleri, web görev kartı ve sağlayıcı kota politikası mevcut uygulamalarını kullanır.
+- Windows CI, aynı SHA için PC Watcher ve fiziksel kullanım kabulü açık.
+
+
+### Brain temizliği — fotoğraf alımı ve şehir yanıtı
+
+- Talimatsız fotoğraf alımında eski semantik yorum çalıştırılmaz. Artefakt ve sonraki soruya ait sahiplik korunur.
+- Genel komut akışında bekleyen şehir yanıtının ikinci kez ham metinden seçilmesi kaldırıldı. Mevcut Core kesinti davranışı ve bekleyen mesaj çitleri korunur.
+- Windows CI ve aynı SHA için PC Watcher kabulü açık.
+
+
+### Brain temizliği — bekleyen mesaj yanıtları
+
+- Açık WhatsApp taslağının seçimi ve cevabı Core üzerinden mevcut mesaj sahibine gider. Genel komut yorumlayıcısındaki mesaj devamı kaldırıldı.
+- Olumsuz gönderim onayı açık taslağı temizler. Önizleme mevcut olsa da gönderim başlamaz.
+- Windows CI ve aynı SHA için PC Watcher kabulü açık.
+
+
+### Brain temizliği — bekleyen hava durumu sorusu
+
+- Doğrulanan şehir cevabı ve kesin iptal, genel komut yorumlayıcısından mevcut Core hava durumu niyetine taşındı.
+- Model kesintisindeki doğrulanmış kısa şehir cevabı aynı niyeti kullanır. Kapanmış bir soruya gelen eski cevap reddedilir.
+- Aynı SHA için Windows CI ve PC Watcher kabulü açık.

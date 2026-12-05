@@ -811,6 +811,17 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 return ActionOutcome("Bu not işlemi Core tarafından doğrulanmadı.", False)
         case "weather":
             location = str(a.get("location") or "").strip()
+            pending_reply = a.get("pending_location")
+            if pending_reply:
+                session = runtime._session()
+                if not session.pending_weather_location:
+                    return ActionOutcome("Bekleyen hava durumu sorusu artık açık değil.", False)
+                if pending_reply == "cancel":
+                    session.pending_weather_location = False
+                    return "Hava durumu aramasını iptal ettim."
+                if not location:
+                    return "Hangi şehir için hava durumuna bakayım?"
+                session.pending_weather_location = False
             return runtime._weather(location or None)
         case "city_set":
             # BRAIN-03 dilim 1: hedef Brain'in önerisi, biçim Core'un hükmü; burası tek yazma yeri.
@@ -821,6 +832,11 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             runtime.profile.data["prefs"].pop("city", None)
             runtime.profile.save()
             return ActionOutcome("Kayıtlı şehrini sildim; artık bulunduğun konuma göre bakacağım.", True)
+        case "message_continue":
+            pending = runtime._session().pending_msg
+            if pending is None or pending.get("stage") not in a["stages"]:
+                return ActionOutcome("Bekleyen mesaj adımı değişti. Mesaj işlemi başlatılmadı.", False)
+            return runtime._message_step(command, runtime._tr_lower(command)) or "Mesaj yanıtı doğrulanamadı."
         case "message_send":
             # BRAIN-03 dilim 2: alıcı/gövde Core'da doğrulandı; oturum ve gönderim onayı mevcut
             # `pending_msg` protokolünde kalır. Onay kullanıcının KENDİ cevabıdır; burada

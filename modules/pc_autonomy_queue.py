@@ -36,14 +36,15 @@ NOTHING = "Sırası gelen iş yok."
 # otomatik yeniden denenmez: yarıda kalan adımın etkisi bilinmediği için durum
 # paused olur ve ancak kullanıcı açıkça devam ettirirse baştan denenir.
 RUNNING_LEASE_SECONDS = 900.0
+LEASE_REFRESH_SECONDS = 60.0
 STALE = ("“{goal}” işi yarıda kaldı; çalışma izi yenilenmedi. Sonuç bilinmediği "
          "için otomatik yeniden denemedim. Devam ettirirsen baştan dener.")
 STALE_RESUME = ("Yarıda kalan iş yeniden sıraya alındı; baştan denenecek, "
                 "önceki adımlar tekrar edebilir.")
 
-# In-process fence for queue reads/writes. Work itself runs outside this lock;
-# cancellation only needs to make the terminal decision durable, not abort a
-# provider/UI call mid-flight.
+# In-process fence for queue reads/writes. Work itself runs outside this lock.
+# Cancellation makes the terminal decision durable; the worker's CancelToken
+# polls `still_allowed` so a pause/cancel also reaches an in-flight wait loop.
 _LOCK = threading.RLock()
 
 
@@ -296,7 +297,23 @@ def run_due(*, abort=None, now: float | None = None) -> dict:
             return True
         return not _refresh_running(goal_id)
 
-    result = pc_autonomy.execute(goal_text, abort=abort, stop=stop)
+    last_refresh = [time.monotonic()]
+
+    def still_allowed():
+        # Read-only fast path for mid-step polling; while a single step runs,
+        # renew the lease at most once a minute so a legitimate long provider/UI
+        # call is not mistaken for a dead process. A pause/cancel makes this
+        # return True immediately and the worker's CancelToken latches it.
+        if mode() != MODE_OTONOM:
+            return True
+        now = time.monotonic()
+        if now - last_refresh[0] >= LEASE_REFRESH_SECONDS:
+            last_refresh[0] = now
+            if not _refresh_running(goal_id):
+                return True
+        return _queued_status(goal_id) not in ("waiting", "running")
+
+    result = pc_autonomy.execute(goal_text, abort=abort, stop=stop, should_stop=still_allowed)
     with _LOCK:
         state = _roll_day(_load())
         goal = next((g for g in state.get("goals", [])

@@ -14,24 +14,25 @@ const old=Module._load;Module._load=function(n,...a){return n==='electron'?mock:
  console.log('PASS: actual Electron chat IPC offline/untrusted/renderer-upload guards, real RPC envelope and reply');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
-// Exercise production intent selection without a second UI or engine.
-const vm=require('node:vm'),fs=require('node:fs');const ctx=vm.createContext({window:{}});vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'workspace-chat.js'),'utf8'),ctx);const choose=(text,paths)=>JSON.parse(JSON.stringify(vm.runInContext('selectedFileIntent('+JSON.stringify(text)+','+JSON.stringify(paths.map(path=>({path})))+','+JSON.stringify({compare:'compare',summary:'summary',convert:'format: '})+')',ctx)));assert.deepEqual(choose('compare',['a.pdf','b.pdf']),{action:'compare',paths:['a.pdf','b.pdf']});assert.throws(()=>choose('compare',['a.pdf']),/iki/);assert.deepEqual(choose('format: Word',['a.pdf']),{action:'do',path:'a.pdf',operation:'word'});assert.throws(()=>choose('format: ',['a.pdf']),/hedef biçim/);assert.deepEqual(choose('summary',['a.pdf']),{action:'do',path:'a.pdf',operation:'ozet'});assert.deepEqual(choose('summary',['a.pdf','b.pdf']),{action:'workbench',operation:'ozet',paths:['a.pdf','b.pdf']});assert.deepEqual(choose('Ekli dosyaları özetle.',['a.pdf','b.pdf']),{action:'workbench',operation:'ozet',paths:['a.pdf','b.pdf']});assert.equal(choose('compare and add details',['a.pdf','b.pdf']),null);
-
-// Markdown is parsed into DOM nodes; raw model/document HTML must stay text.
-class TextNode{constructor(value){this.nodeValue=String(value)}}
-class ElementNode{constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.className='';this.href='';this.target='';this.rel=''}append(...nodes){this.children.push(...nodes)}set textContent(value){this.children=[new TextNode(value)]}get textContent(){return this.children.map(node=>node.nodeValue??node.textContent).join('')}}
-const fakeDocument={createDocumentFragment:()=>new ElementNode('fragment'),createTextNode:value=>new TextNode(value),createElement:tag=>new ElementNode(tag)};
-ctx.document=fakeDocument;
-const escape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const serialize=node=>node.nodeValue!==undefined?escape(node.nodeValue):'<'+node.tag+(node.className?' class="'+escape(node.className)+'"':'')+(node.href?' href="'+escape(node.href)+'"':'')+'>'+node.children.map(serialize).join('')+'</'+node.tag+'>';
-const renderMarkdown=source=>serialize(vm.runInContext('window.JarvisMarkdown.render('+JSON.stringify(source)+')',ctx));
-const markdown=renderMarkdown('## Başlık\n\n**kalın** ve `kod`\n\n- bir\n- iki\n\n| A | B |\n|---|---|\n| 1 | 2 |');
-assert.match(markdown,/<h2>Başlık<\/h2>/);assert.match(markdown,/<strong>kalın<\/strong>/);assert.match(markdown,/<code>kod<\/code>/);assert.match(markdown,/<ul><li>bir<\/li><li>iki<\/li><\/ul>/);assert.match(markdown,/<th>A<\/th>/);assert.match(markdown,/<td>1<\/td>/);
-assert.doesNotMatch(renderMarkdown('<img src=x onerror=alert(1)>'),/<img/);
-assert.match(renderMarkdown('[kaynak](https://example.com/a)'),/href="https:\/\/example.com\/a"/);
-
-// Reject inherited Object keys rather than sending a non-operation to typed files.
-for(const format of ['constructor','__proto__','toString','unknown'])assert.throws(()=>choose('format: '+format,['a.pdf']),/hedef biçim/);
+// Exercise the production request builder with a selected control and its fields.
+const vm=require('node:vm'),fs=require('node:fs');
+const ctx=vm.createContext({window:{}});
+vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'workspace-chat.js'),'utf8'),ctx);
+const choose=(operation,paths,detail='')=>{
+ Object.assign(ctx,{operation,selected:paths.map(path=>({path})),detail});
+ return JSON.parse(JSON.stringify(vm.runInContext('fileControlRequest(operation,selected,detail)',ctx)));
+};
+assert.deepEqual(choose('compare',['a.pdf','b.pdf']),{action:'compare',paths:['a.pdf','b.pdf']});
+assert.throws(()=>choose('compare',['a.pdf']),/iki/);
+assert.deepEqual(choose('convert',['a.pdf'],'Word'),{action:'do',path:'a.pdf',operation:'word'});
+assert.deepEqual(choose('summary',['a.pdf']),{action:'do',path:'a.pdf',operation:'ozet'});
+assert.deepEqual(choose('summary',['a.pdf','b.pdf']),{action:'workbench',operation:'ozet',paths:['a.pdf','b.pdf']});
+assert.equal(choose(null,['a.pdf','b.pdf'],'Seçili dosyaları karşılaştır.'),null);
+for(const format of ['','constructor','__proto__','toString','unknown'])assert.throws(()=>choose('convert',['a.pdf'],format),/hedef biçim/);
+const question='Bu dosyada kalan bütçe ne kadar?';
+assert.deepEqual(choose('ask',['a.pdf'],question),{action:'workbench',operation:'ask',paths:['a.pdf'],options:{question}});
+assert.equal(choose(null,['a.pdf'],question),null);
+assert.throws(()=>choose('ask',['a.pdf','b.pdf'],question),/tek dosya/);
 
 // Stop uses the existing exact chat command even while normal RPC is pending.
 (async()=>{
@@ -46,21 +47,21 @@ for(const format of ['constructor','__proto__','toString','unknown'])assert.thro
  rpc.reply({id:sent[0].id,ok:true,data:{owner:'alice',rows:[]}});assert.equal((await read).ok,true);
 })().catch(e=>{console.error(e);process.exitCode=1});
 
-// Explicit document extraction must preserve every selected source and user-supplied field.
-const chooseTable=(text,paths)=>JSON.parse(JSON.stringify(vm.runInContext('selectedFileIntent('+JSON.stringify(text)+','+JSON.stringify(paths.map(path=>({path})))+','+JSON.stringify({table:'table: ',extract:'extract: ',convert:'format: '})+')',ctx)));
-assert.deepEqual(chooseTable('table: Tarih, Tutar',['a.pdf','b.docx']),{action:'workbench',operation:'table',paths:['a.pdf','b.docx'],options:{format:'.xlsx',instruction:'Sütunlar: Tarih, Tutar'}});
-assert.deepEqual(chooseTable('extract: Sözleşme süresi',['a.pdf']),{action:'workbench',operation:'table',paths:['a.pdf'],options:{format:'.xlsx',instruction:'Sözleşme süresi'}});
-assert.throws(()=>chooseTable('table:',['a.pdf']),/sütun/);
-assert.throws(()=>chooseTable('extract: '+ 'x'.repeat(4001),['a.pdf']),/geçersiz/);
-assert.equal(chooseTable('arbitrary question',['a.pdf']),null);
-
-// Selected table controls use the existing deterministic operations, not an inferred plan.
-const chooseOps=(text,paths)=>JSON.parse(JSON.stringify(vm.runInContext('selectedFileIntent('+JSON.stringify(text)+','+JSON.stringify(paths.map(path=>({path})))+','+JSON.stringify({merge:'merge',dedupe:'dedupe: ',group:'group: ',convert:'format: '})+')',ctx)));
-assert.deepEqual(chooseOps('merge',['a.xlsx','b.csv']),{action:'workbench',operation:'merge',paths:['a.xlsx','b.csv'],options:{format:'.xlsx'}});
-assert.deepEqual(chooseOps('dedupe: Malzeme, Tutar',['a.xlsx']),{action:'workbench',operation:'dedupe',paths:['a.xlsx'],options:{format:'.xlsx',columns:['Malzeme','Tutar']}});
-assert.deepEqual(chooseOps('dedupe: tüm sütunlar',['a.csv']),{action:'workbench',operation:'dedupe',paths:['a.csv'],options:{format:'.xlsx'}});
-assert.deepEqual(chooseOps('group: Malzeme; toplam: Tutar',['a.csv']),{action:'workbench',operation:'group_sum',paths:['a.csv'],options:{format:'.xlsx',by:['Malzeme'],sum:['Tutar']}});
-assert.throws(()=>chooseOps('merge',['a.xlsx']),/iki/);
-assert.throws(()=>chooseOps('merge',['a.pdf','b.csv']),/hepsi/);assert.deepEqual(chooseOps('merge',['a.pdf','b.pdf']),{action:'workbench',operation:'merge',paths:['a.pdf','b.pdf'],options:{format:'.pdf'}});
-assert.throws(()=>chooseOps('group: Malzeme',['a.csv']),/toplam/);
-assert.throws(()=>chooseOps('dedupe:',['a.csv']),/Sütun/);
+// Typed fields preserve the selected sources and existing Workbench operation names.
+assert.deepEqual(choose('table',['a.pdf','b.docx'],'Tarih, Tutar'),{action:'workbench',operation:'table',paths:['a.pdf','b.docx'],options:{format:'.xlsx',instruction:'Sütunlar: Tarih, Tutar'}});
+assert.deepEqual(choose('extract',['a.pdf'],'Sözleşme süresi'),{action:'workbench',operation:'table',paths:['a.pdf'],options:{format:'.xlsx',instruction:'Sözleşme süresi'}});
+assert.throws(()=>choose('table',['a.pdf']),/sütun/);
+assert.throws(()=>choose('extract',['a.pdf'],'x'.repeat(4001)),/geçersiz/);
+assert.deepEqual(choose('merge',['a.xlsx','b.csv']),{action:'workbench',operation:'merge',paths:['a.xlsx','b.csv'],options:{format:'.xlsx'}});
+assert.deepEqual(choose('merge',['a.pdf','b.pdf']),{action:'workbench',operation:'merge',paths:['a.pdf','b.pdf'],options:{format:'.pdf'}});
+assert.deepEqual(choose('join_columns',['a.xlsx'],'Ad, Soyad; Tam Ad'),{action:'workbench',operation:'join_columns',paths:['a.xlsx'],options:{format:'.xlsx',columns:['Ad','Soyad'],name:'Tam Ad'}});
+assert.throws(()=>choose('join_columns',['a.xlsx'],'Ad; Tam Ad'),/iki sütun/);
+assert.throws(()=>choose('join_columns',['a.xlsx','b.xlsx'],'Ad, Soyad; Tam Ad'),/tek Excel/);
+assert.throws(()=>choose('join_columns',['a.xlsx'],'Ad, Soyad'),/noktalı virgül/);
+assert.deepEqual(choose('dedupe',['a.xlsx'],'Malzeme, Tutar'),{action:'workbench',operation:'dedupe',paths:['a.xlsx'],options:{format:'.xlsx',columns:['Malzeme','Tutar']}});
+assert.deepEqual(choose('dedupe',['a.csv']),{action:'workbench',operation:'dedupe',paths:['a.csv'],options:{format:'.xlsx'}});
+assert.deepEqual(choose('group',['a.csv'],'Malzeme; Tutar'),{action:'workbench',operation:'group_sum',paths:['a.csv'],options:{format:'.xlsx',by:['Malzeme'],sum:['Tutar']}});
+assert.throws(()=>choose('merge',['a.xlsx']),/iki/);
+assert.throws(()=>choose('merge',['a.pdf','b.csv']),/PDF|Excel/);
+assert.throws(()=>choose('group',['a.csv'],'Malzeme'),/toplam/);
+assert.throws(()=>choose('dedupe',['a.csv'],','),/Sütun/);

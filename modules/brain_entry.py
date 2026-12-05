@@ -487,6 +487,11 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
     if fast.matched:
         return EntryResult(owner, request_id, source, text, active, state, fast)
 
+    if artifact is not None and not text.strip() and not model_understanding:
+        # Upload intake only: the owner-bound artifact already lives in ActiveContext.
+        return EntryResult(owner, request_id, source, text, active, state, fast,
+                           state_references=state_refs)
+
     # Native questions are owner-bound observations, not selectable targets.
     # Include their text in model context even after the session flag was lost
     # on restart; State/Fast arbitration above has already run.
@@ -803,10 +808,6 @@ def allow_legacy_engine_control(entry: EntryResult | None = None) -> bool:
     )
 
 
-def _has_pending(entry: EntryResult, field: str) -> bool:
-    return any(ref.source == "session_state" and ref.id == field for ref in entry.active_context.pending_references)
-
-
 def _is_clarify_pending(ref: ContextReference) -> bool:
     value = ref.provenance.get("value")
     return ref.source == "session_state" and ref.id == "pending_action" and isinstance(value, Mapping) and value.get("stage") == "clarify"
@@ -1041,7 +1042,7 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
     """Bounded State/Fast turn'un tek Core planı: cümle yeniden sınıflandırılmaz.
 
     Yalnız seçili protokol bilinir bir niyete bağlanır; diğer state/fast turları (engine control,
-    goal, job, onay, mesaj) eski sahiplerinde kalır. Bu plan front gate'leri dolaşır: tek bir
+    goal, job, onay) eski sahiplerinde kalır. Bu plan front gate'leri dolaşır: tek bir
     sınırlı cevabı vardır ve başka bir yüzeyin onu yeniden yorumlaması söz konusu değildir."""
     gate = entry.state_gate
     if gate.matched:
@@ -1087,6 +1088,14 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
     fast = entry.fast_gate
     if fast is not None and fast.matched:
         return brain_core_map.fast_plan(fast.protocol, fast.selection)
+    semantic = entry.understanding
+    if semantic is not None and semantic.conversation_relation is ConversationRelation.ANSWER_TO_PENDING:
+        if semantic.pending_owner is PendingOwner.MESSAGE_TO:
+            return "message_continue", {"stages": ("to",)}
+        if semantic.pending_owner is PendingOwner.MESSAGE_TEXT:
+            return "message_continue", {"stages": ("text",)}
+        if semantic.pending_owner is PendingOwner.WEATHER_LOCATION:
+            return "weather", {"pending_location": "answer", "location": entry.text}
     return None
 
 

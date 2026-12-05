@@ -1015,7 +1015,8 @@ class FastTurnOwnershipTests(_CanonicalTurnHarness):
         # konum adı büyük/küçük harfe duyarlı değildir.
         session = self.ctx._session()
         session.pending_weather_location = True
-        entry, out = self.turn("istanbul")
+        with patch.object(self.ctx, "handle", side_effect=AssertionError("raw handler used")):
+            entry, out = self.turn("istanbul")
         self.assertFalse(entry.fast_gate is not None and entry.fast_gate.matched)
         self.ctx._weather.assert_called_once_with("istanbul")
         self.assertEqual(out, "HAVA")
@@ -1364,6 +1365,29 @@ class PendingOwnerSelectionTests(_CanonicalTurnHarness):
         self.assertEqual(session.pending_msg, pending)
         self.assertEqual(out, "HAVA")
 
+    def test_raw_handler_cannot_reopen_weather_for_an_unowned_city_word(self):
+        from dataclasses import replace
+
+        session, pending = self.open_slots("text")
+        rid, text = "rel-" + uuid.uuid4().hex[:8], "İstanbul"
+        requests_state.register(self.owner, rid)
+        with requests_state.activate(self.owner, rid), \
+             patch.object(brain_entry, "apply_model_understanding",
+                          side_effect=lambda observed, *_args, **_kwargs: replace(observed)):
+            entry = brain_entry.prepare(
+                self.ctx, owner=self.owner, request_id=rid, text=text,
+                source="yazı", model_understanding=True,
+            )
+            self.assertEqual(entry.understanding.request_kind, RequestKind.CHAT)
+            self.assertIsNone(entry.understanding.pending_owner)
+            with brain_entry.bind(entry):
+                self.ctx.handle(text)
+
+        self.ctx._weather.assert_not_called()
+        self.message_step.assert_not_called()
+        self.assertIs(session.pending_weather_location, True)
+        self.assertEqual(session.pending_msg, pending)
+
     def test_city_that_could_be_a_recipient_fails_closed_without_any_effect(self):
         session, pending = self.open_slots("to")
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
@@ -1601,12 +1625,29 @@ class MessageTextFreeFormTests(_CanonicalTurnHarness):
 
     def test_accepted_body_then_confirmation_runs_the_existing_lifecycle(self):
         session, _entry, _out = self.run_body("Selam, nasılsın?")
-        with patch.object(messaging, "send_whatsapp", Mock()) as sender:
+        with patch.object(messaging, "send_whatsapp", Mock()) as sender, \
+             patch.object(self.ctx, "handle", side_effect=AssertionError("raw handler used")):
             entry, out = self.turn("evet")
         self.assertEqual(entry.state_gate.protocol, "session.pending_msg.confirm")
         self.assertIn("gönderiyorum", out)
         self.assertIsNone(session.pending_msg)
         sender.assert_not_called()  # gönderim arka planda; test effect başlatmaz
+
+    def test_decline_clears_matching_whatsapp_preview_without_sending(self):
+        from modules import whatsapp_ui
+
+        session, _entry, _out = self.run_body("Selam")
+        preview = {"name": session.pending_msg["to"], "text": session.pending_msg["text"]}
+        with patch.object(whatsapp_ui, "pending", return_value=preview), \
+             patch.object(whatsapp_ui, "send_pending") as send, \
+             patch.object(whatsapp_ui, "clear_pending") as clear, \
+             patch.object(self.ctx, "handle", side_effect=AssertionError("raw handler used")):
+            entry, out = self.turn("hayır")
+        self.assertEqual(entry.state_gate.selection, "no")
+        self.assertEqual(out, "Tamam, mesajı göndermedim.")
+        self.assertIsNone(session.pending_msg)
+        clear.assert_called_once_with()
+        send.assert_not_called()
 
     def test_free_text_body_never_overrides_the_fast_gate_owner(self):
         for text, protocol in (("saat kaç", "fast.time.read"), ("tarih", "fast.date.read"),
@@ -1823,13 +1864,9 @@ class StateAuthorityArchitectureGuardTests(unittest.TestCase):
     #   State Gate `session.pending_level.select` -> Core `level_set` (engine_intents.dispatch);
     #   `engine_commands.handle` içinde `set_volume`/`set_brightness_verified` çağrısı artık
     #   yapısal olarak yasak (test_brain_pr3_raw_text_authority.EngineCommandsStructuralGuardTests).
-    # - `pending_weather_location`: çitli tüketici yerinde, ama etkiyi ham cümle seçmiyor; çağrı
-    #   Core `weather` intent'ine giden `core_dispatch`.
     CONSUMERS = (
-        (engine_commands, "handle", "pending_msg", "_message_step"),
         (engine_commands, "handle", "pending_confirm", "decision"),
         (engine_commands, "handle", "pending_organize", "apply_organize"),
-        (engine_commands, "handle", "pending_weather_location", "core_dispatch"),
         (engine_commands, "handle", None, "continue_app"),
         (command_manager, "dispatch", "pending_action", "continue_voice"),
         (command_manager, "dispatch", "pending_desktop", "consent_reply"),
