@@ -487,6 +487,11 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
     if fast.matched:
         return EntryResult(owner, request_id, source, text, active, state, fast)
 
+    if artifact is not None and not text.strip() and not model_understanding:
+        # Upload intake only: the owner-bound artifact already lives in ActiveContext.
+        return EntryResult(owner, request_id, source, text, active, state, fast,
+                           state_references=state_refs)
+
     # Native questions are owner-bound observations, not selectable targets.
     # Include their text in model context even after the session flag was lost
     # on restart; State/Fast arbitration above has already run.

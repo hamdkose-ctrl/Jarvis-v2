@@ -1364,6 +1364,29 @@ class PendingOwnerSelectionTests(_CanonicalTurnHarness):
         self.assertEqual(session.pending_msg, pending)
         self.assertEqual(out, "HAVA")
 
+    def test_raw_handler_cannot_reopen_weather_for_an_unowned_city_word(self):
+        from dataclasses import replace
+
+        session, pending = self.open_slots("text")
+        rid, text = "rel-" + uuid.uuid4().hex[:8], "İstanbul"
+        requests_state.register(self.owner, rid)
+        with requests_state.activate(self.owner, rid), \
+             patch.object(brain_entry, "apply_model_understanding",
+                          side_effect=lambda observed, *_args, **_kwargs: replace(observed)):
+            entry = brain_entry.prepare(
+                self.ctx, owner=self.owner, request_id=rid, text=text,
+                source="yazı", model_understanding=True,
+            )
+            self.assertEqual(entry.understanding.request_kind, RequestKind.CHAT)
+            self.assertIsNone(entry.understanding.pending_owner)
+            with brain_entry.bind(entry):
+                self.ctx.handle(text)
+
+        self.ctx._weather.assert_not_called()
+        self.message_step.assert_not_called()
+        self.assertIs(session.pending_weather_location, True)
+        self.assertEqual(session.pending_msg, pending)
+
     def test_city_that_could_be_a_recipient_fails_closed_without_any_effect(self):
         session, pending = self.open_slots("to")
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
