@@ -278,16 +278,18 @@ class GoalStatusRecognizerTests(unittest.TestCase):
 class RealFeedbackTests(unittest.TestCase):
     def setUp(self):
         self.module = brain_entry
-        self.entry = fixtures.entry(brain_entry, semantic=fixtures.understanding(kind=RequestKind.CAPABILITY))
+        self.entry = fixtures.entry(brain_entry, semantic=fixtures.understanding(kind=RequestKind.CHAT))
 
     def runtime(self, pending=None):
         state = SessionState()
         rt = SimpleNamespace(profile=SimpleNamespace(slug=fixtures.OWNER, name="X", data={}), _sessions=object(), _session=lambda: state)
         return rt, state
 
-    def handoff(self, handler, runtime=None):
+    def handoff(self, dispatch, runtime=None):
         rt = runtime or self.runtime()[0]
-        with patch.object(core_brain_adapter, "_correlated_job_id", return_value=None):
+        handler = Mock(side_effect=AssertionError("CHAT reached the command handler"))
+        with patch.object(core_brain_adapter, "_correlated_job_id", return_value=None), \
+             patch("modules.engine_intents.dispatch", side_effect=dispatch):
             return core_brain_adapter.handoff(rt, self.entry, handler, "işlem")
 
     def test_handled(self):
@@ -300,11 +302,11 @@ class RealFeedbackTests(unittest.TestCase):
     def test_core_opening_pending_is_needs_input(self):
         rt, state = self.runtime()
 
-        def handler(command):
+        def dispatch(runtime, intent, args, command, normalized):
             state.pending_app = {"name": "x"}
             return "Hangi uygulama?"
 
-        _, fb, _ = self.handoff(handler, rt)
+        _, fb, _ = self.handoff(dispatch, rt)
         self.assertEqual((fb.result_status, fb.needs_input, fb.reason_code), ("needs_input", True, "CORE_AWAITING_INPUT"))
         self.assertEqual(fb.ambiguities, ("core pending: pending_app",))
 

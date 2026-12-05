@@ -303,11 +303,14 @@ class BrainProductionEntryTests(unittest.TestCase):
 
     def test_feedback_and_core_handoff_keep_same_request_identity(self):
         module = self.module()
-        result = entry(module, semantic=understanding(kind=RequestKind.CAPABILITY))
-        handler = Mock(return_value="Core sonucu")
-        with patch.object(core_brain_adapter, "_correlated_job_id", return_value=None):
-            output, brain_feedback, job_id = core_brain_adapter.handoff(self.runtime(), result, handler, "işlem")
-        handler.assert_called_once_with("işlem")
+        result = entry(module, semantic=understanding(kind=RequestKind.CHAT))
+        handler = Mock()
+        runtime = self.runtime()
+        with patch.object(core_brain_adapter, "_correlated_job_id", return_value=None), \
+             patch("modules.engine_intents.dispatch", return_value="Core sonucu") as dispatch:
+            output, brain_feedback, job_id = core_brain_adapter.handoff(runtime, result, handler, "işlem")
+        handler.assert_not_called()
+        dispatch.assert_called_once_with(runtime, "chat", {}, "işlem", "işlem")
         self.assertEqual(output, "Core sonucu")
         self.assertEqual(brain_feedback.owner, OWNER)
         self.assertEqual(brain_feedback.request_id, RID)

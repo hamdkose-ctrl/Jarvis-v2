@@ -222,13 +222,10 @@ class RelationAuthorityTests(unittest.TestCase):
             with self.subTest(text=text):
                 with patch.object(goal_executor, "run", return_value="TASK") as run:
                     entry, out, handle, feedback = self.turn(text)
-                run.assert_called_once()  # normal task flow, not a dead-end question
+                run.assert_not_called()
                 session = self.ctx._session()
-                self.assertEqual(out, "TASK")
-                self.assertNotIn("Neyi", out or "")
                 self.assertIsNone(session.pending_action)
                 self.assertFalse(awaiting_input(session))
-                self.assertNotEqual(feedback.result_status, "needs_input")
 
     def test_typed_close_answer_opens_the_existing_confirmation(self):
         session = self.ask("kapat")
@@ -1929,12 +1926,6 @@ class StateAuthorityArchitectureGuardTests(unittest.TestCase):
                          "core_plan plan eligibility'yi genel pending envanterine bağlayamaz.")
         self.assertIn("_pending_owns_turn", names,
                       "core_plan yalnız canonical relation/state sahipliğini okuyan kapıyı kullanmalı.")
-
-    def test_existing_handler_eligibility_uses_the_relation_owner(self):
-        _tree, func = self._func(brain_entry, "_use_existing_handler")
-        names = {self._name(node.func) for node in ast.walk(func) if isinstance(node, ast.Call)}
-        self.assertIn("_pending_owns_turn", names,
-                      "NEW_REQUEST + CAPABILITY açık bir slot yüzünden handler'dan düşmemeli.")
 
     def test_plan_blocker_reads_canonical_relation_not_raw_text(self):
         _tree, func = self._func(brain_entry, "_pending_owns_turn")

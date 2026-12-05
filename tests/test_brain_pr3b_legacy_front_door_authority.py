@@ -120,11 +120,7 @@ class _RawDoorHarness(pr3a._CanonicalAuthorityHarness):
 
 
 class MetaLanguageEffectFenceTests(_RawDoorHarness):
-    """Bir soru/meta cümlesi kanonical olarak icra isteği değildir; hiçbir raw kapı onu effekte taşıyamaz.
-
-    Kök: `brain_entry._use_existing_handler` CHAT/CAPABILITY turunu legacy handler'a düşürüyor ve
-    `engine_commands.handle` cümleyi baştan sınıflandırıp effekte gidiyor (ölçüldü: "git yükle ne
-    demek?" gerçek yayın denedi, "notları temizle ne demek?" notları sildi)."""
+    """Bir açıklama sorusu alan işlemlerine etki yetkisi vermez."""
 
     def test_a_question_about_publishing_publishes_nothing(self):
         entry, _out, _handle, _ = self.turn("git yükle ne demek?")
@@ -197,15 +193,14 @@ class TypoSinglePassTests(_RawDoorHarness):
         self.assertEqual(calls, ["handle"], "giriş tek bir geçiş çalıştırır, başka hiçbir şey yapmaz")
         self.assertFalse(any(isinstance(node, (ast.For, ast.While)) for node in ast.walk(entry_point)))
 
-    def test_the_door_runs_once_with_the_users_own_sentence(self):
+    def test_free_text_with_typos_never_runs_the_command_handler(self):
         corpus = ("kotrol et", "whatsapp nasıl çalışır?", "notlarımı göstr",
                   "notlari temizle", "yarinki randevularimi soyle", "seviyeyi 40 yap")
         for text in corpus:
             with self.subTest(text=text):
                 self.door.reset_mock()
                 self.turn(text)
-                self.assertEqual(self.turn_texts, [text],
-                                 "aynı request'te düzeltilmiş metin ikinci kez kapıya giremez")
+                self.assertEqual(self.turn_texts, [])
 
     def test_model_fallback_keeps_the_users_own_words(self):
         self.turn("yarış merhaba")
@@ -619,7 +614,7 @@ class MultiStepAuthorityTests(_RawDoorHarness):
         self.assertFalse(hasattr(brain_entry, "step_plan"))
         seen = {}
 
-        def probe(command):
+        def probe(runtime, intent, args, command, normalized):
             entry = brain_entry.current()
             seen["text"] = entry.text
             seen["command"] = command
@@ -627,8 +622,11 @@ class MultiStepAuthorityTests(_RawDoorHarness):
             self.assertIsNone(brain_entry.core_plan(entry))
             return "PROBE"
 
-        entry, output, _handler, _feedback = self.turn("selam", handler=probe)
+        with patch("modules.engine_intents.dispatch", side_effect=probe) as dispatch:
+            entry, output, _handler, _feedback = self.turn("selam")
         self.assertEqual(output, "PROBE")
+        dispatch.assert_called_once_with(self.ctx, "chat", {}, "selam", "selam")
+        self.door.assert_not_called()
         self.assertEqual(seen, {"text": "selam", "command": "selam",
                                 "request_id": entry.request_id})
         self.assertFalse(hasattr(brain_entry, "step_plan"))
@@ -700,10 +698,24 @@ class DispatchArmFenceTests(_RawDoorHarness):
             self.ctx.profile, "PC yardımı: wifi nasıl açılır")
         self.door.assert_not_called()
 
-    def test_an_explicit_task_still_reaches_its_current_owner(self):
-        _entry, out, _handle, _ = self.turn("görev: raporu özetle")
-        self.assertTrue(self.door.called)
-        self.assertNotEqual(out, "CHAT")
+    def test_an_admitted_new_goal_reaches_the_scheduler(self):
+        from dataclasses import replace
+        from modules.brain_contracts import GoalOperation
+
+        def create_goal(current, utterance, *, active_context=None):
+            return replace(current, request_kind=RequestKind.GOAL_CONTROL,
+                           goal_operation=GoalOperation.CREATE,
+                           goal_card={"kind": "goal", "title": "Rapor özeti"})
+
+        text = "görev: raporu özetle"
+        with patch.object(brain_entry, "apply_model_understanding", side_effect=create_goal), \
+             patch("modules.task_queue.scheduler_active", return_value=True), \
+             patch("modules.canonical_planning_queue.enqueue", return_value=("goal-1", "Sıraya alındı")) as enqueue:
+            _, output, _, feedback = self.turn(text, model_understanding=True)
+        enqueue.assert_called_once_with(self.owner, self.rid, text)
+        self.door.assert_not_called()
+        self.assertEqual(output, "Sıraya alındı")
+        self.assertEqual(feedback.reason_code, "GOAL_CANONICAL_PLANNING_QUEUED")
 
 
 class DispatchArmPrecedenceTests(_RawDoorHarness):
@@ -1160,7 +1172,7 @@ class EpistemicQuestionInventoryTests(_RawDoorHarness):
                 self.assertIn("EXPLANATION_REQUEST", tuple(entry.understanding.reason_codes))
                 self.assertIs(entry.understanding.request_kind, RequestKind.CHAT)
                 self.assertIsNone(entry.understanding.capability_hint)
-                self.assertEqual(self.door.call_count, 1)   # tek canonical geçiş
+                self.door.assert_not_called()
                 for name in RAW_DOORS:
                     getattr(self.ctx, name).assert_not_called()
 
@@ -1170,7 +1182,7 @@ class EpistemicQuestionInventoryTests(_RawDoorHarness):
         self.assertIsNone(entry.understanding.capability_hint)
         self.assertEqual(set(entry.understanding.arguments), {"original_text"})
         self.assertIn("EXPLANATION_REQUEST", tuple(entry.understanding.reason_codes))
-        self.assertEqual(self.door.call_count, 1)
+        self.door.assert_not_called()
         for name in RAW_DOORS:
             getattr(self.ctx, name).assert_not_called()
 
@@ -1188,24 +1200,7 @@ class DiagnoseLegacyRetirementTests(_RawDoorHarness):
 
 
 class MisspelledExecutionFailsClosedTests(_RawDoorHarness):
-    """Regresyon 2 (`masaüstünü duzenle`): bozuk yazım ya hedef yürütmesi açar ya da hiçbir şey.
-
-    Ölçülen taban (satır p486/phase2): base'de bu cümle ikinci geçişde `_extra_commands` düzenleme
-    kapısına ulaşıp 30 dosyalık plan *önizlemesi* + tek onay üretiyordu; head tek geçişde hiçbir
-    yetenekte karşılık bulamayınca PR10c catch-all'u `task` seçti ve `goal_executor.run` çağrıldı.
-    Üretimde o yol kullanıcı onayı olmadan yeni GoalState kaydı yazar
-    (`goal_executor._run` → `_save(job)`) ve planlayıcı modeli başlatır; mock testin
-    `mutating_effects={}` kaydı bu yürütmeyi hiç kapsamıyordu. Kilit: yalnız Türkçe karakteri
-    geri getirilen — kelimenin katlanmış kimliği değişmemiş — bir görünüm doğrulanmış bir yetenek
-    bulamadığında Goal/Task yetkisi doğmaz. Düzeltici doğru yazılmış kelimeyi de bozabildiği için
-    ("hazırla" -> "hatırla") kapı bilinçli olarak bu dar sınıfla sınırlandı: doğru yazılmış icra
-    cümlelerinin catch-all sözleşmesi (PR10c) değişmez.
-
-    PR3C-3 kapattı: düzenleme burada kendi kanonical yetenisini aldı (`files.organize` →
-    `file_organize`), dolayısıyla bu cümle artık catch-all'a düşmüyor. Aşağıdaki kilitler kaybolan
-    davranışın geri getirilişinin *bedelini* yazar: Goal açılmaz, legacy cascade'e düşülmez ve
-    önizleme tek başına hiçbir dosya taşımaz.
-    """
+    """Yazım düzeltme görev yetkisi vermez. Dosya önizlemesi taşıma işlemi yapmaz."""
 
     def goals_root(self) -> Path:
         from modules import goal_executor
@@ -1220,11 +1215,16 @@ class MisspelledExecutionFailsClosedTests(_RawDoorHarness):
             with self.subTest(text=text):
                 self.assertFalse(typo.diacritic_correction(text), text)
 
-    def test_a_correctly_spelled_sentence_the_corrector_mangles_keeps_the_catch_all(self):
-        # Doğru yazılmış cümle, düzeltici onu bozsa da yetkisini kaybetmez (PR10c kilidi).
-        _entry, out, _handle, _ = self.turn("Araştırıp rapor hazırla")
-        self.assertEqual(out, "GOAL_RUN")
-        self.run_goal.assert_called_once()
+    def test_model_outage_never_starts_unmapped_task_or_mail_work(self):
+        for text in ("Araştırıp rapor hazırla", "maillerimi kontrol et"):
+            with self.subTest(text=text), \
+                 patch.object(brain_entry, "apply_model_understanding", side_effect=lambda current, *a, **k: current):
+                _, out, _, feedback = self.turn(text, model_understanding=True)
+                self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
+                self.assertIn("işlem başlatmadım", out)
+        self.run_goal.assert_not_called()
+        self.ctx._mail_handle.assert_not_called()
+        self.door.assert_not_called()
 
     def test_misspelled_organize_request_opens_no_goal_and_moves_nothing(self):
         # PR3C-3 kapattı: bozuk yazım düzenleme isteği artık kanonical sahibinden önizleme kurar.
@@ -1252,12 +1252,6 @@ class MisspelledExecutionFailsClosedTests(_RawDoorHarness):
         self.assertEqual(self.turn_texts, [])
         self.ctx._extra_commands.assert_not_called()
         self.run_goal.assert_not_called()
-
-    def test_a_correctly_spelled_unmapped_execution_request_keeps_the_pinned_catch_all(self):
-        # PR10c kilidi: doğru yazılmış, yeteneksiz icra cümlesi yine hedef yürütücüsüne devredilir.
-        _entry, out, _handle, _ = self.turn("maillerimi kontrol et")
-        self.assertEqual(out, "GOAL_RUN")
-        self.run_goal.assert_called_once()
 
     def test_the_preview_turn_starts_no_write_or_domain_effect(self):
         # Önizlemenin salt-okuma plan kurması meşrudur; kilitlenen, effekte dokuyan hiçbir sınırın
