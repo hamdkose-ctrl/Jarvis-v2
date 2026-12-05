@@ -8,6 +8,8 @@ from modules import validation, git_publish
 class ValidationTests(unittest.TestCase):
     def setUp(self):
         data_dir = self.enterContext(tempfile.TemporaryDirectory())
+        # The parent release suite already owns the real profile's lock.
+        self.enterContext(patch.object(Path, 'home', return_value=Path(data_dir) / 'profile'))
         self.enterContext(patch.dict(validation.os.environ, {'JARVIS_DATA_DIR': data_dir}))
 
     def test_github_release_uses_fail_closed_runner(self):
