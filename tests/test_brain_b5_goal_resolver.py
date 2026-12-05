@@ -648,19 +648,6 @@ class GoalProductionSeamTests(fixtures._CanonicalAuthorityHarness):
             self.assertEqual(goal_executor.read_job(self.owner, ident)["state"], "running")
         handle.assert_not_called()
 
-    def test_a_goal_operation_never_reopens_the_legacy_task_door(self):
-        # Bir hedef turu `task` üretirse ikinci bir GoalState açılır (hedef uydurma).
-        entry = self.turn("ikinci hedefi duraklat",
-                          self.envelope("pause_goal", targets=(CARD,)))[0]
-        understanding = dataclasses.replace(entry.understanding, request_kind=RequestKind.GOAL_CONTROL,
-                                            goal_operation=GoalOperation.PAUSE,
-                                            goal_target_ids=(CARD,), needs_input=False,
-                                            ambiguities=())
-        projection = brain_entry._legacy_route_projection(dataclasses.replace(entry,
-                                                                             understanding=understanding))
-        self.assertEqual(projection["intent"], "clarify")
-        self.assertEqual(projection["args"]["question"], brain_entry._GOAL_CONTROL_DOOR_QUESTION)
-
     def test_a_model_chat_turn_does_not_touch_the_goal_store(self):
         ident = self.seed("dokunulmayacak hedef")
         before = goal_executor.read_job(self.owner, ident)

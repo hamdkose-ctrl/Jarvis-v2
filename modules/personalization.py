@@ -8,7 +8,6 @@ import shutil
 import threading
 import weakref
 from datetime import datetime
-from collections import Counter
 
 from config import ACTIVE_FILE, DEFAULT_USER, PROFILE_DB, USERS_DIR, WAKE_WORD
 try:
@@ -179,7 +178,7 @@ class Profile:
         self._state = _ProfileState()
         self.data = {"name": self.name,
                      "prefs": {"language": "tr", "verbosity": "orta"},
-                     "command_counts": {}, "feedback": {"+": 0, "-": 0},
+                     "feedback": {"+": 0, "-": 0},
                      "notes": [],    # geri bildirimden gelenler
                      "goals": [],    # "hedefim ..." ile eklenenler
                      "facts": [],    # "hatırla ..." ile eklenenler
@@ -236,12 +235,6 @@ class Profile:
             self.data["prefs"][k] = v
             self.save()
 
-    def log_command(self, intent: str):
-        with _LOCK:
-            c = self.data["command_counts"]; c[intent] = c.get(intent, 0) + 1
-            self.data.setdefault("last_used", {})[intent] = datetime.now().strftime("%Y-%m-%d %H:%M")
-            self.save()
-
     def log_agent(self, key: str) -> None:
         """Komutun hangi yetenek alanına girdiğini sayar (Ajanlar sayfası için)."""
         with _LOCK:
@@ -255,9 +248,6 @@ class Profile:
             self.data["feedback"]["+" if positive else "-"] += 1
             if note: self.data["notes"].append(note); self.data["notes"] = self.data["notes"][-30:]
             self.save()
-
-    def top_intents(self, n=3):
-        return [k for k, _ in Counter(self.data["command_counts"]).most_common(n)]
 
     # ---- hedefler ve bilgiler
     def add_goal(self, text: str):

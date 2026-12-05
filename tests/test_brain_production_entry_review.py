@@ -73,6 +73,25 @@ class BrainProductionEntryReviewTests(unittest.TestCase):
         self.assertEqual(result["output"], "Merhaba")
         self.assertIsNone(result["job_id"])
 
+    def test_unhandled_fast_protocol_stops_at_core(self):
+        from modules import brain_core_wire, session_state
+        session = session_state.SessionState()
+        runtime = SimpleNamespace(profile=SimpleNamespace(slug=OWNER, data={}), _session=lambda: session)
+        row = _entry(text="uyu", fast=_fast("uyu"))
+        self.assertEqual(row.fast_gate.protocol, "fast.engine.sleep")
+        handler = Mock(return_value=None)
+
+        with patch("modules.engine_intents.dispatch") as dispatch:
+            payload = core_brain_adapter.handoff_json(runtime, row.to_handoff_json(), handler, "uyu")
+
+        result = brain_core_wire.decode_result(payload, owner=OWNER, request_id=RID)
+        handler.assert_called_once_with("uyu")
+        dispatch.assert_not_called()
+        self.assertEqual(result["feedback"]["result_status"], "failed")
+        self.assertEqual(result["feedback"]["reason_code"], "CORE_PROTOCOL_UNHANDLED")
+        self.assertIsNone(session.pending_action)
+        self.assertIsNone(result["job_id"])
+
     def test_open_unrelated_slot_does_not_own_plain_chat(self):
         pending = ContextReference(
             id="pending_weather_location",
