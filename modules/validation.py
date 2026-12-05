@@ -43,10 +43,8 @@ def run_checks(root=None, *, python=None):
     root = Path(root or Path(__file__).resolve().parents[1])
     executable = str(python or sys.executable)
     logs = []
-    # TWO callers reach this suite on one PC: the updater installing a version and
-    # the PC acceptance watcher testing an open PR. Both used to run at once and
-    # fight over the speaker, microphone, resource claims and CPU, so a healthy
-    # tree came back as a failure (issue 679). One machine-wide claim plus a
+    # CI, the updater and PC Watcher can share an OS account's desktop and audio.
+    # Their isolated data directories share the same release-suite claim. A
     # remembered PASS for the identical tree keeps the suite honest:
     #   * a tree that already passed does not sit the same exam again;
     #   * a second caller waits, and when it still cannot own the machine it says
@@ -82,7 +80,7 @@ def run_checks(root=None, *, python=None):
         commands += [(str(f.relative_to(root)), [node, '--check', str(f)]) for f in sorted((root / 'webui').rglob('*.js'))]
         commands += [(n, [node, 'tests/' + n + '.js']) for n in JS_GROUPS]
         commands += [(n, [executable, '-X', 'utf8', 'tests/' + n + '.py']) for n in SMOKE_GROUPS]
-        with validation_lock.only_one_run('release-suite', wait_seconds=900) as owned:
+        with validation_lock.only_one_run(wait_seconds=900) as owned:
             if not owned:
                 return False, ('Bu bilgisayarda başka bir doğrulama koşumu sürüyor; bu koşum için sonuç '
                                'üretilmedi (INCONCLUSIVE). Kod kusuru değildir.')

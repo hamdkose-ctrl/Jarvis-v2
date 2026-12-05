@@ -1,19 +1,4 @@
-"""One release suite at a time, and never the same tree twice on this machine.
-
-Two independent callers reach the full suite on the same PC: the updater while it
-installs a version, and the PC acceptance watcher that tests an open PR. They used
-to run together and fight over the speaker, the microphone, the ``~/.jarvis``
-resource claims and the CPU, so a healthy tree was reported as failed (issue 679).
-
-Two boundaries keep that honest without weakening the suite:
-
-* ``only_one_run`` is a machine-wide exclusive claim. A second caller waits a
-  bounded time and then reports that no verdict exists instead of racing.
-* ``cached_verdict``/``remember_verdict`` reuse an earlier PASS for the exact same
-  source tree, tests and interpreter. An identical tree cannot contain a new
-  regression, so a remembered pass is evidence, not a shortcut. Failures are
-  never cached: a red result must always be re-earned.
-"""
+"""Serialize release tests that share the OS account's desktop and audio claims."""
 from __future__ import annotations
 
 import hashlib
@@ -21,12 +6,15 @@ import json
 import os
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-LOCK_NAME = "validation.lock"
+from modules import resource_leases
+
 CACHE_DIR_NAME = "validation-cache"
-STALE_SECONDS = 6 * 60 * 60
+_RELEASE_SUITE_KEY = resource_leases.resource_key(
+    "command", hashlib.sha256(b"jarvis.release-validation").hexdigest(),
+)
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache",
              ".backups", "backups", ".gradle", "build", ".claude"}
 
@@ -37,98 +25,27 @@ def root_dir() -> Path:
     return Path(os.environ.get("JARVIS_DATA_DIR") or DATA_DIR)
 
 
-def _record_failure(location: str) -> None:
-    """Every broad catch below is a recovery path; it must leave a trace."""
-    try:
-        from modules.diagnostics import record_failure
-        record_failure(location)
-    except ImportError:
-        import sys
-        print(f"[Uyarı] {location}", file=sys.stderr)
-
-
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        if os.name == "nt":
-            # Windows treats signal 0 as a console control event, not a PID probe.
-            import psutil
-            return psutil.pid_exists(pid)
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except Exception:              # noqa: BLE001 - an unusual OS error is not proof of death
-        _record_failure("modules/validation_lock.py:_pid_alive")
-        return True
-    return True
-
-
-def _acquire(path: Path, owner: str) -> bool:
-    try:
-        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return False
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps({"pid": os.getpid(), "owner": owner, "at": time.time()}))
-    return True
-
-
-def _reclaimable(path: Path) -> bool:
-    """A dead owner or an ancient entry must not block every later run forever."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8") or "{}")
-    except (OSError, ValueError):
-        return True
-    if not isinstance(data, dict):
-        return True
-    age = time.time() - float(data.get("at") or 0)
-    if age > STALE_SECONDS:
-        return True
-    return not _pid_alive(int(data.get("pid") or 0))
-
-
 @contextmanager
-def only_one_run(owner: str, *, wait_seconds: float = 0.0, poll_seconds: float = 2.0):
-    """Yield True when this caller owns the machine's single suite run.
-
-    Yielding False is a real answer: another run owns the machine, so this caller
-    has no verdict to publish. It is never rewritten into a pass or a failure.
-    """
-    if not isinstance(owner, str) or not owner.strip():
-        raise ValueError("Doğrulama sahibi geçersiz.")
-    if not 0 <= wait_seconds <= 3600 or not 0.05 <= poll_seconds <= 30:
+def only_one_run(*, wait_seconds: float = 0.0):
+    """Yield False if the shared release-suite claim cannot be taken in time."""
+    if not 0 <= wait_seconds <= 3600:
         raise ValueError("Doğrulama kilidi sınırları dışında.")
-    folder = root_dir()
+    folder = Path.home() / ".jarvis" / "validation-claims"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / LOCK_NAME
     deadline = time.monotonic() + wait_seconds
-    held = False
-    while True:
-        if _acquire(path, owner):
-            held = True
-            break
-        if _reclaimable(path):
+    with ExitStack() as claims:
+        while True:
             try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
-            continue
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(poll_seconds)
-    try:
-        yield held
-    finally:
-        if held:
-            try:
-                data = json.loads(path.read_text(encoding="utf-8") or "{}")
-            except (OSError, ValueError):
-                data = {}
-            if isinstance(data, dict) and int(data.get("pid") or 0) == os.getpid():
-                path.unlink(missing_ok=True)
+                claims.enter_context(resource_leases.process_resource_claim(folder, _RELEASE_SUITE_KEY))
+            except resource_leases.LeaseConflict:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    yield False
+                    return
+                time.sleep(min(2.0, remaining))
+            else:
+                break
+        yield True
 
 
 def tree_digest(root: Path, python: str = "") -> str:
