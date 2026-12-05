@@ -160,3 +160,7 @@ Yeni gerçek DOM dönüş testleri: Hoca taslağı/okuma konumu; PDF sayfa/zoom/
 - Yeni değişikliklerde tam Python paketi tekrar çalıştırılmadı; önceki tam paket sonucu yukarıda açıkça kırmızı olarak korunur. Windows CI, PC watcher ve gerçek kullanıcı/model senaryoları bu bulut kontrolleriyle kapatılmaz. Yeni SHA için kabul gereklidir.
 
 - Ek değişiklik sonrası belge alanı/ayırıcı/zoom ve sohbet önizleme grubu: **28 kontrol geçti** (`/tmp/study-followup-reading.log`). Son hedefli, zorunlu ve DOM günlükleri `/tmp/study-followup-targets.log`, `/tmp/study-followup-required.log`, `/tmp/study-followup-browser.log` konumlarında; bunlar geçici bulut kanıtıdır.
+
+- Gönderim sırasında main `875c097` oldu (T169 OAuth egress, T170 otonomi iptali). Main normal merge ile alındı; iki belge başlığındaki çakışma her iki tarafın notlarını koruyarak çözüldü. Kaynak kodunda çakışma yoktu; diğer işlerin kodu değiştirilmedi.
+
+- Main entegrasyonu sonrası hedefli Hoca/Study/Brain/araştırma + T169/T170 regresyonları + zorunlu desktop/doküman grupları birlikte: **374 test geçti** (`/tmp/study-followup-main-integration.log`). Bu koşu da tam Python paketi veya Windows kabulü değildir.

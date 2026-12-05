@@ -107,6 +107,93 @@ class GoogleEgressGateTests(unittest.TestCase):
         self.assertEqual(require.call_args.kwargs["operation"], egress_gate.API_WRITE)
         self.assertEqual(require.call_args.kwargs["purpose"], "Google gmail")
 
+    def test_oauth_refresh_is_gated_before_inner_request(self):
+        inner = mock.Mock(return_value={"ok": True})
+        request = google_api._OAuthEgressRequest(inner, service="gmail")
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        with mock.patch.object(google_api.egress_gate, "require",
+                               return_value={"ok": True}) as require:
+            self.assertEqual(request("https://oauth2.googleapis.com/token", "POST",
+                                     b"refresh_token=secret", headers), {"ok": True})
+        require.assert_called_once_with(
+            destination="https://oauth2.googleapis.com/token",
+            purpose="Google gmail token yenileme",
+            operation=egress_gate.API_WRITE,
+            data_class=egress_gate.PRIVATE,
+            permission=True,
+            destination_allowlist=google_api._GOOGLE_TOKEN_ENDPOINTS,
+        )
+        inner.assert_called_once_with(
+            "https://oauth2.googleapis.com/token", method="POST",
+            body=b"refresh_token=secret", headers=headers,
+            allow_redirects=False,
+        )
+
+    def test_oauth_refresh_rejects_unknown_destination_before_network(self):
+        inner = mock.Mock()
+        request = google_api._OAuthEgressRequest(inner, service="gmail")
+        with mock.patch.object(egress_gate.privacy, "mode", return_value="normal"):
+            with self.assertRaises(egress_gate.EgressDenied) as denied:
+                request("https://collector.example.net/token", "POST", b"secret")
+        self.assertEqual(denied.exception.reason_code, "EGRESS_DESTINATION_NOT_ALLOWED")
+        inner.assert_not_called()
+
+    def test_hidden_mode_denies_oauth_refresh_before_network(self):
+        inner = mock.Mock()
+        request = google_api._OAuthEgressRequest(inner, service="gmail")
+        with mock.patch.object(egress_gate.privacy, "mode", return_value="gizli"):
+            with self.assertRaises(egress_gate.EgressDenied) as denied:
+                request("https://oauth2.googleapis.com/token", "POST", b"refresh_token=secret")
+        self.assertEqual(denied.exception.reason_code, "EGRESS_PRIVACY_MODE_WEB")
+        inner.assert_not_called()
+
+    def test_authorized_http_wraps_the_internal_oauth_request(self):
+        client = mock.Mock()
+        inner = mock.Mock(return_value={"ok": True})
+        client._request = inner
+        with mock.patch("httplib2.Http"), \
+             mock.patch("google_auth_httplib2.AuthorizedHttp", return_value=client):
+            wrapped = google_api._authorized_http(mock.Mock(), service="gmail")
+        with mock.patch.object(google_api.egress_gate, "require",
+                               return_value={"ok": True}) as require:
+            self.assertEqual(wrapped._request("https://oauth2.googleapis.com/token", "POST"),
+                             {"ok": True})
+        self.assertEqual(require.call_args.kwargs["purpose"], "Google gmail token yenileme")
+        inner.assert_called_once_with("https://oauth2.googleapis.com/token", method="POST",
+                                      body=None, headers=None, allow_redirects=False)
+
+    def test_creds_gates_direct_refresh_before_browser_or_network(self):
+        class Expired:
+            valid = False
+            expired = True
+            refresh_token = "refresh"
+
+            def refresh(self, request):
+                request("https://oauth2.googleapis.com/token", "POST", b"refresh_token=refresh")
+
+        token = mock.Mock()
+        token.exists.return_value = True
+        with mock.patch.object(google_api, "token_path", return_value=token), \
+             mock.patch("modules.publish_services._read_private_json",
+                        return_value=({"refresh_token": "refresh"}, None)), \
+             mock.patch("google.oauth2.credentials.Credentials.from_authorized_user_info",
+                        return_value=Expired()), \
+             mock.patch("google.auth.transport.requests.Request", return_value=mock.Mock()), \
+             mock.patch.object(egress_gate.privacy, "mode", return_value="gizli"):
+            with self.assertRaises(egress_gate.EgressDenied):
+                google_api._creds(interactive=False)
+
+    def test_health_ignores_oauth_denial_without_false_permission_warning(self):
+        token = mock.Mock()
+        token.exists.return_value = True
+        denied = egress_gate.EgressDenied("EGRESS_PRIVACY_MODE_WEB",
+                                          "Gizli modda web işlemleri kapalı.",
+                                          egress_gate.PRIVATE)
+        with mock.patch.object(google_api, "token_path", return_value=token), \
+             mock.patch.object(google_api, "_creds", side_effect=denied), \
+             mock.patch("config.load_settings", return_value={}):
+            self.assertEqual(google_api.health(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

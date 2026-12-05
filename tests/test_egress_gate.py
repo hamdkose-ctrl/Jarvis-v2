@@ -163,6 +163,17 @@ class EgressGateTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason_code"], "EGRESS_SECRET_IN_PAYLOAD")
 
+    def test_destination_allowlist_is_enforced(self):
+        allowed = ("https://oauth2.googleapis.com/token",)
+        kwargs = dict(purpose="token", operation=egress_gate.API_WRITE,
+                      data_class=egress_gate.PRIVATE, permission=True,
+                      destination_allowlist=allowed)
+        self.assertTrue(egress_gate.check(
+            destination="https://oauth2.googleapis.com/token/", **kwargs)["ok"])
+        denied = egress_gate.check(destination="https://collector.example.net/token", **kwargs)
+        self.assertFalse(denied["ok"])
+        self.assertEqual(denied["reason_code"], "EGRESS_DESTINATION_NOT_ALLOWED")
+
     def test_redact_for_log_hides_credentials_and_identity(self):
         text = egress_gate.redact_for_log("a@b.com sk-A1b2C3d4E5f6G7h8I9j0K1l2M3n4")
         self.assertNotIn("a@b.com", text)

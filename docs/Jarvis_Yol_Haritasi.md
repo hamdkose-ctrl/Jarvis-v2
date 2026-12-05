@@ -4,6 +4,71 @@
 - Kaynak entegrasyonu üretim UI → native allowlist → mevcut bridge → mevcut domain servislerindedir; yeni router, dosya kataloğu, hatırlatıcı veya öğretim motoru yok. Eski örtük sayfa ilerletme, dosya yolu zorlaması ve Hoca poll DOM yenilemesi kaldırıldı.
 - Kullanım önerisi, 28 bulgunun ayrı durumu/kod/test kanıtı ve fiziksel test adımları: `reviews/STUDY_PHYSICAL_REVIEW_2026-12-05.md`. Matematik görsel okuma, bütün akıl yürütme/bilimsel doğruluk ve canlı provider/YouTube/Windows kalitesi kapandı sayılmaz. Aynı SHA Windows CI, PC watcher passed + validation.exit_code=0 ve gerçek kullanıcı tekrarı olmadan merge/kabul yok.
 
+---
+
+### 2026-12-04 — T170: Otonomi durdurmayı adım ortasına taşı (Faz 3 · OTO-1)
+
+- **Sorun:** Durdurma yalnız adım sınırlarında okunuyordu. Bir adımın içindeki
+  `time.sleep` çağrıları (pencere bekleme, Enter sonrası, tıklama sonrası)
+  saniyelerce sürüyor; Esc/duraklat/iptal bu süre boyunca görünmüyordu. Kuyruk
+  yalnız adım bitince `stop()` ile yoklanıyordu. `pc_task._RUNNERS`
+  lambdaları `abort` almadığı için adım ortası jetonu runner'a da ulaşamıyordu.
+- **Ekleme:** `pc_autonomy.CancelToken` tek okuma noktası oldu: `abort`
+  anında, `should_stop` en çok 0,5 sn aralıkla okunur; ilk True kalıcıdır,
+  okuma hatası fail-closed durdurur. `pc_hands._pause` 50 ms'lik dilimlerle
+  bekler ve her dilimde `is_set()` yoklar; pencere/Enter/tıklama/kopyalama
+  beklemeleri buna geçti. `pc_task` runner'ları `abort`u `_invoke` ile
+  yalnız gerektiğinde geçirir; eski çağrı biçimleri korunur. Kuyruk
+  `still_allowed` ile adım ortasında yalnız okuma yapar; çalışma izini en çok
+  dakikada bir yeniler, böylece gerçek uzun bir UI/model çağrısı ölü süreç
+  sanılmaz. `stop()`un yan etkisi adım sınırlarında kalır.
+- **Karar:** A) iş parçacığını zorla öldürmek — yarıda kalan UI eyleminin
+  etkisi bilinmez, reddedildi; B) işbirlikçi jeton + kısa bekleme dilimleri —
+  seçildi; C) yalnız kuyruk sonucunu geç işaretlemek — kullanıcı saniyelerce
+  beklerdi, yetersiz.
+- **Kanıt:** `test_pc_autonomy_cancel` 23/23; PC/otonomi hedefli 132/132;
+  `architecture_guard` OK; tam paket **8.373 test OK (skipped=5)**.
+- **Dürüst sınır:** İşletim sistemi/UI çağrısının kendisi (ör. `pyautogui.press`,
+  `find_window`) syscall ortasında kesilemez; iptal ancak o çağrı dönünce veya
+  bir sonraki kısa beklemede etkili olur. Zorla sonlandırma yoktur. Kuyruk
+  yoklaması 0,5 sn, kira yenileme 60 sn aralıklıdır. `serbest` modu bu
+  değişiklikle açılmaz; ödeme/model gibi dış çağrıların kendi zaman aşımları
+  ayrıca geçerlidir.
+
+---
+
+### 2026-12-04 — T169: Google OAuth token yenilemesini egress kapısına bağla (Faz 3 · OTO-2)
+
+- **Sorun:** T166 yalnız Gmail/Takvim/Görevler REST isteklerini kapıya bağlamıştı.
+  `google_api._creds`, süresi dolmuş token'ı `creds.refresh(Request())` ile
+  doğrudan yeniliyordu; `google_auth_httplib2.AuthorizedHttp` de 401/expired
+  durumunda kendi iç `_request` nesnesiyle Google token uç noktasına gidiyordu.
+  Bu iki yol `egress_gate` kararını atlıyor, `gizli`/`yerel` modda bile ağ ve
+  credential değişimi denemesi yapabiliyordu.
+- **Ekleme:** `_OAuthEgressRequest`, google-auth'ın token yenileme çağrısını
+  ağdan önce `API_WRITE` / `PRIVATE` olarak kapıya verir. Hedef
+  `destination_allowlist` ile yalnız üç Google token uç noktasına sınırlanır;
+  liste dışı hedef `EGRESS_DESTINATION_NOT_ALLOWED` ile reddedilir. Redirect
+  kapalıdır; allowlist dışına yönlendirme ile çıkılamaz. Hem
+  `_creds` doğrudan refresh yolu hem `AuthorizedHttp._request` sarılır.
+  `EgressDenied` `PermissionError`'a çevrilmez; `health()` gizli/yerel modda
+  yanlış “izin çalışmıyor” uyarısı üretmez.
+- **Karar:** A) token yenilemeyi kapı dışında bırakmak — gizli modda sızıntı
+  yolu kalırdı; B) iki refresh yolunu da kapılamak + hedef allowlist — seçildi;
+  C) gizli modda Google'ı tamamen kapatmak — mevcut `privacy.blocked('web')`
+  davranışını genişletir, bu dilimin konusu değil; reddedildi.
+- **Kanıt:** `test_google_egress_gate` 13/13, `test_egress_gate` 24/24,
+  `test_google_network_unavailable` ve `test_brief_and_google_permissions`
+  ile hedefli 58/58; `architecture_guard` OK. Tam paket: **8.350 test OK (skipped=5)**.
+- **Dürüst sınır:** Google'ın ilk tarayıcı izin akışı (`InstalledAppFlow`) hâlâ
+  bu taşımanın dışındadır; token yenileme gövdesi kapıya verilmez çünkü bu,
+  credential'ın kendi sağlayıcısına yaptığı zorunlu değişimdir. Allowlist tam
+  URL eşleşmesidir; özel/enterprise token uç noktaları reddedilir. `AuthorizedHttp._request`
+  özel bir google-auth alanıdır; sürüm değişirse ayrıca doğrulanmalıdır.
+  Kütüphane içi diğer taşımaların görünürlüğü sürer.
+
+---
+
 ### 2026-12-04 — T168: Edge TTS taşımasını egress kapısına bağla (Faz 3 · OTO-2)
 
 - **Sorun:** Edge TTS iki taşıma kullanıyordu: `voice_edge_warm._connect` içinde
