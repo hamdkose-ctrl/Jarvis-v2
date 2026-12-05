@@ -803,10 +803,6 @@ def allow_legacy_engine_control(entry: EntryResult | None = None) -> bool:
     )
 
 
-def _has_pending(entry: EntryResult, field: str) -> bool:
-    return any(ref.source == "session_state" and ref.id == field for ref in entry.active_context.pending_references)
-
-
 def _is_clarify_pending(ref: ContextReference) -> bool:
     value = ref.provenance.get("value")
     return ref.source == "session_state" and ref.id == "pending_action" and isinstance(value, Mapping) and value.get("stage") == "clarify"

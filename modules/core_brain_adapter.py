@@ -44,7 +44,7 @@ def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
     relation/protocol gözleminden gelir — burada ham cümle hiçbir fotoğraf işlemi seçmez.
     İptal turn'ü fotoğrafın kendi sahibidir: mesajını bounded tüketici yazar, düşürülmez."""
     from modules.brain_entry import (
-        PENDING_PHOTO_TTL, PHOTO_CANCEL_PROTOCOL, _record_failure, photo_followup_owned, relation_decided, time
+        PENDING_PHOTO_TTL, PHOTO_CANCEL_PROTOCOL, photo_followup_owned, relation_decided, time
     )
     try:
         if getattr(runtime._session(), "_in_multi", False):
@@ -164,9 +164,7 @@ def _drop_stale_clarify(runtime: Any, entry: EntryResult) -> None:
     """Core-owned: a request that bypasses the legacy handler supersedes an unanswered clarify question.
 
     When the handler runs, ``app_actions.continue_voice`` consumes or clears it itself."""
-    from modules.brain_entry import (
-        _is_clarify_pending, _record_failure
-    )
+    from modules.brain_entry import _is_clarify_pending
     if any(_is_clarify_pending(ref) for ref in entry.active_context.pending_references):
         try:
             state = runtime._session()
@@ -223,7 +221,7 @@ def _batch_domain_outcome(capability_id: str, output: Any) -> str:
 def _batch_handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
     """Run each adopted action through the existing Core intent path, never raw text."""
     from modules.brain_entry import (
-        _LAST_FEEDBACK, _record_failure, feedback, replace
+        _LAST_FEEDBACK, feedback, replace
     )
     from modules.command_manager import awaiting_input
     if awaiting_input(runtime._session()):
@@ -377,43 +375,6 @@ def _pending_weather_answer(runtime: Any, command: str):
     return engine_intents.dispatch(runtime, plan[0], plan[1], command, command.casefold())
 
 
-def _academic_outage_answer(command: str, owner=None):
-    """Model yokken akademik arama isteği boş ret mesajıyla düşmesin.
-
-    Canlı kusur (22 Kasım 2026 21:23): "Yapay zeka makaleleri araştır" isteğinde Gemini
-    Brain sözleşmesinden, Groq da çağrıdan döndü; kullanıcı liste beklerken
-    "hedefi güvenli biçimde doğrulayamadım" mesajı aldı. Arama açık API'lerden
-    yapılabildiği için bu istek model olmadan da karşılanabilir.
-
-    Yalnız okuma yapar, hiçbir etki üretmez; haber/dosya istekleri bu yola girmez.
-    """
-    request = str(command or '').strip()
-    if not request or len(request) > 500:
-        return None
-    from modules import research_evidence, research_providers, task_workers
-    if not research_providers.academic_requested(request):
-        return None
-    if research_evidence.file_requested(request):
-        return None
-    # Haber isteniyorsa aynı turda haber bölümü de verilir; bu istek artık dışarıda değil.
-    haber_istendi = research_evidence.publication_news_requested(request)
-    try:
-        rows = task_workers.search_academic_rows(request, request)
-    except Exception:
-        _record_failure('modules/core_brain_adapter.py:academic_outage_search')
-        return None
-    if not rows:
-        return None
-    haber = task_workers.news_rows_for(request, owner)[0] if haber_istendi else None
-    try:
-        listing = task_workers.academic_listing(rows, request, news_rows=haber)
-    except Exception:
-        _record_failure('modules/core_brain_adapter.py:academic_outage_listing')
-        return None
-    text = str(listing.get('text') or '').strip()
-    return text or None
-
-
 def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
     """Hand the proposal to existing Core/domain code and correlate BrainFeedback."""
     from modules.brain_entry import (
@@ -444,10 +405,7 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
             and {"MODEL_UNAVAILABLE", "MODEL_PROPOSAL_REJECTED"}.intersection(semantic.reason_codes)):
         # State and Fast lanes have their own exact Core protocols. They never
         # depend on the general semantic model's availability.
-        # Only explicit UI-path and exact user-registered shortcut protocols
-        # survive a model outage. A synthetic non-reminder plan closes all
-        # raw front gates (planner/camera/cascade/fuzzy macro) in precedence.
-        exact = brain_precedence.claim(runtime, command, ("unsupported", {}))
+        exact = brain_precedence.claim(runtime, command)
         if exact is not None:
             row = feedback(entry, result_status="handled", reason_code="EXACT_PROTOCOL_HANDLED")
             _LAST_FEEDBACK.set(row)
@@ -483,25 +441,10 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
             _LAST_FEEDBACK.set(handled)
             return answered, handled, None
         if provider_issue:
-            academic = _academic_outage_answer(command, _runtime_owner(runtime))
-            if academic is not None:
-                return academic, row, None
             return brain_failure_synthesis.synthesize(row), row, None
         if rejected:
-            academic = _academic_outage_answer(command, _runtime_owner(runtime))
-            if academic is not None:
-                return academic, row, None
             return ("İstenen hedefi veya işlem bilgilerini güvenli biçimde doğrulayamadım; "
                     "hiçbir işlem başlatmadım.", row, None)
-        # MODEL_UNAVAILABLE: sağlayıcı hatası da, öneri reddi de değil — model hiç yok.
-        # Canlı kusur (22 Kasım 2026 23:58): Yerel mod + Ollama kapalıyken "yapay zeka
-        # makaleleri ve haberleri araştır" bu dalda "model kullanılamıyor" diyordu;
-        # oysa arama açık API'lerden yapılabildiği için cevap verilebilir.
-        academic = _academic_outage_answer(command, _runtime_owner(runtime))
-        if academic is not None:
-            row = feedback(entry, result_status="handled", reason_code="ACADEMIC_MODEL_FREE_DELIVERY")
-            _LAST_FEEDBACK.set(row)
-            return academic, row, None
         return ("Doğal dil isteğini doğrulayacak model şu anda kullanılamıyor; "
                 "güvenlik için işlem başlatmadım.", row, None)
     question = clarification(entry)
@@ -551,17 +494,14 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
                                reason_code="PENDING_WEATHER_LOCATION_ANSWERED")
             _LAST_FEEDBACK.set(handled)
             return answered, handled, None
-        # Core'un reddettiği tam tipli öneri ham cepheden ikinci kez yürütülemez: ne etki ne
-        # sahte başarı. Eksik öneri (yalnız cümle metni) bu çite girmez, eski sahibinde kalır.
-        # Ret sessiz kalırsa her tahmin bir kullanıcı turu kaybettirir. Kapalı protokol
-        # değerleri (capability + argüman anahtarları) yazılır; kullanıcı sözü yazılmaz.
-        from modules.diagnostics import record_failure as _fail
+        # Core'un reddettiği öneri ham cepheden ikinci kez yürütülemez.
+        # Kullanıcı metni yerine yalnız yetenek adı ve argüman anahtarları kaydedilir.
         if semantic is not None:
             keys = ",".join(sorted(dict(getattr(semantic, "arguments", {}) or {})))[:120]
-            _fail(f"modules/core_brain_adapter.py:core_rejected:"
-                  f"{getattr(semantic, 'capability_hint', None)}:{keys}")
+            _record_failure(f"modules/core_brain_adapter.py:core_rejected:"
+                            f"{getattr(semantic, 'capability_hint', None)}:{keys}")
         else:
-            _fail("modules/core_brain_adapter.py:core_rejected:no_semantic")
+            _record_failure("modules/core_brain_adapter.py:core_rejected:no_semantic")
         message = "Bu isteği güvenli biçimde doğrulayamadım; işlem başlatılmadı."
         row = feedback(entry, result_status="failed", reason_code="CORE_PROPOSAL_REJECTED")
         _LAST_FEEDBACK.set(row)
@@ -672,7 +612,6 @@ def clarification_effect(runtime: Any, ambiguities: tuple[str, ...], arguments: 
 
 def _open_core_pending(runtime: Any) -> frozenset[str]:
     from modules import brain_context
-    from modules.brain_entry import _record_failure
     try:
         state = runtime._session()
     except Exception:
@@ -691,7 +630,6 @@ def _open_core_pending(runtime: Any) -> frozenset[str]:
 
 
 def _correlated_job_id(entry: EntryResult) -> str | None:
-    from modules.brain_entry import _record_failure
     try:
         from modules import goal_executor
         # BRAIN-05: bir hedef işlemi çıplak kontrollerin duran hedefi `latest.json`ı

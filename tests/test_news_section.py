@@ -6,7 +6,6 @@ listesi veriyordu; haber kısmı sessizce atlanıyordu.
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from modules import research_evidence, task_workers
@@ -100,16 +99,32 @@ class PreviewBudgetTests(unittest.TestCase):
         self.assertLessEqual(len(preview), 2400)
 
 
-class WiringTests(unittest.TestCase):
-    def test_research_worker_asks_for_news_when_requested(self):
-        source = Path(__file__).resolve().parents[1].joinpath(
-            'modules/task_workers.py').read_text(encoding='utf-8')
-        self.assertIn('haber = news_rows_for(user_request, owner)[0] if news else None', source)
-        self.assertIn('academic_listing(academic, user_request, translate=True, news_rows=haber)',
-                      source)
+class ResearchWorkerNewsTests(unittest.TestCase):
+    def test_combined_request_collects_academic_and_verified_news_sources(self):
+        request = 'Yapay zeka makaleleri ve haberleri araştır'
+        news = [{'provider': 'news', 'title': TITLE, 'url': 'https://ornek.com/h1',
+                 'published': '2026-11-20', 'snippet': BODY}]
+        task = {'agent': 'research', 'input': {'query': request},
+                'execution': {'request': request}}
+        with patch.object(task_workers.privacy, 'blocked', return_value=None), \
+             patch.object(task_workers, 'search_academic_rows', return_value=[article_row()]) as academic, \
+             patch('modules.research_providers.search_public', return_value=[]), \
+             patch('modules.research_providers.extract_source', return_value={'text': ''}), \
+             patch.object(task_workers, 'news_rows_for', return_value=(news, None)) as verified_news:
+            result = task_workers.run('hamdi', task, {})
+        academic.assert_called_once_with(request, request)
+        verified_news.assert_called_once_with(request, 'hamdi')
+        self.assertIn('Bulduğum akademik kaynaklar', result['text'])
+        self.assertIn(TITLE, result['text'])
 
-    def test_model_outage_path_includes_news(self):
-        source = Path(__file__).resolve().parents[1].joinpath(
-            'modules/core_brain_adapter.py').read_text(encoding='utf-8')
-        self.assertIn('haber_istendi = research_evidence.publication_news_requested(request)', source)
-        self.assertIn('news_rows=haber', source)
+    def test_news_without_a_validated_article_or_academic_rows_stays_blocked(self):
+        for request in ('Yapay zeka haberleri', 'Yapay zeka makaleleri ve haberleri'):
+            with self.subTest(request=request), \
+                 patch.object(task_workers.privacy, 'blocked', return_value=None), \
+                 patch.object(task_workers, 'search_academic_rows', return_value=[]), \
+                 patch('modules.research_providers.search_public') as search:
+                task = {'agent': 'research', 'input': {'query': request},
+                        'execution': {'request': request}}
+                with self.assertRaisesRegex(ValueError, 'doğrulanmış makale URL'):
+                    task_workers.run('hamdi', task, {})
+                search.assert_not_called()

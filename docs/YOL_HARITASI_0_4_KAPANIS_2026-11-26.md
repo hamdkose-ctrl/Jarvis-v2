@@ -3,13 +3,8 @@
 Bu dosya, kullanıcının 10 maddelik listesinin **ilk beş maddesini** (0–4) kapatır.
 Her madde: ne yapıldı, hangi kanıt, hangi dürüst sınır.
 
-## 0 — Dosya işlemleri (yerel)
-- **Yapıldı:** `modules/file_ops_local.py` — `list_folder` (en çok 50, klasörler önce), `read_file`
-  (200 KB / 50 satır, kesilirse söyler), `open_file` (içeriğe dokunmaz), `write/delete YOK`.
-  Yalnız ev klasörü; `C:/Windows` reddedilir; kısa yol adı (`HAMDI~1.KOS`) `os.path.realpath` ile çözülür.
-- **Ek (26 Kasım):** ilişkilendirilmemiş türler (`md/json/log`) **Not Defteri** ile açılır, tanınmayan tür
-  açılmaz — Windows'un "birlikte aç" penceresi Jarvis'i kilitlemesin diye (#838).
-- **Kanıt:** `test_file_ops_local` + `OpenFileTypes` (19 test), canlı: dosya listeleme/okuma.
+## 0 - Dosya işlemleri (yerel)
+- Güncel dosya okuma ve açma işlemleri Core’un mevcut dosya intent’i ve belge araçlarına gider. Önceki ayrı yerel dosya modülü üretimden çağrılmadığı için kaldırıldı.
 
 ## 1 — Arama sonucuna tıklama
 - **Yapıldı:** `pc_hands.click_search_result(query)` — OCR ile eşleşmeyi bulur, soldan-yukarıdan ilk sonuca

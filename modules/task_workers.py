@@ -619,11 +619,11 @@ def run(owner, task, dependencies):
         if raw_url:
             url = _url(raw_url)
         else:
-            if news:
-                raise ValueError('Güncel haber araştırması doğrulanmış makale URL’siyle başlamalı.')
             akademik = research_providers.academic_requested(user_request)
             # Türkçe kaynak önce gelir: kullanıcı Türkçe okuyor (22 Kasım 2026 geri bildirimi).
             academic = search_academic_rows(data['query'], user_request) if akademik else []
+            if news and not academic:
+                raise ValueError('Güncel haber araştırması doğrulanmış makale URL’siyle başlamalı.')
             try:
                 candidates = research_providers.search_public(data['query'])
             except ValueError:
