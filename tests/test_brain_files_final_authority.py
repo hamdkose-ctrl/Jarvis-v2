@@ -114,6 +114,17 @@ class CoreValidationTests(unittest.TestCase):
                 self.assertIsNone(brain_core_map.core_plan("files.read", {"operation": "open", "path": str(root / "missing.txt")}))
                 self.assertIsNone(brain_core_map.core_plan("files.read", {"operation": "convert", "path": str(a), "format": "exe"}))
                 self.assertIsNone(brain_core_map.core_plan("files.read", {"operation": "compare", "paths": (str(a), "/etc/passwd")}))
+                answer = {"operation": "analyze", "path": str(a), "question": "Kalan bütçe ne kadar?"}
+                self.assertEqual(brain_core_map.core_plan("files.read", answer), ("file_action", answer))
+                self.assertEqual(brain_core_map.core_plan(
+                    "files.read", {"operation": "analyze", "path": str(a), "question": "  Kalan bütçe ne kadar?  "}),
+                    ("file_action", answer))
+                self.assertIsNone(brain_core_map.core_plan(
+                    "files.read", {"operation": "summarize", "path": str(a), "question": "Kalan bütçe ne kadar?"}))
+                self.assertIsNone(brain_core_map.core_plan(
+                    "files.read", {"operation": "analyze", "path": str(a), "question": "   "}))
+                self.assertIsNone(brain_core_map.core_plan(
+                    "files.read", {"operation": "analyze", "path": str(a), "question": "Kalan bütçe ne kadar?", "format": "pdf"}))
 
 
 class EndToEndTests(unittest.TestCase):

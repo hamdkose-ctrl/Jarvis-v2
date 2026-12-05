@@ -91,11 +91,11 @@ def submit(runtime, text: str, source: str = "yazı", user: str | None = None, r
     user: komutu gönderen kişi (telefonlar). Boşsa bilgisayardaki aktif kullanıcı.
     Kuyruğa alındıysa True, doğrudan durdurulduysa veya reddedildiyse False döner."""
     if file_selection is not None or source == 'dosyalar':
-        from modules import main_documents
+        from modules import brain_core_map, main_documents
         if source!='dosyalar':
             return False
         try:
-            selected=main_documents.validate_file_selection(file_selection)
+            selected=brain_core_map.validate_file_selection(file_selection)
         except ValueError:
             return False
         user=user or runtime.pc_profile().name

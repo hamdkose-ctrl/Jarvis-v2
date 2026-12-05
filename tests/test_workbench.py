@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from modules import workbench
+from modules import brain_core_map, workbench
 
 
 def _xlsx(path, rows):
@@ -33,6 +33,17 @@ class NumberAndTextTests(unittest.TestCase):
         for text, expected in cases.items():
             self.assertEqual(workbench.tr_number(text), expected, text)
 
+    def test_excel_cell_types_only_unambiguous_values(self):
+        from datetime import date
+        self.assertEqual(workbench.excel_cell('1.234,56'), 1234.56)
+        self.assertEqual(workbench.excel_cell('1.234'), 1234)
+        self.assertEqual(workbench.excel_cell('1.234.567'), 1234567)
+        self.assertEqual(workbench.excel_cell('2026-02-03'), date(2026, 2, 3))
+        self.assertEqual(workbench.excel_cell('03.02.2026'), date(2026, 2, 3))
+        self.assertEqual(workbench.excel_cell('00123'), '00123')
+        self.assertEqual(workbench.excel_cell('12.5.3'), '12.5.3')
+        self.assertEqual(workbench.excel_cell('=SUM(A1:A2)'), '=SUM(A1:A2)')
+
     def test_units_and_turkish_case(self):
         self.assertEqual(workbench.norm_text(" Ad. "), "adet")
         self.assertEqual(workbench.norm_text("MT"), "m")
@@ -42,7 +53,8 @@ class NumberAndTextTests(unittest.TestCase):
         self.assertTrue(workbench.wants("önemli yerleri excelde bir tablo yap"))
         self.assertTrue(workbench.wants("iki şartnameyi karşılaştır"))
         self.assertFalse(workbench.wants("tablodaki değer ne anlama geliyor"))
-        self.assertFalse(workbench.wants("bu iki pdf'i birleştir", ["a.pdf", "b.pdf"]))
+        self.assertTrue(workbench.wants("bu iki pdf'i birleştir", ["a.pdf", "b.pdf"]))
+        self.assertFalse(workbench.wants("bu iki pdf'teki tekrarları sil", ["a.pdf", "b.pdf"]))
         self.assertTrue(workbench.wants("bunları birleştir", ["a.xlsx", "b.csv"]))
         self.assertEqual(workbench.output_ext("word'de tablo yap"), ".docx")
         self.assertEqual(workbench.output_ext("pdf olarak tablo ver"), ".pdf")
@@ -123,6 +135,7 @@ class TableOperationTests(unittest.TestCase):
         self.assertIn(str(self.tmp/'b_tekrarsiz.xlsx'),deduped)
         self.assertEqual(len(_read_xlsx(self.tmp/'a_birlesik.xlsx')[0]['Sonuç']),7)
         self.assertEqual(len(_read_xlsx(self.tmp/'b_tekrarsiz.xlsx')[0]['Sonuç']),2)
+        self.assertIn('1 tekrar eden satır çıkarıldı', deduped)
         self.assertEqual((a.read_bytes(),b.read_bytes()),before)
 
     def test_explicit_dedupe_columns_and_group_run_without_model(self):
@@ -230,10 +243,57 @@ class DocumentTableTests(unittest.TestCase):
         self.assertIn("1 satırdaki", answer)
         sheets, wb = _read_xlsx(self.tmp / "sartname_tablo.xlsx")
         rows = sheets["Tablo"]
-        self.assertEqual(rows[0], ["Konu", "Önemli husus", "Değer / süre / tutar", "Kaynak", "Kontrol"])
-        self.assertIsNone(rows[1][4])
-        self.assertIn("2.500", rows[2][4])
+        self.assertEqual(rows[0], ["Konu", "Önemli husus", "Değer / süre / tutar"])
+        evidence = sheets["Kaynak ve Kontrol"]
+        self.assertEqual(evidence[0], ["Kaynak", "Kontrol"])
+        self.assertIn("2.500", str(evidence[2]))
         self.assertEqual(wb["Tablo"]["A4"].data_type, "s")
+
+    def test_compare_two_documents_is_a_real_two_source_table(self):
+        a=self.tmp/'a.pdf';b=self.tmp/'b.pdf'
+        a.write_bytes(b'%PDF-1.4');b.write_bytes(b'%PDF-1.4')
+        reply=json.dumps({'rows':[{'konu':'Teslim','a':'45 gün','b':'60 gün','fark':'Farklı','kaynak_a':'[sayfa 1]','kaynak_b':'[sayfa 2]'}]},ensure_ascii=False)
+        with patch.object(workbench.docs,'read_document',side_effect=lambda path,**kwargs: 'Teslim süresi 45 gündür.' if path==str(a) else 'Teslim süresi 60 gündür.'), \
+             patch.object(workbench.llm,'ask',return_value=reply) as ask:
+            answer=workbench.handle('hamdi',[str(a),str(b)],'iki belgeyi karşılaştır',typed_operation='compare')
+        self.assertIn('karşılaştırıldı',answer)
+        self.assertEqual(ask.call_count,1)
+        self.assertIn('Belge A: a.pdf',ask.call_args.args[0])
+        self.assertIn('Belge B: b.pdf',ask.call_args.args[0])
+        sheets,_=_read_xlsx(self.tmp/'a_karsilastirma.xlsx')
+        rows=sheets['Karşılaştırma']
+        self.assertEqual(rows[0],['Konu','a.pdf (A)','b.pdf (B)','Fark','Kaynak A','Kaynak B'])
+        self.assertEqual(rows[1],['Teslim','45 gün','60 gün','Farklı','[sayfa 1]','[sayfa 2]'])
+
+    def test_excel_output_stores_real_dates_and_numbers(self):
+        from datetime import datetime
+        destination=self.tmp/'tipler.xlsx'
+        workbench.write_output(destination,'Tipler',[('Tipler',[['Tarih','Tutar'],['03.02.2026','1.234,56'],['00123','12.5.3']])])
+        sheets,_=_read_xlsx(destination)
+        rows=sheets['Tipler']
+        self.assertEqual(rows[1][0],datetime(2026,2,3))
+        self.assertEqual(rows[1][1],1234.56)
+        self.assertEqual(rows[2][0],'00123')
+        self.assertEqual(rows[2][1],'12.5.3')
+
+    def test_pdf_merge_writes_new_file_and_preserves_sources(self):
+        from pypdf import PdfReader, PdfWriter
+        sources=[]
+        for name,pages in (('bir.pdf',2),('iki.pdf',1)):
+            path=self.tmp/name
+            writer=PdfWriter()
+            for _ in range(pages):
+                writer.add_blank_page(width=200,height=200)
+            with path.open('wb') as stream:
+                writer.write(stream)
+            sources.append(path)
+        before=[path.read_bytes() for path in sources]
+        with patch('modules.nxapi.allowed',side_effect=lambda raw: Path(raw)):
+            answer=workbench.handle('hamdi',[str(path) for path in sources],'Bu iki PDF dosyasını birleştir')
+        self.assertIn('2 PDF, 3 sayfa',answer)
+        output=self.tmp/'bir_birlesik.pdf'
+        self.assertEqual(len(PdfReader(str(output)).pages),3)
+        self.assertEqual([path.read_bytes() for path in sources],before)
 
     def test_custom_columns_word_output_and_followup_version(self):
         reply = self.answer(["Teslim süresi", "45 gün", "sayfa 1"])
@@ -387,7 +447,7 @@ class FileCommandTests(unittest.TestCase):
             a.write_bytes(b'a');b.write_bytes(b'b')
             runtime=self.runtime()
             with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)), patch.object(requests_state,'check'), patch.object(workbench,'handle',return_value='Hazır') as handle, patch.object(main_documents,'explicit_ui_file_command',side_effect=AssertionError('lexical routing used')):
-                selected=main_documents.file_selection('compare',[str(a),str(b)])
+                selected=brain_core_map.file_selection('compare',[str(a),str(b)])
                 self.assertEqual(main_documents.execute_file_selection(runtime,selected),'Hazır')
                 handle.assert_called_once_with('hamdi',[str(a),str(b)],'dosyalarını karşılaştır')
                 b.unlink()
@@ -400,12 +460,12 @@ class FileCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'a.txt';path.write_text('test',encoding='utf8')
             with patch.object(nxapi,'allowed',return_value=path),patch.object(requests_state,'check'),patch.object(file_ops,'execute_typed',return_value='executor result') as execute:
-                selection=main_documents.file_mutation('rename',[str(path)],name='new.txt')
+                selection=brain_core_map.file_mutation('rename',[str(path)],name='new.txt')
                 self.assertEqual(main_documents.execute_file_selection(runtime,selection),'executor result')
                 execute.assert_called_once_with('rename',owner=runtime.profile.slug,path=str(path),folder='',name='new.txt',content='')
-                with self.assertRaises(ValueError):main_documents.file_mutation('rename',[str(path),str(path)],name='x')
-                with self.assertRaises(ValueError):main_documents.file_mutation('create',[],folder='resimler',name='x')
-                with self.assertRaises(ValueError):main_documents.file_mutation('undo',[],content='unexpected')
+                with self.assertRaises(ValueError):brain_core_map.file_mutation('rename',[str(path),str(path)],name='x')
+                with self.assertRaises(ValueError):brain_core_map.file_mutation('create',[],folder='resimler',name='x')
+                with self.assertRaises(ValueError):brain_core_map.file_mutation('undo',[],content='unexpected')
                 path.unlink()
                 with self.assertRaises(ValueError):main_documents.execute_file_selection(runtime,selection)
                 execute.assert_called_once()
@@ -416,13 +476,13 @@ class FileCommandTests(unittest.TestCase):
             a=Path(folder)/'a.xlsx'; b=Path(folder)/'b.csv'; pdf=Path(folder)/'scan.pdf'
             for p in (a,b,pdf):p.write_bytes(b'x')
             with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
-                selected=main_documents.file_selection('merge',[str(a),str(b)])
+                selected=brain_core_map.file_selection('merge',[str(a),str(b)])
                 self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
                 handle.assert_called_once_with('hamdi',[str(a),str(b)],'Tabloları birleştir',typed_operation='merge')
                 for operation,paths in [('merge',[str(a)]),('dedupe',[str(pdf)]),('ocr',[str(a)]),('table',[str(a),str(a)])]:
                     with self.subTest(operation=operation),self.assertRaises(ValueError):
-                        main_documents.file_selection(operation,paths)
-                self.assertEqual(main_documents.file_selection('ocr',[str(pdf)])['paths'],[str(pdf)])
+                        brain_core_map.file_selection(operation,paths)
+                self.assertEqual(brain_core_map.file_selection('ocr',[str(pdf)])['paths'],[str(pdf)])
 
     def test_selected_document_question_is_data_not_an_effect_command(self):
         from modules import main_documents,nxapi,requests_state
@@ -436,7 +496,7 @@ class FileCommandTests(unittest.TestCase):
             a=Path(folder)/'a.txt';a.write_text('test',encoding='utf8')
             question='Telefonuma gönder ifadesi ne demek?'
             with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(main_documents,'_execute_file_paths',side_effect=AssertionError('effect routing used')):
-                selected=main_documents.file_selection('ask',[str(a)],{'question':question})
+                selected=brain_core_map.file_selection('ask',[str(a)],{'question':question})
                 self.assertEqual(main_documents.execute_file_selection(runtime,selected),'cevap')
                 runtime.docs.insights.assert_called_once_with(str(a),question)
                 self.assertEqual(session.last_doc,('cevap',str(a),'analiz'))
@@ -447,12 +507,33 @@ class FileCommandTests(unittest.TestCase):
             a=Path(folder)/'a.csv';a.write_text('A,B',encoding='utf8')
             options={'format':'.docx','by':['A'],'sum':['B']}
             with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
-                selection=main_documents.file_selection('group_sum',[str(a)],options)
-                self.assertEqual(main_documents.validate_file_selection(selection),selection)
+                selection=brain_core_map.file_selection('group_sum',[str(a)],options)
+                self.assertEqual(brain_core_map.validate_file_selection(selection),selection)
                 self.assertEqual(main_documents.execute_file_selection(self.runtime(),selection),'Hazır')
                 handle.assert_called_once_with('hamdi',[str(a)],'Sütunlara göre grupla ve topla','.docx',typed_operation='group_sum',typed_parameters={'by':['A'],'sum':['B']})
-                with self.assertRaises(ValueError):main_documents.file_selection('group_sum',[str(a)])
-                with self.assertRaises(ValueError):main_documents.file_selection('table',[str(a)],{'format':'.exe'})
+                with self.assertRaises(ValueError):brain_core_map.file_selection('group_sum',[str(a)])
+                with self.assertRaises(ValueError):brain_core_map.file_selection('table',[str(a)],{'format':'.exe'})
+
+    def test_typed_document_output_is_core_validated_and_saved_by_the_specialist(self):
+        from modules import main_documents,nxapi,requests_state
+        with tempfile.TemporaryDirectory() as folder:
+            a=Path(folder)/'a.txt';a.write_text('kaynak',encoding='utf8')
+            session=SimpleNamespace(last_doc=None)
+            runtime=SimpleNamespace(
+                _IMG_EXT=(), profile=SimpleNamespace(slug='hamdi'),
+                docs=SimpleNamespace(summarize=lambda path:'ÖZET'),
+                _session=lambda:session, kb=SimpleNamespace(remember=lambda *a:None),
+                output=SimpleNamespace(save_text_result=lambda *a,**k:'C:/out.pdf'))
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'):
+                selected=brain_core_map.file_selection('ozet',[str(a)],{'format':'pdf'})
+                self.assertEqual(selected['options'],{'format':'pdf'})
+                self.assertIn('kaydettim: C:/out.pdf',main_documents.execute_file_selection(runtime,selected))
+                self.assertEqual(session.last_doc,('ÖZET',str(a),'ozet'))
+                for bad in ({'format':'.pdf'},{'format':'exe'},{'format':'pdf','extra':1}):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):
+                        brain_core_map.file_selection('ozet',[str(a)],bad)
+                with self.assertRaises(ValueError):
+                    brain_core_map.file_selection('ozet',[str(a),str(a)],{'format':'pdf'})
 
     def test_table_instruction_preserved_in_selection_history_and_worker(self):
         from modules import main_documents,nxapi,requests_state
@@ -462,16 +543,16 @@ class FileCommandTests(unittest.TestCase):
             paths=[str(a),str(b)]
             options={'format':'.xlsx','instruction':'Sütunlar: Tarih, Tutar'}
             with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
-                selected=main_documents.file_selection('table',paths,options)
-                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                selected=brain_core_map.file_selection('table',paths,options)
+                self.assertEqual(brain_core_map.validate_file_selection(selected),selected)
                 self.assertIn(options['instruction'],main_documents.file_selection_label(selected))
                 self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
                 handle.assert_called_once_with('hamdi',paths,'Önemli yerleri tablo yap: Sütunlar: Tarih, Tutar','.xlsx',typed_operation=None,typed_parameters=None)
                 for bad in ('','  ','x'*4001,'a\x00b',123):
                     with self.subTest(bad=bad),self.assertRaises(ValueError):
-                        main_documents.file_selection('table',paths,{'format':'.xlsx','instruction':bad})
+                        brain_core_map.file_selection('table',paths,{'format':'.xlsx','instruction':bad})
                 with self.assertRaises(ValueError):
-                    main_documents.file_selection('compare',paths,options)
+                    brain_core_map.file_selection('compare',paths,options)
                 self.assertEqual(handle.call_count,1)
 
     def test_explicit_dedupe_columns_survive_queue_validation(self):
@@ -480,14 +561,14 @@ class FileCommandTests(unittest.TestCase):
             a=Path(folder)/'a.csv';a.write_text('A,B',encoding='utf8')
             options={'format':'.xlsx','columns':['A']}
             with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(workbench,'handle',return_value='Hazır') as handle:
-                selected=main_documents.file_selection('dedupe',[str(a)],options)
-                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                selected=brain_core_map.file_selection('dedupe',[str(a)],options)
+                self.assertEqual(brain_core_map.validate_file_selection(selected),selected)
                 self.assertIn(': A',main_documents.file_selection_label(selected))
                 self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'Hazır')
                 handle.assert_called_once_with('hamdi',[str(a)],'Tekrar eden satırları temizle','.xlsx',typed_operation='dedupe',typed_parameters={'columns':['A']})
                 for columns in ([],['A','a'],[''],123):
                     with self.assertRaises(ValueError):
-                        main_documents.file_selection('dedupe',[str(a)],{'format':'.xlsx','columns':columns})
+                        brain_core_map.file_selection('dedupe',[str(a)],{'format':'.xlsx','columns':columns})
 
     def test_multi_summary_preserves_sources_and_does_not_pin_last_document(self):
         from modules import main_documents,nxapi,requests_state
@@ -502,8 +583,8 @@ class FileCommandTests(unittest.TestCase):
             for p in files:p.write_bytes(b'data')
             paths=list(map(str,files))
             with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check'):
-                selected=main_documents.file_selection('ozet',paths)
-                self.assertEqual(main_documents.validate_file_selection(selected),selected)
+                selected=brain_core_map.file_selection('ozet',paths)
+                self.assertEqual(brain_core_map.validate_file_selection(selected),selected)
                 result=main_documents.execute_file_selection(runtime,selected)
                 self.assertIn('2/3 belge özetlendi',result)
                 self.assertIn('**a.txt**\nBirinci özet',result)
@@ -512,10 +593,10 @@ class FileCommandTests(unittest.TestCase):
                 self.assertEqual([c.args[0] for c in runtime.docs.summarize.call_args_list],paths)
                 self.assertEqual([c.args[1] for c in runtime.kb.remember.call_args_list],[paths[0],paths[2]])
                 self.assertIsNone(session.last_doc)
-                with self.assertRaises(ValueError):main_documents.file_selection('ozet',[paths[0],paths[0]])
+                with self.assertRaises(ValueError):brain_core_map.file_selection('ozet',[paths[0],paths[0]])
                 image=Path(folder)/'a.png';image.write_bytes(b'x')
-                with self.assertRaises(ValueError):main_documents.file_selection('ozet',[paths[0],str(image)])
-                with self.assertRaises(ValueError):main_documents.file_selection('ozet',paths,{'format':'.xlsx'})
+                with self.assertRaises(ValueError):brain_core_map.file_selection('ozet',[paths[0],str(image)])
+                with self.assertRaises(ValueError):brain_core_map.file_selection('ozet',paths,{'format':'.xlsx'})
 
     def test_multi_summary_cancellation_does_not_read_next_source(self):
         from modules import main_documents,nxapi,requests_state
@@ -528,7 +609,7 @@ class FileCommandTests(unittest.TestCase):
             paths=[str(Path(folder)/name) for name in ('a.txt','b.txt')]
             for p in paths:Path(p).write_text('text',encoding='utf8')
             with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)),patch.object(requests_state,'check',side_effect=[None,requests_state.Cancelled('dur')]):
-                selected=main_documents.file_selection('ozet',paths)
+                selected=brain_core_map.file_selection('ozet',paths)
                 with self.assertRaises(requests_state.Cancelled):main_documents.execute_file_selection(runtime,selected)
             runtime.docs.summarize.assert_called_once_with(paths[0])
             runtime.kb.remember.assert_not_called()
@@ -537,11 +618,11 @@ class FileCommandTests(unittest.TestCase):
         from modules import main_documents,watcher,requests_state
         proposal={'operation':'add','folder':'downloads','extensions':['.pdf'],'action':'summary','instruction':''}
         with patch.object(requests_state,'check'),patch.object(watcher,'apply',return_value='watching') as apply:
-            selected=main_documents.file_selection('watcher',[],proposal)
+            selected=brain_core_map.file_selection('watcher',[],proposal)
             self.assertEqual(main_documents.execute_file_selection(self.runtime(),selected),'watching')
             apply.assert_called_once_with('hamdi',proposal)
-            with self.assertRaises(ValueError):main_documents.file_selection('watcher',[],{**proposal,'folder':'unknown'})
-            with self.assertRaises(ValueError):main_documents.file_selection('watcher',['anything'],proposal)
+            with self.assertRaises(ValueError):brain_core_map.file_selection('watcher',[],{**proposal,'folder':'unknown'})
+            with self.assertRaises(ValueError):brain_core_map.file_selection('watcher',['anything'],proposal)
 
     def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
         from modules import nxapi, main_documents

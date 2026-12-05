@@ -53,10 +53,15 @@ assert.deepEqual(choose('extract',['a.pdf'],'Sözleşme süresi'),{action:'workb
 assert.throws(()=>choose('table',['a.pdf']),/sütun/);
 assert.throws(()=>choose('extract',['a.pdf'],'x'.repeat(4001)),/geçersiz/);
 assert.deepEqual(choose('merge',['a.xlsx','b.csv']),{action:'workbench',operation:'merge',paths:['a.xlsx','b.csv'],options:{format:'.xlsx'}});
+assert.deepEqual(choose('merge',['a.pdf','b.pdf']),{action:'workbench',operation:'merge',paths:['a.pdf','b.pdf'],options:{format:'.pdf'}});
+assert.deepEqual(choose('join_columns',['a.xlsx'],'Ad, Soyad; Tam Ad'),{action:'workbench',operation:'join_columns',paths:['a.xlsx'],options:{format:'.xlsx',columns:['Ad','Soyad'],name:'Tam Ad'}});
+assert.throws(()=>choose('join_columns',['a.xlsx'],'Ad; Tam Ad'),/iki sütun/);
+assert.throws(()=>choose('join_columns',['a.xlsx','b.xlsx'],'Ad, Soyad; Tam Ad'),/tek Excel/);
+assert.throws(()=>choose('join_columns',['a.xlsx'],'Ad, Soyad'),/noktalı virgül/);
 assert.deepEqual(choose('dedupe',['a.xlsx'],'Malzeme, Tutar'),{action:'workbench',operation:'dedupe',paths:['a.xlsx'],options:{format:'.xlsx',columns:['Malzeme','Tutar']}});
 assert.deepEqual(choose('dedupe',['a.csv']),{action:'workbench',operation:'dedupe',paths:['a.csv'],options:{format:'.xlsx'}});
 assert.deepEqual(choose('group',['a.csv'],'Malzeme; Tutar'),{action:'workbench',operation:'group_sum',paths:['a.csv'],options:{format:'.xlsx',by:['Malzeme'],sum:['Tutar']}});
 assert.throws(()=>choose('merge',['a.xlsx']),/iki/);
-assert.throws(()=>choose('merge',['a.pdf','b.csv']),/Excel/);
+assert.throws(()=>choose('merge',['a.pdf','b.csv']),/PDF|Excel/);
 assert.throws(()=>choose('group',['a.csv'],'Malzeme'),/toplam/);
 assert.throws(()=>choose('dedupe',['a.csv'],','),/Sütun/);

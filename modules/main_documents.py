@@ -1,6 +1,7 @@
 """Document, folder and photo actions, isolated from the engine loop."""
 from __future__ import annotations
 from modules.diagnostics import record_failure as _record_failure
+from modules.brain_core_map import validate_file_selection
 
 import re
 
@@ -37,112 +38,8 @@ def explicit_ui_file_command(command: str, file_pattern) -> bool:
 _WORKBENCH_LABELS = {'table':'Önemli yerleri tablo yap','merge':'Tabloları birleştir','dedupe':'Tekrar eden satırları temizle','group_sum':'Sütunlara göre grupla ve topla','join_columns':'Sütunları birleştir','ask':'Belgeye soru sor'}
 
 
-def file_selection(operation, raw_paths, options=None):
-    """Validate a deliberately chosen UI operation and its exact file targets."""
-    from modules import nxapi
-    if operation=='watcher':
-        from modules import watcher
-        if raw_paths!=[] or not watcher.valid_proposal(options):
-            raise ValueError('Klasör izleme isteği geçersiz.')
-        return {'operation':'watcher','paths':[],'options':dict(options)}
-    if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare',*_WORKBENCH_LABELS}:
-        raise ValueError('Bilinmeyen dosya işlemi.')
-    if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\x00' not in p for p in raw_paths):
-        raise ValueError('Geçersiz dosya seçimi.')
-    minimum=2 if operation in ('compare','merge') else 1
-    maximum=10 if operation in ('compare','ozet',*_WORKBENCH_LABELS) and operation!='ask' else 1
-    if not minimum<=len(raw_paths)<=maximum:
-        raise ValueError('İşleme uygun sayıda dosya seç.')
-    paths=[nxapi.allowed(p) for p in raw_paths]
-    if any(p is None or not p.is_file() for p in paths) or len(set(paths))!=len(paths):
-        raise ValueError('Seçili dosyalar erişilebilir değil veya yinelenmiş.')
-    if operation in _WORKBENCH_LABELS:
-        from modules import workbench, docs
-        supported=docs.SUPPORTED if operation in ('table','ask') else workbench.TABULAR
-        if any(p.suffix.lower() not in supported for p in paths):
-            raise ValueError('Bu işlem için uygun belge veya Excel/CSV dosyası seç.')
-    if operation=='ozet' and len(paths)>1:
-        from modules import docs
-        if any(p.suffix.lower() not in docs.SUPPORTED for p in paths):
-            raise ValueError('Çoklu özet için metin içeren desteklenen belgeleri seç; görselleri ayrı özetle.')
-    if operation=='ocr' and paths[0].suffix.lower()!='.pdf':
-        raise ValueError('Yerel OCR için tek bir PDF dosyası seç.')
-    result={'operation':operation,'paths':[str(p) for p in paths]}
-    if options is not None or operation in ('group_sum','join_columns','ask'):
-        if not isinstance(options,dict) or operation not in ('compare',*_WORKBENCH_LABELS):
-            raise ValueError('Belge işlem bilgileri geçersiz.')
-        if operation=='ask':
-            if set(options)!={'question'} or not isinstance(options['question'],str) or not options['question'].strip() or len(options['question'])>4000 or '\x00' in options['question']:
-                raise ValueError('Belge sorusu geçersiz.')
-            result['options']={'question':options['question'].strip()}
-        else:
-            extra={'by','sum'} if operation=='group_sum' else {'columns','name'} if operation=='join_columns' else set()
-            if operation=='dedupe' and 'columns' in options:
-                extra={'columns'}
-            if operation=='table' and 'instruction' in options:
-                instruction=options['instruction']
-                if (not isinstance(instruction,str) or not instruction.strip()
-                        or len(instruction)>4000 or '\x00' in instruction):
-                    raise ValueError('Belge işlem bilgisi geçersiz.')
-                extra={'instruction'}
-            if set(options)!={'format',*extra} or options['format'] not in ('.xlsx','.docx','.pdf'):
-                raise ValueError('Çıktı biçimi veya tablo alanları geçersiz.')
-            if extra and operation!='table':
-                from modules import workbench
-                workbench.validate_typed_parameters(operation,{k:options[k] for k in extra})
-            result['options']=dict(options)
-            if operation=='table' and 'instruction' in options:
-                result['options']['instruction']=options['instruction'].strip()
-    return result
-
 
 _MUTATION_LABELS = {'create':'Metin dosyası oluştur','move':'Taşı','rename':'Yeniden adlandır','undo':'Son dosya işlemini geri al'}
-_MUTATION_FOLDERS = {'masaüstü','belgeler','indirilenler','resimler'}
-
-
-def file_mutation(operation, raw_paths, *, folder='', name='', content=''):
-    """Closed native selection protocol; file_ops retains physical effect ownership."""
-    from pathlib import Path
-    from modules import nxapi
-    if not isinstance(operation,str) or operation not in _MUTATION_LABELS:
-        raise ValueError('Bilinmeyen dosya işlemi.')
-    if not isinstance(raw_paths,list) or len(raw_paths)!=(1 if operation in ('move','rename') else 0):
-        raise ValueError('İşleme uygun sayıda dosya seç.')
-    if not all(isinstance(x,str) and '\x00' not in x for x in (folder,name,content)):
-        raise ValueError('Dosya işlem bilgisi geçersiz.')
-    if operation in ('move','create'):
-        if folder not in (_MUTATION_FOLDERS-{'resimler'} if operation=='create' else _MUTATION_FOLDERS):
-            raise ValueError('Hedef klasör geçersiz.')
-    elif folder:
-        raise ValueError('Bu işlem hedef klasör almaz.')
-    if operation in ('rename','create'):
-        if not name.strip() or len(name)>120:
-            raise ValueError('Dosya adı geçersiz.')
-    elif name:
-        raise ValueError('Bu işlem dosya adı almaz.')
-    if len(content)>16000 or (content and operation!='create'):
-        raise ValueError('Dosya içeriği geçersiz.')
-    paths=[]
-    for raw in raw_paths:
-        if not isinstance(raw,str) or not 0<len(raw)<=4096 or '\x00' in raw or not Path(raw).is_absolute() or Path(raw).is_symlink():
-            raise ValueError('Geçersiz dosya yolu.')
-        path=nxapi.allowed(raw)
-        if path is None or not path.is_file():
-            raise ValueError('Seçili dosya erişilebilir değil.')
-        paths.append(str(path))
-    return {'operation':operation,'paths':paths,'folder':folder,'name':name,'content':content}
-
-
-def validate_file_selection(selection):
-    if not isinstance(selection,dict):
-        raise ValueError('Dosya işlemi doğrulanamadı.')
-    if set(selection)=={'operation','paths'}:
-        return file_selection(selection['operation'],selection['paths'])
-    if set(selection)=={'operation','paths','options'}:
-        return file_selection(selection['operation'],selection['paths'],selection['options'])
-    if set(selection)=={'operation','paths','folder','name','content'}:
-        return file_mutation(selection['operation'],selection['paths'],folder=selection['folder'],name=selection['name'],content=selection['content'])
-    raise ValueError('Dosya işlemi doğrulanamadı.')
 
 
 def file_selection_label(selection):
@@ -186,6 +83,26 @@ def execute_file_selection(runtime, selection):
         runtime._session().last_doc=(result,path,'analiz')
         runtime.kb.remember(runtime.profile,path)
         return result
+    if operation in ('ozet','analiz') and len(checked['paths'])==1:
+        path=checked['paths'][0]
+        requests_state.check()
+        if operation=='ozet':
+            result=runtime.docs.summarize(path)
+            label,noun='ozet','Özeti'
+        elif path.suffix.lower() in runtime._IMG_EXT:
+            result=runtime.ask_image(path,'\nTürkçe yanıtla.',runtime.profile.system_prompt(channel='ekran'),max_tokens=3000).strip()
+            label,noun='analiz','Analizi'
+        else:
+            result=runtime.docs.insights(path,'')
+            label,noun='analiz','Analizi'
+        requests_state.check()
+        runtime._session().last_doc=(result,path,label)
+        runtime.kb.remember(runtime.profile,path)
+        fmt=options.get('format')
+        if fmt:
+            saved=runtime.output.save_text_result(result,path,label,preferred=str(fmt))
+            return f'{noun} hazırladım ve kaydettim: {saved}' if saved else result
+        return result + '\n\nDosya olarak almak istersen çıktı al de.'
     if operation=='ozet' and len(checked['paths'])>1:
         from pathlib import Path
         sections=[]
@@ -339,7 +256,6 @@ def _execute_file_paths(runtime, raw_paths, action):
 
 def _translate_file(runtime, path: str, target: str) -> str:
     """Excel dışı belgeyi çevirir, kaydetmeden gösterir; 'çıktı al' ile kaydedilir."""
-    pass
     if path.lower().endswith('.xlsx'):
         return runtime.tr.translate_document(path, target)
     result = runtime.tr.translate_text_document(path, target)

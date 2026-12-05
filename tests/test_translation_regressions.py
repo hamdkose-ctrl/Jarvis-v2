@@ -51,6 +51,18 @@ class TranslationTests(unittest.TestCase):
         runtime._translate_file.assert_called_once_with('example.docx','Türkçe')
         self.assertIn('Türkçeye',nxapi.ACTIONS['cevir_tr'])
 
+    def test_file_translation_keeps_text_and_continuation_slot(self):
+        from modules.main_documents import _translate_file
+        session=SimpleNamespace(last_doc=None)
+        runtime=SimpleNamespace(
+            tr=SimpleNamespace(translate_text_document=Mock(return_value='Çevrilmiş metin')),
+            _session=lambda:session)
+        out=_translate_file(runtime,'rapor.docx','İngilizce')
+        self.assertIn('Çevrilmiş metin',out)
+        self.assertIn('çıktı al',out)
+        self.assertEqual(session.last_doc,('Çevrilmiş metin','rapor.docx','ceviri'))
+        self.assertIn('Çeviri hazır',session.speech_override)
+
     def test_long_translation_is_complete_and_target_preserved(self):
         text=('The pump must be inspected tomorrow.\n'*350)
         chunks=tr.split_text(text)

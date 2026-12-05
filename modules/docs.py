@@ -169,6 +169,7 @@ def read_document(path: str, keep_pages: bool = False, cache: bool = False, dead
     p = Path(path)
     if not p.is_file():
         raise FileNotFoundError(f"Dosya bulunamadı: {path}")
+    key = None
     if not cache:
         text = _read_raw(p, deadline)
     else:
@@ -181,6 +182,17 @@ def read_document(path: str, keep_pages: bool = False, cache: bool = False, dead
             with _CACHE_LOCK:
                 if len(_CACHE) >= 4:
                     _CACHE.pop(next(iter(_CACHE)))
+                _CACHE[key] = text
+    if not text.strip() and p.suffix.lower() == ".pdf":
+        from modules import local_ocr
+        try:
+            with p.open("rb") as stream:
+                scanned = local_ocr.read(stream.read(local_ocr.MAX_BYTES + 1))
+        except local_ocr.OcrError as exc:
+            raise ValueError(no_text_message(str(p)) + " " + str(exc)) from exc
+        text = scanned["body"] + ("\n\n[Yerel OCR ile okundu; ilk sayfa/metin sınırında kesildi.]" if scanned.get("truncated") else "\n\n[Yerel OCR ile okundu; harf ve sayıları asıl belgeyle kontrol et.]")
+        if key is not None:
+            with _CACHE_LOCK:
                 _CACHE[key] = text
     return text if keep_pages else text.replace("\f", "\n")
 
@@ -461,11 +473,11 @@ def _chunks(text: str, size: int = _CHUNK):
 
 
 def no_text_message(path: str) -> str:
-    """Boş metin çıkan dosya için mesaj; PDF'te mevcut yerel OCR komutunu önerir (kendiliğinden OCR çalıştırmaz)."""
+    """Boş metin çıkan dosya için açık mesaj; PDF yolunda yerel OCR zaten denendi."""
     p = Path(path)
     if p.suffix.lower() == ".pdf":
-        return (f"{p.name} içinden okunabilir metin çıkaramadım; taranmış bir görüntü olabilir. Yerel OCR denemek için: "
-                f"“\"{p}\" yerel OCR ile oku”.")
+        return (f"{p.name} içinden okunabilir metin çıkaramadım; taranmış bir görüntü olabilir. "
+                "Yerel OCR de denendi; Tesseract ve dil paketlerini kontrol et veya metin katmanı olan bir PDF seç.")
     return f"{p.name} içinden okunabilir metin çıkaramadım; dosya boş ya da yalnız görüntüden oluşuyor olabilir."
 
 

@@ -22,13 +22,6 @@ def _remember(runtime, name: str) -> None:
     session_state.remember_property(runtime._session(), name)
 
 
-def _result_or_file(runtime, result: str, path: str, label: str, noun: str, fmt: object) -> str:
-    """Core'un doğruladığı açık biçet istendiyse aynı turda kaydet; değilse çıktı önerisini bırak."""
-    if fmt:
-        saved = runtime.output.save_text_result(result, path, label, preferred=str(fmt))
-        return f"{noun} hazırladım ve kaydettim: {saved}" if saved else result
-    return result + "\n\nDosya olarak almak istersen çıktı al de."
-
 def organize_preview_question(label: str, plan: list) -> str:
     """Bekleyen düzenlemenin tek önizleme cümlesi; onay metnini iki yüzey de buradan alır."""
     from modules import files as domain
@@ -566,21 +559,30 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 paths = [exact(value) for value in raw_paths]
                 if any(value is None for value in paths):
                     return "Karşılaştırılacak dosyalardan biri artık erişilebilir değil."
-                from modules import workbench
-                return workbench.handle(runtime.profile.slug, [str(value) for value in paths], "karşılaştır")
+                from modules import main_documents
+                return main_documents.execute_file_selection(
+                    runtime, {"operation": "compare", "paths": [str(value) for value in paths]})
 
             path = exact(a.get("path"))
             if path is None:
                 return "Bu dosyaya artık erişemiyorum; işlem başlatılmadı."
             path_s = str(path)
+            from modules import main_documents
             if operation == "summarize":
-                result = runtime.docs.summarize(path_s)
-                runtime._session().last_doc = (result, path_s, "ozet")
-                return _result_or_file(runtime, result, path_s, "ozet", "Özeti", a.get("format"))
+                selection = {"operation": "ozet", "paths": [path_s]}
+                if a.get("format"):
+                    selection["options"] = {"format": a["format"]}
+                return main_documents.execute_file_selection(runtime, selection)
             if operation == "analyze":
-                result = runtime.docs.insights(path_s, "")
-                runtime._session().last_doc = (result, path_s, "analiz")
-                return _result_or_file(runtime, result, path_s, "analiz", "Analizi", a.get("format"))
+                question = a.get("question")
+                if isinstance(question, str) and question.strip():
+                    return main_documents.execute_file_selection(
+                        runtime, {"operation": "ask", "paths": [path_s],
+                                  "options": {"question": question.strip()}})
+                selection = {"operation": "analiz", "paths": [path_s]}
+                if a.get("format"):
+                    selection["options"] = {"format": a["format"]}
+                return main_documents.execute_file_selection(runtime, selection)
             if operation == "open":
                 nxapi.open_path(path_s)
                 return f"{path.name} dosyasını açtım."

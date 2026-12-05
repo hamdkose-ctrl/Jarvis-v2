@@ -774,8 +774,9 @@ class ExplicitOutputFormatParityTests(unittest.TestCase):
         saved = []
         session = SimpleNamespace(last_doc=None)
         runtime = SimpleNamespace(
-            re=re, _session=lambda: session,
+            re=re, _session=lambda: session, profile=SimpleNamespace(slug="hamdi"),
             docs=SimpleNamespace(summarize=lambda _path: "ÖZET"),
+            kb=SimpleNamespace(remember=lambda *a: None),
             output=SimpleNamespace(save_text_result=lambda text, path, label, preferred=None:
                                     (saved.append((text, path, label, preferred)), f"/out/{label}.{preferred}")[1]))
         command = "rapor.txt dosyasını özetle ve excel olarak kaydet"
@@ -796,6 +797,11 @@ class ExplicitOutputFormatParityTests(unittest.TestCase):
     def test_without_an_explicit_format_the_hint_line_is_unchanged(self):
         from modules import engine_intents
         runtime = SimpleNamespace(re=re, _session=lambda: SimpleNamespace(last_doc=None),
+                                  _tr_lower=lambda text: text.lower(),
+                                  _IMG_EXT=('.png', '.jpg', '.jpeg', '.webp'),
+                                  profile=SimpleNamespace(slug="hamdi"),
+                                  kb=SimpleNamespace(remember=lambda *_args: None),
+                                  tr=SimpleNamespace(target_from_command=lambda _act: None),
                                   docs=SimpleNamespace(summarize=lambda _path: "ÖZET"),
                                   output=SimpleNamespace(save_text_result=Mock()))
         out = engine_intents.dispatch(runtime, "file_action", {"operation": "summarize", "path": str(self.file)},

@@ -1037,7 +1037,9 @@ class RepoWideAuthorityGuardTests(unittest.TestCase):
         "git_publish.publish_worktree": {"modules/engine_intents.py"},
         "updater.install_latest": {"modules/engine_intents.py", "web.py"},
         "profile.set_pref": {"modules/engine_intents.py", "modules/engine_context.py"},
-        "output.save_text_result": {"modules/engine_intents.py", "modules/translate.py"},
+        # Tipli dosya çıktısı artık uzman sınırında kaydedilir; başka çağıran eklenemez.
+        "output.save_text_result": {"modules/engine_intents.py", "modules/translate.py",
+                                       "modules/main_documents.py"},
     }
 
     def test_a_raw_semantic_probe_has_only_its_pinned_production_owner(self):

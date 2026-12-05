@@ -672,9 +672,11 @@ canlı mikrofonlu M-2 ve WhatsApp GUI kabulü hâlâ ayrı ve ölçülmedi.
 
 - Faz 1 çapraz denetim: dosya işlem formu aynı sahip/seçimde yeniden çizimde korunur; başka profile veya dosyaya taşınmaz. Biten/iptal edilen değişiklik eski içerik araması hedeflerini geçersiz kılar. Klasör aktarımında 300 dosya sınırı görünür; seçili klasör dışına yönlenen bağlantılar izlenmez. Regresyonlar eklendi, Windows/PC kabulü henüz açık.
 
-- Faz 2 belge masası ilk dilim: PDF yerel OCR ve seçili belgelerden tablo, Excel/CSV birleştirme ve tekrar temizleme mevcut dosya zarfı/kuyruk ve Workbench'e bağlanıyor. Açık birleştirme/tekrar temizleme seçimi model planı istemez; aynı hesaplama/yazıcı çalışır, kaynaklar ezilmez. Yayımlanan Workbench çıktısı ortak dosya envanterini geçersiz kılar. Native Dosyalar ekranında uygun tür ve seçim sayısına göre OCR/Tablo oluştur/Birleştir/Tekrarları temizle düğmeleri ve aynı RID sonuç paneli bağlandı. Gruplama/toplama, sütun birleştirme, seçili belgeye soru ve çıktı biçimi sonraki dilimde; exact-SHA CI/PC/fiziksel kabul açık.
+- Faz 2 belge masası ilk dilim: PDF yerel OCR ve seçili belgelerden tablo, Excel/CSV birleştirme ve tekrar temizleme mevcut dosya zarfı/kuyruk ve Workbench'e bağlanıyor. Açık birleştirme/tekrar temizleme seçimi model planı istemez; aynı hesaplama/yazıcı çalışır, kaynaklar ezilmez. Yayımlanan Workbench çıktısı ortak dosya envanterini geçersiz kılar. Sohbet içindeki Dosya Masası'nda uygun tür ve seçim sayısına göre OCR/Tablo oluştur/Birleştir/Tekrarları temizle düğmeleri ve aynı RID sonuç paneli bağlandı. Gruplama/toplama, sütun birleştirme, seçili belgeye soru ve çıktı biçimi sonraki dilimde bağlandı; exact-SHA Windows CI ve PC watcher geçti, manuel ses/kamera/restart kabulü açık.
 
-- Faz 2 devamı: açık sütun seçimi ile gruplama/toplama ve sütun birleştirme mevcut Workbench hesaplarına bağlandı; bilinmeyen sütun tahmin edilmez, kaynak sütun ezilmez. Excel/Word/PDF çıktı biçimi işlem zarfında taşınır. Tek seçili belgeye soru mevcut `docs.insights` üzerinden veridir, efekt komutu olarak yorumlanmaz. Native belge masasında sütun adları (her satır bir başlık), çıktı biçimi ve soru alanları aynı profil ve seçili dosya grubuna bağlıdır; yeni işçi/model planı yok. Regresyonlar eklendi; exact-SHA CI/PC/fiziksel kabul açık.
+- Faz 2 ikinci dilim (5 Aralık 2026): iki belge karşılaştırması `compare` typed yolunda gerçek iki kaynaklı tablo üretir (önceki hata: `compare` `_OPS` dışında kaldığı için istek reddediliyordu). PDF birleştirme seçili PDF'leri yeni dosyaya yazar; metinsiz PDF okuması mevcut yerel OCR'ı son çare dener. Belgeden tabloda görünen sayfa yalnız istenen sütunları taşır, kaynak/kontrol ayrı sayfadır; tekrar sayısı gerçek dedupe adımından gelir; Excel'e belirsiz olmayan tarih/sayı tiplenir. Dosya Masası'na sürükle-bırak, RID sonucu yoklama ve çıktı kartı `open_result` kanıtı bağlandı. Sohbet düz metin kalır; Markdown renderer eklenmez. Odaklı Python/Node regresyonları, exact-SHA Windows CI ve PC watcher (validation + desktop) geçti; manuel ses/kamera/restart kabulü açık.
+
+- Faz 2 devamı: açık sütun seçimi ile gruplama/toplama ve sütun birleştirme mevcut Workbench hesaplarına bağlandı; bilinmeyen sütun tahmin edilmez, kaynak sütun ezilmez. Excel/Word/PDF çıktı biçimi işlem zarfında taşınır. Tek seçili belgeye soru mevcut `docs.insights` üzerinden veridir, efekt komutu olarak yorumlanmaz. Native belge masasında sütun adları (her satır bir başlık), çıktı biçimi ve soru alanları aynı profil ve seçili dosya grubuna bağlıdır; yeni işçi/model planı yok. Regresyonlar eklendi; exact-SHA Windows CI ve PC watcher geçti, manuel kullanım kabulü açık.
 
 - Faz 2 çıktı kanıtı: Workbench ve belge dönüştürme yayımlanan gerçek dosyanın yol/boyut/mtime bilgilerini mevcut owner/RID istek günlüğüne ekler. Sonuçtan açma yalnız aynı isteğin mevcut ve değişmemiş çıktısını kullanır; model yanıtından yol çıkarılmaz. Native sonuç kartında Aç/Klasörde göster bağlandı. Çeviri gibi yalnız metin döndüren eski çıktı yolları bu kanıt kapsamına dahil değil; exact-SHA test kabulü açık.
 
@@ -1565,11 +1567,19 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 ### Mimari temizlik — model hatası ve Dosya Masası
 
 - Model hatasında serbest metni sözcüklerden akademik aramaya çeviren Core yolu kaldırıldı. Kabul edilen araştırma önerisi mevcut worker yolunu kullanır.
-- Dosya Masası düğmeleri seçili işlemi tipli IPC ile taşır. Serbest yazılan metin Brain’e gider. Belgeye soru mevcut `ask` işlemini kullanır.
+- Dosya Masası düğmeleri seçili işlemi tipli IPC ile taşır. Serbest yazılan metin Brain’e gider. Belgeye soru mevcut `ask` işlemini kullanır; Brain soruyu yalnız `analyze` için önerir, Core boş/4000 karakter üstü/NUL içeren veya açık `format` ile gelen soruyu reddeder.
 - Kullanılmayan eski hafta sorgusu yorumlayıcısı ve bekleyen durum sarmalayıcısı kaldırıldı.
 - Üretimden çağrılmayan bağımsız uzman planı ve yürütücüsü kaldırıldı. Uzman atama, Core doğrulaması ve dayanıklı adım yürütme güncel sahiplerinde çalışır.
 - Çağrısız yerel dosya modülü, Python görev özeti kopyası ve eski oran freni kaldırıldı. Kullanıcı dosya işlemleri, web görev kartı ve sağlayıcı kota politikası mevcut uygulamalarını kullanır.
-- Windows CI, aynı SHA için PC Watcher ve fiziksel kullanım kabulü açık.
+- Exact-SHA Windows CI ve aynı SHA PC Watcher (validation + desktop) geçti; manuel ses/kamera/restart kullanım kabulü ayrı ve açık.
+
+
+### Dosya Masası — tek Core sözleşmesi
+
+- Dosya Masası seçim ve mutasyon şeması uzmandan Core'a taşındı: `brain_core_map.file_selection`, `file_mutation`, `validate_file_selection`. `engine_queue` ve `web_files` aynı Core doğrulamasından geçer; `main_documents` artık seçim şeması sahibi değil. Tırnaklı tam dosya UI protokolü fiziksel kabul sonrasına kadar kurtarma yolu olarak `main_documents._file_command` içinde sınırlı kalır; yeni tipli Dosya Masası sözleşmesi bu yol değildir.
+- Açık biçimli özet/analiz, `compare`, soru ve Workbench seçimleri `main_documents.execute_file_selection` sınırında yürür. `engine_intents` içindeki doğrudan `runtime.docs.*` / `workbench.handle` / `_result_or_file` istisnaları kaldırıldı.
+- Biçimli çıktı kaydı uzman sınırına taşındı; `output.save_text_result` çağıranları `engine_intents`, `translate` ve `main_documents` olarak kilitli. `test_brain_pr3b_legacy_front_door_authority` ve `test_workbench` bu sözleşmeyi ölçer.
+- Bu değişiklik önceki `2380c66e` exact-SHA kabulünü geçersiz kılar; yeni SHA için Windows CI ve PC Watcher ayrıca çalıştırılır, sonuç PR kabul yorumunda ve exact-SHA raporundadır.
 
 
 ### Brain temizliği — fotoğraf alımı ve şehir yanıtı

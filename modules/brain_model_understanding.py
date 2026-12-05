@@ -154,6 +154,7 @@ _USER_OWNED_ARGUMENT_SLOTS = {
     "notes.write": frozenset({"text"}),
     "weather.city.set": frozenset({"location"}),
     "files.mutate": frozenset({"name", "content"}),
+    "files.read": frozenset({"question"}),
     "meeting.prepare": frozenset({"hint"}),
 
     # Photo-derived note text is a write effect: the model cannot invent it.
@@ -313,7 +314,7 @@ _BASE_ARGUMENT_SHAPES = {
     "message.send": {"recipient": "verbatim recipient name, or empty if missing", "body": "verbatim message, or empty if missing", "argument_sources": ["recipient", "body"]},
     "message.read": {"channel": ["whatsapp"], "scope": ["last"], "constraint": "read the latest visible WhatsApp chat message only; no recipient, body, send, click or navigation"},
     "contacts.manage": {"operation": ["add", "list"], "name": "verbatim contact name for add", "phone": "verbatim phone number for add", "argument_sources": ["name", "phone"]},
-    "files.read": {"operation": list(_FILE_OPERATIONS), "target": "language only for translate", "format": ["xlsx", "docx", "pdf"], "constraint": "use file_N reference_slots, never a path; one slot except compare=2..10 and list=0; target only for translate, format only for convert or requested summary/analyze export"},
+    "files.read": {"operation": list(_FILE_OPERATIONS), "question": "the user's exact question, only for analyze", "argument_sources": ["question"], "target": "language only for translate", "format": ["xlsx", "docx", "pdf"], "constraint": "use file_N reference_slots, never a path; one slot except compare=2..10 and list=0; question only for analyze and copied from the user; target only for translate, format only for convert or requested summary/analyze export"},
     "files.mutate": {"operation": ["rename", "move", "create", "undo"], "folder": ["masaüstü", "indirilenler", "belgeler", "resimler"], "name": "verbatim new filename for rename/create", "content": "verbatim content for create, empty for an empty file", "argument_sources": ["name", "content"], "constraint": "rename/move selects one file_N slot; create/undo selects none; never provide path or mutation object; create only desktop/downloads/documents"},
     "watcher.manage": {"watcher": {"operation": ["list", "run_pending", "stop", "add"], "folder": ["jarvis", "downloads", "desktop", "documents", "pictures"], "extensions": [".pdf", ".docx", ".xlsx", ".xlsm", ".csv", ".pptx", ".png", ".jpg", ".jpeg", ".webp"], "action": ["notify", "summary", "workbench"], "instruction": "user-requested instruction, required for summary/workbench"}, "constraint": "list/run_pending only operation; stop optional folder; add requires all five fields"},
     "reminder.propose": {"reminder": {"title": "user's reminder text, empty only to ask what to remind", "when": "ISO YYYY-MM-DD or YYYY-MM-DDTHH:MM computed from supplied current time; null asks for time", "repeat": "null, daily, weekdays, weekly:0..6 or monthly:1..31"}, "constraint": "create only; never treat a title as another command; unsupported repeats must clarify, never become one-off"},
@@ -684,8 +685,8 @@ _CAPABILITY_PURPOSES = {
         "targets an existing file; it never creates a document from the conversation's current result",
     ),
     "files.read": (
-        "opens, summarizes, analyzes, locates, lists or compares files",
-        "targets only the supplied file_candidates slots; Core resolves the real path",
+        "opens, summarizes, analyzes, answers a question about, locates, lists or compares files",
+        "targets only the supplied file_candidates slots; Core resolves the real path; a document question is analyze with the user's exact question in question",
     ),
     "system.diagnose": (
         "runs Jarvis's health checks only when the user asks Jarvis to perform a check now",
@@ -1070,7 +1071,7 @@ def _file_read_arguments(*, text: str, supplied: Mapping[str, Any], slots: tuple
                          file_operation_hint: str | None, file_refs: list[Any],
                          owner: str) -> tuple[dict[str, Any], tuple[Any, ...]] | None:
     """Dosya okuma önerisi yalnız sunulan yuvalardan ve deterministik kanıttan kurulur."""
-    if set(supplied) - {"operation", "target", "format"}:
+    if set(supplied) - {"operation", "target", "format", "question"}:
         return None
     operation = supplied.get("operation")
     if operation not in _FILE_OPERATIONS:
@@ -1078,6 +1079,8 @@ def _file_read_arguments(*, text: str, supplied: Mapping[str, Any], slots: tuple
     if "target" in supplied and operation != "translate":
         return None
     if "format" in supplied and operation not in {"convert", "summarize", "analyze"}:
+        return None
+    if "question" in supplied and operation != "analyze":
         return None
     # The model chooses the typed operation. Do not require an identical
     # operation from the retired lexical Understanding hypothesis.
@@ -1117,6 +1120,12 @@ def _file_read_arguments(*, text: str, supplied: Mapping[str, Any], slots: tuple
     for field in ("target", "format"):
         if field in supplied:
             arguments[field] = supplied[field]
+    if "question" in supplied:
+        question = supplied["question"]
+        if (not isinstance(question, str) or not question.strip()
+                or len(question.strip()) > 4000 or "\x00" in question):
+            return None
+        arguments["question"] = question.strip()
     return arguments, selected
 
 

@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fx
-from modules import brain_core_map, brain_entry, brain_precedence, brain_understanding, engine_runtime, nxapi, requests_state
+from modules import brain_core_map, brain_entry, brain_precedence, brain_understanding, engine_intents, engine_runtime, nxapi, requests_state
 from modules.brain_contracts import ContextReference
 
 
@@ -105,6 +105,20 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(dispatch.call_args[0][1], "file_action")
         self.assertEqual(dispatch.call_args[0][2], {"operation": "summarize", "path": str(self.file)})
         self.assertFalse(handle.called)
+
+    def test_analyze_question_uses_file_specialist_ask_with_the_exact_question(self):
+        rid = "b3c1-" + uuid.uuid4().hex[:8]
+        requests_state.register(self.owner, rid)
+        with requests_state.activate(self.owner, rid), \
+             patch("modules.main_documents.execute_file_selection", return_value="CEVAP") as execute:
+            out = engine_intents.dispatch(
+                self.ctx, "file_action",
+                {"operation": "analyze", "path": str(self.file),
+                 "question": "Kalan bütçe ne kadar?"}, "x", "x")
+        self.assertEqual(out, "CEVAP")
+        execute.assert_called_once_with(self.ctx, {
+            "operation": "ask", "paths": [str(self.file.resolve())],
+            "options": {"question": "Kalan bütçe ne kadar?"}})
 
     def test_summary_uses_brain_path_without_legacy_resolve_doc(self):
         self.ctx.docs = Mock(summarize=Mock(return_value="\u00d6ZET"))
