@@ -67,6 +67,37 @@ def selected_page(path, selection, key, *, source_identity=None):
         return _crop(saved, selection, {'image': key}), count
 
 
+def selected_text(path, selection):
+    """Return bounded PDF text only if the region has no visual objects.
+
+    Called after selected_page validates the exact rendered page identity. A
+    chart/image/path in the crop keeps the vision route; OCR is never invented.
+    """
+    from modules.pdf_runtime import open_pdf
+    from pypdfium2 import raw
+    with open_pdf(path) as document:
+        page = document[selection.get('page', 1)-1]
+        try:
+            width, height = page.get_size()
+            box = selection.get('box') if selection.get('full_page') is not True else None
+            x1, y1, x2, y2 = box or (0, 0, 1, 1)
+            left, bottom, right, top = x1*width, (1-y2)*height, x2*width, (1-y1)*height
+            for obj in page.get_objects():
+                if obj.type == raw.FPDF_PAGEOBJ_TEXT:
+                    continue
+                l, b, r, t = obj.get_bounds()
+                if r >= left and l <= right and t >= bottom and b <= top:
+                    return None
+            textpage = page.get_textpage()
+            try:
+                text = textpage.get_text_bounded(left, bottom, right, top).strip()
+            finally:
+                textpage.close()
+            return text[:18000] if text and len(text) <= 18000 else None
+        finally:
+            page.close()
+
+
 def source_page_id(owner, doc_id, generation, page, image):
     """Bind a selection to the actual rendered page, owner and catalog generation."""
     import hashlib

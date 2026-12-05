@@ -539,7 +539,7 @@ class HocaBridgeTests(unittest.TestCase):
         with patch.object(hoca.llm, 'ask', side_effect=[PLAN, TEACH]):
             hoca.start(p, 'hücre'); hoca.teach(p)
         ex = SimpleNamespace(stats=lambda p: {}, courses=lambda p: [], selected=lambda p: [], focus=lambda p, n: [],
-                             plan=lambda p: {}, today=lambda p, prepared_plan: {}, wrong_summary=lambda p: {}, mock_status=lambda p: {})
+                             plan=lambda p: {}, today=lambda p, prepared_plan: {}, wrong_summary=lambda p: {}, mock_status=lambda p: {}, source_reports=lambda p: [])
         services = SimpleNamespace(exams=ex, study=SimpleNamespace(status=lambda p: {}), current_profile=lambda: p)
         owner = SimpleNamespace(_study_dependencies=services, _hoca_snapshot=lambda prof: web_study_exams.WebStudyExams._hoca_snapshot(None, prof))
         with patch.object(hoca.llm, 'ask') as ask, patch('config.load_settings', return_value={'hoca_enabled': False}):

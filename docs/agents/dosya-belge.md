@@ -1,5 +1,7 @@
 # Dosya, belge ve klasör (AGENTS.md alan notları)
 
+- 5 Aralık 2026: Sohbet→Çalışma aktarımı eki korur fakat seçimini askıya alır; ilgisiz araştırma metnine otomatik dosya yolu eklemez. Hoca ortak study kaynağını id/owner/digest ile bağlar; ders ilişkisinin kaldırılması dosyayı veya diğer dersleri silmez. Yeni dosya kataloğu yok. Ayrıntı `../reviews/STUDY_PHYSICAL_REVIEW_2026-12-05.md`.
+
 - **Tek masaüstü konsolu (23 Kasım):** Ayrı dosya gezintisine bağlantı yok. Kullanıcı eki sohbete eklediğinde mevcut dosya komutları için seçenekler görünür. Var olan dosya sahipliği ve yükleme sınırları geçerlidir.
 
 - **BRAIN-03 #613 son gözlem bağlantısı:** Üretim turunda açık dosya/belge sözü veya desteklenen dosya adı salt-okunur envanter keşfine izin verir; bu gözlem intent/operation seçmez. Boş/bayat cache mevcut `nxapi._background_refresh` generation çitiyle yenilenir ve tekrar kullanılır; sıradan sohbet senkron disk taramaz. Candidate Builder toplam sınırı korurken türleri sırayla paylaştırır; görev/geçmiş sayısı tek dosyayı tamamen gizlemez. Dosya varlığı/izin sınırı Core ve mevcut işçide yeniden doğrulanır. Aynı komutun geçmiş metni, adı belirtilmiş dosya hedefinin önüne geçmez. Üretim regresyonu: `tests/test_brain_03_observation_parity.py`.

@@ -95,6 +95,33 @@ def request_value(question):
         return None
 
 
+def equation_check(problem, work):
+    """Substitute a numeric one-variable answer in the stated equation.
+
+    Does not prove a word-problem model, geometry, units, uniqueness or completeness
+    of a solution set. No symbolic code execution or guessed missing equations.
+    """
+    if not isinstance(problem, str) or problem.count('=') != 1:
+        return None
+    try:
+        expression = normalize(problem)
+        names = set(re.findall(r'\b[A-Za-z]\b', expression))
+        if len(names) != 1:
+            return None
+        name = next(iter(names))
+        final = next((s['expression'] for s in work.get('steps', []) if s.get('kind') == 'final'), '')
+        match = re.fullmatch(r'\s*' + name + r'\s*=\s*(.+)', final)
+        if not match:
+            return None
+        value = calculate(match[1])
+        left, right = expression.split('=')
+        valid = calculate(left, {name:value}) == calculate(right, {name:value})
+        return {'step':0, 'status':'correct' if valid else 'incorrect',
+                'expression':problem, 'reason':'Verilen aday sonuç başlangıç denkleminde yerine kondu; çözüm kümesinin tamamı doğrulanmadı.'}
+    except Unsupported:
+        return None
+
+
 def verify(work, text='', *, request=''):
     variables = {}
     if work:
@@ -150,7 +177,11 @@ def verify(work, text='', *, request=''):
                 row['status'] = 'incorrect';row['expected'] = 'Sıfıra bölme tanımsızdır.'
         except Unsupported: pass
         rows.append(row)
+    if work and work.get('goal')=='solve' and work.get('scope')=='question':
+        equation = equation_check(work.get('problem', ''), work)
+        if equation is not None:
+            rows.append(equation)
     if problem_mismatch:
         rows.append({'step':0,'status':'incorrect','expression':work.get('problem',''),'expected':str(grounded),'reason':'Kullanıcının yazdığı işlemle modelin başlangıç ifadesi uyuşmuyor.'})
     return {'basis':'typed_arithmetic' if grounded is not None else 'model_expression', 'status': 'incorrect' if any(r['status'] == 'incorrect' for r in rows) else ('checked' if any(r['status'] == 'correct' for r in rows) else 'unverified'),
-            'checked': sum(r['status'] == 'correct' for r in rows), 'unverified': sum(r['status'] == 'unverified' for r in rows), 'steps': rows}
+            'checked': sum(r['status'] == 'correct' for r in rows), 'unverified': sum(r['status'] == 'unverified' for r in rows), 'steps': rows, 'coverage': 'Temel aritmetik ve tek değişkenli denklemde aday yerine koyma; görsel okuma, sözel model, çözüm kümesinin tamlığı, geometri, birim dönüşümü ve ispat doğrulanmaz.'}

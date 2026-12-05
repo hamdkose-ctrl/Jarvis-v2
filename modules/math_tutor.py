@@ -335,6 +335,57 @@ def _crop(image, selection, reference):
         return source.crop(bounds).convert('RGB')
 
 
+def attach(profile, attachment_path):
+    """Persist a validated source independently of model availability; no answer/progress."""
+    reference, data = _attachment(attachment_path)
+    pdf_bytes = reference.pop('_pdf_bytes', b'')
+    folder = study._dir(profile) / 'math'
+    folder.mkdir(exist_ok=True)
+    with _LOCK:
+        state = study._state(profile)
+        before = copy.deepcopy(state)
+        published = []
+        try:
+            for payload, key, extension in ((data, 'image', '.png'), (pdf_bytes, 'pdf', '.pdf')):
+                if payload:
+                    name = uuid.uuid4().hex + extension
+                    target = folder / name
+                    _publish_math_attachment(target, payload)
+                    published.append(target)
+                    reference[key] = name
+            state['math_attachment'] = reference
+            state['math_turns'] = []
+            state['math_scope'] = None
+            state['math_revision'] = state.get('math_revision', 0) + 1
+            profile.save()
+        except Exception:
+            _record_failure('modules/math_tutor.py:attach_save')
+            state.clear()
+            state.update(before)
+            for target in reversed(published):
+                with file_resource_guard.claim_paths(target):
+                    target.unlink(missing_ok=True)
+            raise
+    from modules import resource_leases
+    for old in list(folder.glob('*.png')) + list(folder.glob('*.pdf')):
+        if old.name not in {reference.get('image'), reference.get('pdf')}:
+            try:
+                with file_resource_guard.claim_paths(old):
+                    old.unlink(missing_ok=True)
+            except (OSError, resource_leases.LeaseConflict):
+                _record_failure('modules/math_tutor.py:attach_old_cleanup')
+    return {'name': reference.get('name', ''), 'revision': state['math_revision']}
+
+
+def _response(raw):
+    """Decode a whole response, retaining strict JSON validation and no invented fields."""
+    raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', (raw or '').strip())
+    result = json.loads(raw)
+    if not isinstance(result, dict) or not isinstance(result.get('text'), str) or not result['text'].strip():
+        raise ValueError('Matematik açıklaması boş veya biçimi geçersiz.')
+    return result
+
+
 def solve(profile, question='', attachment_path='', selection=None, *, fresh=False):
     llm.set_user_context(profile.slug)
     with _LOCK:
@@ -410,17 +461,16 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
                 prompt += f"\nGüncel kaynak sayfası: {selection.get('page', 1)}. Bu özgün sayfadaki isteğe odaklan; önceki kırpılmış alanla sınırlama."
         from modules.math_verifier import verify
         for attempt in range(2):
-            raw = llm.ask_image(str(image),prompt,system=SYSTEM,max_tokens=4000) if image else llm.ask(prompt,system=SYSTEM,max_tokens=4000)
-            raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', (raw or '').strip())
+            raw = llm.ask_image(str(image),prompt,system=SYSTEM,max_tokens=4000,strict=True) if image else llm.ask(prompt,system=SYSTEM,max_tokens=4000)
             try:
-                result = json.loads(raw)
-            except json.JSONDecodeError as exc:
+                result = _response(raw)
+                if goal == 'solve' and result.get('work') is not None and _work(result['work'], goal, scope) is None:
+                    raise ValueError('İşlem adımları eksik veya geçersiz.')
+            except (json.JSONDecodeError, ValueError, TypeError) as exc:
                 if attempt:
-                    raise ValueError('Matematik yanıtının biçimi okunamadı; sonuç ve ilerleme kaydedilmedi.') from exc
-                prompt += '\nÖnceki yanıt geçerli JSON değildi. Yalnız istenen JSON nesnesini döndür; response_goal ve scope sınırlarını koru.'
+                    raise ValueError('Matematik yanıtının biçimi okunamadı; sonuç ve ilerleme kaydedilmedi. Kaynak korunuyor; tekrar deneyebilirsin.') from exc
+                prompt += '\nÖnceki yanıt eksik veya geçersiz yapıdaydı. Metni kısa tut; text ve geçerli work/steps alanlarıyla JSON nesnesini TAMAMLA. LaTeX ters eğik çizgilerini JSON içinde çiftle. response_goal ve scope sınırlarını koru.'
                 continue
-            if not isinstance(result,dict) or not isinstance(result.get('text'),str) or not result['text'].strip():
-                raise ValueError('Matematik açıklaması boş; ilerleme kaydedilmedi.')
             answer = re.sub(r'!\[[^\]]*\]\([^\s]+\)', '', result['text'])[:20000]
             work = _work(result.get('work'), goal, scope)
             legacy = result.get('visual')
@@ -434,6 +484,16 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
                 raise ValueError('Hesap kontrolünde çelişki bulundu; hatalı çözüm gösterilmedi ve ilerleme kaydedilmedi.')
             errors = [row for row in verification['steps'] if row['status'] == 'incorrect']
             prompt += '\nBağımsız aritmetik denetimi bu işlemleri yanlış buldu. Aynı soruyu, response_goal ve scope sınırlarını koruyarak yeniden hesapla; yalnız doğru adımları JSON ile döndür. Denetim: ' + json.dumps(errors, ensure_ascii=False)[:2500]
+    if image and work and same_scope and not attachment_path and not fresh:
+        previous_work = next((turn.get('work') for turn in reversed(active_turns) if turn.get('work')), None)
+        if previous_work and previous_work.get('problem') and work.get('problem'):
+            from modules.math_verifier import normalize, Unsupported
+            try:
+                changed = normalize(previous_work['problem']) != normalize(work['problem'])
+            except Unsupported:
+                changed = previous_work['problem'].strip() != work['problem'].strip()
+            if changed:
+                raise ValueError('Aynı görselde başlangıç ifadesi önceki okumadan farklı çıktı. Önce sayı ve sembolleri kontrol edip soruyu yazıyla belirt veya daha net bir alan seç; önceki kaynak ve yanıt korundu.')
     if work and not work.get('legacy'):
         answer = _work_text(work)
     try:
@@ -462,6 +522,8 @@ def solve(profile, question='', attachment_path='', selection=None, *, fresh=Fal
             answer += f" {verification['unverified']} adım bu denetimin kapsamında değil."
     else:
         answer += '\n\nHesap kontrolü: Bu anlatım temel aritmetik denetimiyle doğrulanamadı.'
+    if image:
+        answer += '\n\nGörsel okuma: Model yorumu; bağımsız doğrulanmadı. Sayı veya sembol farklı okunmuşsa çözümü kullanmadan düzelt.'
     if reference.get('note'):
         answer += '\n\n'+reference['note']
     with _LOCK:

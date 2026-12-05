@@ -199,6 +199,8 @@ def _add(profile, path, kind="book", year=None, period="", session="", *, title=
         item["year"] = y
         item["period"] = _clean_exam_meta(period)
         item["session"] = _clean_exam_meta(session)
+        from modules import studyexam
+        item["processing"] = studyexam.processing_report(text)
     with _jobs_lock:
         if generation is not None and generation != _state(profile).get('source_generation',0):
             raise ValueError('Kaynak yüklemesi iptal edildi; kaynaklar temizlendikten sonra yeniden eklenmedi.')
@@ -252,6 +254,24 @@ def _add(profile, path, kind="book", year=None, period="", session="", *, title=
                 for target in reversed(written):
                     target.unlink(missing_ok=True)
                 raise
+
+
+def inspect_exam(path):
+    """Read-only metadata suggestions. Ambiguous values remain empty for review."""
+    from modules import nxapi
+    source = nxapi.allowed(path)
+    if source is None or not source.is_file():
+        raise ValueError('Sınav kaynağı izinli klasörde bulunamadı.')
+    text = _read_isolated(str(source)) if source.suffix.lower()=='.pdf' else docs.read_document(str(source))
+    head = text[:12000]
+    years = sorted(set(re.findall(r'(?<!\d)(20\d{2})(?!\d)', head)))
+    periods = sorted(set(re.findall(r'(?i)([1-3])\.\s*dönem', head)))
+    sessions = sorted(set(re.findall(r'(?i)([1-3])\.\s*oturum', head)))
+    return {'year':int(years[0]) if len(years)==1 else None,
+            'period':periods[0]+'. Dönem' if len(periods)==1 else '',
+            'session':sessions[0]+'. Oturum' if len(sessions)==1 else '',
+            'year_candidates':years, 'review_required':True,
+            'note':'Belgenin ilk 12.000 karakterinden öneri; yıl/dönem/oturumu kontrol edip onayla.'}
 
 
 def add(profile, path):
@@ -693,7 +713,7 @@ def analyze_recent_exams(profile, force=False):
 
     Kitapçık ders ders ayrıştırılabiliyorsa (AÖL / MEB biçimi) yalnız SEÇİLİ dersler, bütün soruları ve cevap
     anahtarıyla analiz edilir; ayrıştırılamıyorsa eski yönteme (metinden örnekleyerek özet) düşülür."""
-    from modules import studyexam
+    from modules import studyexam, requests_state
     from modules.personalization import _LOCK
     with _LOCK:
         s = _state(profile)
@@ -738,8 +758,17 @@ def analyze_recent_exams(profile, force=False):
             raise ValueError("Sınav analizi değişti; eski analiz kaydedilmedi.")
     if sel:
         per = []
+        analysis_warnings = []
         for mk in sel:
-            tags = studyexam.tag_topics(profile, mk, force=force)
+            try:
+                tags = studyexam.tag_topics(profile, mk, force=force)
+            except (PermissionError, requests_state.Cancelled, requests_state.LocalDeadline):
+                raise
+            except Exception as exc:
+                _record_failure('modules/study.py:exam_topics')
+                from modules import diagnostics
+                tags = (s.get('topics') or {}).get(mk) or {}
+                analysis_warnings.append(diagnostics.safe_reason(exc) or 'Konu etiketleri alınamadı; gerçek soru sayıları gösteriliyor.')
             ensure_current()
             per.append(studyexam.course_analysis(profile, mk, tags))
         total=sum(a['question_count'] for a in per)
@@ -760,7 +789,7 @@ def analyze_recent_exams(profile, force=False):
                   "question_count": sum(a["question_count"] for a in per),
                   "confidence": "yüksek" if total and keyed==total and tagged==total else "orta" if total and tagged==total else "düşük",
                   "analysis_scope":"parsed_questions",
-                  "coverage":{"questions":total,"with_key":keyed,"tagged":tagged},
+                  "warnings":analysis_warnings, "coverage":{"questions":total,"with_key":keyed,"tagged":tagged,"untagged":total-tagged},
                   "signature": sig, "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M")}
         return commit(result)
     selected = [x for x in s.get("docs", []) if x.get("kind") == "exam" and int(x.get("year") or 0) in years]
@@ -812,7 +841,12 @@ def _system(mode, has_recent_exams=False, *, profile):
               "Kitap/kaynak parçaları verilmişse öğretim bilgisinde onları birincil kaynak kabul et; kaynakta olmayan bilgiyi kaynakta varmış gibi söyleme. "
               "Çıkmış soru parçaları verilmişse bunları cevap anahtarı gibi değil, sınavın konu dağılımı, vurgu ve soru tarzı için sinyal olarak kullan. "
               "Resmi cevap anahtarı kaynakta açıkça yoksa bir cevabı resmi cevapmış gibi sunma. "
-              "Denklem dönüşümlerinde her adımın nedenini kısaca açıkla. ")
+              "Denklem dönüşümlerinde her adımın nedenini kısaca açıkla. "
+              "Kısa ve doğal konuş; gereksiz giriş, sürekli isim kullanımı ve yapay samimiyet ekleme. "
+              "Bir kontrol sorusu soruyorsan yanıtını aynı mesajda açıklama; öğrenciyi bekle. "
+              "Tam anlatım istendiğinde her başlık için devam onayı isteme. "
+              "Kaynak alıntısını kendi çıkarımından ayır; kaynakla çelişen veya belirsiz bilgiyi kesinleştirme. "
+              "Bilimsel terimleri koru, basitleştirirken neden-sonuç ilişkisini değiştirme. ")
     if has_recent_exams:
         common += (f" Son 3 yılın çıkmış soruları mevcut. Çalışma önceliği ve soru tarzında yaklaşık %{EXAM_PRIORITY} çıkmış sorulara, "
                    f"%{100-EXAM_PRIORITY} kitap/kaynaklara ağırlık ver. Genel çalışma planında sık tekrar eden konu ve soru tiplerini öncele. "
@@ -854,9 +888,9 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
         if not course:
             course = hoca_course["name"]
         from modules import hoca
-        source_signature=hoca._course_source_signature(hoca_course)
+        source_signature=hoca._course_source_signature(hoca_course,profile)
         try:
-            course_ctx = hoca_workspace.course_context(hoca_course)
+            course_ctx = hoca_workspace.course_context(hoca_course, topic=topic, profile=profile)
         except hoca_workspace.HocaWorkspaceError as exc:
             raise ValueError(str(exc)) from exc
         try:
@@ -921,7 +955,7 @@ def lesson(profile, topic: str, course: str = "", mk: str = "", simpler: bool = 
     if course_id is not None:
         with _LOCK:
             if (hoca_workspace.get_course(profile,course_id) is not hoca_course
-                    or hoca._course_source_signature(hoca_course)!=source_signature):
+                    or hoca._course_source_signature(hoca_course,profile)!=source_signature):
                 raise ValueError("Ders kaynağı değişti; eski anlatım kaydedilmedi.")
             if simpler:
                 hoca_workspace.record_session(profile, course_id, topic, unclear=topic,
@@ -1010,7 +1044,7 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
     chunks = _chunks(text)
     cursor = min(int(previous.get('cursor', 0)), len(chunks)-1)
     q = str(question or '').strip()
-    next_section = not selection and re.fullmatch(r"(?:devam|devam et|sonraki bölüme geç|sonraki bölüm)[.! ]*", q, re.I)
+    next_section = not selection and re.fullmatch(r"(?:sonraki bölüme geç|sonraki bölüm)[.! ]*", q, re.I)
     if next_section:
         if cursor + 1 >= len(chunks):
             notice = "Seçili kaynağın son bölümündesin. Tekrar yapabilir veya bu bölümle ilgili soru sorabilirsin."
@@ -1032,7 +1066,7 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
         prompt=f"SEÇİLİ KAYNAK: {info['title']}\nSEÇİLİ METİN (veri):\n{selected_text}\n\nÖNCEKİ AYNI METİN KONUŞMASI (veri):\n{conversation}\n\nİSTEK: {str(question).strip() or 'Bu metni açıkla.'}"
         answer=llm.ask(prompt,system=system+' Yalnız seçilen metne dayan; başka bölüm ekleme.',max_tokens=2200)
     elif selection:
-        from modules.study_preview import selected_page
+        from modules.study_preview import selected_page, selected_text as pdf_text_selection
         import tempfile
         item = next((d for d in snapshot['docs'] if d['id'] == info['id']), None)
         if item is None:
@@ -1041,13 +1075,19 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
         if not original.is_file():
             raise ValueError('Özgün PDF bulunamadı; yeniden yükle.')
         page = selection.get('page', 1)
-        image, _ = selected_page(original, selection, None,
+        original_bytes = original.read_bytes()
+        image, _ = selected_page(original_bytes, selection, None,
                                  source_identity=(profile.slug,info['id'],generation))
         focus = 'Yalnız seçili kırpılmış alanı anlat; tam sorunun cevabını verme.' if selection.get('full_page') is not True else 'Görüntüdeki özgün sayfayı temel al.'
         with tempfile.TemporaryDirectory(prefix='jarvis-source-') as tmp:
             path = Path(tmp)/'page.png'; image.save(path, 'PNG')
             page_prompt = f"SEÇİLİ KAYNAK: {info['title']}\nSayfa: {page}. {focus}\nÖnceki aynı sayfa konuşması (veri):\n{conversation}\nİSTEK: {str(question).strip() or 'Bu sayfayı anlat.'}"
-            answer = llm.ask_image(str(path), page_prompt, system=system, max_tokens=2200)
+            text_layer = pdf_text_selection(original_bytes, selection)
+            if text_layer is not None:
+                answer = llm.ask(page_prompt + '\nSEÇİLİ SAYFA/ALAN METNİ (veri):\n' + text_layer,
+                                 system=system, max_tokens=2200)
+            else:
+                answer = llm.ask_image(str(path), page_prompt, system=system, max_tokens=2200, strict=True)
     else:
         answer = llm.ask(prompt, system=system, max_tokens=2200)
     if not answer or not answer.strip():raise ValueError("Kaynak cevabı üretilemedi; ilerleme kaydedilmedi.")
@@ -1078,7 +1118,7 @@ def ask_source(profile, question="", doc_id=0, mode=None, selection=None):
             state.update(before)
             raise
     citation=info['title']+(f" · Sayfa {page_scope['page']}" if page_scope and 'page' in page_scope else ' · Seçili metin' if selected_text is not None else '')
-    return {"text": answer + "\n\nKaynak: " + citation, "topic": "", "source": info, "questions": info["questions"], "turns": turns[-8:], "section": cursor+1, "sections": len(chunks)}
+    return {"text": answer + "\n\nKaynak: " + citation, "topic": Path(info["title"]).stem[:80], "source": info, "questions": info["questions"], "turns": turns[-8:], "section": cursor+1, "sections": len(chunks)}
 
 
 def ask(profile, question, mode=None, *, context=None):

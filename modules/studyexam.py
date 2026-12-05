@@ -64,25 +64,44 @@ def _headers(lines: list[str]):
 def _split_options(body: str) -> tuple[str, dict]:
     parts = re.split(r"(?:(?<=\s)|^)([A-E])\)\s*", body)
     stem, opts = parts[0], {}
-    for k in range(1, len(parts) - 1, 2):
-        opts[parts[k]] = re.sub(r"\s+", " ", parts[k + 1]).strip()
+    letters = parts[1::2]
+    if len(letters) != len(set(letters)):
+        return re.sub(r"\s+", " ", stem).strip(), {}
+    for k in range(1, len(parts)-1, 2):
+        opts[parts[k]] = re.sub(r"\s+", " ", parts[k+1]).strip()
+    if list(opts) != list(_LETTERS[:len(opts)]) or any(not v for v in opts.values()):
+        opts = {}
     return re.sub(r"\s+", " ", stem).strip(), opts
 
 
-def _questions(segment: str) -> list[dict]:
-    lines = [ln for ln in segment.split("\n") if not _NOISE.match(ln)]
-    text = "\n".join(lines)
-    starts, want = [], 1
-    for m in re.finditer(r"(?m)^\s*(\d{1,2})\.\s+", text):
-        if int(m.group(1)) == want:
-            starts.append((want, m.start(), m.end()))
-            want += 1
-    qs = []
-    for k, (n, _s, e) in enumerate(starts):
-        end = starts[k + 1][1] if k + 1 < len(starts) else len(text)
-        stem, opts = _split_options(text[e:end])
-        if len(opts) >= 3:
-            qs.append({"n": n, "text": stem, "options": opts})
+_DIRECTIVE = re.compile(r"(?im)^\s*(?:(?:\d{1,2}\s*[-–]\s*\d{1,2}\.?\s*(?:sorular|questions))|(?:(?:Read|Answer|Complete|Choose|For)\b[^\n]{0,180}\bquestions?\b))[^\n]*(?:\n|$)")
+
+
+def _questions(segment: str, rejected=None) -> list[dict]:
+    rejected = rejected if rejected is not None else []
+    text = "\n".join(ln for ln in segment.split("\n") if not _NOISE.match(ln))
+    starts = list(re.finditer(r"(?m)^\s*(\d{1,2})\.\s+", text))
+    qs, common, common_end = [], '', None
+    for k, match in enumerate(starts):
+        end = starts[k+1].start() if k+1 < len(starts) else len(text)
+        body = text[match.end():end]
+        directive = _DIRECTIVE.search(body)
+        next_common = ''
+        if directive and re.search(r"[C-E]\)", body[:directive.start()]):
+            next_common = body[directive.start():].strip()
+            body = body[:directive.start()]
+        stem, opts = _split_options(body)
+        number = int(match[1])
+        if common_end is not None and number > common_end:
+            common, common_end = '', None
+        if stem and len(opts) >= 3:
+            qs.append({'n':number, 'text':(common+'\n'+stem).strip(), 'options':opts})
+        else:
+            rejected.append({'n':number,'reason':'Soru veya seçenek sınırları doğrulanamadı.'})
+        if next_common:
+            common = next_common
+            span = re.search(r'(\d{1,2})\s*[-–]\s*(\d{1,2})', next_common.split('\n')[0])
+            common_end = int(span[2]) if span else number+1
     return qs
 
 
@@ -96,15 +115,19 @@ def parse(text: str) -> dict:
     hdrs = _headers(blines)
     for k, (i, code, name, j) in enumerate(hdrs):
         end = hdrs[k + 1][0] if k + 1 < len(hdrs) else len(blines)
-        qs = _questions("\n".join(blines[j + 1:end]))
-        if len(qs) >= 3:                                         # içindekiler satırları soru içermez
+        rejected = []
+        qs = _questions("\n".join(blines[j + 1:end]), rejected)
+        if qs or rejected:                                         # içindekiler satırları soru içermez
             mk = _match_key(code, name)
-            c = courses.setdefault(mk, {"code": code, "name": name, "questions": [], "answers": {}})
+            c = courses.setdefault(mk, {"code": code, "name": name, "questions": [], "answers": {}, "rejected": []})
+            c["rejected"].extend(rejected)
             existing = {q["n"] for q in c["questions"]}
             for q in qs:
                 if q["n"] not in existing:
                     c["questions"].append(q)
                     existing.add(q["n"])
+                else:
+                    c["rejected"].append({"n":q["n"],"reason":"Aynı bölümde yinelenen soru numarası."})
     if key:
         klines = key.split("\n")
         khdrs = _headers(klines)
@@ -126,6 +149,20 @@ def parse(text: str) -> dict:
     return courses
 
 
+def processing_report(text):
+    courses = parse(text)
+    rows = []
+    for key, course in courses.items():
+        questions = course['questions']
+        valid = sum(course['answers'].get(q['n']) in q['options'] for q in questions)
+        rows.append({'key':key, 'name':course['name'], 'questions':len(questions),
+                     'with_key':valid, 'rejected':course.get('rejected',[])})
+    return {'courses':rows, 'questions':sum(r['questions'] for r in rows),
+            'with_key':sum(r['with_key'] for r in rows),
+            'rejected':sum(len(r['rejected']) for r in rows),
+            'scope':'Yalnız desteklenen metin kitapçığı düzeni; görsel ve çok sütunlu sınırlar ayrıca incelenmeli.'}
+
+
 def course_label(c: dict) -> str:
     """Kullanıcıya gösterilen ad: "BİYOLOJİ – 1 (441)"."""
     return f"{c['name']} ({c['code']})"
@@ -137,7 +174,7 @@ import random as _random
 import time as _time
 from datetime import date as _date, datetime as _dt, timedelta as _td
 
-_BANK_V = 2
+_BANK_V = 3
 from contextvars import ContextVar
 from contextlib import contextmanager
 from functools import wraps
@@ -198,13 +235,13 @@ def _study():
     return study
 
 
-def _exam_bank(profile, item) -> dict:
+def _exam_bank(profile, item, *, force=False) -> dict:
     """Bir çıkmış soru dosyasının ayrıştırılmış hali (önbellekli: <id>.exam.json)."""
     st = _study()
     f = st._dir(profile) / f"{item['id']}.exam.json"
     try:
         data = _json.loads(f.read_text(encoding="utf-8"))
-        if data.get("v") == _BANK_V:
+        if not force and data.get("v") == _BANK_V:
             return data["courses"]
     except (OSError, ValueError, KeyError):
         pass
@@ -225,6 +262,40 @@ def _exam_bank(profile, item) -> dict:
     except (OSError, resource_leases.LeaseConflict):
         pass
     return courses
+
+
+def source_reports(profile):
+    """Actual parsed/keyed/current-pool counts; no model statistics or fake progress."""
+    state=_study()._state(profile)
+    chosen=set(selected(profile))
+    years=set(_study()._recent_exam_years(state))
+    result=[]
+    for item in state.get('docs',[]):
+        if item.get('kind')!='exam':
+            continue
+        parsed=_exam_bank(profile,item)
+        courses=[]
+        for key,course in parsed.items():
+            keyed=sum((course.get('answers',{}).get(str(q['n'])) or course.get('answers',{}).get(q['n'])) in q['options'] for q in course.get('questions',[]))
+            courses.append({'name':course['name'],'questions':len(course.get('questions',[])),
+                            'with_key':keyed,'eligible':keyed if key in chosen and item.get('year') in years else 0,
+                            'rejected':len(course.get('rejected',[])),
+                            'duplicates':sum('yinelenen' in r.get('reason','') for r in course.get('rejected',[]))})
+        result.append({'doc_id':item['id'],'courses':courses,
+                       **{field:sum(c[field] for c in courses) for field in ('questions','with_key','eligible','rejected','duplicates')},
+                       'state':'ready' if courses else 'unsupported',
+                       'note':'Etkin havuz yalnız seçili dersler ve son üç kaynak yılı; görsel/çok sütunlu düzen kapsamı sınırlı.'})
+    return result
+
+
+def reprocess_source(profile, doc_id):
+    from modules.personalization import _LOCK
+    with _LOCK:
+        item=next((d for d in _study()._state(profile).get('docs',[]) if d.get('id')==doc_id and d.get('kind')=='exam'),None)
+        if item is None:
+            raise ValueError('Sınav kaynağı bulunamadı.')
+    _exam_bank(profile,item,force=True)
+    return next((r for r in source_reports(profile) if r['doc_id']==doc_id),None)
 
 
 def bank(profile) -> dict:
@@ -362,6 +433,8 @@ def tag_topics(profile, mk: str, force: bool = False) -> dict:
     data = st._json_object(raw) or {}
     tags = data.get("t") if isinstance(data.get("t"), dict) else data
     out = {i: str(tags.get(i) or "").strip()[:40] for i in ids if isinstance(tags, dict) and str(tags.get(i) or "").strip()}
+    if ids and not out:
+        raise ValueError("Konu etiketleri alınamadı; soru sayımları korunuyor, konu dağılımı eksik.")
     with _ANSWER_LOCK:
         if st._state(profile) is not s or s.get("source_generation",0)!=generation or st._exam_signature(s)!=source_signature:
             raise ValueError("Sınav kaynakları veya ders seçimi değişti; eski analiz kaydedilmedi.")
@@ -391,22 +464,24 @@ def course_analysis(profile, mk: str, tags: dict | None = None) -> dict:
     years = sorted({q["year"] for q in b["items"]}, reverse=True)
     total, per_year = {}, {y: {} for y in years}
     for q in b["items"]:
-        t = tags.get(q["id"]) or tags.get(q.get("legacy_id")) or "Diğer"
+        t = tags.get(q["id"]) or tags.get(q.get("legacy_id")) or "Etiketlenmedi"
         total[t] = total.get(t, 0) + 1
         per_year[q["year"]][t] = per_year[q["year"]].get(t, 0) + 1
     n = sum(total.values()) or 1
-    top = [{"name": t, "count": c, "pct": round(c * 100 / n, 1)} for t, c in sorted(total.items(), key=lambda kv: -kv[1])]
+    top = [{"name": t, "count": c, "pct": round(c * 100 / n, 1)} for t, c in sorted(total.items(), key=lambda kv: -kv[1]) if t != "Etiketlenmedi"]
     rising = []
     if len(years) >= 2:
         new, old = per_year[years[0]], per_year[years[-1]]
         sn, so = sum(new.values()) or 1, sum(old.values()) or 1
         for t, c in new.items():
+            if t == "Etiketlenmedi":
+                continue
             d = c / sn - old.get(t, 0) / so
             if d >= .05:
                 rising.append({"name": t, "delta_pct": round(d * 100, 1), "newest_count": c})
         rising.sort(key=lambda x: -x["delta_pct"])
     return {"key": mk, "label": b["label"], "years": years, "question_count": len(b["items"]), "top_topics": top,
-            "rising_topics": rising[:5], "with_key": sum(1 for q in b["items"] if q.get("answer") in q["options"])}
+            "per_year":per_year, "untagged":sum(not (tags.get(q["id"]) or tags.get(q.get("legacy_id"))) for q in b["items"]), "rising_topics": rising[:5], "with_key": sum(1 for q in b["items"] if q.get("answer") in q["options"])}
 
 
 # ============================================================ soru çözme ve başarı
@@ -675,7 +750,7 @@ def today(profile, prepared_plan=None) -> dict:
     question_count = max(1, (minutes - lesson_min) // 3)
     return {"target": target, "readiness": readiness(profile), "days_left": p.get("days_left"),
             "lesson_minutes": lesson_min, "question_minutes": minutes-lesson_min, "questions": question_count,
-            "weighting":p.get("weighting"), "note": f"{lesson_min} dk konu anlatımı + {question_count} çıkmış soru (hedef)"}
+            "weighting":p.get("weighting"), "note": (f"{lesson_min} dk konu anlatımı + {minutes-lesson_min} dk alıştırma/tekrar" if p.get("weighting",{}).get("method")=="registered_sources" else f"{lesson_min} dk konu anlatımı + {question_count} çıkmış soru (hedef)")}
 
 
 def _public_question(profile, qid: str) -> dict | None:
@@ -1006,6 +1081,22 @@ def _plan_priorities(profile):
                 rows.append({"course":c["label"],"mk":mk,"topic":t["name"],
                              "weight":t["weight"],"asked":t["asked"],"correct":t["correct"],
                              "book_hits":0})
+    # A regular book/course study plan does not require an exam booklet.
+    # Reuse registered source/course identities; do not fabricate topic statistics.
+    if not rows and not st._recent_exam_years(st._state(profile)):
+        from modules import hoca_workspace
+        for course in hoca_workspace.list_courses(profile):
+            topics=list((course.get('sessions') or {}).keys())
+            topic=topics[-1] if topics else course['name']
+            rows.append({'course':course['name'],'topic':topic,'mk':f"hoca:{course['id']}",
+                         'course_id':course['id'],'score':1,'weight':0,'asked':0,'correct':0,'book_hits':0})
+        for source in st._state(profile).get('docs',[]):
+            if source.get('kind')=='exam':
+                continue
+            rows.append({'course':source['title'],'topic':source['title'],'mk':f"book:{source['id']}",
+                         'doc_id':source['id'],'score':1,'weight':0,'asked':0,'correct':0,'book_hits':0})
+        if rows:
+            return rows, {'exam':0,'book':100,'book_evidence':False,'method':'registered_sources'}
     terms = [st._words(r["topic"]) for r in rows]
     remaining=1_000_000
     for item in st._state(profile).get("docs", []):

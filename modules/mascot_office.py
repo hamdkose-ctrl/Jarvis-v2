@@ -325,7 +325,7 @@ def _study(runtime, args, request_id):
     with llm.owner_context(owner), _pinned(runtime,profile):
         if 'expected_mode' in args:
             expected=args['expected_mode']
-            if action not in ('add','math') or expected not in ('teacher','applied','source','exam','math') or (action=='math')!=(expected=='math'):
+            if action not in ('add','math','math_attach') or expected not in ('teacher','applied','source','exam','math') or (action in ('math','math_attach'))!=(expected=='math'):
                 raise ValueError('Geçersiz çalışma aktarım modu.')
             if bridge.study_status().get('mode')!=expected:
                 raise ValueError('Çalışma modu değişti; dosyayı yeniden seç.')
@@ -333,6 +333,8 @@ def _study(runtime, args, request_id):
             result={'status':bridge.study_status(),'overview':bridge.study_overview()}
         elif action == 'mode':result=bridge.study_mode(text('mode',40))
         elif action == 'add':result=bridge.study_add_path(path())
+        elif action == 'exam_reprocess':result=bridge.study_exam_reprocess(integer('doc',1))
+        elif action == 'exam_inspect':result=bridge.study_exam_inspect(path())
         elif action == 'exam_add':result=bridge.study_add_exam_path(path(),integer('year',2000,2100),text('period',60,True),text('session',60,True))
         elif action == 'remove':result=bridge.study_remove_document(integer('doc',1))
         elif action == 'restore':result=bridge.study_source_restore_original(integer('doc',1),path())
@@ -361,6 +363,7 @@ def _study(runtime, args, request_id):
             if type(fresh) is not bool or (fresh and (args.get('path') or args.get('selection') is not None)):
                 raise ValueError('Geçersiz yeni matematik sorusu.')
             result=bridge.study_math(text('question',12000,True),path() if args.get('path') else '',selection(),**({'fresh':True} if fresh else {}))
+        elif action == 'math_attach':result=bridge.study_math_attach(path())
         elif action == 'math_clear':result=bridge.study_math_clear()
         elif action == 'lesson':result=bridge.study_lesson(text('topic'),text('course',200,True),text('mk',200,True),args.get('simpler') is True,**({'course_id':integer('course_id',1)} if 'course_id' in args else {}))
         elif action == 'hoca_course_add':result=bridge.study_hoca_course_add(text('name',80),text('level',40))
@@ -390,6 +393,8 @@ def _study(runtime, args, request_id):
                 raise ValueError('Geçersiz ders programı seçimi.')
             result=bridge.study_hoca_syllabus_apply(integer('course_id',1),text('token',32),ids)
         elif action == 'hoca_source_add':result=bridge.study_hoca_source_add(integer('course_id',1),text('source_type',40),path())
+        elif action == 'hoca_source_link':result=bridge.study_hoca_source_link(integer('course_id',1),integer('doc',1))
+        elif action == 'hoca_source_unlink':result=bridge.study_hoca_source_unlink(integer('course_id',1),integer('index'),text('token',64))
         elif action == 'hoca_source_rebind':result=bridge.study_hoca_source_rebind(integer('course_id',1),integer('index'),text('token',64),path())
         elif action == 'hoca_start':result=bridge.study_hoca_start(text('topic',120),integer('course_id',1) if args.get('course_id') is not None else None)
         elif action == 'hoca_control':
@@ -694,9 +699,14 @@ class OfficeRequests:
                 ok=True
             except (ValueError,PermissionError) as exc:
                 error=str(exc)[:500]
-            except Exception:
+            except Exception as exc:
                 _record_failure('mascot_office:request')
                 error='Ofis işlemi tamamlanamadı.'
+                if op=='study':
+                    from modules import diagnostics, failure_policy, hoca, hoca_workspace, requests_state
+                    if isinstance(exc,(failure_policy.ProviderExhaustedError,hoca.HocaError,hoca_workspace.HocaWorkspaceError,requests_state.Cancelled,requests_state.LocalDeadline)):
+                        detail=diagnostics.safe_reason(exc)
+                        error=('Çalışma işlemi tamamlanamadı. '+(detail or 'Kaynak veya model durumu doğrulanamadı; tekrar dene.'))[:500]
             finally:
                 lock.release()
             self._reply(ident,ok,data=data,error=error)

@@ -29,7 +29,7 @@ let win,drag=null,top=true,diagnostic='Yükleniyor',sizeScale=0.70,danceWide=fal
 // Only the mascot renderer can switch routing for its own transparent window.
 function updatePointerRouting(){
  if(!win||win.isDestroyed())return;
- const ignore=!!companionHost||(!drag&&!pointerHit);
+ const ignore=!drag&&!pointerHit;
  if(ignore===lastMouseIgnore)return;
  lastMouseIgnore=ignore;win.setIgnoreMouseEvents?.(ignore,{forward:true});
 }
@@ -66,7 +66,8 @@ function setMascotSize(scale){
   publishLayout();
 }
 function bubbleBounds(b,a){
- const width=Math.min(324,a.width),height=Math.min(186,a.height),gap=8;
+ const width=Math.min(324,a.width,companionHost?b.width:324),height=Math.min(186,a.height),gap=8;
+ if(companionHost)return clamp({x:b.x,y:b.y-height-gap,width,height},a);
  const left=b.x-width-gap,right=b.x+b.width+gap;
  const x=left>=a.x?left:right+width<=a.x+a.width?right:Math.min(a.x+a.width-width,Math.max(a.x,b.x+(b.width-width)/2));
  const y=left>=a.x||right+width<=a.x+a.width?b.y+Math.min(35,b.height/4):b.y-height-gap;
@@ -125,7 +126,7 @@ app.whenReady().then(async()=>{
   ipcMain.on('demo:ready',e=>{if(!trusted(e)||visualReady)return;visualReady=true;publishLayout();if(managed){sendParent('ready_v55');sendParent('ready');if(connection.visible!==false)win.showInactive();win.webContents.setBackgroundThrottling(true);}});
   ipcMain.on('demo:talk',e=>{if(trusted(e)&&managed&&connection.mode==='connected')sendParent('talk');});
   ipcMain.on('demo:pointer-hit',(e,hit)=>{if(!trusted(e)||typeof hit!=='boolean')return;pointerHit=hit;updatePointerRouting();});
-  ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds||companionHost)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};updatePointerRouting();});
+  ipcMain.on('demo:drag-start',e=>{if(!trusted(e)||menuBounds)return;drag={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds(),normal:normalBounds&&{...normalBounds}};updatePointerRouting();});
   ipcMain.on('demo:drag-move',e=>{if(!trusted(e)||!drag)return;const c=screen.getCursorScreenPoint();const dx=c.x-drag.cursor.x,dy=c.y-drag.cursor.y;const x=Math.round(drag.bounds.x+dx),y=Math.round(drag.bounds.y+dy),before=win.getBounds(),changed=drag.lastX!==x||drag.lastY!==y;drag.lastX=x;drag.lastY=y;if(changed&&(before.x!==x||before.y!==y))win.setPosition(x,y,false);if(danceWide&&drag.normal)normalBounds={...drag.normal,x:drag.normal.x+dx,y:drag.normal.y+dy};});
   ipcMain.on('demo:drag-end',e=>{if(!trusted(e))return;const pending=drag?.pendingWide;drag=null;updatePointerRouting();if(typeof pending==='boolean')setDanceLayout(pending);});
   ipcMain.on('demo:dance-layout',(e,wide)=>{if(trusted(e)&&typeof wide==='boolean')setDanceLayout(wide);});
@@ -156,13 +157,25 @@ app.whenReady().then(async()=>{
   }
   ipcMain.on('demo:notice-answer',(e,id,response)=>{if(!trusted(e)||!noticeWaiter||id!==noticeWaiter.id||!Number.isInteger(response)||response<0||response>=noticeWaiter.count)return;const pending=noticeWaiter;noticeWaiter=null;pending.resolve({response});});
   const companionBindings=new WeakSet();
+  let placingCompanion=false;
   positionCompanion=()=>{
     const host=companionHost;if(!host||host.isDestroyed()||!win||win.isDestroyed())return;
-    const b=host.getBounds(),area=screen.getDisplayMatching(b).workArea,d=dimensions(sizeScale,area);
-    const width=Math.min(Math.round(d.width*1.5),Math.max(1,b.width-24)),height=Math.min(d.height,Math.max(1,b.height-100));
-    const next={x:Math.round(b.x+b.width-width-12),y:Math.round(b.y+b.height-height-72),width,height},old=win.getBounds();
-    if(Object.keys(next).some(k=>next[k]!==old[k]))win.setBounds(next,false);
-    if(!captureBusy&&connection.visible!==false&&host.isVisible?.()!==false&&!host.isMinimized?.())win.showInactive?.();
+    if(placingCompanion)return;
+    placingCompanion=true;
+    try{
+      const current=host.getBounds(),area=screen.getDisplayMatching(current).workArea,d=dimensions(sizeScale,area);
+      const width=Math.min(d.width,Math.max(80,area.width-500)),height=Math.min(d.height,area.height),reserve=width+20;
+      host.setMinimumSize?.(Math.min(740,area.width-reserve),Math.min(520,area.height));
+      if(host.isMaximized?.())host.unmaximize?.();
+      const b={...current,width:Math.min(current.width,area.width-reserve),height:Math.min(current.height,area.height)};
+      b.x=Math.min(area.x+area.width-b.width,Math.max(area.x+reserve,current.x));
+      b.y=Math.min(area.y+area.height-b.height,Math.max(area.y,current.y));
+      if(Object.keys(b).some(k=>b[k]!==current[k]))host.setBounds(b,false);
+      const next={x:area.x+8,y:area.y+area.height-height-8,width,height},old=win.getBounds();
+      if(Object.keys(next).some(k=>next[k]!==old[k]))win.setBounds(next,false);
+      updateSpeechBubble();
+      if(!captureBusy&&connection.visible!==false&&host.isVisible?.()!==false&&!host.isMinimized?.())win.showInactive?.();
+    }finally{placingCompanion=false;}
   };
   detachCompanion=()=>{
     if(!companionHost)return;companionHost=null;
@@ -181,7 +194,7 @@ app.whenReady().then(async()=>{
     }
     if(!companionBindings.has(host)){
       companionBindings.add(host);
-      for(const event of ['move','resize','restore','show'])host.on(event,()=>{if(companionHost===host)positionCompanion();});
+      for(const event of ['move','resize','restore','show','maximize'])host.on(event,()=>{if(companionHost===host)positionCompanion();});
       for(const event of ['hide','minimize'])host.on(event,()=>{if(companionHost===host&&!win.isDestroyed())win.hide();});
       host.on('close',()=>{if(companionHost===host)detachCompanion();});
       host.on('closed',()=>{if(companionHost===host)detachCompanion();});
@@ -197,6 +210,12 @@ app.whenReady().then(async()=>{
     const dims=workspaceDimensions(area);
     if(!workspace||workspace.isDestroyed()){
       workspace=new BrowserWindow({...dims,minWidth:Math.min(740,area.width),minHeight:Math.min(520,area.height),show:false,backgroundColor:'#00000000',backgroundMaterial:'acrylic',titleBarStyle:'hidden',titleBarOverlay:{color:'#c8dbf3',symbolColor:'#19324a',height:52},roundedCorners:true,title:'JARVIS',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'workspace-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+      workspace.webContents.session.webRequest?.onBeforeSendHeaders(
+        {urls:['https://www.youtube-nocookie.com/embed/*']},(details,done)=>{
+          const headers={...details.requestHeaders};
+          if(Number.isInteger(details.webContentsId)&&details.webContentsId===workspace?.webContents.id&&details.resourceType==='subFrame')headers.Referer='https://github.com/hamdkose-ctrl/Jarvis-v2';
+          done({requestHeaders:headers});
+        });
       workspace.webContents.setWindowOpenHandler(()=>({action:'deny'}));
       workspace.webContents.on('will-navigate',e=>e.preventDefault());
       const created=workspace;
@@ -351,7 +370,7 @@ app.whenReady().then(async()=>{
     try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(/^(?:[a-z]{2,3}\.)?wikipedia\.org$/.test(u.hostname)||u.hostname==='commons.wikimedia.org'||u.hostname==='www.youtube.com'))throw Error('Kaynak adresi desteklenmiyor.');await shell.openExternal(u.href);return {ok:true};}catch(err){return {ok:false,error:String(err.message||err)};}
   });
   ipcMain.handle('demo:study',async(e,args)=>{
-    if(!workspaceTrusted(e)||!args||!['read','mode','add','exam_add','remove','preview','math_preview','ask','math','math_clear','lesson','speak','stop','courses','analysis','quiz','wrong','answer','explain','mock_start','mock_answer','mock_abandon','plan','reminders','hoca','hoca_toggle','hoca_course_add','hoca_assignment','hoca_syllabus_preview','hoca_syllabus_apply','hoca_source_add','hoca_source_rebind','hoca_start','hoca_control','hoca_exam_sections','hoca_exam_select','hoca_quiz_next','hoca_quiz_answer','hoca_review_start','hoca_review_answer','restore','clear_sources','media'].includes(args.action))return {ok:false,error:'Geçersiz çalışma isteği.'};
+    if(!workspaceTrusted(e)||!args||!['read','mode','add','exam_inspect','exam_reprocess','exam_add','remove','preview','math_preview','ask','math','math_attach','math_clear','lesson','speak','stop','courses','analysis','quiz','wrong','answer','explain','mock_start','mock_answer','mock_abandon','plan','reminders','hoca','hoca_toggle','hoca_course_add','hoca_assignment','hoca_syllabus_preview','hoca_syllabus_apply','hoca_source_add','hoca_source_link','hoca_source_unlink','hoca_source_rebind','hoca_start','hoca_control','hoca_exam_sections','hoca_exam_select','hoca_quiz_next','hoca_quiz_answer','hoca_review_start','hoca_review_answer','restore','clear_sources','media'].includes(args.action))return {ok:false,error:'Geçersiz çalışma isteği.'};
     const r=await officeRPC.call('study',args);
     if(r.ok&&args.action==='hoca'&&r.data.result===true&&workspaceTrusted(e)){showNativeChat();}
     return r;

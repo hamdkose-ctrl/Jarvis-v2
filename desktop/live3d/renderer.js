@@ -208,7 +208,7 @@ function pointerHitAt(x,y){
  if(document.querySelector('dialog[open]'))return true;
  const target=document.elementFromPoint(x,y);if(!target)return false;
  if(target.closest('button,input,textarea,select,summary,.hud-composer,.jarvis-dialog'))return true;
- return !liveMotion.pageOpen&&modelPointerHit(x,y);
+ return modelPointerHit(x,y);
 }
 function refreshPointerHit(){
  if(!api.pointerHit)return;

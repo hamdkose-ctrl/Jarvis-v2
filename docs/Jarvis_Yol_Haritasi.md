@@ -1,3 +1,11 @@
+### 2026-12-05 — Çalışma Fiziksel Kullanım Denetimi B001–B028
+
+- Tek dikey geliştirme: güncel main `143e252` tabanından, yeni Electron kaynağında Hoca okuma/odak kararlılığı, canlı alan seçimi/temizleme, ayrı devam/sayfa eylemleri, kaynak bağlı alıştırma, bağımsız sohbet/araştırma, ortak ders kaynağı, analizden bağımsız matematik eki, sınırlı denklem kontrolü, sınav ayrıştırma/gerçek sonuç raporu ve kitapla plan/hatırlatma bağlantıları.
+- Kaynak entegrasyonu üretim UI → native allowlist → mevcut bridge → mevcut domain servislerindedir; yeni router, dosya kataloğu, hatırlatıcı veya öğretim motoru yok. Eski örtük sayfa ilerletme, dosya yolu zorlaması ve Hoca poll DOM yenilemesi kaldırıldı.
+- Kullanım önerisi, 28 bulgunun ayrı durumu/kod/test kanıtı ve fiziksel test adımları: `reviews/STUDY_PHYSICAL_REVIEW_2026-12-05.md`. Matematik görsel okuma, bütün akıl yürütme/bilimsel doğruluk ve canlı provider/YouTube/Windows kalitesi kapandı sayılmaz. Aynı SHA Windows CI, PC watcher passed + validation.exit_code=0 ve gerçek kullanıcı tekrarı olmadan merge/kabul yok.
+
+---
+
 ### 2026-12-04 — T170: Otonomi durdurmayı adım ortasına taşı (Faz 3 · OTO-1)
 
 - **Sorun:** Durdurma yalnız adım sınırlarında okunuyordu. Bir adımın içindeki

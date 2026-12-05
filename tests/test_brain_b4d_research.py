@@ -125,6 +125,43 @@ class ResearchEndToEndTests(unittest.TestCase):
             self.assertFalse(handle.called, text)
             self.assertEqual(feedback.result_status, "handled")
 
+    def test_primary_model_can_research_independently_of_pending_lesson_and_resume(self):
+        import copy, json
+        from provider_fixture import routed_response
+        from test_brain_model_understanding import direct
+        from modules import hoca, hoca_workspace, llm, smart_router
+        course=hoca_workspace.add_course(self.ctx.profile,'Biology')
+        plan=json.dumps({'steps':[{'title':'Mitosis','goal':'Chromosomes'},{'title':'Division','goal':'Daughter cells'}]})
+        with patch.object(llm,'ask',return_value=plan):
+            hoca.start(self.ctx.profile,'Cell division',course_id=course['id'])
+        lesson=json.dumps({'text':'Source lesson','question':'What is preserved?','answer':'Chromosome number'})
+        with patch.object(llm,'ask',return_value=lesson):hoca.teach(self.ctx.profile)
+        before=copy.deepcopy(self.ctx.profile.data['hoca'])
+        queries=('Güncel deprem bilgisini araştır.', 'Bugünkü hava durumunu araştır.',
+                 'Son ekonomi haberlerini araştır.', 'Güncel kahve fiyatlarını araştır.')
+        for text in queries:
+            with self.subTest(text=text):
+                rid='study-research-'+uuid.uuid4().hex[:8]
+                requests_state.register(self.owner,rid)
+                raw=direct('research.search',{'research':{'query':text,'route':'PRIVATE'}},temporal_need='CURRENT')
+                with requests_state.activate(self.owner,rid), \
+                     patch.object(llm,'current_user',return_value=self.owner), \
+                     patch.object(llm,'provider',return_value='groq'), \
+                     patch.object(llm.privacy,'mode',return_value='normal'), \
+                     patch.object(smart_router,'selection',return_value={'candidates':['groq']}), \
+                     routed_response(raw), patch('modules.goal_executor.run',return_value='Verified fixture result') as run:
+                    entry=brain_entry.prepare(self.ctx,owner=self.owner,request_id=rid,text=text,source='yazı',model_understanding=True)
+                    self.assertTrue(any(r.source=='profile.hoca' for r in entry.active_context.pending_references))
+                    self.assertEqual(entry.understanding.capability_hint,'research.search')
+                    handle=Mock(wraps=self.ctx.handle)
+                    out,feedback,_=core_brain_adapter.handoff(self.ctx,entry,handle,text)
+                run.assert_called_once_with(self.ctx,text);self.assertFalse(handle.called)
+                self.assertEqual(out,'Verified fixture result');self.assertEqual(feedback.result_status,'handled')
+                self.assertEqual(self.ctx.profile.data['hoca'],before)
+        with patch.object(llm,'ask') as model:
+            resumed=hoca.teach(self.ctx.profile)
+        model.assert_not_called();self.assertEqual(resumed['question'],'What is preserved?')
+
     def test_brain_query_rewrite_never_becomes_executable_text(self):
         text = "deprem haberlerini araştır"
         rid = "b4d-forge-" + uuid.uuid4().hex[:8]
