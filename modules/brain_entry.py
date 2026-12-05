@@ -33,7 +33,7 @@ from modules.brain_contracts import (
     UnderstandingResult,
     neutral_observation,
 )
-from modules.brain_gates import GateObservation, deterministic_fast_gate, exact_state_gate
+from modules.brain_gates import PHOTO_CANCEL_PROTOCOL, GateObservation, deterministic_fast_gate, exact_state_gate
 from modules.brain_reference import resolve_references
 from modules.brain_understanding import apply_model_understanding, understand
 from modules.diagnostics import record_failure as _record_failure
@@ -161,7 +161,6 @@ def _append_pending(active: ActiveContext, pending: ContextReference | None) -> 
 
 _PENDING_PHOTO_STATE = ("pending_photo", "pending_state", "engine_commands")
 PENDING_PHOTO_TTL = 600
-PHOTO_CANCEL_PROTOCOL = "phone_photo.cancel"
 
 
 def _pending_photo_row(runtime: Any, owner: str) -> dict[str, Any] | None:
@@ -1012,11 +1011,6 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
     sınırlı cevabı vardır ve başka bir yüzeyin onu yeniden yorumlaması söz konusu değildir."""
     gate = entry.state_gate
     if gate.matched:
-        if gate.protocol == PHOTO_CANCEL_PROTOCOL and gate.selection == "cancel":
-            photo = _pending_photo_state(entry.active_context)
-            if photo is not None and photo.owner == entry.owner:
-                return "photo_cancel", dict(photo.provenance)
-            return None
         level: Any = None
         if gate.protocol == brain_core_map.LEVEL_SELECT_PROTOCOL:
             try:
@@ -1025,14 +1019,18 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
                 _record_failure("modules/brain_entry.py:pending_level_snapshot")
                 return None
         pending_snapshot = None
-        if gate.protocol == "learning.pending_facts.select":
+        if gate.protocol == PHOTO_CANCEL_PROTOCOL:
+            photo = _pending_photo_state(entry.active_context)
+            if photo is not None and photo.owner == entry.owner:
+                pending_snapshot = photo.provenance
+        elif gate.protocol == "learning.pending_facts.select":
             refs = [ref for ref in entry.state_references
                     if ref.source == "learning" and ref.id == "pending_facts"
                     and ref.owner == entry.owner]
             if len(refs) != 1:
                 return None
             pending_snapshot = refs[0].provenance.get("value")
-        if gate.protocol == "hoca.lesson.control":
+        elif gate.protocol == "hoca.lesson.control":
             # Canonical State reply is bound to the exact observed lesson
             # question/step; no arbitrary input or unowned course identifier.
             refs = [ref for ref in entry.active_context.pending_references

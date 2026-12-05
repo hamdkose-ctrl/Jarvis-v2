@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from typing import Any, Mapping, TYPE_CHECKING
 
 from modules.brain_contracts import BrainFeedback
+from modules.brain_gates import PHOTO_CANCEL_PROTOCOL
 from modules.diagnostics import record_failure as _record_failure
 
 # Core owns request-local legacy compatibility. The scopes only contain
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
     """Expire a pending photo or clear it when the current turn changes context."""
     from modules.brain_entry import (
-        PENDING_PHOTO_TTL, PHOTO_CANCEL_PROTOCOL, photo_followup_owned, relation_decided, time
+        PENDING_PHOTO_TTL, photo_followup_owned, relation_decided, time
     )
     try:
         if getattr(runtime._session(), "_in_multi", False):
