@@ -1576,7 +1576,7 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 ### Dosya Masası — tek Core sözleşmesi
 
-- Dosya Masası seçim ve mutasyon şeması uzmandan Core'a taşındı: `brain_core_map.file_selection`, `file_mutation`, `validate_file_selection`. `engine_queue`, `web_files` ve tırnaklı UI yolu aynı Core doğrulamasından geçer; `main_documents` artık seçim şeması sahibi değil.
+- Dosya Masası seçim ve mutasyon şeması uzmandan Core'a taşındı: `brain_core_map.file_selection`, `file_mutation`, `validate_file_selection`. `engine_queue` ve `web_files` aynı Core doğrulamasından geçer; `main_documents` artık seçim şeması sahibi değil. Tırnaklı tam dosya UI protokolü fiziksel kabul sonrasına kadar kurtarma yolu olarak `main_documents._file_command` içinde sınırlı kalır; yeni tipli Dosya Masası sözleşmesi bu yol değildir.
 - Açık biçimli özet/analiz, `compare`, soru ve Workbench seçimleri `main_documents.execute_file_selection` sınırında yürür. `engine_intents` içindeki doğrudan `runtime.docs.*` / `workbench.handle` / `_result_or_file` istisnaları kaldırıldı.
 - Biçimli çıktı kaydı uzman sınırına taşındı; `output.save_text_result` çağıranları `engine_intents`, `translate` ve `main_documents` olarak kilitli. `test_brain_pr3b_legacy_front_door_authority` ve `test_workbench` bu sözleşmeyi ölçer.
 - Bu değişiklik önceki `2380c66e` exact-SHA kabulünü geçersiz kılar; yeni SHA için Windows CI ve PC Watcher henüz çalışmadı.
