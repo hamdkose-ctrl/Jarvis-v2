@@ -1560,3 +1560,11 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Kaynak/akış: Şeffaf pencere bütünü yerine görünen GLB gövdesi ve HUD kontrolleri etkileşim sahibidir. Boş alan native mouse-ignore ile geçişlidir; eski tüm dikdörtgeni yakalama davranışı emekli edildi. Gövde sürüklemesi/metin seçimi ve modal/dock öncelikleri korunur; gerçek masaüstü tıklaması programdan üretilmez.
 - Gerçek GLB alfa/geometri tarayıcı eşleşmesi ve native yönlendirme/trust regresyonları hazırdır. Kaynak model/animasyon/kalite ayarları aynı kalır. Windows’un alttaki pencereye fiziksel tıklama iletimi ayrıca açık kabul maddesidir.
+
+
+### Mimari temizlik — model hatası ve Dosya Masası
+
+- Model hatasında serbest metni sözcüklerden akademik aramaya çeviren Core yolu kaldırıldı. Kabul edilen araştırma önerisi mevcut worker yolunu kullanır.
+- Dosya Masası düğmeleri seçili işlemi tipli IPC ile taşır. Serbest yazılan metin Brain’e gider. Belgeye soru mevcut `ask` işlemini kullanır.
+- Kullanılmayan eski hafta sorgusu yorumlayıcısı ve bekleyen durum sarmalayıcısı kaldırıldı.
+- Windows CI, aynı SHA için PC Watcher ve fiziksel kullanım kabulü açık.

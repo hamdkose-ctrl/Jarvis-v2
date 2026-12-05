@@ -158,23 +158,6 @@ def _day_plan(runtime, offset: int = 0) -> str:
 
 
 # "bu haftam nasıl", "haftaya ne var", "gelecek haftanın planı", "önümüzdeki 7 gün": ileriye dönük hafta planı (modelsiz).
-_WEEK_ASK = re.compile(r"\bbu\s+haft\w*\s+(?:nasil|ne\s+var|neler\s+var|plan\w*|program\w*|ajanda\w*|takvim\w*)|"
-                       r"\b(?:gelecek|onumuzdeki)\s+haft\w*\s+(?:nasil|ne\s+var|neler\s+var|plan\w*|program\w*|ajanda\w*|takvim\w*)|"
-                       r"\bhaftaya\s+(?:ne|neler)\s+(?:var|yapiyoruz|yapacagiz|yapiyorum)|"
-                       r"\bhaftalik\s+plan\w*|\bhaftam(?:i)?\s+(?:soyle|goster|oku|plan)\w*|\bhafta\s+plan\w*|"
-                       r"\bonumuzdeki\s+(?:7|yedi)\s+gun\w*")
-_WEEK_NOT = re.compile(r"\b(?:ozet\w*|oldu\w*|dondu\w*|gecti\w*|rapor\w*|yap|yapin|yapar\w*|hazirla\w*|olustur\w*|hatirlat\w*|ekle\w*)\b")
-
-
-def _week_range(f: str) -> str | None:
-    """Folded metin hafta planı isteğiyse 'this' | 'next' | 'seven', değilse None (geçmişi anlatan özet/rapor değil)."""
-    if not _WEEK_ASK.search(f) or _WEEK_NOT.search(f):
-        return None
-    if re.search(r"\bonumuzdeki\s+(?:7|yedi)\s+gun", f):
-        return 'seven'
-    return 'next' if re.search(r"\b(?:gelecek|onumuzdeki)\s+haft|\bhaftaya\b", f) else 'this'
-
-
 def _week_plan(runtime, kind: str) -> str:
     """Modelsiz hafta planı: gün gün takvim (Jarvis + Google), çakışma uyarısı, boş günler, görevler. Google yalnız okunur."""
     from datetime import timedelta
