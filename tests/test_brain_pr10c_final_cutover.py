@@ -774,8 +774,9 @@ class ExplicitOutputFormatParityTests(unittest.TestCase):
         saved = []
         session = SimpleNamespace(last_doc=None)
         runtime = SimpleNamespace(
-            re=re, _session=lambda: session,
+            re=re, _session=lambda: session, profile=SimpleNamespace(slug="hamdi"),
             docs=SimpleNamespace(summarize=lambda _path: "ÖZET"),
+            kb=SimpleNamespace(remember=lambda *a: None),
             output=SimpleNamespace(save_text_result=lambda text, path, label, preferred=None:
                                     (saved.append((text, path, label, preferred)), f"/out/{label}.{preferred}")[1]))
         command = "rapor.txt dosyasını özetle ve excel olarak kaydet"

@@ -99,8 +99,8 @@ class WebFiles:
         runtime = self._runtime
         from modules import nxapi
         if rid:
-            from modules import main_documents
-            selection=main_documents.file_selection(action,[str(path)])
+            from modules import brain_core_map, main_documents
+            selection=brain_core_map.file_selection(action,[str(path)])
             cmd=main_documents.file_selection_label(selection)
             accepted=runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection)
         else:
@@ -111,9 +111,9 @@ class WebFiles:
         return cmd
 
     def file_mutation(self, operation, paths, folder, name, content, rid: str) -> str:
-        from modules import main_documents
+        from modules import brain_core_map, main_documents
         runtime = self._runtime
-        selection=main_documents.file_mutation(operation,paths,folder=folder,name=name,content=content)
+        selection=brain_core_map.file_mutation(operation,paths,folder=folder,name=name,content=content)
         cmd=main_documents.file_selection_label(selection)
         if runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection) is not True:
             raise ValueError('İstek kuyruğa alınmadı; işlemi yeniden gönder.')
@@ -126,9 +126,9 @@ class WebFiles:
         return self.file_workbench('compare',paths,rid)
 
     def file_workbench(self, operation: str, paths: list, rid: str, options=None) -> str:
-        from modules import main_documents
+        from modules import brain_core_map, main_documents
         runtime = self._runtime
-        selection=main_documents.file_selection(operation,paths,options)
+        selection=brain_core_map.file_selection(operation,paths,options)
         cmd=main_documents.file_selection_label(selection)
         if runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection) is not True:
             raise ValueError('İstek kuyruğa alınmadı.')

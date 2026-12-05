@@ -337,6 +337,124 @@ def _validated_file_path(value: Any) -> str | None:
 _FILE_OPS = frozenset({FILE_SUMMARIZE, FILE_ANALYZE, FILE_OPEN, FILE_LOCATE, FILE_LIST, FILE_COMPARE, FILE_TRANSLATE, FILE_CONVERT})
 _FILE_FORMATS = frozenset({"xlsx", "docx", "pdf"})
 
+_FILE_PANEL_WORKBENCH_OPS = frozenset({'table','merge','dedupe','group_sum','join_columns','ask'})
+_FILE_PANEL_MUTATIONS = frozenset({'create','move','rename','undo'})
+_FILE_PANEL_FOLDERS = frozenset({'masaüstü','belgeler','indirilenler','resimler'})
+
+
+def file_selection(operation, raw_paths, options=None):
+    """Core-owned contract for a deliberately chosen File Desk operation."""
+    from modules import nxapi
+    if operation == 'watcher':
+        from modules import watcher
+        if raw_paths != [] or not watcher.valid_proposal(options):
+            raise ValueError('Klasör izleme isteği geçersiz.')
+        return {'operation':'watcher','paths':[],'options':dict(options)}
+    if not isinstance(operation,str) or operation not in {*nxapi.ACTIONS,'compare',*_FILE_PANEL_WORKBENCH_OPS}:
+        raise ValueError('Bilinmeyen dosya işlemi.')
+    if not isinstance(raw_paths,list) or not all(isinstance(p,str) and 0<len(p)<=4096 and '\x00' not in p for p in raw_paths):
+        raise ValueError('Geçersiz dosya seçimi.')
+    minimum=2 if operation in ('compare','merge') else 1
+    maximum=10 if operation in ('compare','ozet',*_FILE_PANEL_WORKBENCH_OPS) and operation!='ask' else 1
+    if not minimum<=len(raw_paths)<=maximum:
+        raise ValueError('İşleme uygun sayıda dosya seç.')
+    paths=[nxapi.allowed(p) for p in raw_paths]
+    if any(p is None or not p.is_file() for p in paths) or len(set(paths))!=len(paths):
+        raise ValueError('Seçili dosyalar erişilebilir değil veya yinelenmiş.')
+    if operation in _FILE_PANEL_WORKBENCH_OPS:
+        from modules import workbench, docs
+        supported=docs.SUPPORTED if operation in ('table','ask','merge') else workbench.TABULAR
+        if any(p.suffix.lower() not in supported for p in paths):
+            raise ValueError('Bu işlem için uygun belge veya Excel/CSV dosyası seç.')
+    if operation=='ozet' and len(paths)>1:
+        from modules import docs
+        if any(p.suffix.lower() not in docs.SUPPORTED for p in paths):
+            raise ValueError('Çoklu özet için metin içeren desteklenen belgeleri seç; görselleri ayrı özetle.')
+    if operation=='ocr' and paths[0].suffix.lower()!='.pdf':
+        raise ValueError('Yerel OCR için tek bir PDF dosyası seç.')
+    result={'operation':operation,'paths':[str(p) for p in paths]}
+    if operation in ('ozet','analiz'):
+        if options is None:
+            return result
+        if (len(paths)!=1 or not isinstance(options,dict) or set(options)!={'format'}
+                or options['format'] not in {'xlsx','docx','pdf'}):
+            raise ValueError('Çıktı biçimi geçersiz.')
+        result['options']={'format':options['format']}
+        return result
+    if options is not None or operation in ('group_sum','join_columns','ask'):
+        if not isinstance(options,dict) or operation not in ('compare',*_FILE_PANEL_WORKBENCH_OPS):
+            raise ValueError('Belge işlem bilgileri geçersiz.')
+        if operation=='ask':
+            if set(options)!={'question'} or not isinstance(options['question'],str) or not options['question'].strip() or len(options['question'])>4000 or '\x00' in options['question']:
+                raise ValueError('Belge sorusu geçersiz.')
+            result['options']={'question':options['question'].strip()}
+        else:
+            extra={'by','sum'} if operation=='group_sum' else {'columns','name'} if operation=='join_columns' else set()
+            if operation=='dedupe' and 'columns' in options:
+                extra={'columns'}
+            if operation=='table' and 'instruction' in options:
+                instruction=options['instruction']
+                if (not isinstance(instruction,str) or not instruction.strip()
+                        or len(instruction)>4000 or '\x00' in instruction):
+                    raise ValueError('Belge işlem bilgisi geçersiz.')
+                extra={'instruction'}
+            if set(options)!={'format',*extra} or options['format'] not in ('.xlsx','.docx','.pdf'):
+                raise ValueError('Çıktı biçimi veya tablo alanları geçersiz.')
+            if extra and operation!='table':
+                from modules import workbench
+                workbench.validate_typed_parameters(operation,{k:options[k] for k in extra})
+            result['options']=dict(options)
+            if operation=='table' and 'instruction' in options:
+                result['options']['instruction']=options['instruction'].strip()
+    return result
+
+
+def file_mutation(operation, raw_paths, *, folder='', name='', content=''):
+    """Core-owned contract for a native file mutation; file_ops keeps the effect."""
+    from pathlib import Path
+    from modules import nxapi
+    if not isinstance(operation,str) or operation not in _FILE_PANEL_MUTATIONS:
+        raise ValueError('Bilinmeyen dosya işlemi.')
+    if not isinstance(raw_paths,list) or len(raw_paths)!=(1 if operation in ('move','rename') else 0):
+        raise ValueError('İşleme uygun sayıda dosya seç.')
+    if not all(isinstance(x,str) and '\x00' not in x for x in (folder,name,content)):
+        raise ValueError('Dosya işlem bilgisi geçersiz.')
+    if operation in ('move','create'):
+        if folder not in (_FILE_PANEL_FOLDERS-{'resimler'} if operation=='create' else _FILE_PANEL_FOLDERS):
+            raise ValueError('Hedef klasör geçersiz.')
+    elif folder:
+        raise ValueError('Bu işlem hedef klasör almaz.')
+    if operation in ('rename','create'):
+        if not name.strip() or len(name)>120:
+            raise ValueError('Dosya adı geçersiz.')
+    elif name:
+        raise ValueError('Bu işlem dosya adı almaz.')
+    if len(content)>16000 or (content and operation!='create'):
+        raise ValueError('Dosya içeriği geçersiz.')
+    paths=[]
+    for raw in raw_paths:
+        if not isinstance(raw,str) or not 0<len(raw)<=4096 or '\x00' in raw or not Path(raw).is_absolute() or Path(raw).is_symlink():
+            raise ValueError('Geçersiz dosya yolu.')
+        path=nxapi.allowed(raw)
+        if path is None or not path.is_file():
+            raise ValueError('Seçili dosya erişilebilir değil.')
+        paths.append(str(path))
+    return {'operation':operation,'paths':paths,'folder':folder,'name':name,'content':content}
+
+
+def validate_file_selection(selection):
+    """Validate the queue/bridge selection before it can reach a specialist."""
+    if not isinstance(selection,dict):
+        raise ValueError('Dosya işlemi doğrulanamadı.')
+    if set(selection)=={'operation','paths'}:
+        return file_selection(selection['operation'],selection['paths'])
+    if set(selection)=={'operation','paths','options'}:
+        return file_selection(selection['operation'],selection['paths'],selection['options'])
+    if set(selection)=={'operation','paths','folder','name','content'}:
+        return file_mutation(selection['operation'],selection['paths'],folder=selection['folder'],name=selection['name'],content=selection['content'])
+    raise ValueError('Dosya işlemi doğrulanamadı.')
+
+
 # BRAIN-03: the container words a user actually speaks, mapped to the single
 # save-format identity Core accepts. An unlisted name is not an export Core can honor.
 _EXPORT_FORMAT_NAMES = {"excel": "xlsx", "word": "docx", "pdf": "pdf"}
