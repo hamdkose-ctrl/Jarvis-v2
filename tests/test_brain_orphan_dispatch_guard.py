@@ -23,8 +23,7 @@ INTENTS_FILE = MODULES / "engine_intents.py"
 
 # The only production files allowed to call engine_intents.dispatch, and therefore the only
 # places a dispatch intent can be produced. Anything else is a second semantic authority.
-AUDITED_CALL_SITES = frozenset({"modules/core_brain_adapter.py", "modules/engine_commands.py",
-                                "modules/command_manager.py"})
+AUDITED_CALL_SITES = frozenset({"modules/core_brain_adapter.py", "modules/command_manager.py"})
 DISPATCH_ARITY = 5  # dispatch(runtime, intent, a, command, cmd_lower)
 
 # Physical-removal evidence for the cleanup PR: none of these may exist as a dispatch case or
@@ -32,7 +31,7 @@ DISPATCH_ARITY = 5  # dispatch(runtime, intent, a, command, cmd_lower)
 REMOVED_LEGACY_INTENTS = frozenset({
     "open_app", "close_app", "open_url", "mail", "media", "note", "handoff", "work",
     "pc_control", "screenshot", "status", "volume", "brightness", "send_phone",
-    "desktop_task", "code", "feedback",
+    "desktop_task", "code", "feedback", "clarify",
 })
 
 
@@ -164,9 +163,9 @@ def producer_intents(sources: dict[str, str]) -> set[str]:
     """The complete living vocabulary dispatch may receive, derived from audited call sites only."""
     core_map = sources["modules/brain_core_map.py"]
     producers = core_intent_targets(core_map) | fast_intent_targets(core_map) | state_intent_targets(core_map)
-    for file_name in sorted(AUDITED_CALL_SITES | {"modules/brain_entry.py"}):
+    for file_name in sorted(AUDITED_CALL_SITES):
         producers |= literal_intents_in(sources[file_name])
-    producers.add("chat")  # engine_commands fallback when the projection carries no intent
+    producers.add("chat")
     return producers
 
 
@@ -184,7 +183,7 @@ class ProducerAndCaseExtractionTests(unittest.TestCase):
         cases = dispatch_case_names(self.sources["modules/engine_intents.py"])
         self.assertGreaterEqual(len(cases), 10)
         for known_live in {"file_action", "weather", "level_set", "notes_read", "notes_write",
-                           "reminder", "translate", "app_action", "screen_analyze", "task", "clarify"}:
+                           "reminder", "translate", "app_action", "screen_analyze", "task"}:
             self.assertIn(known_live, cases, known_live)
 
     def test_canonical_producer_set_is_extractable(self):
@@ -193,7 +192,7 @@ class ProducerAndCaseExtractionTests(unittest.TestCase):
                                "notes_write", "task", "translate", "screen_analyze", "app_action",
                                "audio_action", "media_action", "screen_capture", "shutdown_request",
                                "shutdown_cancel", "fast_time", "fast_date", "fast_system_status",
-                               "fast_speech_stop", "clarify", "chat"}:
+                               "fast_speech_stop", "chat"}:
             self.assertIn(known_produced, producers, known_produced)
 
     def test_producer_set_is_exactly_the_canonical_vocabulary(self):
@@ -201,8 +200,7 @@ class ProducerAndCaseExtractionTests(unittest.TestCase):
         self.assertEqual(
             producer_intents(self.sources),
             core_intent_targets(core_map) | fast_intent_targets(core_map) | state_intent_targets(core_map)
-            | literal_intents_in(self.sources["modules/brain_entry.py"])
-            | literal_intents_in(self.sources["modules/engine_commands.py"])
+            | literal_intents_in(self.sources["modules/core_brain_adapter.py"])
             | literal_intents_in(self.sources["modules/command_manager.py"])
             | {"chat"},
         )
@@ -221,19 +219,14 @@ class DispatchCallSiteAuthorityTests(unittest.TestCase):
         self.assertEqual(set(dispatch_call_sites(self.sources)), set(AUDITED_CALL_SITES))
 
     def test_dispatch_intent_arguments_are_canonical_shapes(self):
-        # "intent" = legacy projection, "plan[0]" = validated Core plan, "lane_plan[0]" = the bounded
-        # State/Fast protocol answer mapped in brain_core_map; '"chat"' is the no-intent fallback.
-        allowed = {"intent", "plan[0]", "lane_plan[0]", '"chat"'}
+        allowed = {
+            "modules/core_brain_adapter.py": {"plan[0]", "lane_plan[0]", '"chat"'},
+            "modules/command_manager.py": {"intent"},
+        }
         for file_name, expressions in dispatch_call_sites(self.sources).items():
             for expression in expressions:
-                self.assertIn(expression, allowed,
+                self.assertIn(expression, allowed[file_name],
                                 f"{file_name}: beklenmeyen dispatch niyeti {expression!r}")
-
-    def test_engine_commands_takes_the_intent_from_the_canonical_route(self):
-        source = self.sources["modules/engine_commands.py"]
-        self.assertIn("route_command", source)
-        self.assertNotIn("router.classify", source)
-
 
 class OrphanDispatchCaseTests(unittest.TestCase):
     def setUp(self):

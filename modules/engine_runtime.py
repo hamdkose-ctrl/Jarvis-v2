@@ -21,7 +21,7 @@ from logging.handlers import RotatingFileHandler
 from urllib.parse import quote_plus
 from config import ANNOUNCE_UNKNOWN, ASSISTANT_NAME, DATA_DIR, MODEL, SESSION_SECONDS, WAKE_ALIASES, WAKE_WORD
 from datetime import datetime, timedelta
-from modules import richtext, typo, weather, when as whenmod
+from modules import richtext, weather, when as whenmod
 from modules import browser, plugins, privacy
 from modules import codegen, desktop, docs, files, google_api, agents, history, kb, media, messaging, notify, output, tasks, system_control, translate as tr, vision, voice
 from modules.llm import ask, ask_image, chat
@@ -50,7 +50,7 @@ class _AnyAbort:
 
     def is_set(self) -> bool:
         return any(e.is_set() for e in self.events)
-_DEPENDENCIES = ['ANNOUNCE_UNKNOWN', 'ASSISTANT_NAME', 'DATA_DIR', 'MODEL', 'Profile', 'RotatingFileHandler', 'SESSION_SECONDS', 'SessionStore', 'WAKE_ALIASES', 'WAKE_WORD', '_AnyAbort', '_cf', '_llm', '_record_failure', 'agents', 'ask', 'ask_image', 'browser', 'chat', 'codegen', 'contextlib', 'datetime', 'delete_user', 'desktop', 'difflib', 'display_name', 'docs', 'files', 'get_active', 'google_api', 'history', 'json', 'kb', 'list_users', 'llm_transcribe', 'logging', 'media', 'messaging', 'migrate_legacy', 'notify', 'os', 'output', 'plugins', 'privacy', 'queue', 'quote_plus', 're', 'rename_user', 'requests_state', 'richtext', 'secrets', 'set_active', 'slugify', 'subprocess', 'sys', 'system_control', 'tasks', 'tempfile', 'threading', 'time', 'timedelta', 'tr', 'typo', 'vision', 'voice', 'weather', 'whenmod']
+_DEPENDENCIES = ['ANNOUNCE_UNKNOWN', 'ASSISTANT_NAME', 'DATA_DIR', 'MODEL', 'Profile', 'RotatingFileHandler', 'SESSION_SECONDS', 'SessionStore', 'WAKE_ALIASES', 'WAKE_WORD', '_AnyAbort', '_cf', '_llm', '_record_failure', 'agents', 'ask', 'ask_image', 'browser', 'chat', 'codegen', 'contextlib', 'datetime', 'delete_user', 'desktop', 'difflib', 'display_name', 'docs', 'files', 'get_active', 'google_api', 'history', 'json', 'kb', 'list_users', 'llm_transcribe', 'logging', 'media', 'messaging', 'migrate_legacy', 'notify', 'os', 'output', 'plugins', 'privacy', 'queue', 'quote_plus', 're', 'rename_user', 'requests_state', 'richtext', 'secrets', 'set_active', 'slugify', 'subprocess', 'sys', 'system_control', 'tasks', 'tempfile', 'threading', 'time', 'timedelta', 'tr', 'vision', 'voice', 'weather', 'whenmod']
 _HANDLERS = {'engine_context': ('_get_profile',
                     '_session',
                     'pc_profile',

@@ -132,11 +132,7 @@ class CallerZeroGuards(unittest.TestCase):
     RETIRED_AUTHORITY_SOURCES = ("router.py", "work_modes.py", "freshness.py", "chat_translation.py")
     RETIRED_AUTHORITY_NAMES = ("router", "work_modes", "freshness", "chat_translation")
 
-    def test_brain_flow_never_projects_document_intents(self):
-        source = (MODULES / "brain_entry.py").read_text(encoding="utf-8")
-        body = source[source.index("def _legacy_route_projection"):source.index("def nested_step")]
-        intents = set(re.findall(r'"intent": "([a-z_]+)"', body))
-        self.assertLessEqual(intents, {"clarify", "task", "chat"})
+    def test_file_operations_have_one_core_target(self):
         # Final file cutover: normal Brain file operations use one Core file_action; old doc_* are gone.
         intents = {i for i, _ in brain_core_map.CORE_INTENTS.values()}
         self.assertIn("file_action", intents)

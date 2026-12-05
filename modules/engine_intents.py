@@ -635,10 +635,6 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             runtime._session().speech_override = "Çeviri hazır, sohbet ekranına yazdım."
             return result
 
-        case "clarify":
-            from modules import app_actions
-            question = str(a.get('question') or 'Hangi uygulama, dosya veya iş üzerinde ne yapmamı istiyorsun?')
-            return app_actions.ask_clarification(runtime._session(), command, question, runtime.profile)
         case "task":
             from modules import goal_executor
             return goal_executor.run(runtime,command)

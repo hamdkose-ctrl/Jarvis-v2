@@ -9,12 +9,8 @@ from modules.brain_contracts import RequestKind
 import test_brain_production_entry as fixtures
 
 
-def _door(text):
-    return fixtures.door(text)[1]
-
-
 def _door_full(text):
-    return fixtures.door(text)
+    return fixtures.dispatch_for(text)
 
 
 class FakeProfile:
@@ -33,17 +29,15 @@ class OutcomeLearningContracts(unittest.TestCase):
         self.assertFalse(outcome_contracts.open_only_request('Excel’i açıp A1 hücresine Merhaba yaz'))
         self.assertFalse(outcome_contracts.open_only_request('Ayarları aç sonra gece ışığını etkinleştir'))
 
-    def test_complex_open_is_handed_to_the_goal_runner_whole(self):
-        # PR10c: eski "model open_app derse task'a yükselt" kuralı yok. Anlam tek kapıda:
-        # Capability olan çok adımlı istek, doğrulanmış planı yoksa cümlenin tamamıyla devredilir.
-        decision = _door('Ayarları aç ve Bluetooth’u kapat')
-        self.assertEqual(decision['intent'], 'task')
-        self.assertEqual(decision['args'], {'request': 'Ayarları aç ve Bluetooth’u kapat'})
+    def test_complex_open_requires_a_verified_plan(self):
+        semantic, dispatch = _door_full("Ayarları aç ve Bluetooth'u kapat")
+        self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
+        self.assertIsNone(dispatch)
 
     def test_plain_open_is_a_capability_the_core_app_action_owns(self):
         # PR3A: tek hedefli açma cümlesinin etkisini engine_commands'taki ham regex dalı seçmiyor.
         # Understanding tipli app.open hedefini kurar, kapı tek Core planına bağlanır; zincirli
-        # cümle (`test_complex_open_is_handed_to_the_goal_runner_whole`) bütün olarak Goal Runner'da kalır.
+        # cümle ise doğrulanmış bir plan gerektirir.
         semantic, decision = _door_full('Hesap Makinesini aç')
         self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
         self.assertEqual(semantic.capability_hint, 'app.open')

@@ -1611,3 +1611,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Kullanılmayan eski yetenek sahipliği tabloları kaldırıldı. Yetenek eşlemesi mevcut Core tablosundan doğrulanır.
 - EngineContext komut işleyicisini doğrudan bağlar. Tek çağrılı geçiş sarmalayıcısı kaldırıldı.
 - Bekleyen telefon fotoğrafını Core kapatır. Doğrulanmış iptal, arada gelen yeni fotoğrafa dokunmaz.
+
+### Brain temizliği — eski karar aktarımı
+
+- Brain kararı JSON sınırından Core'a geçer. Genel komut işleyicisinden Brain kararına geri giden yürütme yolu ve ona bağlı kelime düzeltme listesi kaldırıldı.
+- Sahibi bir protokolü işleyemezse Core başarısızlık bildirir. Kullanıcı isteği için ikinci bir görev ya da onay başlatılmaz.
