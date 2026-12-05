@@ -158,7 +158,6 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
             entry, answer, handler, feedback = self.turn_real(command, model_understanding=True)
         self.assertEqual(answer, "CHAT")
         self.assertEqual(feedback.result_status, "handled")
-        self.assertFalse(brain_entry._use_existing_handler(entry))
         share.assert_not_called()
         raw.assert_not_called()
         extra.assert_not_called()

@@ -367,6 +367,8 @@ def run_scenario(scenario: Mapping[str, Any], *, owner: str = OWNER) -> dict:
         handoff_path = "existing_handler"
     elif dispatch_calls:
         handoff_path = "chat_dispatch"
+    elif brain_feedback["reason_code"] == "CORE_PROPOSAL_REJECTED":
+        handoff_path = "core_rejected"
     else:
         handoff_path = "context_control"
     request_kind = semantic.request_kind.value if semantic is not None else None

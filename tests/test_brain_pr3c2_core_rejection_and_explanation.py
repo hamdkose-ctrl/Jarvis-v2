@@ -11,11 +11,8 @@
 - `dolar kaç tl ne demek?` hem EXPLANATION_REQUEST hem `research.search` ipucu taşıyordu:
   tanım sorusu `task` planına dönüşüp Goal yürütmesi başlatıyordu.
 
-Bu dosya istenen sözleşmeyi kilitler. `core_plan=None` tek başına ret değildir: yalnız tipli
-payload'ı olan (cümle metni dışında alan taşıyan) tam öneri reddedilmiş sayılır; yalnız
-`original_text` taşıyan eksik öneri meşru eski sahibinde kalır (`beni uyar`, `dosyayı aç`,
-`raporda ara`). Üretim zinciri sınanır; geçici profil/günlük kullanılır, hiçbir etki sınırı
-gerçek iş yapmaz.
+Üretim zinciri geçici profil ve günlükle sınanır. Açıklama soruları sohbete gider.
+Core'un reddettiği tipli öneriler ve model kesintisinde doğrulanamayan istekler işlem başlatmaz.
 """
 from __future__ import annotations
 
@@ -26,7 +23,7 @@ from unittest.mock import Mock, patch
 import test_brain_pr3b_legacy_front_door_authority as b3b
 from modules import brain_core_map, brain_entry, requests_state
 from modules.brain_contracts import RequestKind
-from modules.brain_understanding import EXPLANATION_REQUEST_CODE, EXECUTION_REQUEST_CODE
+from modules.brain_understanding import EXPLANATION_REQUEST_CODE
 
 REJECTED_MESSAGE = "güvenli biçimde doğrulayamadım"
 
@@ -134,7 +131,7 @@ class ExplanationRequestAuthorityTests(_Pr3c2Harness):
         self.assertIs(entry.understanding.request_kind, RequestKind.CHAT, text)
         self.assertIsNone(entry.understanding.capability_hint, text)
         self.assertEqual(out, "CHAT", text)
-        self.assertEqual(self.door.call_count, 1, text)
+        self.door.assert_not_called()
         for name in b3b.RAW_DOORS:
             getattr(self.ctx, name).assert_not_called()
         self.assertEqual(self.owner_silent(), [])
@@ -170,21 +167,16 @@ class ExplanationRequestAuthorityTests(_Pr3c2Harness):
         self.assertEqual(out, "GOAL_RUN")
         self.run_goal.assert_called_once()
 
-    def test_a_real_file_move_request_is_unchanged(self):
+    def test_provider_outage_never_converts_unverified_move_or_draft_to_a_goal(self):
         self.reset()
-        entry, out, _handle, _ = self.turn("bu dosyayı taşı")
-        self.assertIn(EXECUTION_REQUEST_CODE, self.codes(entry))
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
-        self.assertEqual(out, "GOAL_RUN")
-        self.run_goal.assert_called_once()
-
-    def test_a_real_draft_request_is_unchanged(self):
-        self.reset()
-        entry, out, _handle, _ = self.turn("mail taslağı hazırla")
-        self.assertIn(EXECUTION_REQUEST_CODE, self.codes(entry))
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
-        self.assertEqual(out, "GOAL_RUN")
-        self.run_goal.assert_called_once()
+        for text in ("bu dosyayı taşı", "mail taslağı hazırla"):
+            with self.subTest(text=text), \
+                 patch.object(brain_entry, "apply_model_understanding", side_effect=lambda current, *a, **k: current):
+                _, out, _, feedback = self.turn(text, model_understanding=True)
+                self.assertIn("işlem başlatmadım", out)
+                self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
+        self.run_goal.assert_not_called()
+        self.door.assert_not_called()
 
     def test_a_real_reminder_request_still_reaches_the_reminder_plan(self):
         self.reset()

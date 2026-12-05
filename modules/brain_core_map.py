@@ -15,6 +15,7 @@ from typing import Any, Callable, Mapping
 from modules.diagnostics import record_failure as _record_failure
 from modules import translation_targets
 from modules import text_fold
+from modules.brain_gates import PHOTO_CANCEL_PROTOCOL
 from modules.brain_capabilities import (
     APP_CLOSE_CAPABILITY,
     APP_OPEN_CAPABILITY,
@@ -1801,6 +1802,10 @@ def fast_plan(protocol: str | None, selection: Any) -> tuple[str, dict[str, Any]
 
 def state_plan(protocol: str | None, selection: Any, level: Any,
                pending_snapshot: Any = None) -> tuple[str, dict[str, Any]] | None:
+    if protocol == PHOTO_CANCEL_PROTOCOL:
+        if selection == "cancel" and isinstance(pending_snapshot, Mapping):
+            return ("photo_cancel", dict(pending_snapshot))
+        return None
     if protocol == "session.pending_weather_location.cancel":
         return ("weather", {"pending_location": "cancel"}) if selection == "cancel" else None
     if protocol == "session.pending_msg.cancel":
@@ -1860,24 +1865,6 @@ def state_plan(protocol: str | None, selection: Any, level: Any,
     if isinstance(level, bool) or not isinstance(level, int):
         return None
     return "level_set", {"property": selection, "level": max(0, min(100, level))}
-
-
-# Capability hints Understanding may emit that are NOT dispatched from the proposal. Each one has a
-# named legacy owner that parses the raw text itself; the hint stays advisory until that owner gets a
-# validated Core intent. A hint with neither a Core intent nor an owner here is a drift error (tested).
-LEGACY_OWNED_HINTS: dict[str, str] = {}
-
-
-# Hints that are Core-mapped for some operations; the rest of the hint is still owned by this legacy path.
-PARTIAL_CORE_HINTS: dict[str, str] = {
-    "research.search": "ara/bul cümleleri açık web araştırma ipucu taşımıyorsa (mail/dosya/sayfa/not/deiktik): eski handler + goal_executor",
-}
-
-
-def hint_owner(hint: str) -> str | None:
-    if hint in CORE_INTENTS:
-        return "core:" + CORE_INTENTS[hint][0]
-    return LEGACY_OWNED_HINTS.get(hint)
 
 
 def core_plan(hint: str | None, arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:

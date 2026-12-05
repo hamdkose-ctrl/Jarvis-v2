@@ -183,13 +183,6 @@ class CoreValidationTests(unittest.TestCase):
             with self.subTest(payload=payload):
                 self.assertIsNone(brain_core_map.core_plan("notes.read", payload), payload)
 
-    def test_partial_hint_entry_is_retired_only_for_notes(self):
-        self.assertNotIn("notes.read", brain_core_map.PARTIAL_CORE_HINTS)
-        self.assertNotIn("notes.read", brain_core_map.LEGACY_OWNED_HINTS)
-        self.assertEqual(brain_core_map.hint_owner("notes.read"), "core:notes_read")
-        # Other capabilities keep their own partial ownership untouched.
-        self.assertIn("research.search", brain_core_map.PARTIAL_CORE_HINTS)
-
 
 class _BrainCase(unittest.TestCase):
     now_texts = (
@@ -504,9 +497,7 @@ class StaticSecondAuthorityGuardTests(unittest.TestCase):
         self.assertIn("notes_summary", names)
         self.assertNotIn("_note_lookup", names)
 
-    def test_notes_partial_hint_cannot_return(self):
-        self.assertNotIn("notes.read", brain_core_map.PARTIAL_CORE_HINTS)
-        self.assertNotIn("notes.read", brain_core_map.LEGACY_OWNED_HINTS)
+    def test_note_search_is_mapped_to_core_dispatch(self):
         plan = brain_core_map.core_plan("notes.read", {"notes": {"which": "search", "query": "proje"}})
         self.assertEqual(plan, ("notes_read", {"which": "search", "query": "proje"}))
 

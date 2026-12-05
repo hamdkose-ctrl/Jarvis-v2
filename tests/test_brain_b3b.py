@@ -111,16 +111,10 @@ class HintOwnershipTests(unittest.TestCase):
         flat.add(brain_understanding.LEVEL_CAPABILITY)
         return flat
 
-    def test_every_emitted_hint_has_a_core_intent_or_named_legacy_owner(self):
+    def test_every_emitted_hint_has_a_core_intent(self):
         hints = self.emitted_hints()
         self.assertTrue({"notes.read", "weather.read", "files.read", "reminder.propose", "research.search"} <= hints, hints)
-        for hint in hints:
-            self.assertIsNotNone(brain_core_map.hint_owner(hint), hint)
-            if hint in brain_core_map.PARTIAL_CORE_HINTS:
-                self.assertIn(hint, brain_core_map.CORE_INTENTS)
-
-    def test_owners_do_not_overlap_core_intents(self):
-        self.assertFalse(set(brain_core_map.CORE_INTENTS) & set(brain_core_map.LEGACY_OWNED_HINTS))
+        self.assertEqual(hints - brain_core_map.CORE_INTENTS.keys(), set())
 
 
 def _referencing(pattern):

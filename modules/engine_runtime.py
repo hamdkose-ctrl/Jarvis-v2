@@ -5,7 +5,7 @@ from importlib import import_module
 from contextvars import ContextVar
 
 from modules.diagnostics import record_failure as _record_failure
-from modules import tr_speech_sets
+from modules import engine_commands, tr_speech_sets
 import difflib
 import json
 import logging
@@ -87,7 +87,6 @@ _HANDLERS = {'engine_context': ('_get_profile',
                        '_google_health'),
  'engine_queue': ('submit', 'submit_audio', 'submit_photo', '_reject_queued_input'),
  'engine_sequence': ('_run_steps', '_close_jarvis'),
- 'engine_commands': ('handle_request',),
  'engine_loop': ('main',),
  'engine_tools': ('_tr_lower',
                   '_numbers',
@@ -129,7 +128,7 @@ class EngineContext:
             component = import_module('modules.' + module)
             for name in names:
                 setattr(self, name, partial(getattr(component, name), self))
-        self.handle = self.handle_request   # tek giriş: bir request bir kez yürür
+        self.handle = partial(engine_commands.handle, self)
         for name in ('_live_command',):
             setattr(self, name, self._pc_context(getattr(self, name)))
         from modules.pc_steps import ReportedControl

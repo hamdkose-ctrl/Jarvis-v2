@@ -7,6 +7,11 @@ import tempfile
 from pathlib import Path
 
 
+def os_account_data_dir() -> Path:
+    """Return the profile directory shared by instances for this OS account."""
+    return Path.home() / ".jarvis"
+
+
 def _test_data_dir() -> str | None:
     """Test koşusu gerçek `~/.jarvis` klasörüne yazmasın (T71).
 
@@ -28,7 +33,7 @@ def _test_data_dir() -> str | None:
 
 
 _TEST_DATA = _test_data_dir()
-DATA_DIR = Path(os.environ.get("JARVIS_DATA_DIR") or _TEST_DATA or (Path.home() / ".jarvis"))
+DATA_DIR = Path(os.environ.get("JARVIS_DATA_DIR") or _TEST_DATA or os_account_data_dir())
 if _TEST_DATA:  # alt süreçler de aynı geçici klasörü görsün
     os.environ["JARVIS_DATA_DIR"] = _TEST_DATA
 DATA_DIR.mkdir(parents=True, exist_ok=True)

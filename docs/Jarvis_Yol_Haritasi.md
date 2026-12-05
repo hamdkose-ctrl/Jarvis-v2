@@ -1601,3 +1601,13 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Doğrulanan şehir cevabı ve kesin iptal, genel komut yorumlayıcısından mevcut Core hava durumu niyetine taşındı.
 - Model kesintisindeki doğrulanmış kısa şehir cevabı aynı niyeti kullanır. Kapanmış bir soruya gelen eski cevap reddedilir.
 - Aynı SHA için Windows CI ve PC Watcher kabulü açık.
+
+### Brain temizliği — genel komut işleyicisine geri dönüş
+
+- Serbest metni genel komut işleyicisine geri gönderen dal kaldırıldı. Sohbet mevcut Core akışından yürür.
+- Genel komut işleyicisi doğrulanmış State/Fast eşleşmelerini, sahibi belirlenmiş bekleyen cevapları ve açık işlem protokollerini yürütür.
+- Doğrulanmış planı olmayan işlem isteklerini Core durdurur ve kullanıcıdan hedefi belirtmesini ister.
+- Windows CI, PC Watcher ve güncelleyici aynı işletim sistemi hesabında doğrulamayı ortak kaynak kilidiyle sıraya alır.
+- Kullanılmayan eski yetenek sahipliği tabloları kaldırıldı. Yetenek eşlemesi mevcut Core tablosundan doğrulanır.
+- EngineContext komut işleyicisini doğrudan bağlar. Tek çağrılı geçiş sarmalayıcısı kaldırıldı.
+- Bekleyen telefon fotoğrafını Core kapatır. Doğrulanmış iptal, arada gelen yeni fotoğrafa dokunmaz.

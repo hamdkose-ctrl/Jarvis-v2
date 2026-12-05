@@ -270,13 +270,13 @@ class NegativeAndRegressionLocks(_TypoToleranceHarness):
         _entry, _out, _handle, _ = self.turn('"chromu acar misin" ne demek?')
         self.ctx.system_control.open_application.assert_not_called()
         self.ctx.output.convert_document.assert_not_called()
-        self.assertEqual(self.turn_texts, ["\"chromu acar misin\" ne demek?"])
+        self.assertEqual(self.turn_texts, [])
 
     def test_a_multi_step_sentence_is_never_one_app_or_file_effect(self):
         _entry, _out, _handle, _ = self.turn("chromu acar misin ve worde cevir")
         self.ctx.system_control.open_application.assert_not_called()
         self.ctx.output.convert_document.assert_not_called()
-        self.assertEqual(self.turn_texts, ["chromu acar misin ve worde cevir"])
+        self.assertEqual(self.turn_texts, [])
 
 
 if __name__ == "__main__":

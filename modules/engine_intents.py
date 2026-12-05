@@ -884,6 +884,16 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             # Core yalnız biçim hükmü verdi; veri çekme ve biçimlendirme finans domain'inindir.
             from modules import finance
             return finance.answer_request(finance.request_from_slots(a)) or ""
+        case "photo_cancel":
+            owner = runtime.profile.slug
+            current = runtime._pending_photo.get(owner)
+            if (runtime._session()._in_multi or not isinstance(current, dict)
+                    or str(current.get("path")) != a.get("path")
+                    or current.get("t") != a.get("t")
+                    or current.get("origin_request_id") != a.get("origin_request_id")):
+                return ActionOutcome("Bekleyen fotoğraf değişti veya artık açık değil.", False)
+            runtime._pending_photo.pop(owner, None)
+            return "Tamam, fotoğrafla bir şey yapmıyorum."
         case "photo_action":
             # Operation and path are Core-validated; the domain executor only applies them.
             from modules import main_documents

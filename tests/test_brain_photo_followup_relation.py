@@ -1,7 +1,6 @@
 """Photo follow-up relation is decided by canonical Brain Understanding, not by the surface.
 
-The handler only consumes what Understanding/state gate decided, and never discards the
-user's answer when the canonical decision is missing or ambiguous.
+Core applies the Brain decision. An absent or ambiguous decision preserves the pending photo.
 """
 from __future__ import annotations
 from modules import core_brain_adapter
@@ -11,11 +10,12 @@ import tempfile
 import time
 import unittest
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import test_engine_modular as fixtures
-from modules import brain_entry, engine_commands, llm, requests_state
+from modules import brain_entry, llm, requests_state
 from modules.brain_contracts import (
     ActiveContext,
     Confidence,
@@ -228,34 +228,19 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
             )
         return runtime, entry, rid
 
-    def _handle(self, runtime, entry, text: str, *, bind: bool = True, dispatch: bool = False):
-        stack = contextlib.ExitStack()
-        self.addCleanup(stack.close)
-        stack.enter_context(patch("modules.llm.set_user_context"))
-        stack.enter_context(patch("modules.command_manager.engine_control", return_value=None))
-        stack.enter_context(patch("modules.job_front.wants", return_value=False))
-        stack.enter_context(patch("modules.goal_executor.active", return_value=False))
-        stack.enter_context(patch("modules.goal_executor.handle", return_value=None))
-        stack.enter_context(patch("modules.command_execution.continue_app", return_value=None))
-        # The old brain_entry.step_plan second parser was retired. A raw Engine
-        # command cannot fabricate a step plan even if a stale test fixture has
-        # runtime._steps. Only canonical Brain/Core may schedule typed steps.
-        self.assertFalse(hasattr(brain_entry, "step_plan"))
-        if not dispatch:
-            stack.enter_context(patch("modules.command_manager.dispatch", return_value=None))
-        stack.enter_context(requests_state.activate(entry.owner, entry.request_id))
-        if bind:
-            stack.enter_context(brain_entry.bind(entry))
-        return engine_commands.handle(runtime, text)
+    def _handoff(self, runtime, entry):
+        with requests_state.activate(entry.owner, entry.request_id):
+            result, _, _ = core_brain_adapter.handoff(runtime, entry, runtime.handle, entry.text)
+        return result
 
-    def test_handler_executes_only_the_existing_canonical_photo_plan(self):
+    def test_core_executes_only_the_validated_photo_plan(self):
         runtime, entry, _rid = self._entry_and_runtime("analiz et", steps=("fallback-step",))
         self.assertIs(entry.understanding.conversation_relation, ConversationRelation.CONTINUE_ACTIVE)
         self.assertTrue(any(ref.id == "pending_photo" for ref in entry.active_context.pending_references))
 
         from modules import main_documents
         with patch.object(main_documents, '_photo_action', return_value='CANONICAL PHOTO') as worker:
-            result = self._handle(runtime, entry, "analiz et")
+            result = self._handoff(runtime, entry)
         self.assertEqual(result, 'CANONICAL PHOTO')
         worker.assert_called_once()
         self.assertEqual(worker.call_args.args[:3], (runtime, PHOTO_PATH, 'analyze'))
@@ -263,12 +248,12 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
         runtime._photo_action.assert_not_called()
         self.assertNotIn(runtime.profile.slug, runtime._pending_photo)
 
-    def test_handler_drops_photo_only_when_canonical_relation_says_unrelated(self):
+    def test_core_clears_pending_photo_for_an_unrelated_turn(self):
         text = "önce kahve sonra çay"
         runtime, entry, _rid = self._entry_and_runtime(text, steps=("fallback-step",))
         self.assertIs(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
 
-        result = self._handle(runtime, entry, text)
+        result = self._handoff(runtime, entry)
 
         self.assertIsInstance(result, str)
         self.assertNotEqual(result, "PHOTO_ACTION")
@@ -276,10 +261,10 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
         runtime._photo_action.assert_not_called()
         self.assertNotIn(runtime.profile.slug, runtime._pending_photo)
 
-    def test_handler_keeps_pending_photo_when_canonical_decision_is_missing(self):
+    def test_core_keeps_pending_photo_when_the_decision_is_missing(self):
         runtime, entry, _rid = self._entry_and_runtime("analiz et", steps=("fallback-step",))
 
-        result = self._handle(runtime, entry, "analiz et", bind=False)
+        result = self._handoff(runtime, replace(entry, understanding=None))
 
         self.assertIsInstance(result, str)
         self.assertNotEqual(result, "PHOTO_ACTION")
@@ -287,7 +272,7 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
         runtime._photo_action.assert_not_called()
         self.assertIn(runtime.profile.slug, runtime._pending_photo)
 
-    def test_handler_keeps_pending_photo_when_state_gate_is_ambiguous(self):
+    def test_core_keeps_pending_photo_when_state_gate_is_ambiguous(self):
         runtime, entry, rid = self._entry_and_runtime("analiz et", steps=("fallback-step",))
         ambiguous = brain_entry.EntryResult(
             owner=entry.owner, request_id=rid, source=entry.source, text=entry.text,
@@ -295,7 +280,7 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
             state_gate=GateObservation(entry.owner, rid, "state", False, "MULTIPLE_BOUNDED_STATE_MATCHES"),
         )
 
-        result = self._handle(runtime, ambiguous, "analiz et")
+        result = self._handoff(runtime, ambiguous)
 
         self.assertIsInstance(result, str)
         self.assertNotEqual(result, "PHOTO_ACTION")
@@ -308,7 +293,7 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
         self.assertTrue(entry.state_gate.matched)
         self.assertEqual(entry.state_gate.protocol, "phone_photo.cancel")
 
-        result = self._handle(runtime, entry, "iptal")
+        result = self._handoff(runtime, entry)
 
         self.assertEqual(result, "Tamam, fotoğrafla bir şey yapmıyorum.")
         runtime._photo_action.assert_not_called()
@@ -317,7 +302,7 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
     def test_expired_pending_photo_never_executes(self):
         runtime, entry, _rid = self._entry_and_runtime("analiz et", age_seconds=601, steps=("fallback-step",))
 
-        result = self._handle(runtime, entry, "analiz et")
+        result = self._handoff(runtime, entry)
 
         self.assertIsInstance(result, str)
         self.assertNotEqual(result, "PHOTO_ACTION")

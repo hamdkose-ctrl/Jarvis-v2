@@ -111,7 +111,7 @@ BRAIN_TURN_ALLOWLIST = {
                            "Core handler'ın tek sınıflandırılmış-istek kapısı çağrısı; başka çağran yok."),
 }
 SEMANTIC_DOOR_ALLOWLIST = {
-    "engine_runtime.py": {"handle": "EngineContext.__init__'in kendi facade bağlaması: tek giriş handle_request."},
+    "engine_runtime.py": {"handle": "EngineContext doğrudan engine_commands.handle işlevini bağlar."},
 }
 
 

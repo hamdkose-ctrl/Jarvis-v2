@@ -15,6 +15,8 @@ from modules.brain_contracts import ActiveContext, ContextReference
 from modules.confirmation import choice_index, decision
 
 
+PHOTO_CANCEL_PROTOCOL = "phone_photo.cancel"
+
 _CONTINUE = frozenset({"devam", "devam et", "sürdür", "surdur", "hedef devam", "hedef sürdür", "hedef surdur"})
 _CANCEL = frozenset({"iptal", "vazgeç", "vazgec", "boşver", "bosver"})
 _JOB_CONTINUE = frozenset({"devam", "devam et", "sürdür", "surdur"})
@@ -436,7 +438,7 @@ def _photo_match(reference: ContextReference, text: str, owner: str, request_id:
         return None
     cancel = {"vazgeç", "vazgec", "iptal", "boşver", "bosver", "gerek yok", "hiçbir şey", "hicbir sey", "bir şey yapma", "bir sey yapma"}
     if text in cancel:
-        return _hit(owner, request_id, "state", "phone_photo.cancel", "cancel", "BOUNDED_PHOTO_CANCEL")
+        return _hit(owner, request_id, "state", PHOTO_CANCEL_PROTOCOL, "cancel", "BOUNDED_PHOTO_CANCEL")
     return None
 
 

@@ -207,10 +207,11 @@ class EndToEndTests(unittest.TestCase):
         for text in ("rapor.txt dosyasını özetle ve çevir", "rapor.txt dosyasını özetle ve kaydet"):
             with self.subTest(text=text), patch("modules.engine_intents.dispatch", return_value="X") as dispatch, \
                     patch.object(brain_precedence, "claim", return_value=None):
-                entry, out, handle = self.through_brain(text, handler=Mock(return_value="LEGACY"))
+                entry, out, handle = self.through_brain(text, handler=Mock())
             self.assertNotIn("operation", entry.understanding.arguments)
-            self.assertEqual(out, "LEGACY")   # whole sentence goes to the legacy owner; no half is dropped by Core
-            self.assertFalse(any(call[0][1] == "file_action" for call in dispatch.call_args_list), text)
+            handle.assert_not_called()
+            dispatch.assert_not_called()
+            self.assertIn("Hangi hedef", out)
 
 
 if __name__ == "__main__":

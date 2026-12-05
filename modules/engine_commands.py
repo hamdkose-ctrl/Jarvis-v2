@@ -1,15 +1,5 @@
 """engine commands; all mutable dependencies are supplied by EngineContext."""
 from __future__ import annotations
-import contextlib
-
-
-def handle_request(runtime, command: str) -> str:
-    """Public entry: bu turn'ün tek pipeline geçişi; aynı request'te ikinci bir geçiş çalışmaz.
-
-    Yazım düzeltme yeniden deneme veya ikinci doğal dil sınıflandırıcısı değildir.
-    Düzeltilmiş görünüm yalnız `command_manager.exact_admin_view` kapalı admin
-    protokolüne sunulur; serbest dilin tek kararı Brain modelinden gelir."""
-    return handle(runtime, command)
 
 
 def _canonical_tail(runtime, command: str, cmd_lower: str):
@@ -34,7 +24,7 @@ def _canonical_tail(runtime, command: str, cmd_lower: str):
 
 
 def handle(runtime, command: str):
-
+    """Run the command handler for the Core-bound request."""
     from modules import requests_state
     requests_state.check()
     command = command.strip()
@@ -127,26 +117,6 @@ def handle(runtime, command: str):
             selected = continue_app(runtime, command)
             if selected is not None:
                 return selected
-
-    # Telefondan fotoğraf geldi ve "ne yapayım?" diye soruldu: işlem kararı canonical Brain/Core'da.
-    ph = runtime._pending_photo.get(runtime.profile.slug)
-    if ph and not runtime._session()._in_multi:
-        from modules import brain_entry
-        if runtime.time.time() - ph["t"] > brain_entry.PENDING_PHOTO_TTL:
-            runtime._pending_photo.pop(runtime.profile.slug, None)
-        elif brain_entry.matched_protocol("phone_photo.cancel"):
-            runtime._pending_photo.pop(runtime.profile.slug, None)
-            return "Tamam, fotoğrafla bir şey yapmıyorum."
-        else:
-            entry = brain_entry.current()
-            if brain_entry.photo_followup_owned(entry):
-                # Devam isteği Core planıyla yürütülür; bu yüzey ham metinden fotoğraf işlemi seçmez.
-                pass
-            elif brain_entry.relation_decided(entry):
-                # Brain cevabı fotoğrafa bağlamadı: pending düşer, normal akış devam eder.
-                runtime._pending_photo.pop(runtime.profile.slug, None)
-            # Canonical karar eksik/belirsizse pending fotoğraf korunur; kullanıcının
-            # cevabı sessizce düşmez, Core'un clarify/normal yanıtı akışa devam eder.
 
     # Klasör düzenleme onayı
     if runtime._session().pending_organize is not None:

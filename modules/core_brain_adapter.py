@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from typing import Any, Mapping, TYPE_CHECKING
 
 from modules.brain_contracts import BrainFeedback
+from modules.brain_gates import PHOTO_CANCEL_PROTOCOL
 from modules.diagnostics import record_failure as _record_failure
 
 # Core owns request-local legacy compatibility. The scopes only contain
@@ -37,14 +38,9 @@ if TYPE_CHECKING:
     from modules.brain_entry import EntryResult
 
 def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
-    """Düşme kuralının tek sahibi: fotoğrafa bağlı olmayan, kararı verilmiş turn pending'ı kapatır.
-
-    Kural yüzeyde (`engine_commands`) yaşıyordu ve legacy handler'a ulaşan turlerde çalışıyordu;
-    Fast/State lane'ları handler'ı dolaşınca hiç uygulanmaz oldu. Karar yine yalnız canonical
-    relation/protocol gözleminden gelir — burada ham cümle hiçbir fotoğraf işlemi seçmez.
-    İptal turn'ü fotoğrafın kendi sahibidir: mesajını bounded tüketici yazar, düşürülmez."""
+    """Expire a pending photo or clear it when the current turn changes context."""
     from modules.brain_entry import (
-        PENDING_PHOTO_TTL, PHOTO_CANCEL_PROTOCOL, photo_followup_owned, relation_decided, time
+        PENDING_PHOTO_TTL, photo_followup_owned, relation_decided, time
     )
     try:
         if getattr(runtime._session(), "_in_multi", False):
@@ -72,7 +68,7 @@ def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
 
 
 def core_plan(entry: EntryResult) -> tuple[str, dict[str, object]] | None:
-    """Core-validated intent for a mapped capability hint; None keeps the existing handler path."""
+    """Validate a capability proposal against the current Core contract."""
     from modules.brain_entry import (
         RequestKind, _canonical_photo_path, _pending_owns_turn, _translate_source_is_brains, brain_core_map, photo_followup_owned
     )
@@ -379,7 +375,7 @@ def _pending_weather_answer(runtime: Any, command: str):
 def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
     """Hand the proposal to existing Core/domain code and correlate BrainFeedback."""
     from modules.brain_entry import (
-        ConversationRelation, PHOTO_CAPABILITY, RequestKind, _LAST_FEEDBACK, _core_rejected_proposal, _explicit_owner_after_model_chat, _file_access_refusal, _is_explicit_owner_protocol, _lane_plan, _relation_supersedes_clarify, _runtime_owner, _use_existing_handler, bind, brain_core_map, brain_precedence, clarification, core_plan, feedback
+        ConversationRelation, PHOTO_CAPABILITY, RequestKind, _LAST_FEEDBACK, _core_rejected_proposal, _file_access_refusal, _is_explicit_owner_protocol, _lane_plan, _relation_supersedes_clarify, _runtime_owner, bind, brain_core_map, brain_precedence, clarification, core_plan, feedback
     )
     if _runtime_owner(runtime) != entry.owner:
         raise ValueError("Core handoff owner eşleşmiyor.")
@@ -511,6 +507,12 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
         raise ValueError("Core handler callable olmalı.")
     _LAST_FEEDBACK.set(None)
     before = _open_core_pending(runtime)
+    bounded_reply = (
+        entry.state_gate.matched
+        or (entry.fast_gate is not None and entry.fast_gate.matched)
+        or (semantic is not None and semantic.pending_owner is not None
+            and semantic.conversation_relation is ConversationRelation.ANSWER_TO_PENDING)
+    )
     goal_resolution = None
     try:
         with bind(entry):
@@ -525,7 +527,7 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
                     }
                     and semantic.capability_hint != "reminder.propose"):
                 runtime._session().pending_event_title = None
-            if plan is not None or not _use_existing_handler(entry) or _relation_supersedes_clarify(entry):
+            if plan is not None or not bounded_reply or _relation_supersedes_clarify(entry):
                 _drop_stale_clarify(runtime, entry)
             _photo_lifecycle(runtime, entry)
             if entry.understanding is not None and entry.understanding.request_kind is RequestKind.GOAL_CONTROL:
@@ -548,10 +550,14 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
                     # Protokol cevapları tek sahibine gider: cümlenin kendisi hiçbir yerde yeniden sınıflandırılmaz.
                     from modules.engine_intents import dispatch
                     output = dispatch(runtime, lane_plan[0], dict(lane_plan[1]), command, command.casefold())
-                elif _explicit_owner_after_model_chat(runtime, entry, command):
+                elif bounded_reply or _is_explicit_owner_protocol(runtime, command):
                     output = handler(command)
-                elif _use_existing_handler(entry):
-                    output = handler(command)
+                elif semantic is not None and semantic.request_kind is RequestKind.CAPABILITY:
+                    row = feedback(entry, result_status="failed", reason_code="CORE_PROPOSAL_REJECTED")
+                    _LAST_FEEDBACK.set(row)
+                    message = ("Hedefi veya işlem bilgilerini doğrulayamadım. "
+                               "Hangi hedef üzerinde ne yapmamı istiyorsun?")
+                    return message, row, None
                 elif entry.understanding is not None and entry.understanding.request_kind is RequestKind.CONTEXT_CONTROL:
                     output = "Tamam. Yeni isteğini mevcut business state'i değiştirmeden ayrı bağlamda ele alacağım."
                 else:
