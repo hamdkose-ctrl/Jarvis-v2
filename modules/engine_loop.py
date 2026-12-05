@@ -572,7 +572,7 @@ def main(runtime, ui=None):
                             artifact = brain_entry.photo_artifact(owner=owner, request_id=rid, path=kept)
                             entry = brain_entry.prepare(
                                 runtime, owner=owner, request_id=rid,
-                                text=question or "Fotoğraf", source=source, artifact=artifact,
+                                text=question or "", source=source, artifact=artifact,
                                 model_understanding=bool(question),
                             )
                             clarification = brain_entry.clarification(entry)

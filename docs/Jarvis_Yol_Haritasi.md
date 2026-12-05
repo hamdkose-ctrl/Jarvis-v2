@@ -1570,3 +1570,10 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Üretimden çağrılmayan bağımsız uzman planı ve yürütücüsü kaldırıldı. Uzman atama, Core doğrulaması ve dayanıklı adım yürütme güncel sahiplerinde çalışır.
 - Çağrısız yerel dosya modülü, Python görev özeti kopyası ve eski oran freni kaldırıldı. Kullanıcı dosya işlemleri, web görev kartı ve sağlayıcı kota politikası mevcut uygulamalarını kullanır.
 - Windows CI, aynı SHA için PC Watcher ve fiziksel kullanım kabulü açık.
+
+
+### Brain temizliği — fotoğraf alımı ve şehir yanıtı
+
+- Talimatsız fotoğraf alımında eski semantik yorum çalıştırılmaz. Artefakt ve sonraki soruya ait sahiplik korunur.
+- Genel komut akışında bekleyen şehir yanıtının ikinci kez ham metinden seçilmesi kaldırıldı. Mevcut Core kesinti davranışı ve bekleyen mesaj çitleri korunur.
+- Windows CI ve aynı SHA için PC Watcher kabulü açık.

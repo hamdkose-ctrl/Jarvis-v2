@@ -804,3 +804,10 @@ Bu yalnız kaynak kod adayıdır; final Windows CI ve aynı SHA PC watcher PASS 
 ### Serbest turda model yoksa
 
 Core, sağlayıcı veya öneri hatasını mevcut hata koduyla kullanıcıya bildirir. Akademik araştırma serbest metinden model hatası sırasında yeniden açılmaz. Doğrulanmış araştırma isteği mevcut araştırma worker'ına gider. State/Fast, açık protokoller ve bağlanmış bekleyen cevaplar kendi doğrulamalarından geçer.
+
+
+### Fotoğraf alımı ve bekleyen şehir yanıtı
+
+Talimatsız fotoğraf alımında aktif isteğe bağlı artefakt kaydedilir ve kullanıcıdan işlem istenir. Bu tur anlamlandırma motoruna girmez. Sorulu fotoğraf mevcut Brain ve Core zincirine gider.
+
+Genel komut yorumlayıcısı bekleyen şehir alanını yalnız doğrulanmış sahiplik bulunduğunda tüketir. Şehir biçimine bakarak aynı metni yeniden sınıflandıran dal kaldırıldı. Açık şehir sorusu için Core’un sınırlandırılmış kesinti yolu korunur.
