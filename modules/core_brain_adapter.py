@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from typing import Any, Mapping, TYPE_CHECKING
 
 from modules.brain_contracts import BrainFeedback
+from modules.brain_gates import PHOTO_CANCEL_PROTOCOL
 from modules.diagnostics import record_failure as _record_failure
 
 # Core owns request-local legacy compatibility. The scopes only contain
@@ -37,14 +38,9 @@ if TYPE_CHECKING:
     from modules.brain_entry import EntryResult
 
 def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
-    """Düşme kuralının tek sahibi: fotoğrafa bağlı olmayan, kararı verilmiş turn pending'ı kapatır.
-
-    Kural yüzeyde (`engine_commands`) yaşıyordu ve legacy handler'a ulaşan turlerde çalışıyordu;
-    Fast/State lane'ları handler'ı dolaşınca hiç uygulanmaz oldu. Karar yine yalnız canonical
-    relation/protocol gözleminden gelir — burada ham cümle hiçbir fotoğraf işlemi seçmez.
-    İptal turn'ü fotoğrafın kendi sahibidir: mesajını bounded tüketici yazar, düşürülmez."""
+    """Expire a pending photo or clear it when the current turn changes context."""
     from modules.brain_entry import (
-        PENDING_PHOTO_TTL, PHOTO_CANCEL_PROTOCOL, photo_followup_owned, relation_decided, time
+        PENDING_PHOTO_TTL, photo_followup_owned, relation_decided, time
     )
     try:
         if getattr(runtime._session(), "_in_multi", False):
@@ -72,7 +68,7 @@ def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
 
 
 def core_plan(entry: EntryResult) -> tuple[str, dict[str, object]] | None:
-    """Core-validated intent for a mapped capability hint; None keeps the existing handler path."""
+    """Validate a capability proposal against the current Core contract."""
     from modules.brain_entry import (
         RequestKind, _canonical_photo_path, _pending_owns_turn, _translate_source_is_brains, brain_core_map, photo_followup_owned
     )

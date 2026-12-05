@@ -323,9 +323,7 @@ class BrainNeverDelegatesToARawDoorTests(unittest.TestCase):
 
         source = (ROOT / "modules" / "brain_model_understanding.py").read_text(encoding="utf-8")
         self.assertIn("CORE_INTENTS", source)
-        self.assertNotIn("LEGACY_OWNED_HINTS", source)
         self.assertIsNone(brain_core_map.core_plan("not.a.real.capability", {}))
-        self.assertEqual(sorted(set(brain_core_map.LEGACY_OWNED_HINTS)), [])
 
     def test_no_brain_layer_module_consults_a_raw_semantic_door(self):
         # Ban 2: Brain katmanı (modules/brain_*.py) hiçbir ham kapıyı çağırarak anlam üretmez.

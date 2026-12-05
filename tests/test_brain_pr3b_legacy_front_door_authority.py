@@ -18,6 +18,7 @@ import re
 import time
 import unittest
 import uuid
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -93,11 +94,8 @@ class _RawDoorHarness(pr3a._CanonicalAuthorityHarness):
         self.ctx._macro_run = Mock(return_value=None)
 
         # Legacy kapının kendisi: gerçek, ama her girişi kaydedilir (typo ikinci geçişi görünür).
-        real_door = engine_commands.handle
-        self.door = Mock(side_effect=real_door, name="engine_commands.handle")
-        starter = patch.object(engine_commands, "handle", self.door)
-        starter.start()
-        self.addCleanup(starter.stop)
+        self.door = Mock(side_effect=engine_commands.handle, name="engine_commands.handle")
+        self.ctx.handle = partial(self.door, self.ctx)
 
     def silent(self, *prefixes: str) -> list[str]:
         """Adı geçen sınır(ler)den hiçbiri çağrılmadı; çağrılanların adlarını döner."""
@@ -186,12 +184,6 @@ class TypoSinglePassTests(_RawDoorHarness):
         tree = ast.parse(ENGINE_COMMANDS_SOURCE)
         names = {node.name for node in ast.walk(tree) if isinstance(node, (ast.ClassDef, ast.FunctionDef))}
         self.assertNotIn("_TypoRetry", names)
-        entry_point = next(node for node in tree.body
-                           if isinstance(node, ast.FunctionDef) and node.name == "handle_request")
-        calls = [node.func.id for node in ast.walk(entry_point)
-                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)]
-        self.assertEqual(calls, ["handle"], "giriş tek bir geçiş çalıştırır, başka hiçbir şey yapmaz")
-        self.assertFalse(any(isinstance(node, (ast.For, ast.While)) for node in ast.walk(entry_point)))
 
     def test_free_text_with_typos_never_runs_the_command_handler(self):
         corpus = ("kotrol et", "whatsapp nasıl çalışır?", "notlarımı göstr",

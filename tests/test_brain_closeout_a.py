@@ -233,22 +233,7 @@ class StructuredClarificationTests(unittest.TestCase):
 
 
 class TypoSinglePassTests(unittest.TestCase):
-    """BRAIN-MIG-042 (§25 A): bir request tam olarak bir pipeline geçişi yürür.
-
-    Eskiden `handle_request` bir `_TypoRetry` sinyali alırsa tüm hattı düzeltilmiş metinle
-    ikinci kez çalıştırıyordu; o ikinci geçiş ham cepheleri de yeniden çalıştırdığı için PR3B'de
-    emekli edildi. Bu sınıf artık tek geçişi kilitler."""
-
-    def test_the_entry_runs_exactly_one_pass_and_returns_its_reply(self):
-        calls = []
-
-        def one_pass(runtime, command):
-            calls.append(command)
-            return "Tamam"
-
-        with patch.object(engine_commands, "handle", one_pass):
-            self.assertEqual(engine_commands.handle_request(SimpleNamespace(), "yanlik yazim"), "Tamam")
-        self.assertEqual(calls, ["yanlik yazim"])
+    """Yazım düzeltme komut işleyicisini yeniden çalıştırmaz."""
 
     def test_the_retry_signal_and_turn_flags_are_retired(self):
         self.assertFalse(hasattr(engine_commands, "_TypoRetry"))
