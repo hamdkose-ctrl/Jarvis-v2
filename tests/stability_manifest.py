@@ -52,8 +52,8 @@ CONTRACT_MANIFEST = {
         'tests': ('tests.test_execution_policy_stability.ExecutionPolicyTests.test_failure_policy_classifies_core_failures',),
     },
     'ROUTE-001': {
-        'description': 'Eylem isteği Capabilitydir: kapı onu hedef yürütücüsüne devreder, açıklama sohbet kalır.',
-        'tests': ('tests.test_execution_policy_stability.ExecutionPolicyTests.test_execution_mode_is_action_first_without_forcing_spec',),
+        'description': 'Core doğrulanmış işlem planını çalıştırır ve açıklama sorularını sohbet akışına gönderir.',
+        'tests': ('tests.test_execution_policy_stability.ExecutionPolicyTests.test_core_requires_a_verified_plan_for_execution',),
     },
     'MEM-001': {
         'description': 'Davranış kuralları yalnız ilgili bağlamda prompta yüklenir.',
