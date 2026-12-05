@@ -59,19 +59,21 @@ def _fast(text: str, *, source: str = "yazı") -> GateObservation:
 
 
 class BrainProductionEntryReviewTests(unittest.TestCase):
-    def test_plain_chat_without_open_pending_uses_existing_core_handler(self):
+    def test_plain_chat_dispatches_without_reentering_the_command_handler(self):
         runtime = SimpleNamespace(profile=SimpleNamespace(slug=OWNER))
-        handler = Mock(return_value="Merhaba")
+        handler = Mock(side_effect=AssertionError("CHAT reached the command handler"))
         row = _entry()
         with patch.object(core_brain_adapter, "_correlated_job_id", return_value=None), \
-             patch("modules.engine_intents.dispatch", side_effect=AssertionError("normal CHAT existing handler'ı bypass etmemeli")):
-            output, feedback, job_id = core_brain_adapter.handoff(runtime, row, handler, "selam")
-        handler.assert_called_once_with("selam")
-        self.assertEqual(output, "Merhaba")
-        self.assertEqual(feedback.request_id, RID)
-        self.assertIsNone(job_id)
+             patch("modules.engine_intents.dispatch", return_value="Merhaba") as dispatch:
+            payload = core_brain_adapter.handoff_json(runtime, row.to_handoff_json(), handler, "selam")
+        from modules import brain_core_wire
+        result = brain_core_wire.decode_result(payload, owner=OWNER, request_id=RID)
+        handler.assert_not_called()
+        dispatch.assert_called_once_with(runtime, "chat", {}, "selam", "selam")
+        self.assertEqual(result["output"], "Merhaba")
+        self.assertIsNone(result["job_id"])
 
-    def test_open_pending_slot_does_not_veto_the_handler_and_its_consumer_stays_fenced(self):
+    def test_open_unrelated_slot_does_not_own_plain_chat(self):
         pending = ContextReference(
             id="pending_weather_location",
             kind="pending_state",
@@ -80,10 +82,6 @@ class BrainProductionEntryReviewTests(unittest.TestCase):
             provenance={"field": "pending_weather_location", "value": True},
         )
         row = _entry(pending=(pending,))
-        # Slot presence is inventory, not relation authority: an independent chat keeps the
-        # existing handler path (Brain-unmapped legacy owners such as weather/screenshot live there).
-        self.assertTrue(brain_entry._use_existing_handler(row))
-        # Safety comes from the canonical consumer fence, not from blocking the whole handler.
         with brain_entry.bind(row):
             self.assertFalse(brain_entry.pending_answer_owned("pending_weather_location"))
 

@@ -1,18 +1,12 @@
-"""One suite run per machine: the lock, the stale reclaim and the PASS cache.
-
-Issue 679 came from two independent callers reaching the full release suite on the
-same PC at the same time (the updater installing a version and the PC acceptance
-watcher testing an open PR). These tests pin the three boundaries that keep the
-suite honest without weakening it.
-"""
-import json
+"""Release-suite exclusion across processes and exact-source PASS caching."""
 import os
+import subprocess
+import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from modules import validation_lock
 
@@ -23,51 +17,52 @@ class SingleRunTests(unittest.TestCase):
         self.addCleanup(self._folder.cleanup)
         self.root = Path(self._folder.name) / "jarvis-data"
         self.root.mkdir()
-        patcher = patch.dict(os.environ, {"JARVIS_DATA_DIR": str(self.root)})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.home = Path(self._folder.name) / "profile"
+        self.enterContext(patch.object(Path, "home", return_value=self.home))
+        self.enterContext(patch.dict(os.environ, {"JARVIS_DATA_DIR": str(self.root)}))
 
     def test_second_caller_gets_no_verdict_instead_of_a_race(self):
-        with validation_lock.only_one_run("first") as owned:
+        with validation_lock.only_one_run() as owned:
             self.assertTrue(owned)
-            with validation_lock.only_one_run("second", wait_seconds=0) as also_owned:
+            with validation_lock.only_one_run() as also_owned:
                 self.assertFalse(also_owned)
 
     def test_released_claim_lets_the_next_caller_run(self):
-        with validation_lock.only_one_run("first") as owned:
+        with validation_lock.only_one_run() as owned:
             self.assertTrue(owned)
-        with validation_lock.only_one_run("second", wait_seconds=0) as owned:
-            self.assertTrue(owned)
-
-    def test_claim_of_a_dead_process_is_reclaimed(self):
-        # A crashed run must not block every later acceptance run forever.
-        (self.root / validation_lock.LOCK_NAME).write_text(
-            json.dumps({"pid": 999999999, "owner": "crashed", "at": time.time()}),
-            encoding="utf-8")
-        with validation_lock.only_one_run("later", wait_seconds=0) as owned:
+        with validation_lock.only_one_run() as owned:
             self.assertTrue(owned)
 
-    def test_claim_held_by_a_live_process_is_not_stolen(self):
-        (self.root / validation_lock.LOCK_NAME).write_text(
-            json.dumps({"pid": os.getpid(), "owner": "live", "at": time.time()}),
-            encoding="utf-8")
-        with validation_lock.only_one_run("other", wait_seconds=0) as owned:
-            self.assertFalse(owned)
+    def _child_claim(self):
+        code = """
+import os
+import sys
+from pathlib import Path
+from unittest.mock import patch
+from modules import validation_lock
 
-    def test_windows_pid_check_only_queries_the_process_table(self):
-        windows = SimpleNamespace(name="nt", kill=Mock(side_effect=AssertionError("signal sent")))
-        with patch.object(validation_lock, "os", windows), patch("psutil.pid_exists") as exists:
-            for active in (True, False):
-                with self.subTest(active=active):
-                    exists.return_value = active
-                    self.assertEqual(validation_lock._pid_alive(12345), active)
-                    exists.assert_called_with(12345)
-            windows.kill.assert_not_called()
+with patch.object(Path, 'home', return_value=Path(sys.argv[1])):
+    with validation_lock.only_one_run() as owned:
+        os._exit(0 if owned else 3)
+"""
+        return subprocess.run(
+            [sys.executable, "-c", code, str(self.home)],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "JARVIS_DATA_DIR": str(self.root.parent / "other-data")},
+            capture_output=True, text=True, timeout=15,
+        )
 
-    def test_permission_denial_does_not_reclaim_a_posix_process(self):
-        posix = SimpleNamespace(name="posix", kill=Mock(side_effect=PermissionError))
-        with patch.object(validation_lock, "os", posix):
-            self.assertTrue(validation_lock._pid_alive(12345))
+    def test_separate_data_roots_use_the_same_os_claim(self):
+        with validation_lock.only_one_run() as owned:
+            self.assertTrue(owned)
+            child = self._child_claim()
+            self.assertEqual(child.returncode, 3, child.stderr)
+
+    def test_process_exit_releases_its_claim(self):
+        child = self._child_claim()
+        self.assertEqual(child.returncode, 0, child.stderr)
+        with validation_lock.only_one_run() as owned:
+            self.assertTrue(owned)
 
     def test_only_a_pass_is_remembered(self):
         key = "a" * 64
@@ -137,13 +132,10 @@ class CachedSuiteTests(unittest.TestCase):
         for name in list(validation.SMOKE_GROUPS):
             (project / "tests" / (name + ".py")).write_text("\n", encoding="utf-8")
         (project / "webui").mkdir()
-        (self.root / validation_lock.LOCK_NAME).write_text(
-            json.dumps({"pid": os.getpid(), "owner": "live", "at": time.time()}),
-            encoding="utf-8")
         from contextlib import contextmanager
 
         @contextmanager
-        def busy(owner, **kwargs):
+        def busy(**kwargs):
             yield False
 
         with patch.object(validation_lock, "only_one_run", busy):

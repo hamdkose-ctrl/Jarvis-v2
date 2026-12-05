@@ -951,30 +951,6 @@ def _translate_source_is_brains(entry: EntryResult, args: Mapping[str, Any]) -> 
                and str(ref.provenance.get("text") or "").strip() == text for ref in entry.candidates)
 
 
-def _use_existing_handler(entry: EntryResult) -> bool:
-    if entry.state_gate.matched or (entry.fast_gate is not None and entry.fast_gate.matched):
-        return True
-    semantic = entry.understanding
-    if semantic is None:
-        return False
-    if semantic.conversation_relation is ConversationRelation.ANSWER_TO_PENDING:
-        return True
-    if semantic.request_kind is RequestKind.CAPABILITY:
-        # An independent new capability keeps its Core plan/handler while another interaction
-        # stays open; a capability never silently falls through to chat because of a slot.
-        return not _pending_owns_turn(entry)
-    if semantic.request_kind is RequestKind.CHAT:
-        # A *validated model CHAT* decision has already determined that this
-        # utterance requests no effect. It cannot be reclassified by legacy
-        # camera/share/note/extra parsers. If the model was unavailable or
-        # rejected, no marker exists and established fallback is preserved.
-        # Bounded pending answers keep their State owner above this branch.
-        if "MODEL_DECIDED" in semantic.reason_codes or "MODEL_CHAT_DECIDED" in semantic.reason_codes:
-            return False
-        return not _pending_owns_turn(entry)
-    return False
-
-
 def _is_explicit_owner_protocol(runtime: Any, command: str) -> bool:
     """Exact user-addressed owner commands; never a raw NL fallback."""
     from modules import brain_precedence
@@ -991,15 +967,6 @@ def _is_explicit_owner_protocol(runtime: Any, command: str) -> bool:
         return True
     import updater
     return updater.command_request(command) is not None
-
-
-def _explicit_owner_after_model_chat(runtime: Any, entry: EntryResult, command: str) -> bool:
-    """An explicit bounded command survives an accepted model CHAT verdict."""
-    semantic = entry.understanding
-    if (semantic is None or semantic.request_kind is not RequestKind.CHAT
-            or not ({"MODEL_DECIDED", "MODEL_CHAT_DECIDED"} & set(semantic.reason_codes))):
-        return False
-    return _is_explicit_owner_protocol(runtime, command)
 
 
 def _file_access_refusal(entry: EntryResult) -> str | None:
