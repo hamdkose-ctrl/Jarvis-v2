@@ -239,22 +239,6 @@ def handle(runtime, command: str):
     # "70 yap" sorusunun cevabı (ses mi parlaklık mı?) artık yalnız State Gate'in
     # `session.pending_level.select` protokolünden Core `level_set` intent'ine gider.
 
-    # Jarvis az önce şehir sorduysa bu mesaj şehir cevabıdır.
-    if runtime._session().pending_weather_location:
-        # Only the selected pending owner can consume a city response here.
-        if brain_entry.pending_answer_owned("pending_weather_location"):
-            if brain_entry.matched_protocol("session.pending_weather_location.cancel") \
-                    or cmd_lower in ("iptal", "vazgeç", "boşver"):
-                runtime._session().pending_weather_location = False
-                return "Hava durumu aramasını iptal ettim."
-            if not command:
-                return "Hangi şehir için hava durumuna bakayım?"
-            runtime._session().pending_weather_location = False
-            # Cevabın şehir olduğuna buradaki ham cümle karar vermez: owner seçimi canonical.
-            # Etki tek sahibinden, Core `weather` intent'i üzerinden yürür.
-            from modules.engine_intents import dispatch as core_dispatch
-            return core_dispatch(runtime, "weather", {"location": command}, command, cmd_lower)
-
     # Free-language semantic ownership is exclusively the accepted Brain
     # proposal. There is no raw camera/share, note/calendar, fuzzy shortcut,
     # plugin or domain cascade reclassification here. The exact registered

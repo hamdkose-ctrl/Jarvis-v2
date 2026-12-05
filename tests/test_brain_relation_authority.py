@@ -1015,7 +1015,8 @@ class FastTurnOwnershipTests(_CanonicalTurnHarness):
         # konum adı büyük/küçük harfe duyarlı değildir.
         session = self.ctx._session()
         session.pending_weather_location = True
-        entry, out = self.turn("istanbul")
+        with patch.object(self.ctx, "handle", side_effect=AssertionError("raw handler used")):
+            entry, out = self.turn("istanbul")
         self.assertFalse(entry.fast_gate is not None and entry.fast_gate.matched)
         self.ctx._weather.assert_called_once_with("istanbul")
         self.assertEqual(out, "HAVA")
@@ -1863,12 +1864,9 @@ class StateAuthorityArchitectureGuardTests(unittest.TestCase):
     #   State Gate `session.pending_level.select` -> Core `level_set` (engine_intents.dispatch);
     #   `engine_commands.handle` içinde `set_volume`/`set_brightness_verified` çağrısı artık
     #   yapısal olarak yasak (test_brain_pr3_raw_text_authority.EngineCommandsStructuralGuardTests).
-    # - `pending_weather_location`: çitli tüketici yerinde, ama etkiyi ham cümle seçmiyor; çağrı
-    #   Core `weather` intent'ine giden `core_dispatch`.
     CONSUMERS = (
         (engine_commands, "handle", "pending_confirm", "decision"),
         (engine_commands, "handle", "pending_organize", "apply_organize"),
-        (engine_commands, "handle", "pending_weather_location", "core_dispatch"),
         (engine_commands, "handle", None, "continue_app"),
         (command_manager, "dispatch", "pending_action", "continue_voice"),
         (command_manager, "dispatch", "pending_desktop", "consent_reply"),

@@ -371,8 +371,9 @@ def _pending_weather_answer(runtime: Any, command: str):
     plan = brain_core_map.core_plan("weather.read", {"location": command})
     if plan is None:
         return None
-    session.pending_weather_location = False
-    return engine_intents.dispatch(runtime, plan[0], plan[1], command, command.casefold())
+    return engine_intents.dispatch(
+        runtime, plan[0], {**plan[1], "pending_location": "answer"}, command, command.casefold(),
+    )
 
 
 def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):

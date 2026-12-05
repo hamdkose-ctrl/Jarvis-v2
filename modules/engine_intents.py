@@ -811,6 +811,17 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 return ActionOutcome("Bu not işlemi Core tarafından doğrulanmadı.", False)
         case "weather":
             location = str(a.get("location") or "").strip()
+            pending_reply = a.get("pending_location")
+            if pending_reply:
+                session = runtime._session()
+                if not session.pending_weather_location:
+                    return ActionOutcome("Bekleyen hava durumu sorusu artık açık değil.", False)
+                if pending_reply == "cancel":
+                    session.pending_weather_location = False
+                    return "Hava durumu aramasını iptal ettim."
+                if not location:
+                    return "Hangi şehir için hava durumuna bakayım?"
+                session.pending_weather_location = False
             return runtime._weather(location or None)
         case "city_set":
             # BRAIN-03 dilim 1: hedef Brain'in önerisi, biçim Core'un hükmü; burası tek yazma yeri.
