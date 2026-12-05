@@ -28,9 +28,11 @@ def root_dir() -> Path:
 @contextmanager
 def only_one_run(*, wait_seconds: float = 0.0):
     """Yield False if the shared release-suite claim cannot be taken in time."""
+    from config import os_account_data_dir
+
     if not 0 <= wait_seconds <= 3600:
         raise ValueError("Doğrulama kilidi sınırları dışında.")
-    folder = Path.home() / ".jarvis" / "validation-claims"
+    folder = os_account_data_dir() / "validation-claims"
     folder.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + wait_seconds
     with ExitStack() as claims:
