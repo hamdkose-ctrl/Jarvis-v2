@@ -1042,7 +1042,7 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
     """Bounded State/Fast turn'un tek Core planı: cümle yeniden sınıflandırılmaz.
 
     Yalnız seçili protokol bilinir bir niyete bağlanır; diğer state/fast turları (engine control,
-    goal, job, onay, mesaj) eski sahiplerinde kalır. Bu plan front gate'leri dolaşır: tek bir
+    goal, job, onay) eski sahiplerinde kalır. Bu plan front gate'leri dolaşır: tek bir
     sınırlı cevabı vardır ve başka bir yüzeyin onu yeniden yorumlaması söz konusu değildir."""
     gate = entry.state_gate
     if gate.matched:
@@ -1088,6 +1088,12 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
     fast = entry.fast_gate
     if fast is not None and fast.matched:
         return brain_core_map.fast_plan(fast.protocol, fast.selection)
+    semantic = entry.understanding
+    if semantic is not None and semantic.conversation_relation is ConversationRelation.ANSWER_TO_PENDING:
+        if semantic.pending_owner is PendingOwner.MESSAGE_TO:
+            return "message_continue", {"stages": ("to",)}
+        if semantic.pending_owner is PendingOwner.MESSAGE_TEXT:
+            return "message_continue", {"stages": ("text",)}
     return None
 
 

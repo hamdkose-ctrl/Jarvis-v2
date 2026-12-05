@@ -207,8 +207,9 @@ def _message_step(runtime, command: str | None, cmd_lower: str) -> str | None:
     assert p is not None
     if command is not None:
         from modules import brain_entry
-        if brain_entry.matched_protocol("session.pending_msg.cancel") \
-                or cmd_lower.strip(" .!?") in ("iptal", "iptal et", "vazgeç", "vazgeçtim", "boşver"):
+        if (brain_entry.matched_protocol("session.pending_msg.cancel")
+                or brain_entry.protocol_selection("session.pending_msg.confirm") == "no"
+                or cmd_lower.strip(" .!?") in ("iptal", "iptal et", "vazgeç", "vazgeçtim", "boşver")):
             runtime._session().pending_msg = None
             from modules import whatsapp_ui
             whatsapp_ui.clear_pending()

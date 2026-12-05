@@ -1624,12 +1624,29 @@ class MessageTextFreeFormTests(_CanonicalTurnHarness):
 
     def test_accepted_body_then_confirmation_runs_the_existing_lifecycle(self):
         session, _entry, _out = self.run_body("Selam, nasılsın?")
-        with patch.object(messaging, "send_whatsapp", Mock()) as sender:
+        with patch.object(messaging, "send_whatsapp", Mock()) as sender, \
+             patch.object(self.ctx, "handle", side_effect=AssertionError("raw handler used")):
             entry, out = self.turn("evet")
         self.assertEqual(entry.state_gate.protocol, "session.pending_msg.confirm")
         self.assertIn("gönderiyorum", out)
         self.assertIsNone(session.pending_msg)
         sender.assert_not_called()  # gönderim arka planda; test effect başlatmaz
+
+    def test_decline_clears_matching_whatsapp_preview_without_sending(self):
+        from modules import whatsapp_ui
+
+        session, _entry, _out = self.run_body("Selam")
+        preview = {"name": session.pending_msg["to"], "text": session.pending_msg["text"]}
+        with patch.object(whatsapp_ui, "pending", return_value=preview), \
+             patch.object(whatsapp_ui, "send_pending") as send, \
+             patch.object(whatsapp_ui, "clear_pending") as clear, \
+             patch.object(self.ctx, "handle", side_effect=AssertionError("raw handler used")):
+            entry, out = self.turn("hayır")
+        self.assertEqual(entry.state_gate.selection, "no")
+        self.assertEqual(out, "Tamam, mesajı göndermedim.")
+        self.assertIsNone(session.pending_msg)
+        clear.assert_called_once_with()
+        send.assert_not_called()
 
     def test_free_text_body_never_overrides_the_fast_gate_owner(self):
         for text, protocol in (("saat kaç", "fast.time.read"), ("tarih", "fast.date.read"),
@@ -1849,7 +1866,6 @@ class StateAuthorityArchitectureGuardTests(unittest.TestCase):
     # - `pending_weather_location`: çitli tüketici yerinde, ama etkiyi ham cümle seçmiyor; çağrı
     #   Core `weather` intent'ine giden `core_dispatch`.
     CONSUMERS = (
-        (engine_commands, "handle", "pending_msg", "_message_step"),
         (engine_commands, "handle", "pending_confirm", "decision"),
         (engine_commands, "handle", "pending_organize", "apply_organize"),
         (engine_commands, "handle", "pending_weather_location", "core_dispatch"),
