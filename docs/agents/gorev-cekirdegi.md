@@ -810,4 +810,4 @@ Core, sağlayıcı veya öneri hatasını mevcut hata koduyla kullanıcıya bild
 
 Talimatsız fotoğraf alımında aktif isteğe bağlı artefakt kaydedilir ve kullanıcıdan işlem istenir. Bu tur anlamlandırma motoruna girmez. Sorulu fotoğraf mevcut Brain ve Core zincirine gider.
 
-Genel komut yorumlayıcısı bekleyen şehir alanını yalnız doğrulanmış sahiplik bulunduğunda tüketir. Şehir biçimine bakarak aynı metni yeniden sınıflandıran dal kaldırıldı. Açık şehir sorusu için Core’un sınırlandırılmış kesinti yolu korunur.
+Bekleyen şehir cevabı ve kesin iptal mevcut Core hava durumu niyetine gider. Aynı niyet, sağlayıcı kesintisinde doğrulanan şehir cevabını da tüketir. Bekleyen soru artık açık değilse eski cevap yeni bir okuma başlatmaz.

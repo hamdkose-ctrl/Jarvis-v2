@@ -85,6 +85,17 @@ class WeatherIntentTests(unittest.TestCase):
         runtime._weather.assert_called_once_with(None)
 
 
+    def test_stale_pending_city_reply_cannot_start_a_lookup(self):
+        state = session_state.SessionState()
+        runtime = SimpleNamespace(_weather=Mock(), _session=lambda: state)
+        with patch("modules.requests_state.check"):
+            result = engine_intents.dispatch(
+                runtime, "weather", {"pending_location": "answer", "location": "İzmir"}, "İzmir", "izmir",
+            )
+        self.assertFalse(result.ok)
+        runtime._weather.assert_not_called()
+
+
 class EndToEndTests(unittest.TestCase):
     """Real SessionStore -> build_active_context -> prepare (gates, candidates, understanding) -> handoff."""
 
@@ -212,10 +223,11 @@ class EndToEndTests(unittest.TestCase):
         ayrılabiliyor: 'istanbul' konumdur, 'hava nasıl'/'merhaba' değildir.
         """
         self.state.pending_weather_location = True
-        with patch("modules.engine_intents.dispatch", return_value="İstanbul: parçalı bulutlu") as dispatch:
+        self.runtime._weather = Mock(return_value="İstanbul: parçalı bulutlu")
+        with patch("modules.requests_state.check"):
             answered = core_brain_adapter._pending_weather_answer(self.runtime, "istanbul")
         self.assertEqual(answered, "İstanbul: parçalı bulutlu")
-        self.assertEqual(dispatch.call_args.args[1:3], ("weather", {"location": "İstanbul"}))
+        self.runtime._weather.assert_called_once_with("İstanbul")
         self.assertFalse(self.state.pending_weather_location)
         # Şehir olmayan cevap bu yolu kullanmaz: açık soru açık kalır.
         self.state.pending_weather_location = True

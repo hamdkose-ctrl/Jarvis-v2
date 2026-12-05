@@ -1675,6 +1675,8 @@ def fast_plan(protocol: str | None, selection: Any) -> tuple[str, dict[str, Any]
 
 def state_plan(protocol: str | None, selection: Any, level: Any,
                pending_snapshot: Any = None) -> tuple[str, dict[str, Any]] | None:
+    if protocol == "session.pending_weather_location.cancel":
+        return ("weather", {"pending_location": "cancel"}) if selection == "cancel" else None
     if protocol == "session.pending_msg.cancel":
         return ("message_continue", {"stages": ("to", "text")}) if selection == "cancel" else None
     if protocol == "session.pending_msg.recipient":
