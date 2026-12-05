@@ -119,3 +119,44 @@ Tek dal/tek PR. Aynı commit SHA için Windows CI başarılı, PC watcher `passe
 - Python hatası nedeniyle tam koşunun erişmediği **49 JS/smoke komutu** ayrıca denendi: 46 geçti; üç smoke ilk koşuda `requests_state.Cancelled` ile kesildi. Aynı üç komut hem değişmemiş main hem güncel dalda temiz, ayrı veri dizinleriyle yeniden çalıştırıldığında geçti. İlk kesinti silinmiş veya açıklanmış sayılmaz; Windows tam koşumu gereklidir.
 - Son ek düzeltmeler dahil hedefli **385 test**, zorunlu **12 grup**, belge okuma **28 kontrol** ve DOM **18 kontrol** geçti. Yeni RPC testi bilinen sağlayıcı/Hoca nedeninin güvenli gösterimini, bilinmeyen iç hata ayrıntısının gizlenmesini doğrular. Sınav yönergesinin belirtilen soru aralığında sona ermesi ayrıca sınanır.
 - Yerel kanıt günlükleri `/tmp/study-current-head-tests.log`, `/tmp/study-required-latest.log`, `/tmp/study-final-validation.log`, `/tmp/study-final-baseline-comparison.log`, `/tmp/study-remaining-checks.log`, `/tmp/study-smoke-current-recheck.log` içindedir; geçici bulut dosyaları kalıcı Windows kabul kaydı değildir. Aynı SHA için CI/PC watcher ve gerçek model/ekran kabulü PR sonrasında beklenir.
+
+
+## İki Listenin Ek Denetimi — 5 Aralık 2026
+
+Kapsam dosyadaki B001–B026, yarım kalan Hoca senaryoları ve ayrıca B027–B028'dir. Önceki sürümün testleri geçmesine rağmen **gerçek ekran geçişinde ek bir kusur** bulundu: Hoca poll sırasında korunan form/okuma konumu, Sohbet'e gidip geri dönünce kayboluyordu. Yeni DOM regresyonu önce bu hatayla düştü.
+
+Düzeltme: `workspace.js` çalışma DOM'u kaldırılmadan önce tek, owner/bağlantı/section/mode/doc/page/course anahtarlı bellek içi görünüm kaydı alır. Aynı kapsamda geri dönüş form, açık detaylar, odak/caret, okuma ve belge konumunu geri yükler. Yeni kaynak/kapsam bu kaydı kullanamaz; profil/bağlantı değişimi kaydı siler. Diskte ikinci oturum deposu veya router oluşturulmadı. B011/B027 için ekran geçişi de artık otomatik sınanır.
+
+### Yarım Kalan Hoca Başlıklarının Kod ve Test Karşılığı
+
+Aşağıdaki kanıtlar otomatik kontrollerdir; gerçek Windows/model kabulü anlamına gelmez. Model ve dış taşıyıcı yanıtları kontrollü fixture'dır. Üretim UI düğmeleri mevcut native study action → `mascot_office` → `WebStudyExams` / Hoca sahiplerine bağlıdır; ayrı uygulama motoru eklenmedi.
+
+| Başlık | Kod ve doğrulanan davranış | Otomatik kanıt |
+|---|---|---|
+| Ödev oluşturma/yönetme | Mevcut course-owned assignment kaydı, tamamlanma ve geçersiz işlem reddi | `test_study_physical_review.test_native_assignment_decompose_export_and_grades_survive_reload`, `test_hoca_workspace` |
+| Alt göreve ayırma | Mevcut ana ödev iki alt göreve ayrılır; tekrar istek model çağırmaz/çoğaltmaz, kısmi kayıt ve geç cevap testleri korunur | Aynı yeni disk testi; `test_hoca_workspace.NativeAssignmentTests` |
+| Mevcut göreve aktarım | Gerçek tasks deposu; yeniden Profile yüklenince aynı assignment kimliği tek görev olarak kalır | Aynı yeni disk testi; `test_hoca.test_task_export_uses_existing_store_and_deduplicates` |
+| Ödev hatırlatıcısı | Mevcut pending onayı, tarih/kullanıcı yeniden kontrolü, tek yazma, farklı saatlerin ayrılması | `test_hoca.test_reminder_conflict_uses_existing_pending_confirmation`, `test_pending_reminder_writes_once_for_unchanged_assignment`, `test_reminder_allows_distinct_times_for_same_assignment` |
+| Kredi ve not | Gerçek native bridge → Profile JSON → yeniden yükleme; 80/100 ağırlık 1 ve 20/50 ağırlık 3 sonucu 50; notsuz ders ayrı neden ile hariç | Yeni disk testi; mevcut AssignmentGrade/GpaProjection testleri |
+| Ders programı belgesi | Gerçek metin okuma; satır bölünmüş kaynak alıntısı kabul edilir, uydurma alıntı reddedilir. Önizleme yazmaz; yalnız seçilen aday ödev olur, takvim değişmez; eski token reddedilir | `test_study_physical_review.test_syllabus_multiline_quote_is_preserved_and_only_selected_item_imported`, `test_hoca_workspace.SyllabusTests` |
+| Derse özel sınav | Bölüm/digest/course kimliğiyle aynı soru motoru; genel havuzu ve başka dersin attempt'ini değiştirmez | `test_study_hoca_workspace.HocaExamScopeTests`, native study suite |
+| Aralıklı tekrar | Gerçek Profile JSON'dan yeniden açılan zayıf konu; başka ders erişemez, cevap bir kez tüketilir, due ileri taşınır | `test_study_physical_review.test_review_and_pending_lesson_resume_from_disk_without_consuming_other_course` |
+| Kaldığı dersten devam | Durdur→Profile yeniden aç→aynı course/topic; bekleyen soru model çağırmadan korunur | Aynı disk testi; `test_hoca.test_paused_course_resumes_exact_step_and_pending_question_without_model` |
+| Uzun ders anlatımı | Course/source version, önceki oturumdaki anlaşılmayan konu; geç kaynak değişimi yazmayı ve eski ses kuyruğunu engeller | `test_study_hoca_workspace.LessonCourseLinkTests`, `LessonSessionMemoryTests`; gerçek anlatım kalitesi ayrıca kabul ister |
+| Kayıtlı metinden çalışma | Özgün PDF yoksa açık kayıtlı metin modu; eski sayfa seçimi yeni kaynağa taşınmaz | Native study suite; `test_study_mode_sessions` |
+| Kaynak kaldırma/yeniden bağlama | Mevcut kimlik/hash/token; ilişki kaldırma diğer dersin dosyasını silmez, silinen kaynak stale olur | `test_study_physical_review` ortak kaynak testleri; `test_hoca_workspace` rebind testleri |
+| Profil izolasyonu | Kaynak ve cevap kimlik çitleri; Hoca taslağı diğer kullanıcıya taşınamaz | DOM `profile change cannot restore the previous owner Hoca draft`; mevcut owner/stale testleri |
+
+### B027–B028 Ek Kanıtı
+
+`test_brain_b4d_research.test_primary_model_can_research_independently_of_pending_lesson_and_resume`: gerçek Brain `prepare(model_understanding=True)`, typed Router ve Core handoff çalıştırılır. Aktif ders ve bekleyen kontrol sorusu model gözleminde vardır. Deprem, hava, haber ve değişen fiyat istekleri ayrı ayrı ham kullanıcı cümlesiyle mevcut task/araştırma sahibine gider; ders kaydı değişmez, Hoca'ya dönünce aynı soru yeni model çağrısı olmadan durur. Provider kararı ve `goal_executor.run` sonucu fixture'dır; bu test gerçek internetten araştırma yapıldığını iddia etmez. Worker/lease/sonuç sunma sahipleri ayrıca mevcut `test_phase4_research_wiring`, `test_brain_07_root_research_command_lease`, `test_research_readable_delivery` gruplarında çalıştırıldı.
+
+Yeni gerçek DOM dönüş testleri: Hoca taslağı/okuma konumu; PDF sayfa/zoom/okuma konumu; kaynak ekinin bağımsız mesaja eklenmemesi; profil değişiminde özel taslağın temizlenmesi. **24 kontrol geçti.**
+
+### Bu Ek Değişikliğin Doğrulaması
+
+- Hoca/Study/Brain/araştırma wiring grupları: **302 test geçti**; bunların içinde yeni ve önceki fiziksel bulgu dosyası **20 test**, Brain B4D grubu **10 test**. Önceki 385 testle örtüşür; toplam benzersiz test sayısı diye toplanmaz.
+- Zorunlu desktop/doküman paketi: **12 grup geçti**, 101 runtime dosyası doğrulandı. İlk koşuda DOM test adaptöründe eksik `dataset` alanı nedeniyle hata görüldü; DOM adaptörü düzeltildi ve paket yeniden geçti. Üretim tarayıcısındaki 24 kontrol bağımsızdır.
+- Yeni değişikliklerde tam Python paketi tekrar çalıştırılmadı; önceki tam paket sonucu yukarıda açıkça kırmızı olarak korunur. Windows CI, PC watcher ve gerçek kullanıcı/model senaryoları bu bulut kontrolleriyle kapatılmaz. Yeni SHA için kabul gereklidir.
+
+- Ek değişiklik sonrası belge alanı/ayırıcı/zoom ve sohbet önizleme grubu: **28 kontrol geçti** (`/tmp/study-followup-reading.log`). Son hedefli, zorunlu ve DOM günlükleri `/tmp/study-followup-targets.log`, `/tmp/study-followup-required.log`, `/tmp/study-followup-browser.log` konumlarında; bunlar geçici bulut kanıtıdır.

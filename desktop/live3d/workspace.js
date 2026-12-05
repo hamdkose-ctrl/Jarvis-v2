@@ -63,13 +63,13 @@ case 7:return hocaMarkup(o.hoca||{});}}
 function selectedStudyText(){const p=studyPreview,host=$('#study-source-text'),sel=window.getSelection?.();if(!studyDoc||!p?.text_id||!host||!sel||sel.isCollapsed||!host.contains(sel.anchorNode)||!host.contains(sel.focusNode))return null;const text=String(sel.toString()).trim().slice(0,5000);return text&&p.text.includes(text)?{text_id:p.text_id,text}:null;}
 function releaseStudyLayout(){studyPlayer?.destroy?.();studyPlayer=null;studyImageView?.dispose();studyImageView=null;studySplitDispose?.();studySplitDispose=null;}
 // Retain reading and editing state only inside the same owner/source/view.
-let studyReadingKey='',studyPendingFocus=null;
+let studyReadingKey='',studyPendingFocus=null,studySavedView=null;
 function studyViewKey(){return JSON.stringify([connectionEpoch,studyOwner,section,studyState.mode,studyDoc,studyPage,hocaCourseId]);}
 function captureStudyView(){
- if(!app.classList.contains('study'))return null;
+ if(!app.dataset.studyViewKey||!app.classList.contains('study'))return null;
  const controls=[...app.querySelectorAll('input[id],textarea[id],select[id],input[data-day],input[data-course],input[data-syllabus-id]')].map(e=>({id:e.id,key:e.dataset.day??e.dataset.course??e.dataset.syllabusId,value:e.value,checked:e.checked}));
  const focus=app.contains(document.activeElement)?document.activeElement:null;
- return {controls,details:[...app.querySelectorAll('details')].map(e=>e.open),scroll:[...app.querySelectorAll('.section-body,.answer,.docscroll')].map(e=>[e.className,e.scrollTop,e.scrollLeft]),focus:focus?.id,start:focus?.selectionStart,end:focus?.selectionEnd};
+ return {position:studyImageView?.position,controls,details:[...app.querySelectorAll('details')].map(e=>e.open),scroll:[...app.querySelectorAll('.section-body,.answer,.docscroll')].map(e=>[e.className,e.scrollTop,e.scrollLeft]),focus:focus?.id,start:focus?.selectionStart,end:focus?.selectionEnd};
 }
 function restoreStudyView(saved){
  if(!saved)return;
@@ -79,10 +79,10 @@ function restoreStudyView(saved){
  for(const [cls,top,left] of saved.scroll){const e=[...app.querySelectorAll('.section-body,.answer,.docscroll')].find(e=>e.className===cls);if(e){e.scrollTop=top;e.scrollLeft=left;}}
 }
 function renderStudy(){
- const key=studyViewKey(),saved=studyReadingKey===key?captureStudyView():null;
- if(studyReadingKey!==key)studyPendingFocus=null;if(saved?.focus&&studyBusy)studyPendingFocus={focus:saved.focus,start:saved.start,end:saved.end};if(saved&&!saved.focus&&studyPendingFocus)Object.assign(saved,studyPendingFocus);studyReadingKey=key;renderStudyContent();restoreStudyView(saved);if(!studyBusy)studyPendingFocus=null;
+ const key=studyViewKey(),saved=studyReadingKey===key?(captureStudyView()||(studySavedView?.key===key?studySavedView.state:null)):null;
+ if(studyReadingKey!==key)studyPendingFocus=null;if(saved?.focus&&studyBusy)studyPendingFocus={focus:saved.focus,start:saved.start,end:saved.end};if(saved&&!saved.focus&&studyPendingFocus)Object.assign(saved,studyPendingFocus);studyReadingKey=key;renderStudyContent(saved?.position);app.dataset.studyViewKey=key;restoreStudyView(saved);studySavedView={key,state:captureStudyView()};if(!studyBusy)studyPendingFocus=null;
 }
-function renderStudyContent(){const position=studyImageSource===studyPreview?studyImageView?.position:null;releaseStudyLayout();studyImageSource=studyPreview;
+function renderStudyContent(savedPosition){const position=studyImageSource===studyPreview?(studyImageView?.position||savedPosition):null;releaseStudyLayout();studyImageSource=studyPreview;
  document.body.dataset.workspace='study';
  app.className='study';
  footer();
@@ -243,7 +243,7 @@ function dailyOverview(){
    <button data-daily-tab="2">${(dailyData.notes||[]).length} Not</button></div>`:''}</div>`;
 }
 function syncWorkbench(){const context=view==='daily'&&dailyScope()==='chat',chatVisible=view==='chat'||context,navView=context?'chat':view==='daily'&&dailyScope()!=='daily'?'':view;$('#workbench').classList.toggle('with-chat',chatVisible);$('#workbench').classList.toggle('with-tool',context);app.hidden=view==='chat';document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===navView);b.setAttribute('aria-current',b.dataset.view===navView?'page':'false');});conversation?.setActive(chatVisible,context?dailyTab:null);}
-function render(){if(view!=='study')releaseStudyLayout();document.body.dataset.workspace=view;document.body.classList.toggle('compact-workspace',view==='daily');document.querySelector('.switch').hidden=false;syncWorkbench();$('#title').textContent=view==='chat'?'Sohbet':view==='study'?'Çalışma':view==='daily'?'Günlük':'Dosyalar';if(view==='chat'){app.replaceChildren();tools.innerHTML='<button data-refresh-chat>Yenile</button>';$('#mode-status').textContent=connectionMode==='connected'?'● JARVIS Bağlı':'● JARVIS Motoru Bağlı Değil';return;}if(view==='daily'){renderDaily();return;}footer();if(view==='study')renderStudy();}
+function render(){if(view!=='study'){const state=captureStudyView();if(state)studySavedView={key:studyReadingKey,state};delete app.dataset.studyViewKey;releaseStudyLayout();}document.body.dataset.workspace=view;document.body.classList.toggle('compact-workspace',view==='daily');document.querySelector('.switch').hidden=false;syncWorkbench();$('#title').textContent=view==='chat'?'Sohbet':view==='study'?'Çalışma':view==='daily'?'Günlük':'Dosyalar';if(view==='chat'){app.replaceChildren();tools.innerHTML='<button data-refresh-chat>Yenile</button>';$('#mode-status').textContent=connectionMode==='connected'?'● JARVIS Bağlı':'● JARVIS Motoru Bağlı Değil';return;}if(view==='daily'){renderDaily();return;}footer();if(view==='study')renderStudy();}
 let routeEpoch=0;
 async function navigate(next,tab=0,load=true){if(next==='files')next='chat';const route=++routeEpoch;while(studyBusy||dailyBusy){status('Geçiş İçin İşlem Bekleniyor…');await new Promise(r=>setTimeout(r,60));if(route!==routeEpoch)return false;}pauseVision();if(visionPolling)await visionPolling;if(route!==routeEpoch)return false;if(next==='study'&&view!=='study')conversation?.suspendSourceContext?.();view=next;if(next==='daily')dailyTab=tab;status('');render();api.present?.(next);if(next==='study'){if(load)void loadStudy();}else if(next==='daily')void loadDaily();else void conversation?.refresh();return true;}
 function selectChatTool(tab){if(![3,5].includes(tab))return;void navigate(view==='daily'&&dailyTab===tab?'chat':'daily',tab);}
@@ -272,7 +272,7 @@ async function openDropped({kind,entries=[],tab=null,attachment,quick,keepTool=f
 let connectionEpoch=0,connectionMode='connecting',workspaceOwner='',ownerReloadPending=false;
 conversation=window.JarvisChat.mount($('#chat-pane'),api||{},{selectTool:selectChatTool,onStudyMode:()=>navigate('study'),onStudy:openStudyFromChat,isBusy:()=>studyBusy||dailyBusy||!!visionPolling,onOwner:who=>{workspaceOwnerChanged(who);}});
 window.workspaceDemo?.onState?.(info=>{const before=connectionMode;connectionMode=info.mode;if(info.mode==='connected'&&info.owner)workspaceOwnerChanged(info.owner);conversation.setState(info);reloadOwnerWorkspace();if(view==='chat')$('#mode-status').textContent=connectionMode==='connected'?'● JARVIS Bağlı':'● JARVIS Motoru Bağlı Değil';if(before!=='connected'&&connectionMode==='connected'){if(view==='daily'&&!dailyBusy)void loadDaily();else if(view==='study'&&!studyBusy)void loadStudy();}});
-function clearWorkspaceContext(message){connectionEpoch++;routeEpoch++;studyFile=null;examDraft=null;if(studyUrl){URL.revokeObjectURL(studyUrl);studyUrl=null;}clearDaily();studyOwner='';studyMathResponse=null;studyAnswer='';studyMedia=null;studyState={};studyOverview={};studyPreview=null;studyRegion=null;studyAttachment='';studyQuestion=null;studyResult=null;studyDraft='';studyPrevious=null;studyAnswerSelection=null;studyImport=null;studyImportNeedsSelection=false;studyTextDoc=0;studyQuizScope='';studyTodayLesson=null;hocaCourseId=0;hocaLong=null;hocaFeedback='';hocaReview=null;hocaExamSections=null;hocaQuiz=null;hocaQuizResult=null;studyLastTopic='';studyDoc=0;studyPage=1;status(message);render();}
+function clearWorkspaceContext(message){studySavedView=null;studyReadingKey='';delete app.dataset.studyViewKey;connectionEpoch++;routeEpoch++;studyFile=null;examDraft=null;if(studyUrl){URL.revokeObjectURL(studyUrl);studyUrl=null;}clearDaily();studyOwner='';studyMathResponse=null;studyAnswer='';studyMedia=null;studyState={};studyOverview={};studyPreview=null;studyRegion=null;studyAttachment='';studyQuestion=null;studyResult=null;studyDraft='';studyPrevious=null;studyAnswerSelection=null;studyImport=null;studyImportNeedsSelection=false;studyTextDoc=0;studyQuizScope='';studyTodayLesson=null;hocaCourseId=0;hocaLong=null;hocaFeedback='';hocaReview=null;hocaExamSections=null;hocaQuiz=null;hocaQuizResult=null;studyLastTopic='';studyDoc=0;studyPage=1;status(message);render();}
 function workspaceOwnerChanged(who){if(typeof who!=='string'||!who)return false;const changed=(workspaceOwner&&workspaceOwner!==who)||[studyOwner,dailyOwner].some(x=>x&&x!==who);workspaceOwner=who;conversation?.observeOwner?.(who);if(!changed)return false;clearWorkspaceContext('Etkin kullanıcı değişti.');ownerReloadPending=true;return true;}
 function reloadOwnerWorkspace(){if(!ownerReloadPending||connectionMode!=='connected'||studyBusy||dailyBusy||conversation?.busy)return;ownerReloadPending=false;if(view==='study')void loadStudy();else if(view==='daily')void loadDaily();else if(view==='chat')void conversation?.refresh(true);}
 setInterval(reloadOwnerWorkspace,500);

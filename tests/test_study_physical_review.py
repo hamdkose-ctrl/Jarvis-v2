@@ -166,6 +166,84 @@ class PhysicalReviewTests(unittest.TestCase):
         self.assertTrue(result['warnings']);self.assertFalse(result['top_topics'])
         self.assertEqual(result['confidence'],'düşük')
 
+    def test_native_assignment_decompose_export_and_grades_survive_reload(self):
+        from types import SimpleNamespace
+        from web_study_exams import WebStudyExams
+        bridge=WebStudyExams()
+        bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.p)
+        c=hw.add_course(self.p,'Biology'); cid=c['id']
+        a=bridge.study_hoca_assignment(cid,'add',title='Report',due='2099-12-15')
+        raw=json.dumps({'subtasks':[{'title':'Read','due':'2099-12-12'},{'title':'Write','due':'2099-12-14'}]})
+        with patch('modules.llm.ask',return_value=raw) as model:
+            split=bridge.study_hoca_assignment(cid,'decompose',assignment_id=a['id'],context='')
+            again=bridge.study_hoca_assignment(cid,'decompose',assignment_id=a['id'],context='')
+        self.assertEqual(model.call_count,1);self.assertEqual(split,again)
+        child=split['subtasks'][0]
+        first=bridge.study_hoca_assignment(cid,'task',assignment_id=child['id'])
+        self.p=personalization.Profile('Alice')
+        second=bridge.study_hoca_assignment(cid,'task',assignment_id=child['id'])
+        self.assertEqual(first['id'],second['id']);self.assertTrue(second['existing'])
+        self.assertEqual(len(self.p.data['tasks']),1)
+        bridge.study_hoca_assignment(cid,'credit',credit=3)
+        bridge.study_hoca_assignment(cid,'grade',assignment_id=a['id'],score=80,max_score=100,weight=1)
+        bridge.study_hoca_assignment(cid,'grade',assignment_id=child['id'],score=20,max_score=50,weight=3)
+        missing=hw.add_course(self.p,'Without grade');hw.set_course_credit(self.p,missing['id'],2)
+        self.p=personalization.Profile('Alice')
+        self.assertEqual(hw.course_grade(self.p,cid)['value'],50)
+        gpa=hw.gpa_projection(self.p)
+        self.assertEqual(gpa['value'],50);self.assertEqual(gpa['excluded'][0]['reason'],'not_yok')
+        bridge.study_hoca_assignment(cid,'done',assignment_id=child['id'],done=True)
+        with self.assertRaises(ValueError):bridge.study_hoca_assignment(cid,'task',assignment_id=child['id'])
+        self.assertFalse(hw.list_courses(personalization.Profile('Bob')))
+
+    def test_syllabus_multiline_quote_is_preserved_and_only_selected_item_imported(self):
+        from web_study_exams import WebStudyExams
+        from types import SimpleNamespace
+        c=hw.add_course(self.p,'Biology')
+        source=nxapi.FILES_DIR/'syllabus.txt'
+        source.write_text('Report delivery\n15.12.2099\nQuiz 16.12.2099')
+        raw=json.dumps({'items':[
+            {'title':'Report','due':'2099-12-15','evidence':'Report delivery\n15.12.2099'},
+            {'title':'Quiz','due':'2099-12-16','evidence':'Quiz 16.12.2099'},
+            {'title':'Invented','due':'2099-12-20','evidence':'not present'}]})
+        bridge=WebStudyExams();bridge._study_dependencies=SimpleNamespace(current_profile=lambda:self.p)
+        with patch('modules.llm.ask',return_value=raw):
+            proposal=bridge.study_hoca_syllabus_preview(c['id'],str(source))
+        self.assertEqual([x['title'] for x in proposal['items']],['Report','Quiz'])
+        self.assertEqual(hw.list_assignments(self.p,c['id']),[])
+        self.p=personalization.Profile('Alice')
+        result=bridge.study_hoca_syllabus_apply(c['id'],proposal['token'],[proposal['items'][0]['id']])
+        self.assertEqual(result['added'],1)
+        self.p=personalization.Profile('Alice')
+        self.assertEqual([a['title'] for a in hw.list_assignments(self.p,c['id'])],['Report'])
+        self.assertEqual(self.p.data.get('events',[]),[])
+        with self.assertRaises(hw.HocaWorkspaceError):bridge.study_hoca_syllabus_apply(c['id'],proposal['token'],[1])
+
+    def test_review_and_pending_lesson_resume_from_disk_without_consuming_other_course(self):
+        c=hw.add_course(self.p,'Biology');other=hw.add_course(self.p,'Physics')
+        plan=json.dumps({'steps':[{'title':'Mitosis','goal':'Chromosomes'},{'title':'Division','goal':'Cells'}]})
+        with patch('modules.llm.ask',return_value=plan):hoca.start(self.p,'Cell division',course_id=c['id'])
+        response=json.dumps({'text':'Lesson','question':'What is preserved?','answer':'Chromosome number'})
+        with patch('modules.llm.ask',return_value=response):hoca.teach(self.p)
+        hoca.stop(self.p)
+        self.p=personalization.Profile('Alice')
+        with patch('modules.llm.ask') as model:
+            hoca.start(self.p,'Cell division',course_id=c['id'])
+            self.assertEqual(hoca.teach(self.p)['question'],'What is preserved?')
+        model.assert_not_called()
+        hoca.give_up(self.p,now=0)
+        self.p=personalization.Profile('Alice')
+        row=hoca.due_reviews(self.p,now=86401)[0]
+        with self.assertRaises(hoca.HocaError):hoca.review_start(self.p,row['id'],other['id'],now=86401)
+        review=hoca.review_start(self.p,row['id'],c['id'],now=86401)
+        with patch('modules.llm.ask',return_value=json.dumps({'correct':True,'feedback':'Good'})):
+            result=hoca.review_answer(self.p,row['id'],c['id'],review['token'],'Chromosome number',now=86401)
+        self.assertTrue(result['correct'])
+        self.p=personalization.Profile('Alice')
+        self.assertEqual(hoca.due_reviews(self.p,now=86401),[])
+        with self.assertRaises(hoca.HocaError):hoca.review_answer(self.p,row['id'],c['id'],review['token'],'again',now=86401)
+        self.assertFalse(hw.get_course(self.p,other['id']).get('sessions'))
+
     def test_rpc_shows_known_study_failures_and_hides_unknown_exception_details(self):
         import threading
         from modules import mascot_office, failure_policy

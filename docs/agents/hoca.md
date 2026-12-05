@@ -181,3 +181,5 @@ Uygulama sırası (rehberlik maddesi çıkarılmış hâliyle):
 - Windows CI/PC watcher ve fiziksel öğretim/model kalitesi açık kabul maddeleridir. Bulut testleri bu kabulü kapatmaz.
 
 - Son denetim: ortak yönerge belirtilen soru aralığından sonraki soruya taşınmaz. Native çalışma RPC’si bilinen Hoca/provider/iptal hatasını mevcut diagnostics redaksiyonuyla gösterir; bilinmeyen exception ayrıntıları genel hata olarak kalır.
+
+- Yarım kalan Hoca kabul başlıkları kod/test düzeyinde yeniden tarandı. `test_study_physical_review` gerçek Profile JSON ile native ödev→alt görev→tek görev aktarımı, ağırlıklı not/kredi, syllabus aday seçimi ve restart sonrası bekleyen ders/aralıklı tekrar zincirlerini sınar. `test_brain_b4d_research` birincil model/typed Router taşıyıcısında dört güncel araştırmayı aktif kontrol sorusundan ayırır; soru tüketilmeden aynı ders devam eder. Model/provider çıktıları fixture, gerçek model başarısı değildir. Fiziksel senaryolar denetim defterinde açık kalır.
