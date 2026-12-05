@@ -1577,3 +1577,10 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Talimatsız fotoğraf alımında eski semantik yorum çalıştırılmaz. Artefakt ve sonraki soruya ait sahiplik korunur.
 - Genel komut akışında bekleyen şehir yanıtının ikinci kez ham metinden seçilmesi kaldırıldı. Mevcut Core kesinti davranışı ve bekleyen mesaj çitleri korunur.
 - Windows CI ve aynı SHA için PC Watcher kabulü açık.
+
+
+### Brain temizliği — bekleyen mesaj yanıtları
+
+- Açık WhatsApp taslağının seçimi ve cevabı Core üzerinden mevcut mesaj sahibine gider. Genel komut yorumlayıcısındaki mesaj devamı kaldırıldı.
+- Olumsuz gönderim onayı açık taslağı temizler. Önizleme mevcut olsa da gönderim başlamaz.
+- Windows CI ve aynı SHA için PC Watcher kabulü açık.

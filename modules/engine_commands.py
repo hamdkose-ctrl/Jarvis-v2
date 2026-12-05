@@ -176,14 +176,6 @@ def handle(runtime, command: str):
             if approval is False:
                 return "Tamam, dosyalara dokunmadım."
 
-    # WhatsApp mesajı: eksik bilgi sorulur, göndermeden önce onay alınır
-    if runtime._session().pending_msg is not None:
-        # Açık mesaj alanı yalnız canonical olarak kendi cevabı olan turu tüketir; bağımsız yeni
-        # istek (NEW_REQUEST/CHAT/kontrol) ham metni mesaj gövdesine yazmaz, alan korunur.
-        if brain_entry.pending_answer_owned("pending_msg"):
-            reply = runtime._message_step(command, cmd_lower)
-            if reply is not None:
-                return reply
     # An open reminder-title question is a bounded State continuation, not
     # authority for a raw planner to scan every user utterance.
     if session.pending_event_title is not None and brain_entry.pending_answer_owned("pending_event_title"):
@@ -194,7 +186,7 @@ def handle(runtime, command: str):
 
     # Yeni WhatsApp mesajı ve rehber cümleleri artık ham cümleden seçilmez: Understanding
     # `message.send`/`contacts.manage` önerir, Core biçimi doğrular, etki `engine_intents`
-    # sahibinde yürür. Buradaki dal yalnız açık `pending_msg` oturumunun devamını tüketir.
+    # sahibinde yürür.
 
     # Learning semantics are model-proposed and Core-validated; exact pending
     # selections are handled by the canonical State Gate, never raw text here.

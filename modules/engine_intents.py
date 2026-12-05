@@ -821,6 +821,11 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             runtime.profile.data["prefs"].pop("city", None)
             runtime.profile.save()
             return ActionOutcome("Kayıtlı şehrini sildim; artık bulunduğun konuma göre bakacağım.", True)
+        case "message_continue":
+            pending = runtime._session().pending_msg
+            if pending is None or pending.get("stage") not in a["stages"]:
+                return ActionOutcome("Bekleyen mesaj adımı değişti. Mesaj işlemi başlatılmadı.", False)
+            return runtime._message_step(command, runtime._tr_lower(command)) or "Mesaj yanıtı doğrulanamadı."
         case "message_send":
             # BRAIN-03 dilim 2: alıcı/gövde Core'da doğrulandı; oturum ve gönderim onayı mevcut
             # `pending_msg` protokolünde kalır. Onay kullanıcının KENDİ cevabıdır; burada

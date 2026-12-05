@@ -174,3 +174,8 @@ mail-cevap.md ve doğrulanmış read_message bağımlılığı birlikteyse write
 - Model çağrısı yok (kota/gizlilik): özet düz metindir. Mail gövdesi okunmaz, hiçbir şey gönderilmez/yazılmaz/işaretlenmez. Outlook TAKVİMİ okunmaz (COM tarih süzgeci yerel ayara bağlı, doğrulanamadığı için bilerek eklenmedi; çıktı bunu söyler). Tüm gün kayıtları sayılmaz.
 - Dokunulmayanlar: "toplantı ekle/ertele/sil", "bugün toplantı var mı" (eski ajanda yolu), "derse hazırlan".
 - Test: `tests/test_meeting_prep.py` (Gmail/Outlook/Google taklit). PC'de gerçek Gmail, Outlook ve Google Takvim'le denenmedi.
+
+
+### Bekleyen WhatsApp mesajı
+
+Core, açık alıcı veya gövde sorusunun sahipliğini ve kesin gönderim onayını mevcut mesaj adımına taşır. Açık aşama değiştiyse cevap uygulamaya alınmaz. Olumsuz kesin onay, kayıtlı WhatsApp önizlemesi dahil bekleyen mesajı temizler.
