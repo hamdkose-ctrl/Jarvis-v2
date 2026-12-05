@@ -139,11 +139,6 @@ class HandoffTests(unittest.TestCase):
         entry = fixtures.entry(brain_entry, semantic=semantic, fast=fast)
         self.assertIsNone(brain_entry.core_plan(entry))
 
-    def test_route_projection_mirrors_plan(self):
-        entry = self.entry("sesi 50 yap")
-        self.assertEqual(brain_entry._legacy_route_projection(entry), {"intent": "level_set", "args": {"property": "volume", "level": 50}})
-
-
 class LevelSetIntentTests(unittest.TestCase):
     def runtime(self, volume_ok=True, bright_ok=True):
         state = session_state.SessionState()
@@ -264,17 +259,6 @@ class RouterAuthorityTests(unittest.TestCase):
                 elif isinstance(func, ast.Name) and func.id in local and func.id not in {"router", "intent_router"}:
                     callers.append(f"{path.name}:{func.id}")      # from-import alias of classify
         self.assertEqual(callers, [])
-
-    def test_brain_entered_request_never_reaches_the_legacy_classifier(self):
-        # Sınıflandırılmış istek kapısı runtime'e bağlı bir yol değil: tek kapı brain_entry.route_command
-        # ve o kapı yalnız bağlı turn'ün kendi kararını izdüşürür.
-        legacy = Mock(side_effect=AssertionError("router.classify çağrılmamalı"))
-        runtime = SimpleNamespace(route=legacy, intent_router=legacy, handle=lambda text: "CORE:" + text)
-        for text in ("70 yap", "sesi 50 yap", "merhaba"):
-            with brain_entry.bind(fixtures.entry(brain_entry, semantic=understood(text, "volume"))):
-                self.assertIn(brain_entry.route_command(runtime, text)["intent"], {"chat", "clarify", "task"})
-        legacy.assert_not_called()
-
 
 if __name__ == "__main__":
     unittest.main()

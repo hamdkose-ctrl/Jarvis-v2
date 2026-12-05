@@ -54,27 +54,25 @@ class ExecutionPolicyTests(unittest.TestCase):
         self.assertEqual(failure_policy.classify(PermissionError('izin gerekli')), failure_policy.PERMISSION)
         self.assertEqual(failure_policy.classify(ValueError('Tekil haber kaynağı doğrulanamadı')), failure_policy.SOURCE_INVALID)
 
-    def test_execution_mode_is_action_first_without_forcing_spec(self):
-        # PR10c: çalışma modunu ayıran legacy sınıflandırıcı kaldırıldı. Aynı hüküm artık
-        # Understanding'in Capability/Chat kararı + tek sınıflandırılmış-istek kapısının devridir.
+    def test_core_requires_a_verified_plan_for_execution(self):
         import test_brain_production_entry as fixtures
         from modules.brain_contracts import RequestKind
 
-        def door(text):
-            return fixtures.door(text, request_id='rid-mode')
-
-        for text in ('Ayarları aç ve Bluetooth’u kapat', 'İstanbul güncel haberler nelerdir'):
+        for text in ("Ayarları aç ve Bluetooth'u kapat", "Bu özellik için formal spec oluştur"):
             with self.subTest(action=text):
-                semantic, decision = door(text)
-                self.assertIs(semantic.request_kind, RequestKind.CAPABILITY, text)
-                self.assertEqual(decision['intent'], 'task', text)
+                semantic, dispatch = fixtures.dispatch_for(text, request_id='rid-mode')
+                self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
+                self.assertIsNone(dispatch)
+
+        semantic, dispatch = fixtures.dispatch_for('İstanbul güncel haberler nelerdir', request_id='rid-mode')
+        self.assertEqual(semantic.capability_hint, 'research.search')
+        self.assertEqual(dispatch['intent'], 'task')
+
         for text in ('HTTP nedir?', 'Chrome nasıl açılır?'):
             with self.subTest(explanation=text):
-                self.assertIs(door(text)[0].request_kind, RequestKind.CHAT, text)
-        # Formal spec kelimesi sohbete düşürmez: istek bütün cümlesiyle yürütücüye devredilir.
-        semantic, decision = door('Bu özellik için formal spec oluştur')
-        self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
-        self.assertEqual(decision, {'intent': 'task', 'args': {'request': 'Bu özellik için formal spec oluştur'}})
+                semantic, dispatch = fixtures.dispatch_for(text, request_id='rid-mode')
+                self.assertIs(semantic.request_kind, RequestKind.CHAT)
+                self.assertEqual(dispatch['intent'], 'chat')
 
     def test_rules_are_scoped_by_query(self):
         self.assertEqual(learning.rule_scope('Haber araştırırken gerçek kaynağı doğrula.'), 'research')

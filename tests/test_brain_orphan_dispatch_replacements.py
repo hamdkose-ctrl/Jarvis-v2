@@ -48,14 +48,15 @@ CAPABILITY_OWNERS = {
     'desktop_task': ('modules.desktop_agent', 'handle'),
     'code': ('modules.goal_executor', 'run'),
     'feedback': ('modules.persona', 'request_scope'),
+    'clarify': ('modules.core_brain_adapter', 'handoff_json'),
 }
 
 
 def canonical_intent(text: str) -> str:
     """The one intent this sentence's canonical turn hands to the dispatcher (no device runs)."""
     import test_brain_production_entry as fixtures
-    _semantic, decision = fixtures.door(text)
-    return str(decision.get("intent") or "")
+    _semantic, decision = fixtures.dispatch_for(text)
+    return decision["intent"] if decision else ""
 
 
 def run_owner_intent(intent: str, args: dict, runtime, text: str) -> str:
@@ -324,7 +325,7 @@ class FeedbackLearningOwnerTests(unittest.TestCase):
     def test_a_feedback_sentence_is_routed_as_plain_chat(self):
         # No special intent is needed: the canonical single gate hands the sentence to chat.
         import test_brain_production_entry as fixtures
-        _semantic, decision = fixtures.door(BEHAVIOUR_FEEDBACK)
+        _semantic, decision = fixtures.dispatch_for(BEHAVIOUR_FEEDBACK)
         self.assertEqual(decision['intent'], 'chat')
         self.assertNotIn('feedback', str(decision))
 

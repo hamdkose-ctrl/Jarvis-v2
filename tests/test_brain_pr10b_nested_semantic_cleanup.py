@@ -96,56 +96,6 @@ class EngineFixture(unittest.TestCase):
             return brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
 
 
-class NestedStepBoundaryTests(EngineFixture):
-    """A + E: bağlı canonical entry yalnız kendi metnini taşır; adım metnine hiçbir karar devredilmez."""
-
-    SEQUENCE = "ankara'da hava nasıl ardından sesi 30 yap"
-
-    def setUp(self):
-        super().setUp()
-        self.assertFalse(hasattr(brain_entry, "_install_core_guards"))
-        self.entry = self.prepare(self.SEQUENCE)
-        self.parent = brain_entry._legacy_route_projection(self.entry)
-
-    def test_bound_entry_projects_only_its_own_text(self):
-        with brain_entry.bind(self.entry):
-            self.assertEqual(brain_entry.route_command(self.ctx, self.entry.text), self.parent)
-
-    def test_nested_step_never_receives_the_parents_decision(self):
-        with brain_entry.bind(self.entry):
-            step = brain_entry.route_command(self.ctx, "sesi 30 yap")
-        self.assertIsInstance(step, dict)
-        self.assertEqual(step["intent"], "clarify")
-        self.assertEqual(set(step["args"]), {"question"})
-        self.assertNotEqual(step, self.parent)
-        self.assertNotIn("hava", str(step["args"]).lower())
-
-    def test_nested_step_refusal_is_closed_and_carries_no_target(self):
-        with brain_entry.bind(self.entry):
-            first = brain_entry.route_command(self.ctx, "raporu özetle")
-            second = brain_entry.route_command(self.ctx, "sesi 30 yap")
-        for row in (first, second):
-            self.assertEqual(row["intent"], "clarify")
-            self.assertEqual(set(row["args"]), {"question"})
-            self.assertNotIn("path", row["args"])
-            self.assertIn("adım", str(row["args"]["question"]).lower())
-
-    def test_the_nested_step_refusal_has_no_turn_flag_escape(self):
-        # BRAIN-MIG-042 (§25 A): aynı request içinde ikinci bir geçiş yoktur. Adım reddi tur
-        # bayraklarına bakmaz; bağlı cümleden farklı gelen her metin addır.
-        self.assertNotIn("runtime", inspect.signature(brain_entry.nested_step).parameters)
-        with brain_entry.bind(self.entry):
-            self.assertNotEqual(
-                brain_entry.route_command(self.ctx, "ankara'da hava nasıl ardından sesi 30"), self.parent)
-
-    def test_legacy_door_projects_the_bound_turn_without_any_classifier(self):
-        # PR10c: classifier kapısı fiziksel olarak kalktı; route kapısı yalnız bağlı turn'ü izdüşürür.
-        self.assertEqual(_referencing(r"intent_router\.classify\(|router\.classify\("), set())
-        legacy = getattr(brain_entry, "_legacy_route_projection")
-        with brain_entry.bind(self.entry):
-            self.assertEqual(legacy(self.entry), self.parent)
-
-
 class CanonicalFileTargetTests(EngineFixture):
     """C: canonical dosya isteği hedefi ikinci bir resolver ile tekrar seçmez."""
 
@@ -432,7 +382,6 @@ class PerStepEnvelopeIdentityTests(EngineFixture):
         self.addCleanup(activation.__exit__, None, None, None)
         self.outer = brain_entry.prepare(self.ctx, owner=self.owner, request_id=self.rid,
                                          text=self.SEQUENCE, source="yazı")
-        self.parent = brain_entry._legacy_route_projection(self.outer)
         from dataclasses import replace
         from modules.brain_contracts import RequestKind
         def model(current, text, *, active_context=None):
@@ -452,7 +401,7 @@ class PerStepEnvelopeIdentityTests(EngineFixture):
 
         def note(kind, command, intent=None):
             seen.append({"kind": kind, "command": command, "intent": intent,
-                         "entry": brain_entry.current(), "route": brain_entry.route_command(self.ctx, command)})
+                         "entry": brain_entry.current()})
 
         def dispatch_spy(runtime, intent, args, command, lower):
             note("dispatch", command, intent)
@@ -486,19 +435,8 @@ class PerStepEnvelopeIdentityTests(EngineFixture):
 
     def test_the_parents_decision_is_never_borrowed_by_the_step(self):
         seen, _out, _feedback = self.observe(self.STEP)
-        for row in seen:
-            self.assertEqual(row["route"], brain_entry._legacy_route_projection(row["entry"]))
-            self.assertNotEqual(row["route"], self.parent)
-
-    def test_the_step_never_falls_back_to_the_legacy_classifier(self):
-        # Adımın route kapısı yalnız kendi bağlı entry'sini izdüşürür; dışarıdan karar borç alınmaz
-        # ve emekli classifier'a dönüş yolu kalmamıştır.
-        seen, _out, _feedback = self.observe(self.STEP)
-        self.assertTrue(seen, "adım hiçbir canonical yola ulaşmadı")
-        for row in seen:
-            self.assertEqual(row["entry"].text, self.STEP)
-            self.assertEqual(row["route"], brain_entry._legacy_route_projection(row["entry"]))
-        self.assertEqual(_referencing(r"\bintent_router\.classify\("), set())
+        self.assertEqual([row["intent"] for row in seen], ["level_set"])
+        self.assertEqual(seen[0]["entry"].understanding.arguments["level"], 30)
 
     def test_a_step_without_a_bound_canonical_entry_is_refused(self):
         with self.assertRaisesRegex(ValueError, "bağlı"):
