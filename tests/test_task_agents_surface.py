@@ -99,18 +99,6 @@ class FixedCommandTests(unittest.TestCase):
                 agents.handle('alice', 'görev akışı rapor: yalnız metin')
         run.assert_not_called()
 
-    def test_first_mail_attachments_without_history_plans_list_then_attachment(self):
-        seen = {}
-        def fake_execute(owner, tasks, instruction='', emit=None, **kw):
-            seen['tasks'] = tasks
-            return {'id': 'j1', 'state': 'done', 'tasks': [], 'outputs': {}}
-        with patch.object(agents, 'recent', return_value=None), patch.object(agents, 'execute', side_effect=fake_execute), \
-             patch.object(agents, 'render_summary', return_value='X'):
-            agents.handle('alice', 'ilk mailin eklerini göster', summary=True)
-        ops = [(t['id'], t['input'].get('operation')) for t in seen['tasks']]
-        self.assertEqual(ops, [('list', 'list_unread'), ('attachment', 'list_attachments')])
-        self.assertEqual(seen['tasks'][1]['depends'], ['list'])
-
     def test_mail_attachment_command_with_angle_brackets_is_explained_not_run(self):
         with patch.object(agents, 'execute') as run:
             text = agents.handle('alice', 'görev mail ek <abc>')

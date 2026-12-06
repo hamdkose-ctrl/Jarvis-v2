@@ -228,7 +228,7 @@ def _legacy_duplicate_reply():
     )
 
 
-def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None, direct_tasks=None):
+def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None, direct_tasks=None, fixed_protocol=False):
     """Admit one request ID to canonical or one-shot legacy fallback.
 
     An unsupported first plan returns None only AFTER a durable single
@@ -237,6 +237,8 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
     """
     if legacy_plan_sink is not None and not callable(legacy_plan_sink):
         raise TypeError('Legacy plan sink must be callable.')
+    if fixed_protocol and (direct_tasks is not None or legacy_plan_sink is not None):
+        raise ValueError('Fixed protocol must resolve its own plan.')
     # Only an explicit developer-validated typed command may avoid the model
     # planner (see _DIRECT_ADMISSION). It still passes through the SAME RID
     # admission and Core plan, permission, resource lease, intent,
@@ -247,7 +249,7 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
         key = node.get('id') if node and isinstance(node.get('id'), str) else None
         rule = _DIRECT_ADMISSION.get(key)
         from modules import task_workflows
-        fixed = task_workflows.fixed_text_plan(text)
+        fixed = task_workflows.fixed_text_plan(text, owner=owner)
         single = (rule is not None and node.get('agent') == rule[0]
                   and node.get('depends', []) == []
                   and isinstance(text, str) and rule[1].match(text.strip()) is not None)
@@ -270,11 +272,12 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
     # and is held only for this request's one admission/planning window.
     with _planning_once(root, job_id):
         return _try_create_planned(owner, request_id, text, job_id, root,
-                                   legacy_plan_sink=legacy_plan_sink, direct_tasks=direct_tasks)
+                                   legacy_plan_sink=legacy_plan_sink, direct_tasks=direct_tasks,
+                                   fixed_protocol=fixed_protocol)
 
 
 def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, root,
-                        *, legacy_plan_sink=None, direct_tasks=None):
+                        *, legacy_plan_sink=None, direct_tasks=None, fixed_protocol=False):
     # Ordinary client retries must not spend model tokens.
     with goal_job_control.locked(root, job_id):
         prior = _existing_request(root, owner, job_id, request_id, text)
@@ -285,6 +288,12 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
             return prior
         if receipt:
             return _legacy_duplicate_reply()
+
+    if fixed_protocol:
+        from modules import task_workflows
+        direct_tasks = task_workflows.fixed_text_plan(text, owner=owner)
+        if direct_tasks is None:
+            raise ValueError('Doğrudan görev protokolü doğrulanamadı.')
 
     # Same planner used by task_agents for its multi-node task format. No
     # duplicate free-text classifier, model/router, or autonomous capability.
@@ -351,7 +360,11 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
         if receipt:
             return _legacy_duplicate_reply()
 
-        publish_planned_goal(root, owner, job_id, request_id, text, plan)
+        publish_planned_goal(root, owner, job_id, request_id, text, plan,
+                             direct_mail=(direct_tasks is not None and all(
+                                 node['capability_id'] == 'task.account'
+                                 and node['input'].get('service') == 'gmail'
+                                 for node in plan['nodes'])))
     # Do not move the legacy latest-pointer: it would turn an independent
     # canonical job into the blocking foreground legacy single-goal target.
     return (job_id, 'Görevi arka plana aldım. Diğer isteklerini yazabilirsin. '
@@ -359,7 +372,7 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
 
 
 
-def publish_planned_goal(root, owner, job_id, request_id, text, plan, *, schedule_id=None):
+def publish_planned_goal(root, owner, job_id, request_id, text, plan, *, schedule_id=None, direct_mail=False):
     """Publish an already validated plan under the existing per-goal lock.
 
     The caller owns admission/identity validation. No tool or model is called.
@@ -391,6 +404,8 @@ def publish_planned_goal(root, owner, job_id, request_id, text, plan, *, schedul
     if schedule_id is not None:
         job['schedule_id'] = schedule_id
         job['scheduled_plan_digest'] = goal_job_control.fingerprint(plan)
+    if direct_mail:
+        job['direct_mail_plan_digest'] = goal_job_control.fingerprint(plan)
     # Publish the born-canonical, already Core-planned state through the
     # authorized compat adapter. The second (execution) file is NOT atomic
     # with it; the existing Scheduler refuses an unmatched pair.
@@ -626,7 +641,15 @@ def _complete_once(owner: str, job_id: str, notify) -> bool:
                  and not state.get('goal_intent', {}).get('revision')
                  and not state.get('goal_intent', {}).get('additions')
                  and dialog is None)
-    if scheduled:
+    exact_mail = (proof.plan_version == 1
+                  and job.get('direct_mail_plan_digest') == goal_job_control.fingerprint(state['goal_plan'])
+                  and all(node['capability_id'] == 'task.account'
+                          and node['input'].get('service') == 'gmail'
+                          for node in state['goal_plan']['nodes'])
+                  and not state.get('goal_intent', {}).get('revision')
+                  and not state.get('goal_intent', {}).get('additions')
+                  and dialog is None)
+    if scheduled or exact_mail:
         proposal = {'action': 'complete', 'goal': 0, 'evidence': list(node_ids)}
     else:
         try:
@@ -834,6 +857,71 @@ def read_completed_result(owner: str, job_id: str) -> str:
             if torn_after_core_cas else
             '\n\nBu sorgu bildirim göndermez veya işi tekrar çalıştırmaz.')
     return f'Kayıtlı hedef sonucu — {job_id}:\n\n' + result + note
+
+
+def previous_gmail_selection(owner: str) -> str | None:
+    """Resolve an interactive Gmail follow-up from existing delivered Core evidence.
+
+    No extra context store, raw inbox inference, or scheduled-result fallback.
+    A newer unfinished interactive read must not silently select an older mail.
+    """
+    root = goal_executor._owner_root(owner)
+    candidates = []
+    for ident in goal_executor._job_stamps(root)[:64]:
+        path = execution_record.path_for(root, ident)
+        if not path.is_file() or path.is_symlink():
+            continue
+        with goal_job_control.locked(root, ident):
+            record = execution_record.load(root, owner, ident)
+            if record.get('direct_mail_plan_digest') and not record.get('schedule_id'):
+                candidates.append((record.get('created', 0), ident))
+    if not candidates:
+        return None
+    _, ident = max(candidates)
+    with goal_job_control.locked(root, ident):
+        record = execution_record.load(root, owner, ident)
+        state = goal_state_store.load(root / (ident + '.goalstate.json'))
+        if (record.get('direct_mail_plan_digest') != goal_job_control.fingerprint(state.get('goal_plan'))
+                or state['state'] != 'done'
+                or record.get('_canonical_delivery') != 'delivered'
+                or record.get('_canonical_ui_receipt', {}).get('status') != 'accepted'
+                or record.get('_canonical_ui_receipt', {}).get('channel') != 'ui'
+                or record.get('_canonical_ui_receipt', {}).get('event_id') != 'canonical:' + ident):
+            raise ValueError('Önceki mail sonucu henüz doğrulanarak gösterilmedi; kesin mail kimliğini belirt.')
+        # The existing terminal read verifies every accepted proof, digest,
+        # owner and rendering. It never resumes the worker or delivers again.
+        read_completed_result(owner, ident)
+        snapshots = [record['outputs'][node['id']]['snapshot']
+                     for node in state['goal_plan']['nodes']
+                     if node['capability_id'] == 'task.account']
+        for snap in reversed(snapshots):
+            if snap['operation'] in ('list_attachments', 'read_attachment'):
+                return snap['message_id']
+            if snap['operation'] == 'read_message':
+                return snap['message']['id']
+            if snap['operation'] == 'list_unread':
+                if not snap['items']:
+                    raise ValueError('Gösterilen listede okunmamış Gmail maili yok.')
+                return snap['items'][0]['id']
+        raise ValueError('Gösterilen mailin kimliği doğrulanamadı.')
+
+
+def admit_direct(owner: str, command: str, tasks=None) -> str:
+    """One explicit protocol handoff; only Core publishes the executable plan."""
+    from modules import task_queue
+    request = requests_state._current.get()
+    if (not isinstance(request, tuple) or len(request) != 2
+            or request[0] != owner or not isinstance(request[1], str)
+            or not request[1]):
+        raise PermissionError('Görev için açık owner/RID komut kimliği gerekli.')
+    if not task_queue.scheduler_active():
+        return 'Canonical Scheduler hazır değil; görev başlatılmadı.'
+    if tasks is None:
+        _ident, reply = try_create(owner, request[1], command, fixed_protocol=True)
+    else:
+        _ident, reply = try_create(owner, request[1], command, direct_tasks=tasks)
+    task_queue.wake_scheduler()
+    return reply
 
 
 def read_result_command(owner: str, text: str) -> str | None:

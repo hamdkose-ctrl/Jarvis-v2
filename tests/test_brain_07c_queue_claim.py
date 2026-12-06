@@ -28,7 +28,9 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
     def setUp(self):
         super().setUp()
         self.root = Path(self.temp.name)
+        from modules import resource_leases
         for module, attr, value in (
+            (goal_executor, '_RESOURCE_LEASES', resource_leases.LeaseTable()),
             (service_store, 'ROOT', self.root / 'services'),
             (task_agents, 'STORE', self.root / 'old_tasks'),
             (scheduler_resource_gate, '_ACCOUNT_CLAIM_ROOT', self.root / 'provider_claims'),
@@ -148,6 +150,126 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         self.assertEqual(task_results.file_digest(result['file']), result['sha256'])
         self.assertFalse(self.offers(ident))
         messages.send.assert_not_called()
+
+    def fake_gmail(self, *, empty=False):
+        service = Mock()
+        messages = service.users.return_value.messages.return_value
+        messages.list.return_value.execute.return_value = {'messages': [{'id': 'M1'}]}
+        def fetch(**kwargs):
+            self.assertEqual(kwargs['id'], 'M1')
+            result = Mock()
+            if kwargs['format'] == 'metadata':
+                payload = {'headers': []}
+            elif empty:
+                payload = {'mimeType': 'text/plain', 'body': {'data': 'SGVsbG8='}}
+            else:
+                payload = {'mimeType': 'multipart/mixed', 'parts': [
+                    {'mimeType': 'text/plain', 'body': {'data': 'SGVsbG8='}},
+                    {'filename': 'note.txt', 'mimeType': 'text/plain',
+                     'body': {'size': 5, 'data': 'SGVsbG8='}}]}
+            result.execute.return_value = {'id': 'M1', 'payload': payload}
+            return result
+        messages.get.side_effect = fetch
+        return service, messages
+
+    def run_mail_goal(self, ident):
+        for _ in range(4):
+            offers = self.offers(ident)
+            if not offers:
+                break
+            self.assertEqual(len(offers), 1)
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), offers[0]))
+        else:
+            self.fail('Unexpected mail execution loop')
+        sink = Mock(return_value={'ui': 'delivered'})
+        self.assertTrue(canonical_goal_flow.complete_and_deliver(self.owner, ident, sink))
+        sink.assert_called_once()
+        return canonical_goal_flow.read_completed_result(self.owner, ident)
+
+    def test_direct_gmail_followup_keeps_delivered_id_when_inbox_changes(self):
+        from modules import google_api, requests_state
+        service, messages = self.fake_gmail()
+        with patch.object(google_api, '_service', return_value=service), \
+             patch.object(account_tools.privacy, 'blocked', return_value=None), \
+             patch.object(untrusted_flow, 'observe', lambda *_: None), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('exact Gmail needs no model')):
+            listed = self.admit_workflow('görev mail oku', 'gmail-list')
+            self.run_mail_goal(listed)
+            messages.list.reset_mock()
+            messages.list.return_value.execute.return_value = {'messages': [{'id': 'M2'}]}
+            attachment = self.admit_workflow('görev ilk mail ekleri', 'gmail-attachments')
+            plan = self.pair(attachment)[0]['goal_plan']
+            self.assertEqual(plan['nodes'][0]['input']['message_id'], 'M1')
+            self.assertIn('note.txt', self.run_mail_goal(attachment))
+            read = self.admit_workflow('görev ilk mail ek oku', 'gmail-read')
+            self.assertEqual(self.pair(read)[0]['goal_plan']['nodes'][0]['input']['message_id'], 'M1')
+            self.assertIn('Hello', self.run_mail_goal(read))
+            messages.list.assert_not_called()
+            before = messages.get.call_count
+            token = requests_state._current.set((self.owner, 'gmail-read'))
+            try:
+                with patch.object(task_queue, 'scheduler_active', return_value=True):
+                    self.assertIn('ikinci kez', task_agents.handle(self.owner, 'görev ilk mail ek oku'))
+            finally:
+                requests_state._current.reset(token)
+            self.assertEqual(messages.get.call_count, before)
+            self.assertFalse(self.offers(read))
+
+    def test_typed_brain_attachment_command_uses_same_scheduler_and_empty_result(self):
+        from brain_turn_fixture import turn
+        from modules import google_api
+        service, messages = self.fake_gmail(empty=True)
+        with patch.object(google_api, '_service', return_value=service), \
+             patch.object(account_tools.privacy, 'blocked', return_value=None), \
+             patch.object(untrusted_flow, 'observe', lambda *_: None), \
+             patch.object(task_queue, 'scheduler_active', return_value=True), \
+             patch.object(task_agents, 'execute', side_effect=AssertionError('old executor')), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('no extra model')):
+            reply = turn(self.ctx, 'İlk mailin eklerini göster', 'mail.read',
+                         {'source': 'first_attachments'})
+            self.assertIn('arka plana', reply)
+            ident = next(p.name.split('.')[0] for p in
+                         goal_executor._owner_root(self.owner).glob('*.execution.json'))
+            self.assertIn('Ek yok.', self.run_mail_goal(ident))
+            reply = turn(self.ctx, 'İlk ekini oku', 'mail.read',
+                         {'source': 'first_attachment_read'})
+            self.assertIn('arka plana', reply)
+            second = next(p.name.split('.')[0] for p in
+                          goal_executor._owner_root(self.owner).glob('*.execution.json')
+                          if not p.name.startswith(ident))
+            self.assertIn('Ek yok.', self.run_mail_goal(second))
+            messages.attachments.assert_not_called()
+
+    def test_unfinished_mail_does_not_select_other_message(self):
+        self.admit_workflow('görev mail oku', 'pending-list')
+        from modules import requests_state
+        token = requests_state._current.set((self.owner, 'premature-followup'))
+        try:
+            with patch.object(task_queue, 'scheduler_active', return_value=True):
+                with self.assertRaises(ValueError):
+                    task_agents.handle(self.owner, 'görev ilk mail ek oku')
+        finally:
+            requests_state._current.reset(token)
+        self.assertEqual(len(list(goal_executor._owner_root(self.owner).glob('*.execution.json'))), 1)
+
+    def test_first_unread_draft_empty_list_never_runs_writer(self):
+        from modules import google_api
+        service, messages = self.fake_gmail()
+        messages.list.return_value.execute.return_value = {}
+        ident = self.admit_workflow('görev ilk mail taslak', 'empty-draft')
+        with patch.object(google_api, '_service', return_value=service), \
+             patch.object(account_tools.privacy, 'blocked', return_value=None), \
+             patch.object(untrusted_flow, 'observe', lambda *_: None), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('no draft')):
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+            with self.assertRaises(Exception):
+                canonical_scheduler_dispatch.execute_offer(
+                    SimpleNamespace(slug=self.owner), self.offers(ident)[0])
+        messages.get.assert_not_called()
+        self.assertEqual(self.pair(ident)[1]['steps'][-1]['attempts'], 0)
+        self.assertFalse(self.offers(ident))
 
     def test_due_occurrence_publishes_once_and_never_uses_legacy_worker(self):
         qid = task_queue.enqueue(self.owner, TASKS, 'Mail listesi', delay=600)

@@ -291,7 +291,14 @@ def _batch_handoff(runtime: Any, entry: EntryResult, handler: Any, command: str)
             if action_feedback.result_status == "handled":
                 # Core has handled this exact typed action. Only a domain
                 # receipt, or a completed read-only Core report, unlocks a dependency.
-                outcomes[action_id] = _batch_domain_outcome(action["capability_id"], output)
+                if (action["capability_id"] == "mail.read"
+                        and action["arguments"].get("source") in {
+                            "first_attachments", "first_attachment_read"}):
+                    # Admission is not a completed read; downstream actions
+                    # cannot consume queued Gmail content as if it were done.
+                    outcomes[action_id] = "unknown"
+                else:
+                    outcomes[action_id] = _batch_domain_outcome(action["capability_id"], output)
                 checkpoint.record(entry.owner,entry.request_id,action_id,outcomes[action_id],lines[-1])
                 continue
             outcomes[action_id] = action_feedback.result_status

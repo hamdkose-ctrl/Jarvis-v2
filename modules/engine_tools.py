@@ -49,11 +49,12 @@ def mail_read_typed(runtime, source: str) -> str:
     if source in {"awaiting_mine", "awaiting_theirs"}:
         return google_api.awaiting_text("mine" if source == "awaiting_mine" else "theirs")
     if source in {"first_attachments", "first_attachment_read"}:
-        from modules import task_agents
-        return task_agents.mail_attachments_typed(
-            runtime.profile.slug,
-            "read_attachment" if source == "first_attachment_read" else "list_attachments",
-            emit=runtime.emit)
+        from modules import canonical_goal_flow
+        # Core already validated the model's closed mail.read source slot.
+        # Invoke the same exact Gmail plan as the explicit owner protocol.
+        command = ("görev ilk mail ek oku" if source == "first_attachment_read"
+                   else "görev ilk mail ekleri")
+        return canonical_goal_flow.admit_direct(runtime.profile.slug, command)
     if source == "work":
         return outlook.unread_mail()
     if source == "work_important":
