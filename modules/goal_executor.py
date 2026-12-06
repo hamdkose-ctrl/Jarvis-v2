@@ -403,75 +403,6 @@ def _owned(runtime):
             _CANCEL_REQUESTED.difference_update({key for key in _CANCEL_REQUESTED if key[0]==owner})
 
 
-def _academic_route(job, kind, data):
-    """Akademik dil taşıyan istek haber indeksi adımına düşerse araştırmaya çevrilir.
-
-    Canlı ölçüm (22 Kasım 2026): "Yapay zeka makaleleri araştır" isteği
-    data.headlines ile donanimhaber/webtekno başlıklarına gitti; arXiv hattı hiç
-    çalışmadı. Planlayıcı istemi haber indeksini öneriyor, bu yüzden kaynak
-    türü kararı istemin metnine göre deterministik verilir: makale/akademik/
-    arxiv/bilimsel/tez/literatür geçiyorsa adım `research` olur.
-    """
-    if kind != 'data' or not isinstance(data, dict) or data.get('operation') != 'headlines':
-        return kind, data
-    from modules import research_providers
-    request = job.get('request') if isinstance(job, dict) else ''
-    if not research_providers.academic_requested(str(request or '')):
-        return kind, data
-    query = str(data.get('query') or '').strip() or str(request or '').strip()
-    if not query or len(query) > 2000:
-        return kind, data
-    routed = {'query': query}
-    request = str(request or '').strip()
-    if request and request != query:
-        routed['question'] = request[:2000]
-    return 'research', routed
-
-
-def _model_free_academic_deliver(runtime, job):
-    """Planlayıcı yokken akademik liste hedefini deterministik yürütür.
-
-    Canlı ölçüm (22 Kasım 18:10): model kapalıyken "güncel akademik makaleleri
-    listele" hedefi hiç adım üretmedi — paused, `model_free.evidence` boş, kullanıcıya
-    yalnız "model yok" dendi. Oysa listenin kendisi modelsiz üretilebiliyor
-    (`task_workers.academic_listing`: arXiv Atom API, model çağrısı yok).
-
-    Tetik kapalı ve dar: istek akademik dilli, haber/dosya isteği değil, iş hiç adım
-    üretmemiş ve planlayıcı model yok. Bu koşullardan biri düşerse hiçbir şey yapılmaz
-    (eski davranış: paused + modelsiz teslim mesajı).
-    """
-    if not isinstance(job, dict) or job.get('steps'):
-        return False
-    request = str(job.get('request') or '').strip()
-    if not request or len(request) > 2000:
-        return False
-    from modules import research_evidence, research_providers
-    if not research_providers.academic_requested(request):
-        return False
-    if research_evidence.publication_news_requested(request) or research_evidence.file_requested(request):
-        return False
-    data = {'query': request}
-    try:
-        goal_tools.validate('research', data)
-    except Exception:
-        _record_failure('modules/goal_executor.py:model_free_academic_validate')
-        return False
-    kind = 'research'
-    # Planlayıcı hiç çalışmadığı için hedef listesi boş olabilir; adımın bağlanacağı tek hedef budur.
-    if not job.get('goals'):
-        job['goals'] = [{'text': request, 'state': 'pending', 'evidence': []}]
-    signature = hashlib.sha256(json.dumps([kind, data], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    step = {'id': 's1', 'goal': 0, 'tool': kind, 'input': copy.deepcopy(data),
-            'depends': [], 'signature': signature, 'state': 'queued'}
-    from modules import brain_delegate
-    step['specialist'] = brain_delegate.assign(job['owner'], kind, request)
-    job['steps'].append(step)
-    output = _record(runtime, job, step)
-    _complete_academic_listing(job, step, output)
-    _save(job)
-    return True
-
-
 def _parse(text):
     if not isinstance(text,str):raise ValueError('Hedef planı metin olmalı.')
     text=re.sub(r'^```(?:json)?\s*|\s*```$','',text.strip())
@@ -619,28 +550,6 @@ def _context(job):
     for step in context['steps']:
         if 'input' in step:step['input']=json.dumps(step['input'],ensure_ascii=False)[:2500]
     return context
-
-
-def _complete_academic_listing(job, step, output):
-    """Makale listesi tek adımda biter; modelin "complete" kararı beklenmez.
-
-    Canlı ölçüm (22 Kasım 15:35): arXiv listesi s1'de başarıyla doğrulandı
-    (OUTCOME-RESEARCH-VERIFIED) ama model hedefi tamamlamadı; aynı araştırma
-    adımını üç kez daha önerdi ve tekrar koruması turu kapattı. Liste isteğinin
-    cevabı listenin kendisidir.
-    """
-    if not isinstance(output, dict) or output.get('state') != 'done':
-        return False
-    if output.get('academic_listing') is not True:
-        return False
-    goals = job.get('goals') or []
-    if not goals or not isinstance(step, dict) or not step.get('id'):
-        return False
-    for goal in goals:
-        goal['state'] = 'done'
-        goal['evidence'] = [step['id']]
-    _save(job)
-    return True
 
 
 def _record(runtime,job,step,approval=None):
@@ -973,7 +882,6 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None):
                             raise
                     deps=call.get('depends',[])
                     if not isinstance(deps,list) or any(not isinstance(d,str) or job['outputs'].get(d,{}).get('state')!='done' for d in deps):raise ValueError('Bağımlılık gerçek tamamlanmış adım olmalı.')
-                    kind,data=_academic_route(job,kind,data)
                     if kind=='writer':
                         try:research_evidence.news_report_requested(job['request'],data['instruction'],{d:job['outputs'][d] for d in deps},allow_source_only=False)
                         except research_evidence.ChatDeliveryRequired:
@@ -999,8 +907,7 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None):
                     from modules import brain_delegate
                     step['specialist']=brain_delegate.assign(job['owner'],kind,job['request'],call.get('specialist'))
                     job['steps'].append(step)
-                    output=_record(runtime,job,step)
-                    _complete_academic_listing(job,step,output)
+                    _record(runtime,job,step)
                     if job['state'] in {'approval','review'}:return render(job)
             _save(job)
             if any(value.get("state")=="done" and key not in completed_before for key,value in job["outputs"].items()):invalid_decisions=0
@@ -1018,17 +925,6 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None):
                     raise _TurnBudget('Bu istekte ilerleyemedim: '+str(MAX_INVALID_DECISIONS)+' kez denedim, hep aynı yerde '
                                       'takıldım ve durdurdum. Mevcut sonuçlar korundu; farklı bir ifadeyle tekrar deneyebilirsin.')
             if isinstance(exc,RuntimeError):
-                # Hedef listesi planlayıcıdan önce de oluşabilir (canlı 19:08: dört boş hedef vardı);
-                # model-dışı teslimin tek şartı hiç adım üretilmemiş olması.
-                if planner_pending and not resume and not job['steps']:
-                    # Model yok ama hedef modelsiz yapılabiliyor: doğrulanmış teslim yine verilir.
-                    try:
-                        if _model_free_academic_deliver(runtime, job):
-                            if job['state']=='approval' or _finish_completed(job):return render(job)
-                    except (requests_state.Cancelled,PermissionError):raise
-                    except Exception:
-                        _record_failure('modules/goal_executor.py:model_free_academic')
-                        job['steps']=job.get('steps') or []
                 break
     if job['state']=='approval':
         return render(job)

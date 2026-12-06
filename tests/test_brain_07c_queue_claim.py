@@ -574,6 +574,42 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
             self.assertTrue(canonical_goal_flow.complete_and_deliver(
                 self.owner, job_id, Mock(return_value={'ui': 'delivered'})))
 
+    def test_scheduled_academic_listing_uses_shared_research_worker(self):
+        from modules import task_workers, research_providers
+        request = 'Kuantum bilgisayarlar üzerine akademik makaleleri listele'
+        query = 'quantum computing'
+        row = {'provider': 'arxiv', 'title': 'Quantum computing methods',
+               'url': 'https://arxiv.org/abs/2604.08195v1',
+               'published': '2026-11-20',
+               'snippet': 'We study quantum computing methods and present an analysis of their performance.'}
+        qid = task_queue.enqueue(self.owner, [
+            {'id': 'papers', 'agent': 'research', 'input': {'query': query}},
+        ], request)
+        ident = self.due(qid)
+        with patch.object(research_providers, 'search_turkish', return_value=[]), \
+             patch.object(research_providers, 'search_academic', return_value=[row]) as search, \
+             patch.object(research_providers, 'search_public', return_value=[]), \
+             patch.object(research_providers, 'extract_source', return_value={'text': ''}), \
+             patch('modules.privacy.blocked', return_value=None), \
+             patch.object(llm, 'ask', side_effect=RuntimeError('Translation unavailable')), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('No new DAG planning model')), \
+             patch.object(task_worker_adapter, 'worker', wraps=task_worker_adapter.worker) as worker:
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+            state, record = self.pair(ident)
+            output = record['outputs']['papers']
+            self.assertTrue(output['academic_listing'])
+            self.assertTrue(task_results.verify(output, owner=self.owner, expected_kind='research'))
+            self.assertIn(row['title'], output['text'])
+            self.assertIn(row['url'], output['text'])
+            self.assertEqual([entry['status'] for entry in state['evidence']], ['succeeded'])
+            self.assertTrue(canonical_goal_flow.complete_and_deliver(
+                self.owner, ident, Mock(return_value={'ui': 'delivered'})))
+            worker.assert_called_once()
+            search.assert_called_once_with(query)
+        task_queue.tick(self.owner)
+        self.assertEqual(self.row(qid)['state'], 'done')
+
     def test_scheduled_news_queries_use_verified_pipeline_and_distinct_publishers(self):
         from modules import news_pipeline, task_results
         day = news_pipeline._today().isoformat()
