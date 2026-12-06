@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from modules import (
-    canonical_goal_control, canonical_goal_flow, canonical_restart_audit,
+    canonical_goal_control, canonical_goal_flow, canonical_planning_queue, canonical_restart_audit,
     canonical_scheduler_dispatch, goal_executor, goal_state_store,
     llm, model_wait, nxapi, outbox, publish_services, resource_leases,
     scheduler_resource_gate, service_store, task_agents, task_results, task_worker_adapter,
@@ -54,7 +54,8 @@ class CanonicalEffectfulSchedulerTests(unittest.TestCase):
     def create_plan(self, tasks, request):
         rid = 'effect-' + uuid.uuid4().hex[:20]
         with patch.object(model_wait, 'ask', return_value=json.dumps({'tasks':tasks})):
-            ident, _reply = canonical_goal_flow.try_create(self.owner, rid, request)
+            ident, _reply = canonical_planning_queue.enqueue(self.owner, rid, request)
+            self.assertEqual(canonical_planning_queue.execute(SimpleNamespace(slug=self.owner), ident), "planned")
         self.assertIsInstance(ident, str)
         self.assertEqual(len(ident), 16)
         return ident

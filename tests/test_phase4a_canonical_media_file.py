@@ -189,8 +189,14 @@ class Phase4AMediaFileTests(unittest.TestCase):
         tasks=[{'id':'read','agent':'file','depends':[],
                 'input':{'path':str(source),'operation':'extract_obligations'}}]
         with patch.object(model_wait,'ask',return_value=json.dumps({'tasks':tasks})) as planner:
-            first=canonical_goal_flow.try_create(self.owner,rid,'Read the file')
-            second=canonical_goal_flow.try_create(self.owner,rid,'Read the file')
+            from modules import canonical_planning_queue
+            from types import SimpleNamespace
+
+            first=canonical_planning_queue.enqueue(self.owner,rid,'Read the file')
+            second=canonical_planning_queue.enqueue(self.owner,rid,'Read the file')
+            profile=SimpleNamespace(slug=self.owner)
+            self.assertEqual(canonical_planning_queue.execute(profile, first[0]), 'planned')
+            self.assertFalse(canonical_planning_queue.execute(profile, second[0]))
         self.assertEqual(first[0],second[0])
         planner.assert_called_once()
         with patch.object(file_worker,'allowed_roots',return_value=[self.root]), \
