@@ -1720,7 +1720,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             turn_candidates: tuple[Any, ...] = (),
             current_time: str | None = None,
             ) -> UnderstandingProposal | None:
-    """Bounded anlamlandırma: kısa farkındalıkla başlar; yalnız seçilen eylemin eksik argümanı için 
+    """Bounded anlamlandırma: kısa farkındalıkla başlar; yalnız seçilen eylemin eksik argümanı için
     ayrıntılı şema ikinci bounded çağrıda yüklenir. Her hatada kapalı durur.
 
     Model kararı üretir (işlem, yetenek, önerilen argüman, sunulan yuva seçimi). Gerçek hedef
