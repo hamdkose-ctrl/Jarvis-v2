@@ -146,34 +146,30 @@ def _active(owner):
 
 def execute(owner, tasks, instruction='', emit=None):
     with _active(owner):
-        return _execute(owner,tasks,instruction,emit)
-
-
-def _execute(owner, tasks, instruction='', emit=None):
-    tasks=task_plan_contracts.validate(tasks); root=_root(owner)
-    # Karar 2 Aşama C: this legacy DAG never owns a physical desktop task and
-    # never hands an effect-capable browser plan to the engine. Both reach the
-    # Scheduler, whose Core card is the only effect approval.
-    if any(t['agent']=='desktop' for t in tasks):
-        raise ValueError('Masaüstü görevi yalnız canonical Scheduler hedefi olarak yürütülür.')
-    if any(t['agent']=='browser' and (t.get('input') or {}).get('mode')!='readonly' for t in tasks):
-        raise ValueError('Etkileşimli tarayıcı görevi yalnız canonical Scheduler hedefi olarak yürütülür.')
-    previous=recent(owner)
-    from modules import browser_agent
-    if (previous and previous['state'] in ('approval','interrupted','running')) or (browser_agent._root(owner)/'pending.json').exists():
-        raise ValueError('Önce açık görevi sürdür veya iptal et; bekleyen tarayıcı planı hedef onay kartındadır.')
-    job_id=uuid.uuid4().hex[:12]
-    if _job_path(root,job_id).exists():raise ValueError('Görev kimliği zaten kaydedilmiş; yeni iş olarak tekrar başlatılmaz.')
-    job={'owner':owner,'id':job_id,'created':time.time(),'instruction':instruction,'state':'running',
-         'tasks':[dict(copy.deepcopy(t),state='queued',attempts=0) for t in tasks],'outputs':{},'events':[],'schema':2}
-    from modules import team_center
-    for task in job['tasks']:
-        task['specialist']=team_center.assign(owner,task['agent'],instruction)
-    requests_state.allow_long_operation(600)
-    _save(root,job)
-    from modules import hooks
-    hooks.observe('agent',{'phase':'start','job_id':job_id,'tasks':[t['agent'] for t in job['tasks']]},owner=owner)
-    return _run_pending(owner,job,emit)
+        tasks=task_plan_contracts.validate(tasks); root=_root(owner)
+        # Karar 2 Aşama C: this legacy DAG never owns a physical desktop task and
+        # never hands an effect-capable browser plan to the engine. Both reach the
+        # Scheduler, whose Core card is the only effect approval.
+        if any(t['agent']=='desktop' for t in tasks):
+            raise ValueError('Masaüstü görevi yalnız canonical Scheduler hedefi olarak yürütülür.')
+        if any(t['agent']=='browser' and (t.get('input') or {}).get('mode')!='readonly' for t in tasks):
+            raise ValueError('Etkileşimli tarayıcı görevi yalnız canonical Scheduler hedefi olarak yürütülür.')
+        previous=recent(owner)
+        from modules import browser_agent
+        if (previous and previous['state'] in ('approval','interrupted','running')) or (browser_agent._root(owner)/'pending.json').exists():
+            raise ValueError('Önce açık görevi sürdür veya iptal et; bekleyen tarayıcı planı hedef onay kartındadır.')
+        job_id=uuid.uuid4().hex[:12]
+        if _job_path(root,job_id).exists():raise ValueError('Görev kimliği zaten kaydedilmiş; yeni iş olarak tekrar başlatılmaz.')
+        job={'owner':owner,'id':job_id,'created':time.time(),'instruction':instruction,'state':'running',
+             'tasks':[dict(copy.deepcopy(t),state='queued',attempts=0) for t in tasks],'outputs':{},'events':[],'schema':2}
+        from modules import team_center
+        for task in job['tasks']:
+            task['specialist']=team_center.assign(owner,task['agent'],instruction)
+        requests_state.allow_long_operation(600)
+        _save(root,job)
+        from modules import hooks
+        hooks.observe('agent',{'phase':'start','job_id':job_id,'tasks':[t['agent'] for t in job['tasks']]},owner=owner)
+        return _run_pending(owner,job,emit)
 
 
 def _check_job(owner,job):
