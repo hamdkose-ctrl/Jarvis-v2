@@ -5,7 +5,7 @@ import sys
 import types
 import unittest
 from unittest.mock import patch, Mock
-from modules import task_agents as agents, browser_agent as browser, requests_state, task_workers
+from modules import task_agents as agents, browser_agent as browser, requests_state, task_workers, task_plan_contracts
 
 
 class TaskTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class TaskTests(unittest.TestCase):
 
     def test_plan_rejects_cycles_duplicate_ids_and_unsupported_shell(self):
         for tasks in [[{'id':'a','agent':'shell'}],[{'id':'a','agent':'writer','depends':['a']}],[{'id':'a','agent':'verify'},{'id':'a','agent':'verify'}]]:
-            with self.assertRaises(ValueError):agents.validate(tasks)
+            with self.assertRaises(ValueError):task_plan_contracts.validate(tasks)
 
     def test_legacy_writer_waits_without_creating_report(self):
         from modules import nxapi

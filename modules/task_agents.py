@@ -111,12 +111,6 @@ def _transition(job, task, state):
             hooks.observe('agent',{'job_id':job.get('id',''),'from':previous,'to':state})
 
 
-def validate(tasks):
-    return task_plan_contracts.validate(tasks)
-
-
-from modules.task_workers import json_text as _json  # noqa: F401 - geri uyumlu ad
-
 def worker(owner, task, dependencies):
     # Single shared worker body lives in task_worker_adapter.run; the legacy
     # lane keeps its injectable `_worker` executor seam for queue migration.
@@ -168,7 +162,7 @@ def execute(owner, tasks, instruction='', emit=None, *, job_id=None):
 
 
 def _execute(owner, tasks, instruction='', emit=None, *, job_id=None):
-    tasks=validate(tasks); root=_root(owner)
+    tasks=task_plan_contracts.validate(tasks); root=_root(owner)
     # Karar 2 Aşama C: this legacy DAG never owns a physical desktop task and
     # never hands an effect-capable browser plan to the engine. Both reach the
     # Scheduler, whose Core card is the only effect approval.
@@ -397,7 +391,7 @@ def handle(owner, command, emit=None, *, summary=False):
     if flow:
         if flow[1].casefold() == 'video':
             from modules import media_tools
-            data = media_tools.prepare(_json(flow[2]))
+            data = media_tools.prepare(task_workers.json_text(flow[2]))
             return admit_direct(owner, command, [
                 {'id':'video', 'agent':'media', 'depends':[], 'input':data},
             ])
@@ -419,7 +413,7 @@ def handle(owner, command, emit=None, *, summary=False):
         finally:llm._key_context.reset(token)
     if c.startswith('video üret '):
         from modules import media_tools
-        data=media_tools.prepare(_json(command.strip()[len('video üret '):]))
+        data=media_tools.prepare(task_workers.json_text(command.strip()[len('video üret '):]))
         return admit_direct(owner, command, [{'id':'video','agent':'media','depends':[],'input':data}])
     if c=='görev kuyruğu':
         from modules import task_queue
@@ -459,11 +453,11 @@ def handle(owner, command, emit=None, *, summary=False):
         try:
             if cron_match[1].casefold()=='betik':
                 # Script schedules take an explicit task list; no planner/model call.
-                tasks=validate(_json(cron_match[3])['tasks'])
+                tasks=task_plan_contracts.validate(task_workers.json_text(cron_match[3])['tasks'])
                 qid=task_queue.enqueue_script(owner,tasks,'Modelsiz betik görevi',cron=expression)
                 label='Modelsiz betik görevi'
             else:
-                tasks=validate(_json(llm.ask(cron_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
+                tasks=task_plan_contracts.validate(task_workers.json_text(llm.ask(cron_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
                 qid=task_queue.enqueue(owner,tasks,cron_match[3],cron=expression)
                 label=cron_match[3]
         finally:llm._key_context.reset(token)
@@ -474,7 +468,7 @@ def handle(owner, command, emit=None, *, summary=False):
         from modules import task_queue
         token=llm._key_context.set(owner)
         try:
-            tasks=validate(_json(llm.ask(queue_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
+            tasks=task_plan_contracts.validate(task_workers.json_text(llm.ask(queue_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
             interval=int(queue_match[2]);repeat=queue_match[1].casefold()=='tekrarla'
             qid=task_queue.enqueue(owner,tasks,queue_match[3],interval,repeat_seconds=interval if repeat else 0)
         finally:llm._key_context.reset(token)
