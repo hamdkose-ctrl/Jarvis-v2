@@ -7,6 +7,9 @@ import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
+
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 from log_helpers import detach_new_log_handlers  # noqa: F401  (T86: geçici log kilidi)
 from modules import brain_core_map, brain_entry, engine_runtime, requests_state
@@ -49,7 +52,10 @@ class ResearchEndToEndTests(unittest.TestCase):
     def run_text(self, text):
         rid = "b4d-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid), \
+        raw = envelope(actions=[action(capability_id="research.search",
+            arguments={"research": {"query": text, "route": "PRIVATE"}})])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid), \
              patch("modules.goal_executor.run", return_value="BULGU") as run:
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = Mock(wraps=self.ctx.handle)
@@ -69,7 +75,10 @@ class ResearchEndToEndTests(unittest.TestCase):
         text = "deprem haberlerini araştır"
         rid = "b4d-forge-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid), \
+        raw = envelope(actions=[action(capability_id="research.search",
+            arguments={"research": {"query": text, "route": "PRIVATE"}})])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid), \
              patch("modules.goal_executor.run", return_value="BULGU") as run:
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             forged = dataclasses.replace(

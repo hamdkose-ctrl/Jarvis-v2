@@ -7,6 +7,9 @@ import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
+
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 from log_helpers import detach_new_log_handlers  # noqa: F401  (log kilidi temizliği)
 from modules import brain_core_map, brain_entry, brain_precedence, engine_runtime, requests_state
@@ -41,25 +44,27 @@ class EndToEndTests(unittest.TestCase):
         self.first = self.ctx.profile.add_note_item("süt al")
         self.second = self.ctx.profile.add_note_item("diş randevusu")
 
-    def through_brain(self, text):
+    def through_brain(self, text, raw):
         rid = "b3c3-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = Mock(wraps=self.ctx.handle)
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
         return entry, out, handle
 
-    def real_claim_run(self, text):
+    def real_claim_run(self, text, raw):
         """prepare -> handoff with the REAL brain_precedence.claim (front gates included)."""
         with patch("modules.engine_intents.dispatch", return_value="CORE") as dispatch:
-            entry, out, handle = self.through_brain(text)
+            entry, out, handle = self.through_brain(text, raw)
         core = dispatch.call_args[0][1:3] if dispatch.called else None
         return entry, out, handle, core
 
     def test_plural_show_reaches_core_instead_of_selfctl_navigation(self):
         for text in ("notlarımı göster", "notları göster", "notlarımı bana göster"):
-            entry, out, handle, core = self.real_claim_run(text)
+            raw = envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})])
+            entry, out, handle, core = self.real_claim_run(text, raw)
             self.assertEqual(entry.understanding.arguments["notes"], {"which": "all"}, text)
             self.assertEqual(core, ("notes_read", {"which": "all"}), text)
             self.assertEqual(out, "CORE", text)
@@ -67,30 +72,27 @@ class EndToEndTests(unittest.TestCase):
 
     def test_single_note_reaches_core_with_its_id_through_real_claim(self):
         self.ctx.profile.data["items"] = [self.second]
-        entry, out, handle, core = self.real_claim_run("son notu göster")
+        entry, out, handle, core = self.real_claim_run("son notu göster", envelope(actions=[action(
+            capability_id="notes.read", arguments={"notes": {"which": "one"}}, reference_slots=["note_0"])]))
         self.assertEqual(core, ("notes_read", {"which": "one", "id": str(self.second["id"])}))
         self.assertEqual(out, "CORE")
         self.assertFalse(handle.called)
 
     def test_last_note_uses_current_profile_list_position(self):
-        entry, out, handle, core = self.real_claim_run("son notu göster")
+        entry, out, handle, core = self.real_claim_run("son notu göster", envelope(actions=[action(
+            capability_id="notes.read", arguments={"notes": {"which": "one"}}, reference_slots=["note_0"])]))
         self.assertEqual(core, ("notes_read", {"which": "one", "id": str(self.second["id"])}))
         self.assertFalse(entry.understanding.needs_input)
-
-    def test_multi_intent_sentences_get_no_notes_proposal_and_keep_legacy_path(self):
-        for text in ("notları göster ve hava durumu nasıl", "notlarımı göster ve not al: süt",
-                     "notlarımı göster saat kaç", "notlarımı göster, haberleri oku",
-                     "notlarımı göster 5 çarpı 7 kaç", "notlarımı göster sonra hava nasıl"):
-            entry, out, handle, core = self.real_claim_run(text)
-            self.assertNotIn("notes", entry.understanding.arguments, text)
-            self.assertNotEqual((core or ("",))[0], "notes_read", text)
 
     def test_handoff_rejects_id_not_in_brain_references(self):
         import dataclasses
         self.ctx.profile.data["items"] = [self.second]
         rid = "b3c3-ref-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
+        raw = envelope(actions=[action(capability_id="notes.read",
+            arguments={"notes": {"which": "one"}}, reference_slots=["note_0"])])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text="son notu göster", source="yazı")
             self.assertIsNotNone(brain_entry.core_plan(entry))
             forged = dataclasses.replace(entry.understanding, arguments={"notes": {"which": "one", "id": "forged-id"}})

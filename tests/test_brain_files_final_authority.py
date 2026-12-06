@@ -7,6 +7,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from log_helpers import detach_new_log_handlers
 
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
+
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 from modules import brain_core_map, brain_entry, brain_precedence, engine_runtime, nxapi, requests_state
 
@@ -75,10 +78,11 @@ class EndToEndTests(unittest.TestCase):
         roots.start()
         self.addCleanup(roots.stop)
 
-    def through_brain(self, text, handler=None):
+    def through_brain(self, text, raw, handler=None):
         rid = "file-final-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = handler or Mock(return_value="LEGACY")
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
@@ -88,7 +92,7 @@ class EndToEndTests(unittest.TestCase):
         with patch.object(self.ctx, "_resolve_doc", side_effect=AssertionError("canonical file path must not be reselected"), create=True), \
              patch.object(brain_precedence, "claim", return_value=None), \
              patch("modules.engine_intents.dispatch", return_value="ANALİZ") as dispatch:
-            entry, out, feedback, handle = self.through_brain("rapor.txt dosyasını analiz et")
+            entry, out, feedback, handle = self.through_brain("rapor.txt dosyasını analiz et", envelope(actions=[action(capability_id="files.read", arguments={"operation": "analyze"}, reference_slots=["file_0"])]))
         self.assertEqual(out, "ANALİZ")
         self.assertEqual(feedback.result_status, "handled")
         self.assertEqual(entry.understanding.arguments.get("path"), str(self.file))
@@ -100,7 +104,7 @@ class EndToEndTests(unittest.TestCase):
         text = f'"{self.file}" dosyasını özetle'
         with patch.object(self.ctx, "_file_command", return_value="DÜĞME", create=True), \
              patch("modules.engine_intents.dispatch", return_value="CORE") as dispatch:
-            _entry, out, _feedback, _handle = self.through_brain(text)
+            _entry, out, _feedback, _handle = self.through_brain(text, envelope(actions=[action(capability_id="files.read", arguments={"operation": "summarize"}, reference_slots=["file_0"])]))
         self.assertEqual(out, "DÜĞME")
         dispatch.assert_not_called()
 

@@ -74,9 +74,9 @@ def envelope(*, operation="direct_action", actions=(), relation="NEW_REQUEST",
     return json.dumps(row)
 
 
-def eligible():
+def eligible(owner=OWNER):
     return (
-        patch("modules.llm.current_user", return_value=OWNER),
+        patch("modules.llm.current_user", return_value=owner),
         patch("modules.llm.provider", return_value="groq"),
         patch("modules.llm.privacy.mode", return_value="normal"),
         patch("modules.smart_router.selection", return_value={"candidates": ["groq"]}),
