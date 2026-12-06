@@ -1237,16 +1237,15 @@ def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expec
                 if output['state']!='done':return render(job)
                 approved_this_turn=True
                 if step.get('recovery') and step['tool']=='writer':
-                    # This was the exact report authorized by the user. Complete
-                    # its deterministic verify using the SAME output, never
-                    # create a second Writer and never ask the model again.
+                    # This was the exact report authorized by the user. Recheck
+                    # its own receipt, without a second Writer or Verify job.
                     from modules import news_recovery
-                    news_recovery.deliver(runtime,job,existing_only=True,max_new_steps=2)
+                    news_recovery.deliver(runtime,job,existing_only=True,max_new_steps=0)
                     if _finish_completed(job):return render(job)
                     job['state']='paused'
                     job['blocker']=('Onaylı kısmi haber raporu doğrulandı; eksik kapsam açık tutuldu.'
                                     if job.get('partial_report')==step['id'] else
-                                    'Onaylı Writer sonucu henüz haber kanıtı ve verify ile tamamlanamadı.')
+                                    'Onaylı Writer sonucu henüz kaynak ve dosya kanıtıyla tamamlanamadı.')
                     _save(job)
                     return render(job)
             if job['state']=='review':return render(job)

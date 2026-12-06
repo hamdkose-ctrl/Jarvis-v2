@@ -138,49 +138,39 @@ def deliver(runtime,job,*,max_new_steps=0,existing_only=False,model_status='unav
                           and step.get('input')==report_data
                           and step.get('depends')==evidence), None)
     used=len(job['steps'])-before
-    required=1 if existing_writer else 2
-    if max_new_steps-used<required or len(job['steps'])>96-required:
-        return
-    goal=next((i for i,g in enumerate(job['goals']) if g['state']!='done'),0)
-    def record(kind,data,depends):
-        goals._ensure(runtime,job)
-        ident='s'+str(len(job['steps'])+1)
-        while any(s['id']==ident for s in job['steps']):
-            ident+='x'
-        signature=hashlib.sha256(json.dumps([kind,data,depends],sort_keys=True).encode()).hexdigest()
-        step={'id':ident,'goal':goal,'tool':kind,'input':data,'depends':depends,
-              'signature':signature,'state':'queued','recovery':True,
-              'recovery_version':'pipeline_receipts_v1','source_only':True}
-        job['steps'].append(step)
-        goals._record(runtime,job,step)
-        return ident,job['outputs'].get(ident,{})
     if existing_writer:
         report=existing_writer['id']
         output=job['outputs'].get(report,{})
         if existing_writer.get('state')!='done' or output.get('state')!='done':
             return  # Pending/uncertain effects cannot be replayed automatically.
-        goal_tools.verify(output,job['owner'],kind='writer',data=report_data)
     else:
-        report,output=record('writer',report_data,evidence)
-        if output.get('state')!='done':
-            return  # Exact user consent is still pending; do not create verify.
-    existing_check=next((step for step in reversed(job['steps'])
-                         if step.get('recovery') and step.get('tool')=='verify'
-                         and step.get('depends')==[report]),None)
-    if existing_check:
-        checked_id=existing_check['id']
-        checked=job['outputs'].get(checked_id,{})
-        if existing_check.get('state')!='done' or checked.get('state')!='done':
+        if max_new_steps-used<1 or len(job['steps'])>=96:
             return
-        goal_tools.verify(checked,job['owner'])
-    else:
-        checked_id,checked=record('verify',{},[report])
-    if checked.get('state')=='done':
-        job['partial_report']=report
-        if len(job['goals'])==1 and news_pipeline.enough_evidence(
-                [{'news_article':o['news_article']} for o in sources.values()],job['request']):
-            job['goals'][0].update(state='done',evidence=[report,checked_id])
-            job['goals'][0].pop('chat_evidence',None)
-        goals._save(job)
+        goals._ensure(runtime,job)
+        goal=next((i for i,g in enumerate(job['goals']) if g['state']!='done'),0)
+        report='s'+str(len(job['steps'])+1)
+        while any(s['id']==report for s in job['steps']):
+            report+='x'
+        signature=hashlib.sha256(json.dumps(['writer',report_data,evidence],sort_keys=True).encode()).hexdigest()
+        step={'id':report,'goal':goal,'tool':'writer','input':report_data,'depends':evidence,
+              'signature':signature,'state':'queued','recovery':True,
+              'recovery_version':'pipeline_receipts_v1','source_only':True}
+        job['steps'].append(step)
+        goals._record(runtime,job,step)
+        output=job['outputs'].get(report,{})
+        if step.get('state')!='done' or output.get('state')!='done':
+            return  # Exact user consent is still pending.
+    # Writer's existing receipt verifier checks the actual saved bytes, digest
+    # and the dated report evidence. No extra worker, task or effect is needed.
+    if goal_tools.verify(output,job['owner'],kind='writer',data=report_data) is not True:
+        raise ValueError('Haber raporu dosya kanıtı doğrulanamadı.')
+    if output.get('news_report_evidence',{}).get('sources') != sources:
+        raise ValueError('Haber raporu kabul edilmiş kaynaklarla eşleşmiyor.')
+    job['partial_report']=report
+    if len(job['goals'])==1 and news_pipeline.enough_evidence(
+            [{'news_article':o['news_article']} for o in sources.values()],job['request']):
+        job['goals'][0].update(state='done',evidence=[report])
+        job['goals'][0].pop('chat_evidence',None)
+    goals._save(job)
 
 

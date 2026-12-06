@@ -145,6 +145,9 @@ class RecoveryVariations(unittest.TestCase):
         report=job['outputs'][job['partial_report']]
         self.assertTrue(goal_tools.verify(report,'alice'))
         self.assertTrue(Path(report['file']).is_file())
+        self.assertEqual([step['tool'] for step in job['steps']].count('writer'), 1)
+        self.assertFalse(any(step['tool'] == 'verify' for step in job['steps']))
+        self.assertEqual(job['goals'][0]['evidence'], [job['partial_report']])
 
     def test_durable_specialist_selection_uses_existing_execution_and_identity(self):
         case=self.case();case.responses(case.plan('Notu kaydet'),

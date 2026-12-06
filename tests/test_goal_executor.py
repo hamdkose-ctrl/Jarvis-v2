@@ -929,7 +929,7 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(job['goals'][1]['state'],'pending')
         report=job['outputs'][job['partial_report']]
         self.assertTrue(goal_tools.verify(report,'alice'));self.assertIn(day,Path(report['file']).read_text())
-        self.assertEqual([s['tool'] for s in job['steps']],['research','writer','verify'])
+        self.assertEqual([s['tool'] for s in job['steps']],['research','writer'])
         self.assertIn('Kısmi rapor dosyası:',result)
         self.responses(self.finish())
         with patch.object(public_sources,'fetch',side_effect=AssertionError('No new fetch')):
