@@ -13,6 +13,9 @@ from pathlib import Path
 from log_helpers import detach_new_log_handlers
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from contextlib import ExitStack
+from provider_fixture import routed_response
+from test_brain_primary_understanding import action, envelope, eligible
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fixtures
@@ -740,10 +743,17 @@ class _CanonicalTurnHarness(unittest.TestCase):
         goal_executor._save(job)
         return job
 
-    def turn(self, text):
+    def turn(self, text, *, raw=None):
+        # Explicit model responses exercise the real validator. No text-to-intent
+        # fallback in the harness; exact gate and externally stubbed cases stay separate.
         rid = "rel-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
+        with ExitStack() as stack:
+            if raw is not None:
+                for route in eligible(self.owner):
+                    stack.enter_context(route)
+                stack.enter_context(routed_response(raw))
+            stack.enter_context(requests_state.activate(self.owner, rid))
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             out, _, _ = core_brain_adapter.handoff(self.ctx, entry, self.ctx.handle, text)
         return entry, out
@@ -911,7 +921,7 @@ class FastTurnOwnershipTests(_CanonicalTurnHarness):
         self.assertEqual(out, "Ebru kişisine ne yazayım?")
         self.assertEqual(session.pending_msg, {"to": "Ebru", "text": "", "stage": "text"})
 
-        entry, out = self.turn("Yarın geliyorum")
+        entry, out = self.turn("Yarın geliyorum", raw=envelope(operation="chat", relation="ANSWER_TO_PENDING"))
         # Onay metni çözümlenen kişiyi ve numaranın sonunu gösterir (alıcı güvenliği).
         self.assertEqual(out, "Ebru (…2233) kişisine şunu göndereyim mi: “Yarın geliyorum”? Evet ya da hayır de.")
 
@@ -935,7 +945,7 @@ class FastTurnOwnershipTests(_CanonicalTurnHarness):
     def test_weather_location_answer_still_reaches_the_weather_owner(self):
         session = self.ctx._session()
         session.pending_weather_location = True
-        entry, out = self.turn("İstanbul")
+        entry, out = self.turn("İstanbul", raw=envelope(relation="ANSWER_TO_PENDING", actions=[action(capability_id="weather.read", arguments={"location": "istanbul"})]))
         self.assertFalse(entry.fast_gate is not None and entry.fast_gate.matched)
         self.ctx._weather.assert_called_once_with("İstanbul")
         self.assertEqual(out, "HAVA")
@@ -947,16 +957,16 @@ class FastTurnOwnershipTests(_CanonicalTurnHarness):
         session = self.ctx._session()
         session.pending_weather_location = True
         with patch.object(self.ctx, "handle", side_effect=AssertionError("raw handler used")):
-            entry, out = self.turn("istanbul")
+            entry, out = self.turn("istanbul", raw=envelope(relation="ANSWER_TO_PENDING", actions=[action(capability_id="weather.read", arguments={"location": "istanbul"})]))
         self.assertFalse(entry.fast_gate is not None and entry.fast_gate.matched)
-        self.ctx._weather.assert_called_once_with("istanbul")
+        self.ctx._weather.assert_called_once_with("İstanbul")
         self.assertEqual(out, "HAVA")
         self.assertIs(session.pending_weather_location, False)
 
     def test_bounded_chat_words_are_not_location_answers(self):
         session = self.ctx._session()
         session.pending_weather_location = True
-        entry, out = self.turn("evet")
+        entry, out = self.turn("evet", raw=envelope(operation="chat"))
         self.ctx._weather.assert_not_called()
         self.assertIs(session.pending_weather_location, True)
 
@@ -981,7 +991,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         pending = {"to": "Ebru", "text": "", "stage": "text"}
         session.pending_msg = dict(pending)
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, out = self.turn("notlarımı göster")
+            entry, out = self.turn("notlarımı göster", raw=envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})]))
             sender.assert_not_called()
         self.assert_notes_capability(entry, out)
         self.message_step.assert_not_called()
@@ -994,7 +1004,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         session.pending_confirm = dict(pending)
         close = Mock(return_value=ApplicationResult("kapandı", ok=True))
         self.ctx.system_control.close_application = close
-        entry, out = self.turn("notlarımı göster")
+        entry, out = self.turn("notlarımı göster", raw=envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})]))
         self.assert_notes_capability(entry, out)
         close.assert_not_called()
         self.assertEqual(session.pending_confirm, pending)
@@ -1002,7 +1012,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
     def test_open_weather_question_cannot_veto_notes(self):
         session = self.ctx._session()
         session.pending_weather_location = True
-        entry, out = self.turn("notlarımı göster")
+        entry, out = self.turn("notlarımı göster", raw=envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})]))
         self.assert_notes_capability(entry, out)
         self.ctx._weather.assert_not_called()
         self.assertIs(session.pending_weather_location, True)
@@ -1012,7 +1022,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         pending = {"text": "zihin haritası", "kind": "mindmap", "stage": "source"}
         session.pending_visual = dict(pending)
         with patch.object(visual_commands, "create_visual", Mock()) as create:
-            entry, out = self.turn("notlarımı göster")
+            entry, out = self.turn("notlarımı göster", raw=envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})]))
             create.assert_not_called()
         self.assert_notes_capability(entry, out)
         self.assertNotIn("Sohbetten mi, dosyadan mı", out)
@@ -1023,7 +1033,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         pending = {"label": "İndirilenler", "plan": []}
         session.pending_organize = dict(pending)
         with patch.object(self.ctx.files, "apply_organize") as organize:
-            entry, out = self.turn("notlarımı göster")
+            entry, out = self.turn("notlarımı göster", raw=envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})]))
             organize.assert_not_called()
         self.assert_notes_capability(entry, out)
         self.assertEqual(session.pending_organize, pending)
@@ -1031,15 +1041,15 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
     def test_open_pending_does_not_veto_other_canonical_capability_classes(self):
         self.ctx.system_control.set_volume = Mock(return_value=True)
         cases = (
-            ("hava nasıl", lambda: self.ctx._weather.assert_called_once_with(None)),
-            ("sesi 50 yap", lambda: self.ctx.system_control.set_volume.assert_called_once_with(50)),
+            ("hava nasıl", envelope(actions=[action(capability_id="weather.read")]), lambda: self.ctx._weather.assert_called_once_with(None)),
+            ("sesi 50 yap", envelope(actions=[action(capability_id="pc.level.set", arguments={"property": "volume", "level": 50})]), lambda: self.ctx.system_control.set_volume.assert_called_once_with(50)),
         )
-        for text, verify in cases:
+        for text, raw, verify in cases:
             with self.subTest(text=text):
                 session = self.ctx._session()
                 session.pending_msg = {"to": "Ebru", "text": "", "stage": "text"}
                 self.ctx.chat.reset_mock()
-                entry, out = self.turn(text)
+                entry, out = self.turn(text, raw=raw)
                 self.assertEqual(entry.understanding.request_kind, RequestKind.CAPABILITY)
                 self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
                 self.ctx.chat.assert_not_called()
@@ -1053,7 +1063,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         session = self.ctx._session()
         pending = {"to": "Ebru", "text": "", "stage": "text"}
         session.pending_msg = dict(pending)
-        entry, out = self.turn("hava durumuna bak")
+        entry, out = self.turn("hava durumuna bak", raw=envelope(actions=[action(capability_id="weather.read")]))
         self.assertEqual(entry.understanding.request_kind, RequestKind.CAPABILITY)
         self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
         self.assertIsNone(entry.understanding.pending_owner)
@@ -1067,7 +1077,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         pending = {"to": "Ebru", "text": "", "stage": "text"}
         session.pending_msg = dict(pending)
         self.ctx.desktop.screenshot = Mock(return_value="EKRAN")
-        entry, out = self.turn("ekran görüntüsü al")
+        entry, out = self.turn("ekran görüntüsü al", raw=envelope(actions=[action(capability_id="screen.capture")]))
         self.assertEqual(entry.understanding.request_kind, RequestKind.CAPABILITY)
         self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
         self.assertIsNone(entry.understanding.pending_owner)
@@ -1080,7 +1090,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
     def test_generic_greeting_is_a_new_request_only_without_a_foreground_draft(self):
         # Free-text mesaj slotu açıkken selam mesaj gövdesidir; açık slot yokken aynı ifade CHAT kalır.
         session = self.ctx._session()
-        entry, out = self.turn("merhaba")
+        entry, out = self.turn("merhaba", raw=envelope(operation="chat"))
         self.assertEqual(entry.understanding.request_kind, RequestKind.CHAT)
         self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
         self.assertEqual(out, "CHAT")
@@ -1088,7 +1098,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         self.assertIsNone(session.pending_msg)
 
         session.pending_msg = {"to": "Ebru", "text": "", "stage": "text"}
-        entry, _out = self.turn("merhaba")
+        entry, _out = self.turn("merhaba", raw=envelope(operation="chat", relation="ANSWER_TO_PENDING"))
         self.assertIs(entry.understanding.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
         self.assertEqual(entry.understanding.pending_owner, "session.pending_msg.text")
         self.assertEqual(session.pending_msg["text"], "merhaba")
@@ -1283,18 +1293,19 @@ class PendingOwnerSelectionTests(_CanonicalTurnHarness):
             "proposal": {"kind": "app.open"},
         }
 
-    def test_weather_owner_takes_the_city_and_leaves_the_message_draft_untouched(self):
+    def test_two_open_model_owned_questions_never_guess_weather_over_message(self):
         session, pending = self.open_slots("text")
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, out = self.turn("İstanbul")
+            entry, out = self.turn("İstanbul", raw=envelope(relation="ANSWER_TO_PENDING", actions=[action(capability_id="weather.read", arguments={"location": "istanbul"})]))
             sender.assert_not_called()
-        self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
-        self.assertEqual(entry.understanding.pending_owner, self.WEATHER_OWNER)
-        self.ctx._weather.assert_called_once_with("İstanbul")
+        self.assertIsNone(entry.understanding.pending_owner)
+        self.assertTrue(entry.understanding.needs_input)
+        self.assertIn("PENDING_OWNER_NOT_UNIQUE", entry.understanding.reason_codes)
+        self.ctx._weather.assert_not_called()
         self.message_step.assert_not_called()
-        self.assertIs(session.pending_weather_location, False)
+        self.assertIs(session.pending_weather_location, True)
         self.assertEqual(session.pending_msg, pending)
-        self.assertEqual(out, "HAVA")
+        self.assertIn("netleştir", out)
 
     def test_raw_handler_cannot_reopen_weather_for_an_unowned_city_word(self):
         from dataclasses import replace
@@ -1322,12 +1333,11 @@ class PendingOwnerSelectionTests(_CanonicalTurnHarness):
     def test_city_that_could_be_a_recipient_fails_closed_without_any_effect(self):
         session, pending = self.open_slots("to")
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, out = self.turn("İstanbul")
+            entry, out = self.turn("İstanbul", raw=envelope(relation="ANSWER_TO_PENDING", actions=[action(capability_id="weather.read", arguments={"location": "istanbul"})]))
             sender.assert_not_called()
-        self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
         self.assertIsNone(entry.understanding.pending_owner)
-        self.assertEqual(entry.understanding.request_kind, RequestKind.CLARIFY)
-        self.assertIn(self.AMBIGUOUS, entry.understanding.ambiguities)
+        self.assertTrue(entry.understanding.needs_input)
+        self.assertIn("PENDING_OWNER_NOT_UNIQUE", entry.understanding.reason_codes)
         self.assertIn("netleştir", out)
         self.ctx._weather.assert_not_called()
         self.message_step.assert_not_called()
@@ -1335,33 +1345,21 @@ class PendingOwnerSelectionTests(_CanonicalTurnHarness):
         self.assertIs(session.pending_weather_location, True)
         self.assertEqual(session.pending_msg, pending)
 
-    def test_typed_app_clarify_owner_outranks_an_open_weather_question(self):
+    def test_open_app_and_weather_questions_do_not_guess_which_one_to_consume(self):
         session = self.ctx._session()
-        session.pending_action = self.clarify_pending()
-        session.pending_weather_location = True
-        self.ctx.system_control.open_application = Mock(
-            return_value=ApplicationResult("Chrome penceresi açık; açılışını doğruladım.", ok=True))
-        with patch.object(brain_precedence, "claim", return_value=None):
-            entry, out = self.turn("Chrome")
-        self.assertEqual(entry.understanding.pending_owner, self.APP_CLARIFY_OWNER)
-        self.assertEqual(entry.understanding.capability_hint, "app.open")
-        self.ctx.system_control.open_application.assert_called_once_with("Chrome")
-        self.ctx._weather.assert_not_called()
-        self.message_step.assert_not_called()
-        self.assertIsNone(session.pending_action)
-        self.assertIs(session.pending_weather_location, True)
-
-    def test_non_alias_answer_belongs_to_the_weather_question_not_the_clarify(self):
-        session = self.ctx._session()
-        session.pending_action = self.clarify_pending()
+        pending = self.clarify_pending()
+        session.pending_action = pending
         session.pending_weather_location = True
         self.ctx.system_control.open_application = Mock()
-        entry, out = self.turn("İstanbul")
-        self.assertEqual(entry.understanding.pending_owner, self.WEATHER_OWNER)
-        self.ctx._weather.assert_called_once_with("İstanbul")
+        entry, out = self.turn("Chrome", raw=envelope(relation="ANSWER_TO_PENDING", actions=[
+            action(capability_id="app.open", arguments={"app": "Chrome"})]))
+        self.assertIsNone(entry.understanding.pending_owner)
+        self.assertTrue(entry.understanding.needs_input)
         self.ctx.system_control.open_application.assert_not_called()
+        self.ctx._weather.assert_not_called()
         self.message_step.assert_not_called()
-        self.assertIs(session.pending_weather_location, False)
+        self.assertEqual(session.pending_action, pending)
+        self.assertIs(session.pending_weather_location, True)
 
     def test_exact_confirmation_owner_runs_and_preserves_the_message_draft(self):
         session = self.ctx._session()
@@ -1409,13 +1407,13 @@ class PendingCapabilityAuthorityTests(_CanonicalTurnHarness):
         session.pending_msg = dict(draft)
         return session, draft
 
-    def run_capability(self, text):
+    def run_capability(self, text, raw):
         session, draft = self.open_draft()
         self.ctx.chat.reset_mock()
         with patch.object(brain_precedence, "claim", return_value=None), \
              patch("modules.engine_intents.dispatch", return_value="CORE") as dispatch, \
              patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, out = self.turn(text)
+            entry, out = self.turn(text, raw=raw)
             sender.assert_not_called()
         self.assertEqual(session.pending_msg, draft)
         self.message_step.assert_not_called()
@@ -1426,7 +1424,7 @@ class PendingCapabilityAuthorityTests(_CanonicalTurnHarness):
         return entry, out, dispatch
 
     def test_translation_capability_is_never_the_open_draft_body(self):
-        entry, out, dispatch = self.run_capability("iyi günler İngilizceye çevir")
+        entry, out, dispatch = self.run_capability("iyi günler İngilizceye çevir", envelope(actions=[action(capability_id="text.translate", arguments={"translate": {"target": "İngilizce", "origin": "inline", "text": "iyi günler"}})]))
         self.assertEqual(entry.understanding.capability_hint, "text.translate")
         self.assertEqual(dispatch.call_args[0][1], "translate")
         self.assertEqual(dispatch.call_args[0][2]["origin"], "inline")
@@ -1434,7 +1432,7 @@ class PendingCapabilityAuthorityTests(_CanonicalTurnHarness):
         self.assertEqual(out, "CORE")
 
     def test_file_translation_capability_is_never_the_open_draft_body(self):
-        entry, out, dispatch = self.run_capability("rapor.docx dosyasını İngilizceye çevir")
+        entry, out, dispatch = self.run_capability("rapor.docx dosyasını İngilizceye çevir", envelope(actions=[action(capability_id="files.read", arguments={"operation": "translate", "target": "İngilizce"}, reference_slots=["file_0"])]))
         self.assertEqual(entry.understanding.capability_hint, "files.read")
         self.assertEqual(dispatch.call_args[0][1], "file_action")
         self.assertEqual(dispatch.call_args[0][2],
@@ -1442,60 +1440,49 @@ class PendingCapabilityAuthorityTests(_CanonicalTurnHarness):
         self.assertEqual(out, "CORE")
 
     def test_file_analysis_capability_is_never_the_open_draft_body(self):
-        _entry, _out, dispatch = self.run_capability("rapor.docx dosyasını incele")
+        _entry, _out, dispatch = self.run_capability("rapor.docx dosyasını incele", envelope(actions=[action(capability_id="files.read", arguments={"operation": "analyze"}, reference_slots=["file_0"])]))
         self.assertEqual(dispatch.call_args[0][1], "file_action")
         self.assertEqual(dispatch.call_args[0][2],
-                         {"operation": "analyze", "path": str(self.file), "format": "docx"})
+                         {"operation": "analyze", "path": str(self.file)})
 
     def test_file_conversion_capability_is_never_the_open_draft_body(self):
-        _entry, _out, dispatch = self.run_capability("rapor.docx dosyasını PDF'e dönüştür")
+        _entry, _out, dispatch = self.run_capability("rapor.docx dosyasını PDF'e dönüştür", envelope(actions=[action(capability_id="files.read", arguments={"operation": "convert", "format": "pdf"}, reference_slots=["file_0"])]))
         self.assertEqual(dispatch.call_args[0][1], "file_action")
         self.assertEqual(dispatch.call_args[0][2],
                          {"operation": "convert", "path": str(self.file), "format": "pdf"})
 
-    def test_every_capability_family_stays_independent_of_the_open_draft(self):
-        self.ctx._notes_text = Mock(return_value="NOTLARIM")
-        self.ctx.system_control.set_volume = Mock(return_value=True)
-        self.ctx.desktop.screenshot = Mock(return_value="EKRAN")
-        texts = (
-            "notlarımı göster",                    # notes
-            "hava nasıl",                          # weather
-            "sesi 50 yap",                         # level
-            "ekran görüntüsü al",                  # screen/desktop (legacy owner)
-            "iyi günler İngilizceye çevir",        # translation
-            "rapor.docx dosyasını incele",         # file operation
-            "rapor.docx dosyasını PDF'e dönüştür", # file conversion
+    def test_other_capabilities_stay_independent_of_the_open_draft(self):
+        cases = (
+            ("notlarımı göster", envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})])),
+            ("hava nasıl", envelope(actions=[action(capability_id="weather.read")])),
+            ("sesi 50 yap", envelope(actions=[action(capability_id="pc.level.set", arguments={"property": "volume", "level": 50})])),
+            ("ekran görüntüsü al", envelope(actions=[action(capability_id="screen.capture")])),
         )
-        for text in texts:
+        for text, raw in cases:
             with self.subTest(text=text):
-                entry, _out, _dispatch = self.run_capability(text)
+                entry, _out, _dispatch = self.run_capability(text, raw)
                 self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
                 self.assertIsNone(entry.understanding.pending_owner)
 
-    def test_typed_app_continuation_is_not_wrongly_excluded_as_independent(self):
+    def test_app_continuation_with_another_open_slot_requires_clarification(self):
         session, draft = self.open_draft()
-        session.pending_action = {
-            "stage": "clarify", "command": "aç", "question": "Neyi açmamı istiyorsun?",
-            "owner": self.owner, "expires": time.time() + 60,
-            "proposal": {"kind": "app.open"},
-        }
-        self.ctx.system_control.open_application = Mock(
-            return_value=ApplicationResult("Chrome penceresi açık; açılışını doğruladım.", ok=True))
-        with patch.object(brain_precedence, "claim", return_value=None):
-            entry, out = self.turn("Chrome")
-        self.assertIs(entry.understanding.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
-        self.assertEqual(entry.understanding.pending_owner, "session.pending_action.clarify")
-        self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
-        self.ctx.system_control.open_application.assert_called_once_with("Chrome")
+        pending = {"stage": "clarify", "command": "aç", "question": "Neyi açmamı istiyorsun?",
+                   "owner": self.owner, "expires": time.time() + 60, "proposal": {"kind": "app.open"}}
+        session.pending_action = pending
+        self.ctx.system_control.open_application = Mock()
+        entry, out = self.turn("Chrome", raw=envelope(relation="ANSWER_TO_PENDING", actions=[
+            action(capability_id="app.open", arguments={"app": "Chrome"})]))
+        self.assertIsNone(entry.understanding.pending_owner)
+        self.assertTrue(entry.understanding.needs_input)
+        self.ctx.system_control.open_application.assert_not_called()
         self.message_step.assert_not_called()
-        self.assertIsNone(session.pending_action)
+        self.assertEqual(session.pending_action, pending)
         self.assertEqual(session.pending_msg, draft)
-        self.assertEqual(out, "Chrome penceresi açık; açılışını doğruladım.")
 
     def test_free_text_still_answers_the_open_draft(self):
         session, _draft = self.open_draft()
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, out = self.turn("Yarın geliyorum")
+            entry, out = self.turn("Yarın geliyorum", raw=envelope(operation="chat", relation="ANSWER_TO_PENDING"))
             sender.assert_not_called()
         self.assertIs(entry.understanding.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
         self.assertEqual(entry.understanding.pending_owner, "session.pending_msg.text")
@@ -1525,7 +1512,7 @@ class MessageTextFreeFormTests(_CanonicalTurnHarness):
         self.ctx.chat.reset_mock()
         self.message_step.reset_mock()
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, out = self.turn(text)
+            entry, out = self.turn(text, raw=envelope(operation="chat", relation="ANSWER_TO_PENDING"))
             sender.assert_not_called()
         self.assertIs(entry.understanding.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
         self.assertEqual(entry.understanding.pending_owner, self.MESSAGE_TEXT_OWNER)
@@ -1613,13 +1600,16 @@ class MessageTextFreeFormTests(_CanonicalTurnHarness):
                 self.assertTrue(stored is None or not stored.get("text"),
                                 f"{text} mesaj gövdesi olarak yazıldı.")
 
-    def test_specific_bounded_owner_outranks_the_generic_message_body(self):
+    def test_two_open_questions_do_not_consume_message_body_or_weather(self):
         session, draft = self.open_slots("text")
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, _out = self.turn("İstanbul")
+            entry, _out = self.turn("İstanbul", raw=envelope(relation="ANSWER_TO_PENDING", actions=[action(capability_id="weather.read", arguments={"location": "istanbul"})]))
             sender.assert_not_called()
-        self.assertEqual(entry.understanding.pending_owner, "session.pending_weather_location")
+        self.assertIsNone(entry.understanding.pending_owner)
+        self.assertTrue(entry.understanding.needs_input)
         self.assertEqual(session.pending_msg, draft)
+        self.assertTrue(session.pending_weather_location)
+        self.ctx._weather.assert_not_called()
         self.message_step.assert_not_called()
 
     def open_slots(self, stage: str):
@@ -1640,7 +1630,7 @@ class MessageTextFreeFormTests(_CanonicalTurnHarness):
             with self.subTest(text=text):
                 session, pending = self.open_recipient()
                 self.ctx.chat.reset_mock()
-                entry, _out = self.turn(text)
+                entry, _out = self.turn(text, raw=envelope(operation="chat"))
                 self.assertIsNone(entry.understanding.pending_owner)
                 self.assertEqual(session.pending_msg, pending)
                 self.message_step.assert_not_called()
@@ -1677,7 +1667,7 @@ class RecipientIdentityTests(_CanonicalTurnHarness):
         self.ctx.chat.reset_mock()
         self.message_step.reset_mock()
         with patch.object(messaging, "send_whatsapp", Mock()) as sender:
-            entry, out = self.turn(text)
+            entry, out = self.turn(text, raw=envelope(operation="chat", relation="ANSWER_TO_PENDING"))
             sender.assert_not_called()
         if entry.state_gate.matched:
             self.assertEqual(entry.state_gate.protocol, "session.pending_msg.recipient")
@@ -1728,9 +1718,10 @@ class RecipientIdentityTests(_CanonicalTurnHarness):
     def test_unregistered_city_still_ties_with_the_open_recipient_question(self):
         session, pending = self.open_recipient()
         session.pending_weather_location = True
-        entry, _out = self.turn("İstanbul")
+        entry, _out = self.turn("İstanbul", raw=envelope(relation="ANSWER_TO_PENDING", actions=[action(capability_id="weather.read", arguments={"location": "istanbul"})]))
         self.assertIsNone(entry.understanding.pending_owner)
-        self.assertIn(self.AMBIGUOUS, entry.understanding.ambiguities)
+        self.assertTrue(entry.understanding.needs_input)
+        self.assertIn("PENDING_OWNER_NOT_UNIQUE", entry.understanding.reason_codes)
         self.assertEqual(session.pending_msg, pending)
         self.message_step.assert_not_called()
 
@@ -1739,7 +1730,7 @@ class RecipientIdentityTests(_CanonicalTurnHarness):
                      "bugün hava nasıl?"):
             with self.subTest(text=text):
                 session, pending = self.open_recipient()
-                entry, _out = self.turn(text)
+                entry, _out = self.turn(text, raw=envelope(operation="chat"))
                 self.assertNotEqual(entry.understanding.pending_owner, self.MESSAGE_TO_OWNER)
                 self.assertEqual(session.pending_msg, pending)
                 self.message_step.assert_not_called()
@@ -1748,10 +1739,12 @@ class RecipientIdentityTests(_CanonicalTurnHarness):
         self.ctx._notes_text = Mock(return_value="NOTLARIM")
         self.ctx.system_control.set_volume = Mock(return_value=True)
         self.ctx.desktop.screenshot = Mock(return_value="EKRAN")
-        for text in ("notlarımı göster", "sesi 50 yap", "ekran görüntüsü al"):
+        for text, raw in (("notlarımı göster", envelope(actions=[action(capability_id="notes.read", arguments={"notes": {"which": "all"}})])),
+                          ("sesi 50 yap", envelope(actions=[action(capability_id="pc.level.set", arguments={"property": "volume", "level": 50})])),
+                          ("ekran görüntüsü al", envelope(actions=[action(capability_id="screen.capture")]))):
             with self.subTest(text=text):
                 session, pending = self.open_recipient()
-                entry, _out = self.turn(text)
+                entry, _out = self.turn(text, raw=raw)
                 self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
                 self.assertNotEqual(entry.understanding.pending_owner, self.MESSAGE_TO_OWNER)
                 self.assertEqual(session.pending_msg, pending)
