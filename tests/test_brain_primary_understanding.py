@@ -1,7 +1,7 @@
 """BRAIN-01 — Birincil model anlamlandırma sözleşmesi (RED → sözleşme).
 
-Bu dosyadaki testler gerçek üretim dikişinden geçer: `brain_understanding.understand`
-deterministik tabanı üretir, `apply_model_understanding` tek bounded model zarfını çağırır.
+Model girişinde üretimdeki `neutral_observation` kullanılır;
+`apply_model_understanding` tek bounded model zarfını çağırır.
 Yalnız model taşıması (`smart_router`) taklit edilir; hiçbir karar sahte değildir.
 """
 from __future__ import annotations
@@ -16,12 +16,12 @@ from unittest.mock import patch
 
 from modules.brain_contracts import (
     ActiveContext, Confidence, ContextReference, ConversationRelation,
-    RequestKind, TemporalNeed,
+    RequestKind, TemporalNeed, neutral_observation,
 )
 from modules.brain_core_map import core_plan
 from modules.brain_gates import GateObservation
 from modules.brain_model_understanding import propose
-from modules.brain_understanding import apply_model_understanding, understand
+from modules.brain_understanding import apply_model_understanding
 
 
 OWNER = "hamdi"
@@ -39,9 +39,9 @@ def ctx() -> ActiveContext:
     return ActiveContext(owner=OWNER, request_id=RID)
 
 
-def deterministic(text: str, *, references=(), candidates=()):
-    return understand(owner=OWNER, request_id=RID, text=text, active_context=ctx(),
-                      candidates=tuple(candidates), references=tuple(references))
+def observation(text: str, *, references=(), owner=OWNER):
+    return neutral_observation(owner=owner, request_id=RID, text=text,
+                               references=tuple(references))
 
 
 def action(*, capability_id, arguments=None, reference_slots=None, depends_on=None,
@@ -83,8 +83,8 @@ def eligible():
     )
 
 
-def applied(text: str, raw: str, *, references=(), candidates=(), **changes):
-    base = deterministic(text, references=references, candidates=candidates)
+def applied(text: str, raw: str, *, references=(), **changes):
+    base = observation(text, references=references)
     if changes:
         base = replace(base, **changes)
     p1, p2, p3, p4 = eligible()
@@ -93,17 +93,10 @@ def applied(text: str, raw: str, *, references=(), candidates=(), **changes):
 
 
 class OffPatternCapabilityProposalTests(unittest.TestCase):
-    """Regex'in hiç capability bulmadığı kalıp dışı Türkçe turlar modelden önerilir."""
-
-    def assert_no_regex_capability(self, text: str):
-        base = deterministic(text)
-        self.assertIsNone(base.capability_hint, text)
-        self.assertFalse(base.needs_input, text)
-        return base
+    """Türkçe kullanıcı turları tarafsız gözlemden model önerisine geçer."""
 
     def test_brightness_sentence_without_any_pattern_proposes_pc_level_set(self):
         text = "ekranın ışığını yirmi yap"
-        self.assert_no_regex_capability(text)
         raw = envelope(actions=[action(capability_id="pc.level.set",
                                        arguments={"property": "brightness", "level": 20})])
         base, result = applied(text, raw)
@@ -115,7 +108,6 @@ class OffPatternCapabilityProposalTests(unittest.TestCase):
 
     def test_mute_sentence_without_any_pattern_proposes_pc_audio_action(self):
         text = "gözüm yanıyor artık ses olmasın"
-        self.assert_no_regex_capability(text)
         raw = envelope(actions=[action(capability_id="pc.audio.action",
                                        arguments={"audio": {"action": "mute"}})])
         _, result = applied(text, raw)
@@ -125,14 +117,13 @@ class OffPatternCapabilityProposalTests(unittest.TestCase):
 
     def test_notes_sentence_without_any_pattern_proposes_notes_read(self):
         text = "dün akşam ne yazdığımı bir türlü bulamıyorum"
-        self.assert_no_regex_capability(text)
         raw = envelope(actions=[action(capability_id="notes.read",
                                        arguments={"notes": {"which": "search", "query": "dün akşam"}})])
         _, result = applied(text, raw)
         self.assertEqual(result.capability_hint, "notes.read")
         self.assertEqual(core_plan(result.capability_hint, result.arguments)[0], "notes_read")
 
-    def test_model_can_replace_legacy_app_guess_with_youtube_site_browser_target(self):
+    def test_model_selects_youtube_site_browser_target(self):
         text = "Chrome'da YouTube aç"
         raw = envelope(actions=[action(
             capability_id="media.search",
@@ -154,7 +145,6 @@ class OffPatternCapabilityProposalTests(unittest.TestCase):
 
     def test_app_sentence_without_any_pattern_proposes_app_open(self):
         text = "spotify çalmaya başlasın artık"
-        self.assert_no_regex_capability(text)
         raw = envelope(actions=[action(capability_id="app.open", arguments={"app": "Spotify"})])
         _, result = applied(text, raw)
         self.assertEqual(result.capability_hint, "app.open")
@@ -163,7 +153,6 @@ class OffPatternCapabilityProposalTests(unittest.TestCase):
 
     def test_reading_sentence_without_any_pattern_proposes_research_search(self):
         text = "yarış atları hakkında bir şeyler okumak istiyorum"
-        self.assert_no_regex_capability(text)
         raw = envelope(actions=[action(capability_id="research.search",
                                        arguments={"research": {"query": "yarış atları",
                                                                "route": "PRIVATE"}})])
@@ -182,7 +171,7 @@ class Brain03TypedModelAuthorityTests(unittest.TestCase):
             provenance={"text": "market listesi süt", "title": "market listesi"},
         )
         utterance = "market notunu sil"
-        current = deterministic(utterance, candidates=(note,), references=(note,))
+        current = observation(utterance, references=(note,))
         captured = []
         def transport(request, spec, prompt, system, **kwargs):
             prompt = prompt + "\\n" + system
@@ -257,7 +246,7 @@ class Brain03TypedModelAuthorityTests(unittest.TestCase):
         self.assertIsNone(core_plan("meeting.prepare",
                                    {"hint": "Ayşe", "send": True}))
 
-    def test_model_can_adopt_new_note_action_with_higher_confidence_than_legacy(self):
+    def test_model_adopts_grounded_note_action(self):
         utterance = "Not al: Raporu teslim et"
         raw_action = action(capability_id="notes.add",
                             arguments={"text": "Raporu teslim et"})
@@ -281,7 +270,7 @@ class Brain03TypedModelAuthorityTests(unittest.TestCase):
     def test_independent_model_capability_preserves_protected_pending_owner(self):
         from modules.brain_model_understanding import _apply_semantic_fences, ProposedAction, UnderstandingProposal
         utterance = "Kamerayı aç"
-        base = deterministic(utterance)
+        base = observation(utterance)
         from modules.brain_contracts import PendingOwner
         guarded = replace(
             base, conversation_relation=ConversationRelation.ANSWER_TO_PENDING,
@@ -347,18 +336,6 @@ class Brain03FinanceAndMailModelProposalTests(unittest.TestCase):
 class NoHintPreconditionTests(unittest.TestCase):
     """`current.capability_hint` model önerisinin ön koşulu olamaz (BRAIN-MIG-108)."""
 
-    def test_model_can_move_an_established_capability_to_another_domain(self):
-        text = "notları göster"
-        base = deterministic(text)
-        if base.capability_hint is None:
-            self.skipTest("deterministik taban bu cümlede hint üretmiyor; bu vaka başka testte")
-        raw = envelope(actions=[action(capability_id="pc.level.set",
-                                       arguments={"property": "volume", "level": 40})])
-        p1, p2, p3, p4 = eligible()
-        with p1, p2, p3, p4, routed_response(raw):
-            result = apply_model_understanding(base, text)
-        self.assertEqual(result.capability_hint, "pc.level.set")
-
     def test_current_chat_turn_is_not_a_precondition_for_files_read_either(self):
         path = "C:/Users/hamdi/Documents/rapor.pdf"
         source = ContextReference(id="file:rapor", kind="file", source="candidate", owner=OWNER,
@@ -368,7 +345,7 @@ class NoHintPreconditionTests(unittest.TestCase):
                                        arguments={"operation": "analyze"},
                                        reference_slots=["file_0"])])
         with patch("modules.brain_core_map._validated_file_path", side_effect=lambda value: value):
-            base, result = applied(text, raw, references=(source,), candidates=(source,))
+            base, result = applied(text, raw, references=(source,))
         self.assertEqual(result.capability_hint, "files.read")
         self.assertEqual(result.arguments["path"], path)
 
@@ -418,7 +395,7 @@ class GroundingAndAuthorityTests(unittest.TestCase):
                        actions=[action(capability_id="pc.level.set",
                                        arguments={"property": "volume", "level": 10})])
         p1, p2, p3, p4 = eligible()
-        base = deterministic(text)
+        base = observation(text)
         with p1, p2, p3, p4, routed_response(raw):
             proposal = propose(owner=OWNER, text=text, current=base, arguments=base.arguments)
         self.assertIsNone(proposal)
@@ -426,7 +403,7 @@ class GroundingAndAuthorityTests(unittest.TestCase):
 
 class EnvelopeSchemaRejectionTests(unittest.TestCase):
     def reject(self, raw: str, text: str = "sesi kapat"):
-        base = deterministic(text)
+        base = observation(text)
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, routed_response(raw):
             return propose(owner=OWNER, text=text, current=base, arguments=base.arguments)
@@ -472,7 +449,7 @@ class PreservedFencesTests(unittest.TestCase):
     def test_question_or_chat_decision_stays_chat_and_clears_capability(self):
         text = "sesi neden kapatamıyorsun"
         raw = envelope(operation="chat", actions=[])
-        base = deterministic(text)
+        base = observation(text)
         with_capability = replace(
             base, request_kind=RequestKind.CAPABILITY, capability_hint="pc.audio.action",
             arguments={"original_text": text, "audio": {"action": "mute"}})
@@ -497,7 +474,7 @@ class PreservedFencesTests(unittest.TestCase):
         second = ContextReference(id="file:b", kind="file", source="candidate", owner=OWNER,
                                   provenance={"path": "C:/Users/hamdi/Documents/b.pdf", "name": "b.pdf"})
         text = "ikisini de bir yere getir"
-        base = deterministic(text, references=(first, second), candidates=(first, second))
+        base = observation(text, references=(first, second))
         ambiguous = replace(base, request_kind=RequestKind.CLARIFY, needs_input=True,
                             ambiguities=("multiple target references",))
         raw = envelope(actions=[action(capability_id="pc.audio.action",
@@ -516,7 +493,7 @@ class PreservedFencesTests(unittest.TestCase):
                     action_id="a1")
         two = action(capability_id="pc.level.set",
                      arguments={"property": "volume", "level": 20}, action_id="a2")
-        base = deterministic(text)
+        base = observation(text)
         raw = envelope(operation="action_batch", actions=[one, two])
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, routed_response(raw):
@@ -569,7 +546,6 @@ class ProductionEntrySeamTests(unittest.TestCase):
 
     def test_model_picked_capability_reaches_core_plan_through_the_real_entry(self):
         text = "ekranın ışığını yirmi yap"
-        self.assertIsNone(deterministic(text).capability_hint)
         raw = envelope(actions=[action(capability_id="pc.level.set",
                                        arguments={"property": "brightness", "level": 20})])
         result = self.prepared(text, raw)

@@ -14,7 +14,7 @@ from modules import brain_core_map, brain_entry, media, session_state
 from modules.brain_contracts import RequestKind
 from test_brain_pr3_raw_text_authority import _CanonicalAuthorityHarness
 from test_brain_primary_understanding import (
-    OWNER, action, deterministic, eligible, envelope,
+    OWNER, action, observation, eligible, envelope,
 )
 from modules.brain_model_understanding import propose
 
@@ -25,7 +25,7 @@ class BareLevelModelContractTests(unittest.TestCase):
             action(capability_id="pc.level.set",
                    arguments={"property": property, "level": level})],
             confidence="HIGH")
-        current = deterministic(text)
+        current = observation(text)
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, routed_response(raw):
             return propose(
@@ -60,7 +60,7 @@ class BareLevelModelContractTests(unittest.TestCase):
 
     def test_model_prompt_exposes_bounded_property_without_legacy_guess(self):
         captured = []
-        current = deterministic("50")
+        current = observation("50")
         raw = envelope(actions=[action(
             capability_id="pc.level.set",
             arguments={"property": "brightness", "level": 50})],

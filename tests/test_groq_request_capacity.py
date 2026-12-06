@@ -49,7 +49,7 @@ class GroqRequestCapacityTests(unittest.TestCase):
 
     def test_short_brain_turns_fit_a_smaller_wire_contract_without_extra_attempts(self):
         from modules import brain_core_map, brain_model_understanding as brain
-        from test_brain_primary_understanding import action, deterministic, envelope
+        from test_brain_primary_understanding import action, observation, envelope
 
         spec = smart_router.ModelSpec('groq', 'openai/gpt-oss-120b')
         plan = smart_router.RoutePlan((spec,), (), 2)
@@ -69,7 +69,7 @@ class GroqRequestCapacityTests(unittest.TestCase):
                         'choices': [{'message': {'content': raw}, 'finish_reason': 'stop'}],
                     }),
                 ) as post:
-                    proposal = brain.propose(owner='alice', text=text, current=deterministic(text),
+                    proposal = brain.propose(owner='alice', text=text, current=observation(text, owner='alice'),
                                              arguments={}, recent_turns=past)
                     self.assertIsNotNone(proposal)
                     post.assert_called_once()
