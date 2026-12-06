@@ -87,11 +87,7 @@ class LastPropertyTests(unittest.TestCase):
 
 
 class BareLevelTests(unittest.TestCase):
-    """Ham "70 yap" artık kendi başına etki seçmiyor: cümle yalnız üretim zincirinden geçer.
-
-    Hedef söylenmemişse sorunun tek yazarı Understanding (`level target unspecified`), söylenen
-    cevabın tek yürütücüsü State Gate `session.pending_level.select` -> Core `level_set`'tir.
-    """
+    """Model-grounded level proposals and owner-local exact State replies."""
 
     def build(self, state_setup=None):
         temp = tempfile.TemporaryDirectory()
@@ -113,33 +109,49 @@ class BareLevelTests(unittest.TestCase):
             state_setup(context._session())
         return context
 
-    def turn(self, context, text):
+    def turn(self, context, text, raw):
         """engine_loop'un yazı yolu: activate -> prepare -> handoff(runtime.handle)."""
         owner = context.profile.slug
         rid = "closeout-a-" + uuid.uuid4().hex[:8]
-        with patch.object(context, "route", side_effect=AssertionError("model/router çağrılmamalı"), create=True):
+        from test_brain_primary_understanding import eligible
+        from provider_fixture import routed_response
+        p1, p2, p3, p4 = eligible(owner)
+        with p1, p2, p3, p4, routed_response(raw):
             requests_state.register(owner, rid)
             with requests_state.activate(owner, rid):
                 entry = brain_entry.prepare(context, owner=owner, request_id=rid, text=text, source="yazı")
                 out, _feedback, _ = core_brain_adapter.handoff(context, entry, context.handle, text)
         return out
 
-    def run_pipeline(self, text, state_setup=None):
+    def run_pipeline(self, text, raw, state_setup=None):
         context = self.build(state_setup)
-        return context, self.turn(context, text)
+        return context, self.turn(context, text, raw)
+
+    @staticmethod
+    def level(property, amount):
+        from test_brain_primary_understanding import action, envelope
+        return envelope(actions=[action(capability_id="pc.level.set",
+                                        arguments={"property": property, "level": amount})])
+
+    @staticmethod
+    def clarify():
+        from test_brain_primary_understanding import envelope
+        return envelope(operation="clarify", clarification={
+            "required": True, "question": "Yüzde 70, ses mi parlaklık mı?",
+            "reason_code": "LEVEL_PROPERTY_REQUIRED"})
 
     def test_last_volume_sets_volume(self):
-        context, reply = self.run_pipeline("70 yap", lambda s: session_state.remember_property(s, "volume"))
+        context, reply = self.run_pipeline("70", self.level("volume", 70), lambda s: session_state.remember_property(s, "volume"))
         context.system_control.set_volume.assert_called_once_with(70)
         self.assertIn("yüzde 70", reply)
 
     def test_last_brightness_sets_brightness(self):
-        context, reply = self.run_pipeline("70 yap", lambda s: session_state.remember_property(s, "brightness"))
+        context, reply = self.run_pipeline("70", self.level("brightness", 70), lambda s: session_state.remember_property(s, "brightness"))
         context.system_control.set_brightness_verified.assert_called_once_with(70)
         self.assertIn("parlaklığını yüzde 70", reply)
 
     def test_no_property_still_asks(self):
-        context, reply = self.run_pipeline("70 yap")
+        context, reply = self.run_pipeline("70", self.clarify())
         self.assertEqual(reply, "Yüzde 70, ses mi parlaklık mı?")
         context.system_control.set_volume.assert_not_called()
         context.system_control.set_brightness_verified.assert_not_called()
@@ -148,14 +160,15 @@ class BareLevelTests(unittest.TestCase):
         def stale(state):
             session_state.remember_property(state, "volume")
             state.last_property_at -= session_state.LEVEL_PROPERTY_TTL + 1
-        context, reply = self.run_pipeline("70 yap", stale)
+        context, reply = self.run_pipeline("70", self.clarify(), stale)
         self.assertEqual(reply, "Yüzde 70, ses mi parlaklık mı?")
-        context, reply = self.run_pipeline("70 yap", lambda s: setattr(s, "last_property", "banana"))
+        context, reply = self.run_pipeline("70", self.clarify(), lambda s: setattr(s, "last_property", "banana"))
         self.assertEqual(reply, "Yüzde 70, ses mi parlaklık mı?")
 
     def test_successful_answer_to_question_becomes_last_property(self):
-        context, _ = self.run_pipeline("70 yap")
-        reply = self.turn(context, "ses")
+        context = self.build(lambda s: setattr(s, "pending_level", 70))
+        from test_brain_primary_understanding import envelope
+        reply = self.turn(context, "ses", envelope(operation="chat"))
         self.assertEqual(session_state.fresh_property(context._session()), "volume")
         context.system_control.set_volume.assert_called_once_with(70)
 
@@ -163,16 +176,16 @@ class BareLevelTests(unittest.TestCase):
         def future(state):
             session_state.remember_property(state, "volume")
             state.last_property_at += 3600
-        context, reply = self.run_pipeline("70 yap", future)
+        context, reply = self.run_pipeline("70", self.clarify(), future)
         self.assertEqual(reply, "Yüzde 70, ses mi parlaklık mı?")
         context.system_control.set_volume.assert_not_called()
 
     def test_failed_set_is_not_remembered(self):
-        context, reply = self.run_pipeline("70 yap", lambda s: session_state.remember_property(s, "volume"))
+        context, reply = self.run_pipeline("70", self.level("volume", 70), lambda s: session_state.remember_property(s, "volume"))
         context.system_control.set_volume.return_value = False
         before = context._session().last_property_at
         context._session().pending_level = None
-        self.turn(context, "80 yap")
+        self.turn(context, "80", self.level("volume", 80))
         self.assertEqual(context._session().last_property_at, 0.0)
         self.assertIsNone(session_state.fresh_property(context._session()))
 

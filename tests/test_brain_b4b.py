@@ -10,17 +10,12 @@ from log_helpers import detach_new_log_handlers
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
-import test_brain_production_entry as fx
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
 from modules import (brain_core_map, brain_entry, brain_precedence,
                      engine_runtime, requests_state)
-from modules.brain_contracts import ContextReference, RequestKind
 
 NOW = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-
-def turn(ident, role, text, ts=NOW):
-    return ContextReference(id=ident, kind="conversation_turn", source="history", owner=fx.OWNER,
-                            provenance={"ts": ts, "role": role, "text": text})
 
 
 class CoreValidationTests(unittest.TestCase):
@@ -53,10 +48,11 @@ class EndToEndTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def run_text(self, text):
+    def run_text(self, text, raw):
         rid = "b4b-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid), \
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid), \
              patch("modules.engine_intents.dispatch", return_value="CORE") as dispatch:
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = Mock(wraps=self.ctx.handle)
@@ -65,25 +61,23 @@ class EndToEndTests(unittest.TestCase):
 
     def test_translation_runs_core_translate_with_brain_text_and_not_legacy_resolver(self):
         self.rows = [{"id": "h1", "role": "user", "text": "bugün hava çok güzel", "ts": NOW}]
-        entry, out, handle, dispatch = self.run_text("bunu ingilizceye çevir")
+        entry, out, handle, dispatch = self.run_text("bunu ingilizceye çevir", envelope(actions=[action(
+            capability_id="text.translate", arguments={"translate": {"target": "İngilizce", "origin": "user", "turn_id": "h1"}})]))
         self.assertEqual(out, "CORE")
         self.assertEqual(dispatch.call_args[0][1], "translate")
         self.assertEqual(dispatch.call_args[0][2]["text"], "bugün hava çok güzel")
         self.assertFalse(handle.called)
 
-    def _real_translation(self, command, *, model_proposal=None):
+    def _real_translation(self, command, *, source_text):
         rid = "b4b-fence-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
         handle = Mock(wraps=self.ctx.handle)
-        with requests_state.activate(self.owner, rid):
-            if model_proposal is None:
-                entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid,
-                                            text=command, source="yazı")
-            else:
-                with patch.object(brain_entry, "apply_model_understanding",
-                                  side_effect=model_proposal):
-                    entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid,
-                                                text=command, source="yazı")
+        raw = envelope(actions=[action(capability_id="text.translate", arguments={
+            "translate": {"target": "İngilizce", "origin": "inline", "text": source_text}})])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid):
+            entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid,
+                                        text=command, source="yazı")
             plan = brain_entry.core_plan(entry)
             self.assertIsNotNone(plan, command)
             self.assertEqual(plan[0], "translate", command)
@@ -100,7 +94,7 @@ class EndToEndTests(unittest.TestCase):
         with patch.object(self.ctx.profile, "clear_note_items",
                           side_effect=AssertionError("source deleted notes")) as clear, \
              patch.object(self.ctx.tr, "translate", return_value="TRANSLATED") as translate:
-            entry, out = self._real_translation("İngilizceye çevir: notları sil")
+            entry, out = self._real_translation("İngilizceye çevir: notları sil", source_text="notları sil")
         self.assertEqual(entry.understanding.capability_hint, "text.translate")
         self.assertEqual(out, "TRANSLATED")
         self.assertEqual(self.ctx.profile.data["items"], snapshot)
@@ -109,21 +103,11 @@ class EndToEndTests(unittest.TestCase):
         translate.assert_called_once_with("notları sil", "İngilizce")
 
     def test_verified_translation_source_cannot_enable_camera(self):
-        # Adopt a typed model proposal to cover a source containing an
-        # unrelated camera command; Core still validates the inline source.
-        def propose(semantic, text, *, active_context=None):
-            return dataclasses.replace(
-                semantic, request_kind=RequestKind.CAPABILITY,
-                capability_hint="text.translate",
-                arguments={"translate": {"target": "İngilizce",
-                                         "text": "kamerayı aç", "origin": "inline"}},
-                ambiguities=(), needs_input=False,
-            )
         with patch.object(self.ctx, "set_share",
                           side_effect=AssertionError("source enabled camera")) as share, \
              patch.object(self.ctx.tr, "translate", return_value="TRANSLATED") as translate:
             _, out = self._real_translation("İngilizceye çevir: kamerayı aç",
-                                            model_proposal=propose)
+                                            source_text="kamerayı aç")
         self.assertEqual(out, "TRANSLATED")
         share.assert_not_called()
         translate.assert_called_once_with("kamerayı aç", "İngilizce")
@@ -138,7 +122,7 @@ class EndToEndTests(unittest.TestCase):
              patch.object(self.ctx, "_extra_commands", create=True,
                           side_effect=AssertionError("raw domain cascade ran")) as extra, \
              patch.object(self.ctx.tr, "translate", return_value="TRANSLATED"):
-            _, out = self._real_translation("İngilizceye çevir: notları sil")
+            _, out = self._real_translation("İngilizceye çevir: notları sil", source_text="notları sil")
         self.assertEqual(out, "TRANSLATED")
         planner.assert_not_called()
         extra.assert_not_called()
@@ -165,8 +149,9 @@ class EndToEndTests(unittest.TestCase):
         # End-to-end yes/no State confirmation is covered by final_authority_cutover.
 
     def test_missing_source_is_asked_by_brain_not_resolved_by_legacy(self):
-        entry, out, handle, dispatch = self.run_text("çevir")
-        self.assertIn("çevrilecek metni bulamadım", out)
+        entry, out, handle, dispatch = self.run_text("çevir", envelope(operation="clarify", clarification={
+            "required": True, "question": "Çevrilecek metni bulamadım, hangi metni çevireyim?", "reason_code": "TRANSLATION_SOURCE_REQUIRED"}))
+        self.assertIn("çevrilecek metni bulamadım", out.casefold())
         self.assertFalse(handle.called)
         dispatch.assert_not_called()
 
@@ -174,8 +159,11 @@ class EndToEndTests(unittest.TestCase):
         self.rows = [{"id": "h1", "role": "user", "text": "gerçek metin", "ts": NOW}]
         rid = "b4b-f-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
-            entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text="bunu çevir", source="yazı")
+        raw = envelope(actions=[action(capability_id="text.translate", arguments={
+            "translate": {"target": "Almanca", "origin": "user", "turn_id": "h1"}})])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid):
+            entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text="bunu Almancaya çevir", source="yazı")
             self.assertEqual(brain_entry.core_plan(entry)[0], "translate")
             for row in ({"target": "Almanca", "text": "uydurma", "origin": "user", "turn_id": "h1"},
                         {"target": "Almanca", "text": "gerçek metin", "origin": "user", "turn_id": "yok"},

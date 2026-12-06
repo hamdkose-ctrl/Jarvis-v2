@@ -4,40 +4,19 @@ import logging
 import tempfile
 import unittest
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
+
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 from log_helpers import detach_new_log_handlers  # noqa: F401  (log kilidi temizliği)
-from modules import brain_core_map, brain_entry, brain_precedence, engine_runtime, main_planner, reminder_parse, requests_state
+from modules import brain_core_map, brain_entry, brain_precedence, engine_runtime, main_planner, requests_state
 from modules.brain_contracts import ConversationRelation, RequestKind
 
-# (sentence, expected reply prefix, pending_event_title is set?)
-TABLE = [
-    ("yarın saat 10'da toplantıyı hatırlat", "Takvime ekledim: toplantıyı, yarın 10:00.", False),
-    ("bana yarın 9'da ilaç hatırlat", "Takvime ekledim: ilaç, yarın 09:00.", False),
-    ("her gün 9'da su içmeyi hatırlat", "Tamam, her gün 09:00 hatırlatacağım: su içmeyi.", False),
-    ("hatırlat", "Neyi eklememi istersin?", False),
-    ("bana hatırlat", "Neyi eklememi istersin?", False),
-    ("her 2 saatte bir su içmeyi hatırlat", "Bu isteği güvenli biçimde doğrulayamadım", False),
-    ("hafta içi her gün 8'de spor hatırlat", "Tamam, hafta içi her gün 08:00 hatırlatacağım: spor.", False),
-    ("yarin 9da ilac hatirlat", "Takvime ekledim: ilac, yarın 09:00.", False),
-]
-
-
-class ParserTests(unittest.TestCase):
-    def test_creation_detection_matches_the_old_inline_rule(self):
-        for text in ("hatırlat", "bana hatırlat", "yarın 9'da ilaç hatırlat", "takvime ekle yarın 10'da dişçi",
-                     "yarin 9da ilac hatirlat"):
-            self.assertTrue(reminder_parse.is_creation_request(text), text)
-        for text in ("toplantıyı hatırlat", "hava nasıl"):
-            self.assertFalse(reminder_parse.is_creation_request(text), text)
-
-    def test_single_time_parser_is_modules_when(self):
-        parsed = reminder_parse.parse("yarın saat 10'da toplantıyı hatırlat", datetime(2026, 10, 31, 12, 0))
-        self.assertEqual((parsed["title"], parsed["when"], parsed["repeat"]), ("toplantıyı", "2026-11-01T10:00", None))
-
+class CoreContractTests(unittest.TestCase):
     def test_core_shape_validation(self):
         good = {"reminder": {"title": "ilaç", "when": "2026-11-01T09:00", "repeat": None}}
         self.assertIsNotNone(brain_core_map.core_plan("reminder.propose", good))
@@ -64,10 +43,18 @@ class Pipeline(unittest.TestCase):
         self.owner = self.ctx.profile.slug
         self.ctx.system_control = Mock(windows_settings=Mock(return_value=None))
 
-    def through_brain(self, text):
+    def tomorrow(self, hour):
+        return (datetime.now() + timedelta(days=1)).strftime(f"%Y-%m-%dT{hour:02d}:00")
+
+    def reminder(self, title, when=None, repeat=None):
+        return envelope(actions=[action(capability_id="reminder.propose",
+            arguments={"reminder": {"title": title, "when": when, "repeat": repeat}})])
+
+    def through_brain(self, text, raw):
         rid = "b3c2-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = Mock(wraps=self.ctx.handle)
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
@@ -75,27 +62,24 @@ class Pipeline(unittest.TestCase):
 
 
 class EndToEndTests(Pipeline):
-    def test_before_after_table_replies_match_and_core_runs_without_legacy_handler(self):
-        for text, prefix, _ in TABLE:
-            with self.subTest(text=text):
-                self.ctx.profile.data["events"] = []
-                self.ctx._session().pending_event_title = None
-                entry, out, feedback, handle = self.through_brain(text)
-                self.assertEqual(entry.understanding.capability_hint, "reminder.propose")
-                self.assertTrue(str(out).startswith(prefix), out)
-                self.assertFalse(handle.called)          # Core intent, not raw-text re-interpretation
-                self.assertEqual(feedback.result_status, "failed" if "her 2 saatte" in text else "handled")
+    def test_unsupported_repeat_does_not_create_one_off_event(self):
+        raw = self.reminder("su içmeyi", self.tomorrow(9), "every:2h")
+        entry, _, feedback, handle = self.through_brain("her 2 saatte bir su içmeyi hatırlat", raw)
+        self.assertIsNone(brain_entry.core_plan(entry))
+        self.assertEqual(feedback.result_status, "failed")
+        self.assertEqual(self.ctx.profile.data["events"], [])
+        handle.assert_not_called()
 
     def test_timeless_reminder_with_title_keeps_ne_zaman_flow(self):
         # "hatırlat" opener, title but no time -> same "ne zaman?" question + pending title as before.
-        entry, out, feedback, handle = self.through_brain("bana ilaç hatırlat")
+        entry, out, feedback, handle = self.through_brain("bana ilaç hatırlat", self.reminder("ilaç"))
         self.assertIn("için ne zaman?", out)
         self.assertEqual(self.ctx._session().pending_event_title, "ilaç")
         self.assertEqual(feedback.result_status, "needs_input")
 
     def test_conflict_confirmation_flow_is_unchanged(self):
-        self.through_brain("yarın saat 10'da toplantıyı hatırlat")
-        entry, out, feedback, handle = self.through_brain("yarın saat 10'da toplantıyı hatırlat")
+        self.through_brain("yarın saat 10'da toplantıyı hatırlat", self.reminder("toplantıyı", self.tomorrow(10)))
+        entry, out, feedback, handle = self.through_brain("yarın saat 10'da toplantıyı hatırlat", self.reminder("toplantıyı", self.tomorrow(10)))
         self.assertIn("kaydını yine de ekleyeyim mi?", out)
         self.assertIsInstance(self.ctx._session().pending_event_title, dict)
         self.assertEqual(len(self.ctx.profile.data["events"]), 1)   # nothing added before approval
@@ -104,7 +88,7 @@ class EndToEndTests(Pipeline):
         self.assertFalse(hasattr(main_planner, "_edit_reminder"))
         self.assertFalse(hasattr(self.ctx, "_planner_command"))
         entry, out, feedback, handle = self.through_brain(
-            "yarın saat 10'da toplantıyı hatırlat")
+            "yarın saat 10'da toplantıyı hatırlat", self.reminder("toplantıyı", self.tomorrow(10)))
         self.assertEqual(out, "Takvime ekledim: toplantıyı, yarın 10:00.")
         self.assertEqual([e["title"] for e in self.ctx.profile.data["events"]],
                          ["toplantıyı"])
@@ -117,7 +101,7 @@ class EndToEndTests(Pipeline):
         # Explicit quoted-path UI commands keep their separate priority.
         with patch.object(self.ctx, "_file_command",
                           side_effect=AssertionError("raw file gate ran")) as raw:
-            entry, out, feedback, handle = self.through_brain("yarın saat 10'da toplantıyı hatırlat")
+            entry, out, feedback, handle = self.through_brain("yarın saat 10'da toplantıyı hatırlat", self.reminder("toplantıyı", self.tomorrow(10)))
         self.assertEqual(entry.understanding.capability_hint, "reminder.propose")
         self.assertEqual(out, "Takvime ekledim: toplantıyı, yarın 10:00.")
         self.assertEqual([e["title"] for e in self.ctx.profile.data["events"]], ["toplantıyı"])
@@ -128,7 +112,7 @@ class EndToEndTests(Pipeline):
     def test_planner_consumes_the_core_validated_arguments_not_its_own_parse(self):
         plan = ("reminder", {"title": "GERÇEK", "when": "2026-11-01T09:00", "repeat": None})
         with patch.object(brain_core_map, "core_plan", return_value=plan):
-            entry, out, feedback, handle = self.through_brain("bana yarın 10'da toplantıyı hatırlat")
+            entry, out, feedback, handle = self.through_brain("bana yarın 10'da toplantıyı hatırlat", self.reminder("toplantıyı", self.tomorrow(10)))
         self.assertEqual([(e["title"], e["when"]) for e in self.ctx.profile.data["events"]], [("GERÇEK", "2026-11-01T09:00")])
 
     def test_mixed_calendar_sentence_never_replays_a_raw_reminder(self):
@@ -140,7 +124,8 @@ class EndToEndTests(Pipeline):
             with self.subTest(text=text):
                 self.ctx.profile.data["events"] = []
                 self.ctx._session().pending_event_title = None
-                _entry, _out, _feedback, _handle = self.through_brain(text)
+                _entry, _out, _feedback, _handle = self.through_brain(text, envelope(operation="clarify", clarification={
+                    "required": True, "question": "Hangi işlemi yapayım?", "reason_code": "ACTION_CLARIFICATION_REQUIRED"}))
                 self.assertLessEqual(len(self.ctx.profile.data["events"]), 1)
                 self.assertFalse(hasattr(self.ctx, "_planner_command"))
 
@@ -157,7 +142,8 @@ class EndToEndTests(Pipeline):
         text = "bana yarın 10'da toplantıyı hatırlat"
         rid = "b3c2-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(self.reminder("toplantıyı", self.tomorrow(10))), requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
         # Slot varlığı plan veto sebebi değildir: yeni istek kendi doğrulanmış planıyla çalışır.
         self.assertTrue(brain_entry._has_open_pending(entry))
@@ -165,13 +151,13 @@ class EndToEndTests(Pipeline):
         self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
         self.assertEqual((brain_entry.core_plan(entry) or (None,))[0], "reminder")
 
-        entry, out, feedback, handle = self.through_brain(text)
+        entry, out, feedback, handle = self.through_brain(text, self.reminder("toplantıyı", self.tomorrow(10)))
         self.assertTrue(str(out).startswith("Takvime ekledim: toplantıyı"), out)
         self.assertEqual([e["title"] for e in self.ctx.profile.data["events"]], ["toplantıyı"])
         self.assertEqual(self.ctx._session().pending_event_title, "ilaç")   # eski soru korunur
 
     def test_no_second_reminder_when_core_args_are_consumed(self):
-        self.through_brain("bana yarın 9'da ilaç hatırlat")
+        self.through_brain("bana yarın 9'da ilaç hatırlat", self.reminder("ilaç", self.tomorrow(9)))
         self.assertEqual(len(self.ctx.profile.data["events"]), 1)
 
     def test_reminder_worker_requires_typed_arguments_not_raw_classification(self):

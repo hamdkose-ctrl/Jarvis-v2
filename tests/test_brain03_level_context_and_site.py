@@ -82,6 +82,11 @@ class BareLevelModelContractTests(unittest.TestCase):
 
 class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
     def typed(self, text, capability, fields):
+        if capability == "pc.level.set":
+            raw = envelope(actions=[action(capability_id=capability, arguments=fields)])
+            p1, p2, p3, p4 = eligible(self.owner)
+            with p1, p2, p3, p4, routed_response(raw):
+                return self.turn(text, handler=self.ctx.handle)
         def selected(evidence, utterance, *, active_context=None):
             self.assertEqual(utterance, text)
             return replace(evidence, request_kind=RequestKind.CAPABILITY,
