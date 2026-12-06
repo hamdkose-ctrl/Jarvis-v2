@@ -60,28 +60,6 @@ def understanding(*, owner: str = OWNER, request_id: str = RID,
     )
 
 
-def dispatch_for(text: str, *, owner: str = OWNER, request_id: str = RID):
-    """Observe the Core dispatch for an offline Brain decision without executing effects."""
-    import dataclasses
-
-    from modules import brain_entry, brain_understanding
-
-    semantic = brain_understanding.understand(owner=owner, request_id=request_id, text=text,
-                                              active_context=ActiveContext(owner=owner, request_id=request_id),
-                                              candidates=(), references=())
-    # A wire message must carry ONE coherent owner/RID across every layer.
-    # Older test fixtures inherited OWNER/RID constants even when the actual
-    # Understanding used an independent request identity.
-    row = dataclasses.replace(
-        entry(brain_entry, semantic=semantic),
-        owner=owner, request_id=request_id, text=text,
-        active_context=context(owner=owner, request_id=request_id),
-        state_gate=GateObservation(owner, request_id, "state", False, "NO_BOUNDED_STATE_MATCH"),
-        fast_gate=GateObservation(owner, request_id, "fast", False, "NO_EXACT_FAST_MATCH"),
-    )
-    return semantic, observed_dispatch(row)
-
-
 def observed_dispatch(row):
     from modules import brain_core_wire, session_state
     session = session_state.SessionState()

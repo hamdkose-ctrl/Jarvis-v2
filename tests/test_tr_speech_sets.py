@@ -14,18 +14,12 @@ from modules.turkish_text import lower
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
-    'WEATHER_STOP': {
-        'bugün', 'yarın', 'şimdi', 'şuan', 'bana', 'bugünkü', 'acaba', 'dışarı',
-        'dışarıda', 'burada', 'bu', 'şu', 'bir', 've', 'hava', 'nasıl', 'ne', 'kaç',
-    },
     'NAME_SUFFIXES': {'im', 'yim', 'ye', 'ya', 'de', 'da', 'in', 'nin', 'dir', 'ydi'},
     'JARVIS_MISHEAR': {
         'servis', 'travis', 'carvis', 'cervis', 'jervis', 'çarviş', 'harvis', 'garvis',
         'darvis', 'yarış', 'yarvis', 'jarviş', 'jarvisi', 'service', 'jarves', 'javis', 'carviş',
     },
 }
-# Motor yüzeyindeki aynalar: PR3A'dan sonra `WEATHER_STOP` yalnız canonical şehir çözümünde
-# (`brain_understanding`) doğrudan kümeden okunur, `runtime._WEATHER_STOP` olarak taşınmaz.
 RUNTIME_MIRRORED = ('NAME_SUFFIXES', 'JARVIS_MISHEAR')
 
 
@@ -45,10 +39,10 @@ class TurkishSpeechSetTests(unittest.TestCase):
                    or word != lower(word) or any(c.isspace() for c in word)]
         self.assertEqual(invalid, [], 'Davranış değişmesin: bozuk eski öğeyi düzeltmeden PR açıklamasında bildir.')
 
-    def test_data_module_contains_only_docstring_and_three_literal_frozensets(self):
+    def test_data_module_contains_only_docstring_and_live_literal_frozensets(self):
         tree = ast.parse((ROOT / 'modules' / 'tr_speech_sets.py').read_text(encoding='utf-8'))
         self.assertIsNotNone(ast.get_docstring(tree))
-        self.assertEqual(len(tree.body), 4)
+        self.assertEqual(len(tree.body), 3)
         for node in tree.body[1:]:
             self.assertIsInstance(node, ast.Assign)
             self.assertEqual(len(node.targets), 1)
@@ -80,16 +74,6 @@ class TurkishSpeechSetTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(getattr(runtime, '_' + name), getattr(sets, name))
                 self.assertIs(getattr(runtime, '_' + name), getattr(sets, name))
-
-    def test_weather_stop_is_read_by_its_canonical_owner_not_the_engine_surface(self):
-        # PR3A: kümenin tek motor okuyucusu emekli edilen ham şehir ayrıştırıcısı
-        # (engine_tools._city_in) idi; ayna artık yüzeyde durmuyor. İçerik kilidi
-        # test_constants_are_frozensets_with_exact_old_contents'de; okuyucu canonical.
-        runtime = self._context()
-        self.assertFalse(hasattr(runtime, '_WEATHER_STOP'))
-        source = (ROOT / 'modules' / 'brain_understanding.py').read_text(encoding='utf-8')
-        self.assertIn('from modules.tr_speech_sets import WEATHER_STOP', source)
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -316,7 +316,7 @@ class BrainNeverDelegatesToARawDoorTests(unittest.TestCase):
     kataloğundan doğar, legacy gramerden değil.
     Ban 2: model düşüşü doğal dili keyword sistemine geri bırakamaz — Brain katmanı ham bir kapıyı
     çağırarak anlam türetmez; çekirdek zarfı reddedilirse karar Brain'in kendi deterministik
-    Understanding'i veya sohbetin tek sahibidir."""
+    modeli olmayan tur işlem başlatmadan hata döndürür."""
 
     def test_the_envelope_can_only_propose_core_catalogued_capabilities(self):
         from modules import brain_core_map, brain_model_understanding
@@ -337,10 +337,17 @@ class BrainNeverDelegatesToARawDoorTests(unittest.TestCase):
             with self.subTest(door=marker):
                 self.assertEqual(production_callers(marker, brain_sources), [])
 
-    def test_the_retired_city_grammar_lives_only_in_the_canonical_recognizer(self):
-        owners = {path.relative_to(ROOT).as_posix() for path in _python_sources()
-                  if "şehrim" in path.read_text(encoding="utf-8", errors="replace")}
-        self.assertEqual(owners, {"modules/brain_understanding.py"})
+    def test_retired_interpreter_has_no_file_or_production_import(self):
+        self.assertFalse((ROOT / "modules" / "brain_understanding.py").exists())
+        for path in _python_sources():
+            tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    self.assertNotEqual(node.module, "modules.brain_understanding", str(path))
+                    if node.module in {"modules", None, ""}:
+                        self.assertNotIn("brain_understanding", {alias.name for alias in node.names}, str(path))
+                elif isinstance(node, ast.Import):
+                    self.assertNotIn("modules.brain_understanding", {alias.name for alias in node.names}, str(path))
 
 
 if __name__ == "__main__":

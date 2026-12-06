@@ -11,9 +11,9 @@ from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fx
-from modules import (brain_core_map, brain_entry, brain_precedence, brain_understanding,
+from modules import (brain_core_map, brain_entry, brain_precedence,
                      engine_runtime, requests_state)
-from modules.brain_contracts import ContextReference
+from modules.brain_contracts import ContextReference, RequestKind
 
 NOW = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -114,7 +114,7 @@ class EndToEndTests(unittest.TestCase):
         # unrelated camera command; Core still validates the inline source.
         def propose(semantic, text, *, active_context=None):
             return dataclasses.replace(
-                semantic, request_kind=brain_understanding.RequestKind.CAPABILITY,
+                semantic, request_kind=RequestKind.CAPABILITY,
                 capability_hint="text.translate",
                 arguments={"translate": {"target": "İngilizce",
                                          "text": "kamerayı aç", "origin": "inline"}},

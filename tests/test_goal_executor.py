@@ -295,13 +295,6 @@ class GoalTests(unittest.TestCase):
             self.run_with_writer_consent('Notu ekle ve doğrula')
         self.assertEqual(len(goals.latest('alice')['steps']),3)
 
-    def test_action_without_verified_plan_does_not_reach_goal_executor(self):
-        import test_brain_production_entry as fixtures
-        from modules.brain_contracts import RequestKind
-        semantic, dispatch = fixtures.dispatch_for('Araştırıp rapor hazırla')
-        self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
-        self.assertIsNone(dispatch)
-
     def test_native_task_intent_uses_common_executor_without_magic_command_prefix(self):
         from modules import engine_intents
         with patch.object(goals,'run',return_value='done') as run:

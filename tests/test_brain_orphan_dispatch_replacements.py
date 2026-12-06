@@ -52,13 +52,6 @@ CAPABILITY_OWNERS = {
 }
 
 
-def canonical_intent(text: str) -> str:
-    """The one intent this sentence's canonical turn hands to the dispatcher (no device runs)."""
-    import test_brain_production_entry as fixtures
-    _semantic, decision = fixtures.dispatch_for(text)
-    return decision["intent"] if decision else ""
-
-
 def run_owner_intent(intent: str, args: dict, runtime, text: str) -> str:
     """Execute the validated Core intent with the real dispatcher, at its owner seam."""
     from modules.engine_intents import dispatch
@@ -88,16 +81,8 @@ class AppAndWindowOwnerTests(unittest.TestCase):
         with patch('modules.command_execution.open_app', side_effect=launch):
             out = run_owner_intent('app_open', {'name': 'chrome'}, SimpleNamespace(),
                                    'chrome uygulamasını aç')
-        self.assertEqual(canonical_intent('chrome uygulamasını aç'), 'app_open')
         self.assertEqual(opened, ['chrome'])
         self.assertIn('açıldı', out)
-
-    def test_a_sound_sentence_never_reaches_the_app_open_owner(self):
-        launch = Mock()
-        with patch('modules.command_execution.open_app', launch):
-            intent = canonical_intent('sesi aç')
-        self.assertEqual(intent, 'audio_action')
-        launch.assert_not_called()
 
     def test_url_owner_opens_the_site_and_audits_it(self):
         from modules import browser
@@ -199,7 +184,6 @@ class VolumeAndSystemOwnerTests(unittest.TestCase):
                                   current_volume=Mock(return_value=40))
         out = run_owner_intent('audio_action', {'action': 'mute'},
                                SimpleNamespace(system_control=control), 'sessize al')
-        self.assertEqual(canonical_intent('sessize al'), 'audio_action')
         self.assertIn('sessizde', out)
         control.set_mute.assert_called_once_with(True)
 
@@ -212,15 +196,8 @@ class VolumeAndSystemOwnerTests(unittest.TestCase):
     def test_screenshot_owner_returns_the_desktop_result(self):
         desktop = SimpleNamespace(screenshot=Mock(return_value='Kaydedildi: C:\\Users\\hamdi\\ekran.png'))
         out = run_owner_intent('screen_capture', {}, SimpleNamespace(desktop=desktop), 'ekran görüntüsü al')
-        self.assertEqual(canonical_intent('ekran görüntüsü al'), 'screen_capture')
         self.assertEqual(out, 'Kaydedildi: C:\\Users\\hamdi\\ekran.png')
         desktop.screenshot.assert_called_once_with()
-
-    def test_screen_reading_is_never_handed_to_the_capture_owner(self):
-        desktop = SimpleNamespace(screenshot=Mock())
-        intent = canonical_intent('ekran görüntüsündeki tabloyu oku')
-        self.assertNotEqual(intent, 'screen_capture')
-        desktop.screenshot.assert_not_called()
 
     def test_status_owner_asks_the_desktop(self):
         desktop = SimpleNamespace(system_status=Mock(return_value='CPU %13.1, RAM %56.3, pil %100'))
@@ -234,7 +211,6 @@ class VolumeAndSystemOwnerTests(unittest.TestCase):
         out = run_owner_intent('shutdown_request', {},
                                SimpleNamespace(_session=lambda: session, system_control=control),
                                'bilgisayarı kapat')
-        self.assertEqual(canonical_intent('bilgisayarı kapat'), 'shutdown_request')
         self.assertEqual(session.pending_confirm, 'shutdown')
         self.assertIn('onaylıyor musun', out)
 
@@ -242,7 +218,6 @@ class VolumeAndSystemOwnerTests(unittest.TestCase):
         control = SimpleNamespace(cancel_shutdown=Mock(return_value=True))
         out = run_owner_intent('shutdown_cancel', {}, SimpleNamespace(system_control=control),
                                'kapatmayı iptal et')
-        self.assertEqual(canonical_intent('kapatmayı iptal'), 'shutdown_cancel')
         self.assertIn('iptal ettim', out)
         control.cancel_shutdown.assert_called_once_with()
 
@@ -321,13 +296,6 @@ class FeedbackLearningOwnerTests(unittest.TestCase):
         semantic=replace(semantic,owner='alice')
         entry=replace(fixtures.entry(brain_entry,semantic=semantic),owner='alice',request_id=semantic.request_id,text=BEHAVIOUR_FEEDBACK,source='yazı')
         return persona.request_scope(runtime,entry,BEHAVIOUR_FEEDBACK)
-
-    def test_a_feedback_sentence_is_routed_as_plain_chat(self):
-        # No special intent is needed: the canonical single gate hands the sentence to chat.
-        import test_brain_production_entry as fixtures
-        _semantic, decision = fixtures.dispatch_for(BEHAVIOUR_FEEDBACK)
-        self.assertEqual(decision['intent'], 'chat')
-        self.assertNotIn('feedback', str(decision))
 
     def test_chat_alone_cannot_capture_unvalidated_feedback(self):
         from modules.engine_intents import dispatch

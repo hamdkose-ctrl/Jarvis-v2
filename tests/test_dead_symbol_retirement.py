@@ -24,7 +24,6 @@ RETIRED = (
     ('modules/brain_delegate.py', 'try_run'),
     ('modules/brain_delegate.py', '_safe'),
     ('modules/brain_delegate.py', '_render'),
-    ('modules/brain_understanding.py', 'notes_read_view'),
     ('modules/codegen.py', 'scaffold'),
     ('modules/proactive_advisor.py', 'PRIORITIES'),
     ('modules/richtext.py', 'inline_parts'),
@@ -38,7 +37,7 @@ RETIRED = (
     ('config.py', 'save_groq_key'),
     ('config.py', 'get_groq_key'),
 )
-RETIRED_NAMES = tuple(sorted({name for _path, name in RETIRED} | {'GROQ_API_KEY'}))
+RETIRED_NAMES = tuple(sorted({name for _path, name in RETIRED} | {'GROQ_API_KEY', 'notes_read_view'}))
 # `_safe` ve `_render` başka modüllerde kendi yerel yardımcıları olan sıradan özel adlardır;
 # bunların anlamı kanıtı ait oldukları modülden fiziksen kalkmasıdır (yukarıdaki AST/satır
 # kilidi). Depo geneli ad taraması yalnız ayırt edici adları kapsar.

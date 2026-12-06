@@ -1638,3 +1638,9 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Core'un ham şehir cevabı tahmini ve model/plan reddinde bu tahmine dönüşü kaldırıldı. Bekleyen hava sorusu yalnız owner-local oturum gözlemi, modelin ANSWER_TO_PENDING kararı ve Core'da doğrulanmış weather konumu ile tamamlanır. Model yoksa okuma başlatılmaz, açık soru korunur. Kesin iptal State Gate'te kalır.
 - Model-kapalı `scripts/brain_acceptance.py` ve yalnız bu emekli aracı ölçen dört test dosyası silindi. Canlı `scripts/brain_semantic_holdout.py`, Windows CI, PC Watcher ve kullanıcı örnekleri korunur; eski baseline verileri ayrıca denetlenecektir.
 - Bu adım eski yorumlayıcıya üretimden doğrudan import bırakmamak içindir. Modülün test bağımlılıkları ve eski çağıranlar henüz tamamen temizlenmedi. Fiziksel ve canlı kabul yeni SHA için doğrulanmadı.
+
+### 2026-12-06 — #1080: Eski yorumlayıcı fiziksel sökümü
+
+- `modules/brain_understanding.py` dosyası kaldırıldı. Model zarfının uygulanması ve tipli önizleme mevcut `brain_model_understanding.py` içinde; Core'da ham şehir kurtarması yok. Ortak sabitler kendi sahibi `brain_capabilities.py` üzerinden kullanılır.
+- Eski `dispatch_for` test yardımcı yolu, deterministik corpus regresyon testi ve eski grameri doğrudan isteyen test bölümleri kaldırıldı. Gerçek Core/worker/izin testleri ve canlı model ölçümü korunur. Yalnız eski şehir tanıyıcısının kullandığı `WEATHER_STOP` kümesi kaldırıldı.
+- Bu geçişin CI/fiziksel kabulü yapılmadı; eski model-kapalı test harness çağrıları ayrıca güncel üretim sözleşmesine geçirilmeli veya geçersizse kaldırılmalıdır. Kullanıcı cümleleri corpus verisi olarak tutulmuştur.
