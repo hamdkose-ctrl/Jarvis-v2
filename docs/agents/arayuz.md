@@ -1,5 +1,13 @@
 # Masaüstünde Jarvis
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Onaylı masaüstü tasarımı ve tek desktop/live3d kaynak ağacı korunur. Dosya Masası sohbet içindedir; eski ayrı ekran geri getirilmez. UI seçim, açık tipli işlem ve sunum taşır; genel niyeti metin şablonuyla yeniden belirlemez. Kaynak/owner/RID ve güvenli çıktı açma sınırları korunur. Gerçek Electron/Windows kabulü ayrı kanıttır.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 ## Electron masaüstü kaynak entegrasyonu — 1 Aralık 2026
 
 - Normal başlangıç mevcut motorun `mascot_live3d.start()` yolundan; depodaki manifest kapsamı ve ana harita kaynağı yerel runtime'a eşlenir. Başlangıçta npm/ağ kurulumu yok; `kurulum.bat --desktop-only` mevcut Python ortamında açık kurulum/onarım komutudur. Eksik Electron binary için paket yeniden kurulmadan kendi kurulum betiği çağrılır.
@@ -16,7 +24,7 @@
 
 - Ekip İşleri ve hareket düğmesi ofis başlığında. Ekip İşleri, Hafıza, Yetenekler, Karakter ve Ayarlar mevcut sağ bölmede açılır. Telefon ofiste kendi görünümünü kullanır.
 - Sağdaki Uzmanlar her uzmanın adını, anahtar sözcüklerini, etkinliğini ve araçlarını uzman kimliğine göre düzenler. Kaydetme mevcut profil ve ekip revizyonu üzerinden yapılır.
-- Eski Sohbet ve Dosyalar sayfalarının HTML üretimi, stilleri ve arama arayüzü kaldırıldı. Eski adresler ana konsola döner. Sohbet geçmişi, mesaj vurgusu ve şifreli geliştirme ana sohbet alanında çalışır. Sohbet ekleri geldikçe hızlı işlem seçenekleri gösterilir. Düğme girdiyi hazırlar. Gönder düğmesi mevcut dosya komutunu çalıştırır.
+- Eski Sohbet ve Dosyalar sayfalarının HTML üretimi, stilleri ve arama arayüzü kaldırıldı. Eski adresler ana konsola döner. Sohbet geçmişi ve mesaj vurgusu ana sohbet alanında çalışır. Sohbet ekleri geldikçe hızlı işlem seçenekleri gösterilir. Düğme girdiyi hazırlar. Gönder düğmesi mevcut dosya komutunu çalıştırır.
 - Çalışma Modu tek konu veya soru girişine sahiptir. Kaynak önizlemesi açılır, çalışma bölümleri bir seçim kutusunda toplanır. Mevcut çalışma, soru ve kaynak kayıtları kullanılır.
 - Sohbette işlem adımları ve görev sonucu kartlarının zemin, kenarlık ve yazı renkleri konsol temasından gelir. Genel görünüm açıkken de seçili konsol rengi kullanılır.
 

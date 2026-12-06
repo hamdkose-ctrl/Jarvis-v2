@@ -1,5 +1,13 @@
 # Dosya, belge ve klasör (AGENTS.md alan notları)
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Dosya uzmanı özgün kullanıcı isteğini ve tipli dosya referanslarını alır; alan planı, araç seçimi ve sonuç kendi alanındadır. Core izin, dosya kimliği ve etkiyi doğrular. Sohbet ve Dosya Masası aynı yetkili üretim yollarını kullanır. Tırnaklı metin protokolü, şablon router ve legacy fallback kalıcı hedef değildir. Kaynakları ezme; çıktı, profil ve kanıtı koru. Üründen kopmuş yeteneği sırf testi var diye saklama; gereken işlevi güncel yola bağla.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 - **Tek masaüstü konsolu (23 Kasım):** Ayrı dosya gezintisine bağlantı yok. Kullanıcı eki sohbete eklediğinde mevcut dosya komutları için seçenekler görünür. Var olan dosya sahipliği ve yükleme sınırları geçerlidir.
 
 - **Dosya Masası uzman sınırı:** Dosya Masası düğmeleri tipli işlem ve seçili dosya yollarını taşır; bu seçim `brain_core_map.file_selection` / `file_mutation` ile Core'da doğrulanır, uzman `main_documents.execute_file_selection` yürütür. Serbest sohbet cümlesi şablonla işleme çevrilmez. Brain `files.read` için yalnız `analyze` operasyonunda kullanıcının kendi sorusunu (`question`) önerebilir; Core boş, 4000 karakterden uzun, NUL içeren veya `format` ile birlikte gelen soruyu reddeder. Açık biçim istenmeyen `summarize`, `analyze` ve `ask` yürütmesi ortak uzman sınırı `main_documents.execute_file_selection` → `brain_core_map.validate_file_selection` doğrulamasına gider; soru `runtime.docs.insights` ile yanıtlanır ve sonuç JARVIS kişiliğiyle sohbete döner. Açık `format` isteyen özet/analiz mevcut `output.save_text_result` dışa aktarımını kullanır. `Soru Sor`, `Sütunları Birleştir` ve PDF birleştirme aynı tipli yoldadır.
@@ -10,15 +18,15 @@
 
 - `files.read` modelden operasyon ve izinli target/format alır; yollar yalnız owner'a ait sunulmuş `file_N` slotlarından bağlanır. Çeviri/dönüştürme ve özet/analiz çıktısı mevcut worker'dadır.
 - `files.mutate` rename/move için tek gözlenmiş file slot'u, create/undo için sıfır slot ister. Yeni name/content kullanıcı sözünden dayanaklıdır; model path/mutation kimliği veremez. Handoff bağlı yolu yeniden doğrular; `file_ops.execute_typed` izin/kök/symlink/üzerine-yazma kontrollerini korur.
-- Workbench devamı yalnız owner/süre/digest bağlı `workbench.followup_typed` yolundadır; genel raw takip parser'ı yoktur. Tırnaklı tam dosya UI protokolü kendi tam-cümle sınırında korunur.
+- Workbench devamı yalnız owner/süre/digest bağlı `workbench.followup_typed` yolundadır; genel raw takip parser'ı yoktur. Tırnaklı eski UI protokolü geçmiş uygulama kaydıdır; güncel ortak tipli yol hedeflenir.
 - `text.translate` geçmiş konuşma için modelin seçtiği sunulmuş owner/rol/turn ID'sine tam metni Core bağlar; modele verilen 350 karakterlik önizleme çeviri kaynağına dönüşmez. Uydurma ID/rol/metin reddedilir. Inline metin özgün kullanıcı cümlesinde bulunmalıdır.
 - `conversation.table` son owner cevabını mevcut `_table_chat` ile sohbet içinde tabloya çevirir; ayrı raw tablo intent kapısı çalışmaz. Bu kayıt kod bağlantısıdır; canlı kabul durumu final envanterdedir.
 
-Bu dosya AGENTS.md'den taşındı; bölümler olduğu gibi, sırası korunarak buradadır. Tarihli bölümler geçmiş kararı anlatır; bir bölüm başka bir bölümle çelişirse tarihi daha yeni ve "son karar" yazan geçerlidir. Kod değişince ilgili bölüm burada güncellenir.
+Tarihli kayıtlar tarihsel teknik kanıttır. Güncel kurallar üstteki bölüm ve AGENTS.md'dedir; eski uygulamanın korunması için talimat değildir.
 
 ## BRAIN-03 Core planı ile Workbench takip kapısı — 12 Kasım 2026 (PR #608 MERGED)
 
-`main_documents._file_command` iki farklı yolu içerir: tırnaklı tam dosya yolu taşıyan kesin UI dosya protokolü (`runtime._FILE_CMD`) ve son tablo işini ham metindeki `tabloyu Word'de ver` / `sütun ekle` ifadeleriyle tekrar eden `workbench.followup`. Core tarafından doğrulanmış bir planın metni veri olabilir; bu nedenle erken `brain_precedence.file_command` kapısı yalnız doğrulanmış plan varken kesin UI biçimini kabul eder, serbest Workbench takip aramasına düşmez. Plansız eski Workbench takip istekleri ve izinli tırnaklı UI dosya komutları çalışmaya devam eder. Üretim dikişi regresyonları not/hâtırlatma başlığındaki alıntıların mevcut tabloyu yeniden üretmemesini, legacy takip komutunun ve açık UI yolunun korunmasını sınar. #608 head `40e843b7d22b` Windows CI #43279576877 SUCCESS + aynı SHA PC watcher general/validation PASSED; merge `c2f2d542c1b9`. Canlı model holdout'u ölçülmedi.
+`main_documents._file_command` iki farklı yolu içerir: tırnaklı tam dosya yolu taşıyan kesin UI dosya protokolü (`runtime._FILE_CMD`) ve son tablo işini ham metindeki `tabloyu Word'de ver` / `sütun ekle` ifadeleriyle tekrar eden `workbench.followup`. Core tarafından doğrulanmış bir planın metni veri olabilir; bu nedenle erken `brain_precedence.file_command` kapısı yalnız doğrulanmış plan varken kesin UI biçimini kabul eder, serbest Workbench takip aramasına düşmez. Bu o tarihteki geçiş durumuydu; eski girişlerin güncel mimaride saklanması gerekmez. Üretim dikişi regresyonları not/hâtırlatma başlığındaki alıntıların mevcut tabloyu yeniden üretmemesini, legacy takip komutunun ve açık UI yolunun korunmasını sınar. #608 head `40e843b7d22b` Windows CI #43279576877 SUCCESS + aynı SHA PC watcher general/validation PASSED; merge `c2f2d542c1b9`. Canlı model holdout'u ölçülmedi.
 
 ## PC Worker ile kapsam ayrımı — son karar, 25 Ekim 2026
 

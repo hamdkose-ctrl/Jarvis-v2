@@ -1,5 +1,13 @@
 # Hoca modu (AGENTS.md alan notları)
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Hoca ve Matematik alan içi öğretim, soru, plan ve araç kararlarını verir. Ders ve dosya bağlamı normal sohbete sızmaz. Onaylı Çalışma arayüzü ve öğrenme kayıtları korunur. Eski çağrı biçimlerini sırf uyumluluk için yaşatma; gerçek öğretim davranışını doğrula.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 ## Güncel uygulama notu — 2 Aralık 2026 (#995, kabul bekleyen dal)
 
 - Masaüstü Çalışma ekranındaki Hoca bölümü kayıtlı dersleri yönetir; genel Çalışma kaynakları ve kayıtlı ders kaynakları ayrı kalır.
@@ -73,7 +81,7 @@ Uygulama sırası (rehberlik maddesi çıkarılmış hâliyle):
 - `modules/hoca.py` (adım-adım motor): `course_id` verilen ders artık `lesson["course_id"]`'de saklanıyor. Son adım bitince (`advance`) `hoca_workspace.record_session(..., next_step="Ders tamamlandı; yeni konu seçilebilir.")` otomatik çağrılır. Kontrol sorusu yanlış cevaplanınca (`grade`) mevcut zayıf-konu işaretlemesine ek olarak `unclear=<adım başlığı>` ve `next_step=<"bu adımı tekrar et">` kaydedilir.
 - `modules/study.py:lesson()` (uzun anlatım motoru): normal anlatım bitince `next_step=<"konu anlatıldı">`; `simpler=True` (öğrenci anlamadı, sadeleştirilmiş tekrar) çağrısında `unclear=<konu>` kaydedilir.
 - **Resume hint:** derse (aynı `course_id`+konu) tekrar girildiğinde önceki oturum `hoca.start()`'ın döndürdüğü sözlükte `resume` anahtarı olarak (varsa) geri verilir; UI bunu "kaldığın yerden devam" olarak gösterebilir. `study.py:lesson()` ayrıca önceki `unclear` notu varsa (ve `simpler` değilse) bunu modele "şurası net değildi" notu olarak otomatik ekliyor — kullanıcıdan tekrar sorulmuyor.
-- `course_id` verilmeyen (eski) çağrılarda `hoca_workspace`'e hiç dokunulmaz — geriye dönük uyumluluk korunur.
+- Tarihsel not: course_id olmayan eski çağrılar hoca_workspace'e dokunmuyordu; bu eski çağrıları koruma şartı değildir.
 - Test: `tests/test_hoca.py`'de `SessionMemoryTests` (5 test), `tests/test_study_hoca_workspace.py`'de `LessonSessionMemoryTests` (4 test). Gerçek PC'de denenmedi; UI tarafında "kaldığın yerden devam" bandı henüz yok (bu adım yalnız veri/akış, arayüz ayrı bir iş).
 
 ## Ödev parçalama v1 — 4a, 25 Ekim 2026

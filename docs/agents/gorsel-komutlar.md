@@ -1,5 +1,13 @@
 # Görsel komutlar
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Serbest doğal dilde görsel niyeti tek Brain belirler; görsel türü ve alan işlemleri uzman/araç sınırındadır. Core hedef, izin ve gerçek çıktı kanıtını doğrular. Eski brain_understanding/regex semantik motorunu geri getirme; tipli görsel işlemleri ve sahipli bekleyen cevapları koru.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 **BRAIN-03 tek-PR bounded retry düzeltmesi (TASLAK):** Son görseli yeniden üretme yalnız bütün turu kaplayan olumlu `yeniden dene/tekrar dene/bir daha dene` sözüyle mümkündür. `yeniden dene demedim`, sorular ve alıntılar eski substring eşleşmesiyle üretim başlatmaz. Kaynak cevabında `sohbet` ve `dosya` birlikte geçip canonical seçim yoksa görsel oluşturulmaz, yeniden netleştirilir. Yeni görüntü türü sınıflandırıcısı veya Cloudflare/ses değişikliği yoktur; CI/PC kabulü beklenir.
 
 ## Güncel canonical akış — PR3C-6 (5 Kasım 2026)

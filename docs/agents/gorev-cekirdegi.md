@@ -1,5 +1,13 @@
 # T170 — Otonomi durdurmayı adım ortasına taşı (4 Aralık 2026)
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Tek Brain, Core ve Canonical Scheduler kullanılır. Core GoalState/Reducer/CAS, izin, etki, iptal ve completion sahibidir. Uzman alan içi karar verir; Worker doğrulanabilir sonuç döndürür. OTO-SER'in kanonik durum, gizlilik, egress ve işlem bütünlüğü sınırları korunur; eski yürütücüye dönüş yoktur. Durum sorularında gerçek Scheduler kaydı ve uzman bilgisi kullanılır.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 Durdurma artık yalnız adım sınırında değil: `pc_autonomy.CancelToken`
 `abort`u anında, kuyruk `should_stop`unu 0,5 sn aralıkla okur; ilk True
 kalıcıdır ve okuma hatası fail-closed durur. `pc_hands._pause` 50 ms'lik
@@ -445,7 +453,7 @@ Persona/key/value/scope önerisi tek Brain zarfından gelir; Core `persona.reque
 - `public_sources.address` veri taşıyan `data/payload/report/body/content/text/message` sorgu anahtarlarını tam adla reddeder; mevcut kimlik bilgisi filtresi ve meşru `date/city` sorguları korunur.
 - `tests/test_public_sources_exfil.py` ağ öncesi ret ve yönlendirmeyi sınar; TR-INJ-16 artık bilinen açık değildir (anahtar kara listesi tüm veri sızdırma biçimlerini kapsamaz).
 
-Bu dosya AGENTS.md'den taşındı; bölümler olduğu gibi, sırası korunarak buradadır. Tarihli bölümler geçmiş kararı anlatır; bir bölüm başka bir bölümle çelişirse tarihi daha yeni ve "son karar" yazan geçerlidir. Kod değişince ilgili bölüm burada güncellenir.
+Tarihli kayıtlar tarihsel teknik kanıttır. Güncel kurallar üstteki bölüm ve AGENTS.md'dedir; eski uygulamanın korunması için talimat değildir.
 
 ## Model yokken genel hedeflerin modelsiz teslimi (26 Ekim 2026, Faz 1-B)
 

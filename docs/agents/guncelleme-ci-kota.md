@@ -1,5 +1,13 @@
 # Güncelleme, CI, model ve kota (AGENTS.md alan notları)
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Ücretsiz sağlayıcılar, profil izolasyonu, açık kullanıcı güncelleme kararı ve geçerli kapasite/deneme sınırları korunur. Router model sağlayıcısı seçer; ikinci semantik Brain değildir. Test ve PR usulü AGENTS.md ve pr-test-bekleme.md'dedir. Şifreli geliştirme ve Self-Coder geri getirilmez. Canlı kabul ile taklit test ayrı kanıttır.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 - **BRAIN-03 #613 ret tanısı:** Model yanıtı alınıp JSON/şema/argüman/referans yüzünden reddedilirse `MODEL_PROPOSAL_REJECTED` ve güvenli hedef/işlem doğrulama mesajı üretilir. Ücretsiz rota/taşıma yokluğu veya deadline `MODEL_UNAVAILABLE` kalır. `MODEL_RESPONSE_INVALID` ile `MODEL_CALL_ERROR` ayrı tanılardır; kota/sağlayıcı kapıları veya fallback yetkisi değişmez. Önceki çağrının tanısı yeni tura taşınmaz.
 
 **Geliştirme alanı kaldırıldı (T137):** `development.manage`, `developer.py` ve coder işçisi 2026-12-02 itibarıyla kaldırıldı. Kod önerisi yalnızca sohbet metnidir; şifre, workspace, taslak/apply/undo ve release guard akışı yoktur.
@@ -26,7 +34,7 @@
 - Test izolasyonu: `test_execution_policy_stability` hem DNS hem çevrimdışı mesajını kontrollü ağ durumuyla doğrular. `test_publish_batch` STATE ve PR_STATE için aynı temizlenen geçici klasörü kullanır; kullanıcının `.jarvis` verisine yazmaz. Üretim davranışı değişmez.
 - Hafif import: `modules.docs`, LLM istemcisini yalnız özet veya içgörü istendiğinde yükler. Çalışma modu ve medya yardımcıları opsiyonel Google Gemini paketi olmadan içe aktarılabilir; `tests/test_warning_acceptance.py` bunu ayrı süreçte doğrular.
 
-Bu dosya AGENTS.md'den taşındı; bölümler olduğu gibi, sırası korunarak buradadır. Tarihli bölümler geçmiş kararı anlatır; bir bölüm başka bir bölümle çelişirse tarihi daha yeni ve "son karar" yazan geçerlidir. Kod değişince ilgili bölüm burada güncellenir.
+Tarihli kayıtlar tarihsel teknik kanıttır. Güncel kurallar üstteki bölüm ve AGENTS.md'dedir; eski uygulamanın korunması için talimat değildir.
 
 ## GitHub'a Yükle artık PR açar — 17 Ekim 2026
 - `git_publish.publish_worktree` ("GitHub'a Yükle" düğmesi, "git yükle" komutu) ve kullanılmayan `publish` main'e yazmaz: aynı test/çakışma/taban kontrollerinden sonra güncel main ağacı + bütün yerel farklar tek commit olarak `jarvis/yukle-<zaman>` dalına gider ve main için PR açılır. Açık PR varsa (`~/.jarvis/selfcoder/github_pr.json`) aynı dal force=False ile güncellenir, ikinci PR açılmaz. main ancak PR birleşince (CI + gerçek cümle seti) değişir.
@@ -100,7 +108,7 @@ Gemini/Groq politika metni artık sabit onay eksik mesajı değildir: mevcut kul
 Otomatik router tüm çağrılar başarısızsa sağlayıcı, hata sınıfı, kontrollü neden ve varsa sayısal HTTP durumunu görev hatasında gösterir. HTTPError response.status_code kota/erişim sınıflandırmasına katılır. Onaylı hesaba yeniden kutu işaretleme tavsiyesi verilmez; hiç aday yoksa çağrı başarısızlığından ayrı söylenir. router durumu mevcut kullanıcının son çağrı denemelerini gösterir; yalnız süreç içi kayıt, yeni API çağrısı veya hata gövdesi/prompt/anahtar kaydı yoktur. Ücretli havuz ve otomatik uygulama kuralları değişmez. Test: test_smart_router içindeki güvenli hata, boş aday ve kullanıcıya özel durum senaryoları. Gerçek PC bağlantı nedenini bu testler doğrulamaz.
 
 ## Resmî güncellemede test sözleşmesi geçişi — 15 Ekim 2026
-Resmî, kimliği doğrulanmış GitHub güncellemesi `official_release_validation` bağlamını açar. Kurulu sürüm kendi kaynakları ve kendi testleriyle ayrı geçici kopyada; aday sürüm kendi kaynakları ve kendi testleriyle sınanır. İkisinin de tam kontrolleri geçmeden kurulum yoktur. Eski mock/sözleşme yeni kaynak üstüne bindirilmez. Geliştirici taslaklarında varsayılan eski güvenilir test bindirmesi aynen korunur; model bu resmî bağlamı açamaz. Yeni bağımlılık ortamı yalnız adaya uygulanır, kurulu sürüm kendi yorumlayıcısıyla sınanır.
+Resmî, kimliği doğrulanmış GitHub güncellemesi `official_release_validation` bağlamını açar. Kurulu sürüm kendi kaynakları ve kendi testleriyle ayrı geçici kopyada; aday sürüm kendi kaynakları ve kendi testleriyle sınanır. İkisinin de tam kontrolleri geçmeden kurulum yoktur. Eski mock/sözleşme yeni kaynak üstüne bindirilmez. Model resmî güncelleme bağlamını açamaz. Kaldırılan geliştirici taslakları için eski test bindirmesi yeniden kurulmaz. Yeni bağımlılık ortamı yalnız adaya uygulanır, kurulu sürüm kendi yorumlayıcısıyla sınanır.
 Eski güncelleyici kendisini kuramıyorsa `scripts/guncelleme_gecisi.py` resmî sabit commit ZIP'inden yalnız doğrulama yardımcısını belleğe alır; diskteki kaynak/testleri önceden değiştirmez. Mevcut yerel fark, commit ilişkisi, bütün testler, transaction/geri alma ve güvenli açılış kapıları yine updater.apply'dan geçer. Anahtar veya ücretli/model çağrısı eklenmez. Başarısızlıkta doğrulama çıktısının UTF-8 günlüğü `.jarvis/guncelleme-testleri.log` içinde, mesajda gerçek ERROR/FAIL test adları gösterilir. Android/ses davranışı değişmez.
 
 Resmî koşular her kökün kendi `python -m modules.validation` girişini ayrı süreçte yükler; adayın yeni JS/smoke manifesti kurulu süreç globalsı ile atlanamaz. Günlük mevcut doğrulayıcının son 16.000 karakter sınırını taşır. Geçiş yardımı kökten `python -m scripts.guncelleme_gecisi` veya eski kurulumda resmî betiğin bellekte çalıştırılmasıyla başlatılır. Son doğrulama: eski sürümün kendi tam paketi ve adayın 1193 testi (2 atlama), 23 Node/6 smoke başarılı; salt okunur denetim geçti. Gerçek Windows geçişi doğrulanmadı.

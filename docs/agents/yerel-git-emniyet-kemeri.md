@@ -1,5 +1,13 @@
 # Yerel Git emniyet kemeri
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Yerel Git hook'ları yardımcı korumadır; sunucu enforcement değildir. Doğrudan main ve force push yoktur. Windows CI ve exact-SHA PC Watcher merkezi merge kuralına tabidir; testler eski uygulamayı dondurmaz.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 Bu koruma GitHub branch protection/ruleset enforcement yerine geçmez. Private Free repo kısıtı nedeniyle sunucu tarafında enforce edilemeyen `main`/`master` doğrudan yazma kuralına, tek PC/tek kullanıcı düzeninde ek ve **atlanabilir** bir yerel güvenlik katmanı sağlar.
 
 ## Kapsam
