@@ -4,7 +4,6 @@ Eski `engine_tools.route` modeli beklerken oturum durumunu tüketirdi. Canonical
 (model-free Understanding) beklemeye girmediği için bir geç yanıt artık karar aşamasında
 bekleyen isteği yiyemez; korunan sözleşme budur, model beklemesi yürütücüde kalır.
 """
-import inspect
 import unittest
 from unittest.mock import patch
 
@@ -35,15 +34,6 @@ class RetiredRouteWaitTests(unittest.TestCase):
             for text in texts:
                 with self.subTest(text=text):
                     self.assertIsNotNone(understand(text).request_kind, text)
-
-    def test_route_projection_is_the_only_legacy_shaped_door(self):
-        from modules import brain_entry
-        body = inspect.getsource(brain_entry.route_command)
-        self.assertIn("nested_step(command)", body)
-        self.assertNotIn("classify", body)
-        # BRAIN-MIG-042: adım reddi tur bayraklarına bakmaz; ikinci geçiş kaçışı yoktur.
-        self.assertNotIn("_typo", inspect.getsource(brain_entry.nested_step))
-
 
 if __name__ == "__main__":
     unittest.main()

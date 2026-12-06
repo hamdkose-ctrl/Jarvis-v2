@@ -337,14 +337,9 @@ class BrainNeverDelegatesToARawDoorTests(unittest.TestCase):
                 self.assertEqual(production_callers(marker, brain_sources), [])
 
     def test_the_retired_city_grammar_lives_only_in_the_canonical_recognizer(self):
-        # Toz kümesi üretim kaynaklarıdır (modules/, scripts/, kök .py); testler sayılmaz.
-        # "şehrim" dizisini taşıyan üç yer: kanonical tanıyıcı, engine_commands'teki emeklilik
-        # notu ve modules/typo.py yazım-düzeltme kelime listesi (gramer değil, sözlük).
         owners = {path.relative_to(ROOT).as_posix() for path in _python_sources()
                   if "şehrim" in path.read_text(encoding="utf-8", errors="replace")}
-        self.assertEqual(owners, {"modules/brain_understanding.py",
-                                  "modules/engine_commands.py",
-                                  "modules/typo.py"})
+        self.assertEqual(owners, {"modules/brain_understanding.py"})
 
 
 if __name__ == "__main__":

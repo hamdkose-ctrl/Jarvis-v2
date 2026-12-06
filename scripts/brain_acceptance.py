@@ -93,7 +93,6 @@ DECISION_KEYS = (
     "needs_input",
     "temporal_need",
     "handoff_path",
-    "legacy_projection_intent",
     "goal_question",
 )
 FAILING_VERDICTS = frozenset({"regression", "changed", "error", "missing"})
@@ -348,8 +347,6 @@ def run_scenario(scenario: Mapping[str, Any], *, owner: str = OWNER) -> dict:
             model_understanding=False,
         )
         proposal = brain_entry.core_proposal(entry)
-        projection_fn = getattr(brain_entry, "_legacy_route_projection", None)
-        projection = projection_fn(entry) if callable(projection_fn) else None
         from modules import brain_core_wire
         serialized = core_brain_adapter.handoff_json(
             runtime, entry.to_handoff_json(), handler, text,
@@ -385,7 +382,6 @@ def run_scenario(scenario: Mapping[str, Any], *, owner: str = OWNER) -> dict:
         "needs_input": needs_input,
         "temporal_need": semantic.temporal_need.value if semantic is not None else None,
         "handoff_path": handoff_path,
-        "legacy_projection_intent": projection.get("intent") if isinstance(projection, Mapping) else None,
         "goal_question": _goal_question(entry),
     }
     gate = entry.state_gate if entry.state_gate.matched else entry.fast_gate

@@ -552,6 +552,10 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
                     output = dispatch(runtime, lane_plan[0], dict(lane_plan[1]), command, command.casefold())
                 elif bounded_reply or _is_explicit_owner_protocol(runtime, command):
                     output = handler(command)
+                    if output is None:
+                        row = feedback(entry, result_status="failed", reason_code="CORE_PROTOCOL_UNHANDLED")
+                        _LAST_FEEDBACK.set(row)
+                        return "Bu komutu işleyemedim.", row, None
                 elif semantic is not None and semantic.request_kind is RequestKind.CAPABILITY:
                     row = feedback(entry, result_status="failed", reason_code="CORE_PROPOSAL_REJECTED")
                     _LAST_FEEDBACK.set(row)

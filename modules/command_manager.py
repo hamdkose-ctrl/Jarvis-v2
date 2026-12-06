@@ -146,27 +146,17 @@ def dispatch(context, command, normalized):
     return None
 
 
-def exact_admin_view(context, corrected, speak_flag=None, *, original_text=None, runtime=None):
-    """Yazım düzeltmesinin görebileceği ilk kapalı küme: tam-cümle exact admin tanıyıcıları (§25 A, BRAIN-MIG-042).
-
-    İkinci bir pipeline geçişi değildir: kanonical tur ham cümleyi yürüttü ve hiçbir kol almadı.
-    Altı salt-okuma admin tanıyıcısı kararını *cümlenin tamamı* üzerinde verir — tam cümle
-    kümesi üyeliği veya `fullmatch`; düzeltilmiş görünüm yalnız bu bounded kolları görebilir.
-    Git yayınlama ve updater install/check ise ayrı, salt ham özgün cümlede `fullmatch` yapan
-    admin protokolleridir; typo düzeltmesi veya model önerisi onlara yetki veremez.
-    Domain/akış kolları (görev, rehberlik, geliştirme, masaüstü, görsel, Hoca, ek komutlar)
-    listeye giremez. Salt-okuma typo kurtarması `typo_read_recovery` ile biter.
-    Kilidi `tests/test_brain_pr3b_legacy_front_door_authority.py`.
-"""
+def exact_admin_view(context, normalized, *, original_text=None, runtime=None):
+    """Handle exact admin commands using the original text for Git and updates."""
     from modules import brain_gates, smart_router, system_doctor, usage_meter
     owner = context.profile.slug
-    result = usage_meter.handle(owner, corrected)
+    result = usage_meter.handle(owner, normalized)
     if result is not None:
         return result
-    result = smart_router.handle(owner, corrected)
+    result = smart_router.handle(owner, normalized)
     if result is not None:
         return result
-    result = system_doctor.handle(owner, corrected)
+    result = system_doctor.handle(owner, normalized)
     if result is not None:
         return result
     # Existing exact Git/update protocols stay model-independent.  The effect itself
@@ -182,7 +172,7 @@ def exact_admin_view(context, corrected, speak_flag=None, *, original_text=None,
                 return "Yönetici işlemi için yürütme bağlamı gerekli; işlem yapılmadı."
             from modules.engine_intents import dispatch
             return dispatch(runtime, intent, {}, original_text, original_text.casefold())
-    if brain_gates.conversation_summary_request(corrected):
+    if brain_gates.conversation_summary_request(normalized):
         return context.conversation_summary()
     return None
 

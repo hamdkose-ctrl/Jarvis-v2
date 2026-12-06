@@ -52,11 +52,6 @@ def tree():
                     if method.name == '__init__':
                         startup = [item for item in converted.body if not (isinstance(item, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'runtime' for t in item.targets))]
                     else: voice_methods.append(converted)
-    # Expand the production dispatcher only for isolated branch tests.
-    # Integration tests still call the actual cross-module function.
-    handler = next(node for node in functions if node.name == 'handle')
-    dispatcher = next(node for node in functions if node.name == 'dispatch')
-    handler.body = handler.body[:-2] + copy.deepcopy(dispatcher.body)
     main = next(node for node in functions if node.name == 'main')
     main.body = [node for node in main.body if not (isinstance(node, ast.ImportFrom) and node.module == 'modules.engine_voice')
                  and not (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'voice_session' for t in node.targets))]

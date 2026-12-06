@@ -89,15 +89,11 @@ def production_trees():
 
 # Core handler'ın istek kararı bu anahtar çiftiyle taşınır; ikisini birlikte üreten her modül
 # fiilen ikinci sınıflandırıcıdır. Rastgele "intent" kelimesi değil, sözlük literali taranır.
-BRAIN_TURN_DOORS = frozenset({"prepare", "bind", "route_command"})
+BRAIN_TURN_DOORS = frozenset({"prepare", "bind"})
 # Semantic kapı isimleri: buradan yapılan her yazım bir authority kurulumudur.
 SEMANTIC_DOORS = frozenset({"route", "classify", "handle", "intent_router", "_resolve_doc",
                             "_live_command", "_context_prompt", "ask", "chat"})
 
-ROUTE_DICT_ALLOWLIST = {
-    "brain_entry.py": "Kararı kendisi üretmez; bu turn'ün prepare() sonucunu Core handler şekline "
-                      "izdüşüren tek yer (_legacy_route_projection/route_command).",
-}
 BRAIN_TURN_ALLOWLIST = {
     "acceptance_checks.py": ({"prepare"},
                              "Açık --news kabulünde sabit semantic adapter fixture'ı ile gerçek Core/haber iş akışı; "
@@ -107,8 +103,6 @@ BRAIN_TURN_ALLOWLIST = {
                        "Tek yüzey girdisi: motor olay döngüsü Brain turünü burada hazırlar ve Core'a devreder."),
     "engine_live_brain.py": ({"prepare"},
                              "Live'ın canonical turu: _live_command aynı prepare→handoff kapısından geçer."),
-    "engine_commands.py": ({"route_command"},
-                           "Core handler'ın tek sınıflandırılmış-istek kapısı çağrısı; başka çağran yok."),
 }
 SEMANTIC_DOOR_ALLOWLIST = {
     "engine_runtime.py": {"handle": "EngineContext doğrudan engine_commands.handle işlevini bağlar."},
@@ -181,59 +175,6 @@ class RetiredModuleTests(unittest.TestCase):
         self.addCleanup(detach_new_log_handlers, before)
         for name in ("intent_router", "route", "_resolve_doc", "_context_prompt"):
             self.assertFalse(hasattr(context, name), name)
-
-
-class CanonicalRouteAuthorityTests(unittest.TestCase):
-    """Core handler'ın istek kapısının tek implementation'ı Brain izdüşümüdür; monkeypatch yok."""
-
-    def bound(self, entry):
-        from modules import brain_entry
-        return patch.object(brain_entry, "current", return_value=entry)
-
-    def test_route_command_projects_the_bound_entry(self):
-        from modules import brain_entry
-        entry = SimpleNamespace(text="raporu özetle")
-        with self.bound(entry), patch.object(brain_entry, "_legacy_route_projection",
-                                             return_value={"intent": "task", "args": {}}) as project:
-            self.assertEqual(brain_entry.route_command(SimpleNamespace(), entry.text),
-                             {"intent": "task", "args": {}})
-            project.assert_called_once_with(entry)
-
-    def test_route_command_without_a_bound_entry_fails_closed(self):
-        from modules import brain_entry
-        with patch.object(brain_entry, "current", return_value=None), patch.object(
-                brain_entry, "_legacy_route_projection",
-                side_effect=AssertionError("bağlantısız cümle yorumlandı")):
-            decision = brain_entry.route_command(SimpleNamespace(), "raporu özetle")
-        self.assertEqual(decision["intent"], "clarify")
-        self.assertIn("işlem başlatılmadı", decision["args"]["question"])
-
-    def test_route_command_refuses_a_nested_step(self):
-        from modules import brain_entry
-        entry = SimpleNamespace(text="raporu özetle")
-        with self.bound(entry):
-            step = brain_entry.route_command(SimpleNamespace(), "sesi 30 yap")
-        self.assertEqual(step["intent"], "clarify")
-        self.assertIn("adımı", step["args"]["question"])
-
-    def test_engine_facade_has_no_route_door_to_wrap(self):
-        from modules import engine_runtime
-        self.assertNotIn("route", engine_runtime._HANDLERS["engine_tools"])
-        before = engine_runtime.logging.getLogger().handlers[:]
-        context = engine_runtime.EngineContext()
-        self.addCleanup(detach_new_log_handlers, before)
-        self.assertFalse(hasattr(context, "route"))
-
-    def test_core_handler_uses_the_projection_by_name(self):
-        used = identities(source("engine_commands"))
-        self.assertIn("route_command", used)
-        self.assertNotIn("runtime.route", source("engine_commands"))
-
-    def test_route_guard_monkeypatch_is_gone(self):
-        text = source("brain_entry")
-        for name in ("_install_route_guard", "canonical_route", "_brain_route_guard_installed"):
-            self.assertNotIn(name, text)
-        self.assertNotIn("runtime._brain_legacy_route", text)
 
 
 class FileTargetAuthorityTests(unittest.TestCase):
@@ -870,116 +811,14 @@ class RetiredRouterDeterminismParityTests(unittest.TestCase):
             self.assertIsNone(importlib.util.find_spec(f"modules.{module}"), module)
 
 
-class GenericExecutionEnvelopeTests(unittest.TestCase):
-    """B/nihai yakalama: eylem-shaped istek sohbet olarak bırakılmaz, hedef yürütücüsüne devredilir.
-
-    Eski `work_modes.classify == do / ends_with_action -> task` kuralının successor'ı iki parçalıdır:
-    Understanding turu Capability sayar, tek sınıflandırılmış-istek kapısı (route_command) doğrulanmış
-    bir plan yoksa cümlenin TAMAMINI Task zarfıyla Goal Runner'a verir. Kapı niyet yeniden üretmez;
-    çıplak deiktik hedefsizdir ve Clarify'de kalır."""
-
-    OWNER, RID = "hamdi", "rid-envelope"
-
-    def door(self, text):
-        import test_brain_production_entry as fixtures
-        return fixtures.door(text, owner=self.OWNER, request_id=self.RID)
-
-    def test_action_request_without_a_specific_capability_still_reaches_the_goal_runner(self):
-        from modules.brain_contracts import RequestKind
-        for text in ("raporu kaydet", "kodu düzelt", "dosyayı taşıyıp adını değiştir",
-                     "Excel'i açıp A1 hücresine Merhaba yaz", "Araştır ve belge üret"):
-            with self.subTest(text=text):
-                semantic, decision = self.door(text)
-                self.assertIs(semantic.request_kind, RequestKind.CAPABILITY, text)
-                self.assertIsNone(semantic.capability_hint, text)
-                self.assertEqual(decision, {"intent": "task", "args": {"request": text}}, text)
-
-    def test_a_bare_deictic_is_never_handed_to_the_goal_runner(self):
-        for text in ("onu sil", "bunu yap", "şunu kapat"):
-            with self.subTest(text=text):
-                self.assertEqual(self.door(text)[1]["intent"], "clarify", text)
-
-    def test_a_grounded_deictic_is_not_refused_by_a_second_target_question(self):
-        """Resolver hedefi bağladıysa kapı kendi hedef sorusunu üretmez (ikinci target yetkisi olmaz).
-
-        "onu aç" tek bir konuşma turuna dayanıyorsa Goal Runner cümlenin tamamını devralır; hükmü
-        Reference Resolver + Understanding verir. Sahipsiz deiktilde Clarify korunur (üstteki test)."""
-        import dataclasses
-
-        import test_brain_production_entry as fixtures
-        from modules import brain_entry, brain_understanding
-        from modules.brain_contracts import ActiveContext, ContextReference
-
-        ref = ContextReference(id="ref-paint", kind="conversation_turn", source="history", owner=self.OWNER)
-        semantic = brain_understanding.understand(owner=self.OWNER, request_id=self.RID, text="onu aç",
-                                                  active_context=ActiveContext(owner=self.OWNER, request_id=self.RID),
-                                                  candidates=(ref,), references=(ref,))
-        self.assertTrue(semantic.references, "bağlanan referans Understanding'e taşınmadı")
-        # The shared fixture normally uses its own unrelated default RID.
-        # Keep ALL nested observations on this request identity; never weaken
-        # the JSON wire owner/RID cross-check to make an invalid fixture pass.
-        from modules.brain_gates import GateObservation
-        row = dataclasses.replace(
-            fixtures.entry(brain_entry, semantic=semantic),
-            owner=self.OWNER, request_id=self.RID, text="onu aç",
-            active_context=ActiveContext(owner=self.OWNER, request_id=self.RID),
-            state_gate=GateObservation(
-                self.OWNER, self.RID, "state", False, "NO_BOUNDED_STATE_MATCH",
-            ),
-            fast_gate=GateObservation(
-                self.OWNER, self.RID, "fast", False, "NO_EXACT_FAST_MATCH",
-            ),
-        )
-        runtime = SimpleNamespace()
-        with brain_entry.bind(row):
-            self.assertEqual(brain_entry.current().understanding, semantic)
-            decision = brain_entry.route_command(runtime, "onu aç")
-        self.assertEqual(decision, {"intent": "task", "args": {"request": "onu aç"}})
-
-    def test_an_explanation_question_stays_chat(self):
-        for text in ("yapay zeka nedir", "HTTP nedir?", "Chrome nasıl açılır?"):
-            with self.subTest(text=text):
-                self.assertEqual(self.door(text)[1], {"intent": "chat", "args": {}}, text)
-
-    def test_a_validated_plan_wins_over_the_generic_envelope(self):
-        # A validated capability plan wins over the generic task envelope. Finance is
-        # intentionally absent here: its semantic selection belongs to the model proposal path.
-        _semantic, decision = self.door("ekranı analiz et")
-        self.assertEqual(decision["intent"], "screen_analyze")
-        self.assertEqual(decision["args"], {"question": ""})
-
-    def test_the_envelope_needs_understandings_execution_verdict(self):
-        # Capability biçimli ama icra isteği olmayan cümle ("belgeyi özetle" gibi hedefi belirsiz
-        # dosya kelimesi) Goal Runner'a düşmez: kapı yalnız Understanding'ın kaydına bakar.
-        from modules import brain_understanding
-        from modules.brain_contracts import RequestKind
-        for text in ("belgeyi özetle", "mesajları göster"):
-            with self.subTest(text=text):
-                semantic, decision = self.door(text)
-                self.assertIs(semantic.request_kind, RequestKind.CAPABILITY, text)
-                self.assertNotIn(brain_understanding.EXECUTION_REQUEST_CODE, semantic.reason_codes, text)
-                self.assertEqual(decision["intent"], "clarify", text)
-
-    def test_the_envelope_has_one_owner_and_builds_no_second_intent(self):
-        from modules import brain_entry
-        door_source = inspect.getsource(brain_entry._legacy_route_projection)
-        self.assertEqual(door_source.count('"intent": "task"'), 2, door_source)
-        for forbidden in ("work_modes", "router.classify", "intent_router"):
-            self.assertNotIn(forbidden, door_source, forbidden)
-        self.assertIn("from modules.brain_actions import action_request", source("brain_understanding"))
-        # Kapı ham cümleyi kendi başına sınıflandırmaz; hükmü Understanding'ın reason code'u verir.
-        self.assertIn("EXECUTION_REQUEST_CODE in semantic.reason_codes", door_source)
-        self.assertNotIn("action_request(entry.text)", door_source)
-
-
 class SecondAuthorityGuardTests(unittest.TestCase):
     """G: yeni bir ikinci semantic authority production'a girdiği an bu testler RED olur.
     Allowlist yalnız kanıtlı kimlikleri taşır; allowlist'teki bir yol artık yoksa eşitlik
     bozulur (ölü izin) ve taramanın yakaladığı yeni bir yol varsa yine bozulur (yetki genişletme
     yorumla değil davranışla olur)."""
 
-    def test_route_decision_authority_is_singular(self):
-        self.assertEqual(route_decision_dict_files(), set(ROUTE_DICT_ALLOWLIST))
+    def test_no_legacy_route_decision_payload_is_produced(self):
+        self.assertFalse(route_decision_dict_files())
 
     def test_brain_turn_entries_have_only_the_allowlisted_surface_owners(self):
         self.assertEqual(brain_turn_caller_map(),
@@ -990,8 +829,6 @@ class SecondAuthorityGuardTests(unittest.TestCase):
                          {name: set(rows) for name, rows in SEMANTIC_DOOR_ALLOWLIST.items()})
 
     def test_allowlist_rows_each_state_a_reason(self):
-        for text in ROUTE_DICT_ALLOWLIST.values():
-            self.assertTrue(text.strip())
         for _, reason in BRAIN_TURN_ALLOWLIST.values():
             self.assertTrue(reason.strip())
         for reasons in SEMANTIC_DOOR_ALLOWLIST.values():

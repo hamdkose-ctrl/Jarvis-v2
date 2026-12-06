@@ -4,6 +4,7 @@ import threading
 import time
 import tempfile
 import concurrent.futures
+from uuid import uuid4
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
@@ -18,7 +19,8 @@ if 'pyautogui' not in sys.modules:
 import main,web
 # Study reads now use the typed Core path; the old _study_intent semantic
 # parser is physically retired. This smoke exercises the real dispatch seam.
-from modules import brain_core_map, engine_intents, engine_tools, requests_state
+from modules import brain_core_map, brain_core_wire, brain_entry, brain_model_understanding
+from modules import core_brain_adapter, engine_intents, engine_tools, requests_state
 assert not hasattr(main._runtime, '_study_intent')
 plan = brain_core_map.core_plan('study.read', {'view':'plan'})
 assert plan == ('study_read', {'view':'plan'})
@@ -59,19 +61,34 @@ with tempfile.TemporaryDirectory() as folder:
 print('Real integration: concurrent engine profiles, study page dispatch and document actions passed')
 
 from modules.session_state import SessionStore
+
+
+def user_turn(text, source):
+    runtime = main._runtime
+    owner = runtime.profile.slug
+    rid = "maintenance-" + uuid4().hex
+    assert requests_state.register(owner, rid)
+    with requests_state.activate(owner, rid), patch.object(runtime, "_cur_source", source), \
+         patch.object(brain_model_understanding, "propose", return_value=None):
+        payload = brain_entry.prepare_json(runtime, owner=owner, request_id=rid, text=text, source=source)
+        result = core_brain_adapter.handoff_json(runtime, payload, runtime.handle, text)
+    return brain_core_wire.decode_result(result, owner=owner, request_id=rid)
+
+
 # These checks use fresh sessions, not the pending approvals from the concurrency fixture.
 with patch.object(main, '_sessions', SessionStore()):
-    # Production handle must discard a previous phone reply and honor engine controls first.
+    # A bounded close starts with a fresh spoken reply and bypasses PC guidance.
     main._session().speech_override = 'Eski telefon çevirisi'
-    assert 'Brain turunda yorumlanmadı' in main.handle('tamam')
-    assert main._session().speech_override is None
     from modules import pc_guide
     with patch.object(main, '_close_jarvis', return_value='kapandı') as close, patch.object(pc_guide, 'handle', return_value='Rehber devam ediyor') as guide:
-        assert main.handle("Jarvis'i kapat") == 'kapandı'
+        assert user_turn("Jarvis'i kapat", "yazı")['output'] == 'kapandı'
+        assert main._session().speech_override is None
         close.assert_called_once()
         guide.assert_not_called()
-    with patch.object(main, '_cur_source', 'telefon'), patch.object(main, '_close_jarvis') as close:
-        assert 'bilgisayarından' in main.handle('Jarvis kapat')
+    with patch.object(main, '_close_jarvis') as close:
+        result = user_turn("Jarvis'i kapat", "telefon")
+        assert result['feedback']['result_status'] in {'failed', 'needs_input'}
+        assert result['job_id'] is None
         close.assert_not_called()
     print('Motor: önceki sesli kısa yanıt temizliği, rehberlikten bağımsız kapatma ve telefon kapatma sınırı geçti.')
 

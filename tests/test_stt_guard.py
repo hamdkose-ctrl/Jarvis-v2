@@ -163,15 +163,26 @@ class EngineClarifyTests(unittest.TestCase):
             self.assertEqual(context._session().pending_action['question'], answer)
         context.route.assert_not_called()
 
-    def test_bare_verbs_without_bounded_owner_fail_closed_without_model_call(self):
+    def test_bare_verbs_without_a_verified_plan_do_not_start_a_worker(self):
+        import uuid
+        from modules import brain_core_wire, brain_entry, brain_model_understanding
         context = self.context()
-        context.route = Mock(side_effect=AssertionError('model çağrılmamalı'))
+        owner = context.profile.slug
+        handler = Mock(side_effect=AssertionError("Bare verb reached the protocol handler"))
         for text in ('sil', 'gönder', 'başlat'):
-            with context.as_user(context.profile.name):
-                answer = context.handle(text)
-            self.assertEqual(answer, 'Bu cümle Brain turunda yorumlanmadı; işlem başlatılmadı.', text)
-            self.assertEqual(context._session().pending_action['question'], answer)
-            self.assertNotIn('Neyi', answer, text)
+            with self.subTest(text=text):
+                rid = "bare-verb-" + uuid.uuid4().hex
+                self.assertTrue(context.requests_state.register(owner, rid))
+                with context.as_user(context.profile.name), context.requests_state.activate(owner, rid), \
+                     patch.object(brain_model_understanding, "propose", return_value=None), \
+                     patch("modules.engine_intents.dispatch") as dispatch:
+                    payload = brain_entry.prepare_json(context, owner=owner, request_id=rid, text=text, source="yazı")
+                    wire = core_brain_adapter.handoff_json(context, payload, handler, text)
+                result = brain_core_wire.decode_result(wire, owner=owner, request_id=rid)
+                self.assertIn(result["feedback"]["result_status"], {"failed", "needs_input"})
+                self.assertIsNone(result["job_id"])
+                dispatch.assert_not_called()
+        handler.assert_not_called()
 
     def test_voice_and_typed_bare_close_are_clarified_without_handler_or_stop(self):
         import contextlib

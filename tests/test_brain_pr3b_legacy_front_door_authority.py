@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import test_brain_pr3_raw_text_authority as pr3a
-from modules import brain_entry, core_brain_adapter, engine_commands, finance, git_publish, learning, typo, watcher
+from modules import brain_entry, core_brain_adapter, engine_commands, finance, git_publish, learning, watcher
 from modules.brain_contracts import RequestKind
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -246,8 +246,6 @@ class TypoSinglePassTests(_RawDoorHarness):
                     # düzenleme); çalıştığında ise yalnız kullanıcının yazdığı cümleyi görür.
                     self.assertEqual(self.turn_texts, [text])
                 seen = [call.args[0] for gate in gates for call in gate.call_args_list if call.args]
-                self.assertNotIn(typo.fix(text.casefold()), seen,
-                                 "düzeltilmiş görünüm effekte giden bir kapıya ulaşamaz")
 
 
 class TypedReadAfterTypoTests(_RawDoorHarness):
@@ -383,14 +381,7 @@ class RetiredTypoReadGuardTests(unittest.TestCase):
 
 
 class ExplanationFenceOwnershipTests(_RawDoorHarness):
-    """Çit, sahipliği olan turu domain kapısından çalamaz (§28 ile §25'in kesiştiği yer).
-
-    `brain_entry.explanation_turn()` kanonical EXPLANATION hükmünü legacy ham cephelerin önüne
-    çit olarak koyar. Çidin kendisi bir kazanç; ama bir domain kapısı bu cümleye *gerçekten*
-    yanıt veriyorsa çit onu yutamaz. Ölçüm (16 satır, taban = çit yok / tepe = çit açık, aynı
-    üretim zinciri): kullanıcıya görünen çıktının değiştiği tek satır yok. Bu sınıf o ölçümü
-    çifte kilitler — (a) Hoca/rehber/geliştirme kapısının aldığım her cümle kapıda kalır ve
-    yanıtı kazanır, (b) çidin ateşlediği her cümlede tabanın çıktısıyla tepe aynıdır."""
+    """Questions and owned replies stay on their Core routes."""
 
     LESSON = {"topic": "Türev", "active": 1, "done": False,
               "steps": [{"title": "Giriş", "goal": "kavram"},
@@ -403,37 +394,10 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
                                           "docs": [{"kind": "book", "title": "Fizik"}],
                                           "progress": []}
 
-    def fence_of(self, text) -> bool:
-        from modules import requests_state
-        rid = "fence-" + uuid.uuid4().hex[:8]
-        requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
-            entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
-            with brain_entry.bind(entry):
-                return brain_entry.explanation_turn()
-
-    def without_fence(self, text):
-        """Tabanın kendisi: çit yokken aynı tur (db44bd0 öncesi sıra)."""
-        self.seed()
-        starter = patch.object(brain_entry, "explanation_turn", lambda: False)
-        starter.start()
-        try:
-            self.door.reset_mock()
-            return self.turn(text)[1]
-        finally:
-            starter.stop()
-
-    def with_fence(self, text, quiet: bool = False):
+    def lesson_turn(self, text):
         self.seed()
         self.door.reset_mock()
-        if quiet:
-            # Taban turunun bıraktığı izler silinir: çit kapalıyken kapılar hiç çağrılmamalı.
-            for mock in self.seams.values():
-                mock.reset_mock()
-            self.ctx._study_intent.reset_mock()
-            for gate in RAW_DOORS:
-                getattr(self.ctx, gate).reset_mock()
-        return self.turn(text)[1]
+        return self.turn(text)
 
     def test_free_hoca_requests_never_reenter_retired_raw_study_parser(self):
         # Hoca lesson.start is a model-selected typed capability. The old
@@ -458,13 +422,13 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
         with patch.object(hoca, "grade", return_value={
                     "correct": False, "feedback": "Yanlış", "expected": "Eğim"}) as grade, \
              patch.object(hoca, "give_up", return_value="Eğim") as give_up:
-            answer = self.with_fence("cevap: eğim")
+            answer = self.lesson_turn("cevap: eğim")[1]
             self.assertIn("Doğrusu: Eğim", answer)
             self.ctx._study_intent.assert_not_called()
             grade.assert_called_once_with(self.ctx.profile, "eğim", expected=(self.ctx.profile.data["hoca"]["lesson"], self.LESSON["pending"], self.LESSON["steps"][1]))
             give_up.assert_not_called()
             grade.reset_mock()
-            skipped = self.with_fence("bilmiyorum")
+            skipped = self.lesson_turn("bilmiyorum")[1]
             self.assertIn("Doğrusu: Eğim", skipped)
             self.ctx._study_intent.assert_not_called()
             give_up.assert_called_once_with(self.ctx.profile)
@@ -473,30 +437,30 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
     def test_hoca_control_phrases_are_owned_by_the_canonical_state_gate(self):
         for text in ("sonraki adıma geç", "dersi bitir"):
             with self.subTest(text=text):
-                self.assertFalse(self.fence_of(text), "bounded state protokolü turu zaten aldı")
+                entry, _, _, _ = self.lesson_turn(text)
+                self.assertTrue(entry.state_gate.matched)
+                self.assertEqual(entry.state_gate.protocol, "hoca.lesson.control")
+                self.door.assert_not_called()
 
     def test_unowned_questions_do_not_enter_retired_domain_doors(self):
         for seam, text in (("modules.pc_guide.handle", "ekrandaki klasör ne işe yarar?"),
                            ("modules.task_agents.handle", "bu hata neden oluyor?")):
             with self.subTest(text=text):
-                self.assertFalse(self.fence_of(text))
-                self.seams[seam].return_value = "KAPIT YANITI"
-                self.addCleanup(setattr, self.seams[seam], "return_value", None)
-                self.with_fence(text)
+                self.lesson_turn(text)
+                self.door.assert_not_called()
                 self.seams[seam].assert_not_called()
 
-    def test_an_active_lesson_question_loses_nothing_to_the_fence(self):
-        # Ölçülen kapının hükmü: aktif derste serbest açıklama sorusuna Hoca yanıt üretmiyor
-        # (Brain State Gate yalnız açık kontrol/cevap/zayıf konu sözlerini alır). O yüzden
-        # çit bir kazanç taşımaz: taban ve tepe aynı kullanıcıya görünen sonuç.
+    def test_active_lesson_questions_reach_chat_without_effects(self):
         for text in ("bu adımı biraz daha açıklar mısın?", "burada ne yapmam gerekiyor?",
                      "fotosentez nedir"):
             with self.subTest(text=text):
-                self.assertTrue(self.fence_of(text))
-                base = self.without_fence(text)
-                self.assertEqual(base, self.with_fence(text, quiet=True))
+                entry, output, _, feedback = self.lesson_turn(text)
+                self.assertIs(entry.understanding.request_kind, RequestKind.CHAT)
+                self.assertEqual(output, "CHAT")
+                self.assertEqual(feedback.result_status, "handled")
+                self.door.assert_not_called()
                 self.assertEqual(self.silent("modules.pc_guide", "modules.diagnose"), [])
-                self.assertEqual(self.ctx._study_intent.call_args_list, [])
+                self.ctx._study_intent.assert_not_called()
 
     def test_the_fence_never_consumes_an_open_bounded_pending(self):
         self.seed()
@@ -505,7 +469,8 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
         self.ctx._session().pending_action = dict(pending)
         self.addCleanup(setattr, self.ctx._session(), "pending_action", None)
         _entry, out, _handle, _ = self.turn("notları temizle ne demek?")
-        self.assertEqual(out, self.without_fence("notları temizle ne demek?"))
+        self.assertEqual(out, "CHAT")
+        self.door.assert_not_called()
         self.assertEqual(self.ctx._session().pending_action, pending,
                          "ilgisiz soru bekleyen onayı tüketmez")
 
@@ -515,7 +480,6 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
                                               "owner": self.ctx.profile.slug,
                                               "expires": time.time() + 60, "resume": {}}
         self.addCleanup(setattr, self.ctx._session(), "pending_action", None)
-        self.assertFalse(self.fence_of("evet"), "onay yanıtı açıklama turu değildir")
         from modules import requests_state
         rid = "fence-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
@@ -1195,15 +1159,6 @@ class MisspelledExecutionFailsClosedTests(_RawDoorHarness):
     def goals_root(self) -> Path:
         from modules import goal_executor
         return Path(goal_executor.STORE)
-
-    def test_the_gate_is_limited_to_identity_preserving_corrections(self):
-        # Ölçülen sınır: düzeltici "hazırla"yı "hatırla"ya bozuyor — kimlik değiştiyse kapı çalışmaz.
-        for text in ("masaüstünü duzenle", "konusmayi ozetle", "gorevlerimi listelee"):
-            with self.subTest(text=text):
-                self.assertTrue(typo.diacritic_correction(text), text)
-        for text in ("araştırıp rapor hazırla", "masaüstünü düzenle", "yarış merhaba", "selam"):
-            with self.subTest(text=text):
-                self.assertFalse(typo.diacritic_correction(text), text)
 
     def test_model_outage_never_starts_unmapped_task_or_mail_work(self):
         for text in ("Araştırıp rapor hazırla", "maillerimi kontrol et"):

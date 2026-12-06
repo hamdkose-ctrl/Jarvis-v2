@@ -60,10 +60,10 @@ class ProfilKarantinaTestleri(unittest.TestCase):
         self.assertEqual(backups[0].read_bytes(), raw)
         self.assertEqual(profil.data["profile_corrupt_backup"], backups[0].name)
         self.assertEqual(profil.data["facts"], [])           # taze varsayılanlarla devam
-        profil.log_command("chat")                          # sıradan kayıt üzerine yazar
+        profil.log_agent("chat")                          # sıradan kayıt üzerine yazar
         self.assertEqual(backups[0].read_bytes(), raw)      # karantina baytı değişmedi
         self.assertEqual(json.loads((self.folder / 'hamdi.json').read_text(encoding="utf-8"))
-                         ["command_counts"]["chat"], 1)
+                         ["agent_counts"]["chat"], 1)
 
     def test_bos_dosya_karantinaya_alinir(self):
         (self.folder / 'hamdi.json').write_bytes(b"")
@@ -139,7 +139,7 @@ class ProfilKarantinaTestleri(unittest.TestCase):
         with self.assertLogs('jarvis.profile', 'WARNING'):
             profil = profiles.Profile('Hamdi')
         with self.assertRaises(OSError):
-            profil.log_command('chat')            # sıradan kayıt denemesi reddedilir
+            profil.log_agent('chat')            # sıradan kayıt denemesi reddedilir
         with self.assertRaises(OSError):
             profil.add_goal('yarın toplantı')
         self.assertEqual(list((self.folder / 'hamdi.json').iterdir()), [])
@@ -156,9 +156,9 @@ class ProfilKarantinaTestleri(unittest.TestCase):
     def test_saglam_profil_yazma_engeli_tasimaz(self):
         profil = profiles.Profile('Hamdi')
         self.assertNotIn("profile_unreadable", profil.data)
-        profil.log_command('chat')
+        profil.log_agent('chat')
         self.assertEqual(json.loads((self.folder / 'hamdi.json').read_text(encoding='utf-8'))
-                         ["command_counts"]["chat"], 1)
+                         ["agent_counts"]["chat"], 1)
 
     def test_rename_user_bozuk_kaynakta_baytlar_karantinaya_alinir(self):
         raw = b"{corrupt"

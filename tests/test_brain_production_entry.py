@@ -60,11 +60,8 @@ def understanding(*, owner: str = OWNER, request_id: str = RID,
     )
 
 
-def door(text: str, *, owner: str = OWNER, request_id: str = RID):
-    """Cümlenin canonical kapı kararı: Understand -> tek sınıflandırılmış-istek kapısı.
-
-    Model sınıfleyicisi yoktur; kapı yalnız bu turn'ün bağlı kararını izdüşürür.
-    Dönüş: (UnderstandingResult, decision dict)."""
+def dispatch_for(text: str, *, owner: str = OWNER, request_id: str = RID):
+    """Observe the Core dispatch for an offline Brain decision without executing effects."""
     import dataclasses
 
     from modules import brain_entry, brain_understanding
@@ -82,9 +79,24 @@ def door(text: str, *, owner: str = OWNER, request_id: str = RID):
         state_gate=GateObservation(owner, request_id, "state", False, "NO_BOUNDED_STATE_MATCH"),
         fast_gate=GateObservation(owner, request_id, "fast", False, "NO_EXACT_FAST_MATCH"),
     )
-    runtime = SimpleNamespace()
-    with brain_entry.bind(row):
-        return semantic, brain_entry.route_command(runtime, text)
+    return semantic, observed_dispatch(row)
+
+
+def observed_dispatch(row):
+    from modules import brain_core_wire, session_state
+    session = session_state.SessionState()
+    runtime = SimpleNamespace(profile=SimpleNamespace(slug=row.owner, data={}), _session=lambda: session)
+    handler = Mock(side_effect=AssertionError("Semantic turn entered the protocol handler"))
+    with patch("modules.engine_intents.dispatch", return_value="CORE") as dispatch, \
+         patch.object(core_brain_adapter, "_correlated_job_id", return_value=None):
+        wire = core_brain_adapter.handoff_json(runtime, row.to_handoff_json(), handler, row.text)
+        result = brain_core_wire.decode_result(wire, owner=row.owner, request_id=row.request_id)
+        if dispatch.call_args is None:
+            return None
+        dispatch.assert_called_once()
+        _, intent, args, _, _ = dispatch.call_args.args
+        assert result["feedback"]["result_status"] == "handled"
+        return {"intent": intent, "args": args}
 
 
 def entry(module, *, semantic=None, active=None, state=None, fast=None):
@@ -287,19 +299,13 @@ class BrainProductionEntryTests(unittest.TestCase):
         self.assertEqual(proposal["capability_hint"], "notes.read")
         self.assertIsNone(proposal["manifest_capability_id"])
 
-    def test_canonical_request_does_not_call_legacy_semantic_classifier_twice(self):
+    def test_core_rejects_a_command_different_from_the_brain_turn(self):
         module = self.module()
-        legacy = Mock(return_value={"intent": "legacy", "args": {}})
-        runtime = self.runtime()
-        runtime.route = legacy
-        result = entry(module, semantic=understanding())
-        with module.bind(result):
-            self.assertEqual(module.route_command(runtime, "istek")["intent"], "chat")
-            self.assertEqual(module.route_command(runtime, "adım metni")["intent"], "clarify")
-        # Kapı yalnız bağlı turn'ün kendi kararını izdüşürür; runtime'e bağlı bir yoruma gitmez.
-        legacy.assert_not_called()
-        self.assertEqual(module.route_command(runtime, "legacy request")["intent"], "clarify")
-        legacy.assert_not_called()
+        row = entry(module)
+        handler = Mock(side_effect=AssertionError("Mismatched command reached a worker"))
+        with self.assertRaises(ValueError):
+            core_brain_adapter.handoff_json(self.runtime(), row.to_handoff_json(), handler, "adım metni")
+        handler.assert_not_called()
 
     def test_feedback_and_core_handoff_keep_same_request_identity(self):
         module = self.module()

@@ -18,7 +18,7 @@ RID = 'rid-quota'
 
 def _door(text):
     """Cümlenin canonical kapı kararı: plan doğrulanırsa o, yoksa kapının devir biçimi."""
-    return fixtures.door(text, request_id=RID)
+    return fixtures.dispatch_for(text, request_id=RID)
 
 
 class SimpleQuestionRoutingTests(unittest.TestCase):
@@ -61,14 +61,15 @@ class SimpleQuestionRoutingTests(unittest.TestCase):
                 self.assertFalse(brain_understanding._needs_fresh_external_data(brain_understanding._norm(text)), text)
                 self.assertNotEqual(_door(text)[0].capability_hint, 'research.search', text)
 
-    def test_real_action_requests_still_become_tasks(self):
-        for text in ['Ayarları aç ve Bluetooth’u kapat', 'Araştırıp rapor hazırla', 'Araştır ve belge üret',
-                     'Toplama dosyasını oluştur ve test et', 'raporu kaydet', 'dosyayı kaydeder misin',
-                     'bunu Excel’e dönüştürür müsün', 'maili gönderebilir misin', 'dosyayı taşıyıp adını değiştir',
-                     'Excel’i açıp A1 hücresine Merhaba yaz', 'rapor hazırlamanı istiyorum', 'kodu düzelt',
-                     'İstanbul güncel haberler nelerdir']:
+    def test_unmapped_action_requests_do_not_dispatch(self):
+        for text in ["Ayarları aç ve Bluetooth'u kapat", "Araştırıp rapor hazırla", "Araştır ve belge üret",
+                     "Toplama dosyasını oluştur ve test et", "raporu kaydet", "dosyayı kaydeder misin",
+                     "bunu Excel'e dönüştürür müsün", "maili gönderebilir misin", "dosyayı taşıyıp adını değiştir",
+                     "Excel'i açıp A1 hücresine Merhaba yaz", "rapor hazırlamanı istiyorum", "kodu düzelt"]:
             with self.subTest(text=text):
-                self.assertEqual(_door(text)[1]['intent'], 'task', text)
+                semantic, dispatch = _door(text)
+                self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
+                self.assertIsNone(dispatch)
 
 
 class _Chat:

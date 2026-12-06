@@ -2,27 +2,6 @@
 from __future__ import annotations
 
 
-def _canonical_tail(runtime, command: str, cmd_lower: str):
-    """Bu turn'ün tek kanonical rota kararı ve tek yürütmesi.
-
-    Cümle burada yeniden sınıflandırılmaz: `route_command` yalnız bu turn'ün Understanding'ini
-    okur, etki ise seçilen intent'in kendi sahibinde (`engine_intents.dispatch`) yürür. Ham
-    cephe(ler) bittiğinde de, bir açıklama turu hiç cepheye inmeden de aynı tek yol çalışır."""
-    from modules import brain_entry
-    try:
-        r = brain_entry.route_command(runtime, command)
-    except Exception:
-        runtime._record_failure('main.py:handle')
-        raise
-    intent = str(r.get("intent") or "chat")
-    a = r.get("args")
-    if not isinstance(a, dict):
-        a = {}
-    runtime.profile.log_command(intent)
-    from modules.engine_intents import dispatch
-    return dispatch(runtime, intent, a, command, cmd_lower)
-
-
 def handle(runtime, command: str):
     """Run the command handler for the Core-bound request."""
     from modules import requests_state
@@ -94,14 +73,6 @@ def handle(runtime, command: str):
             )):
         return goal_executor.handle(runtime, command)
 
-    # Kanonical açıklama turu (Understanding'ın tek EXPLANATION hükmü): cümle bilgi ister, yürütülecek
-    # iş değildir. Buradan sonrası ham cümleyi yeniden sınıflandıran cephelerdir — erken dispatch
-    # kolları bile bir soruyu kendi akışına çekebilir (ölçüldü: "infografik nedir?" görsel taslağı
-    # başlattı, "görev akışı nedir?" kullanım hatası verdi) ve admin/efekt cepheleri bir soru için
-    # gerçek iş yapar (yayın, güncelleme kurma, arıza taraması, not silme, ekran OCR'ı). Tur kendi tek
-    # kanonical rotasına döner; icra yetkisi olan cümleler burada fence edilmez.
-    if brain_entry.explanation_turn():
-        return _canonical_tail(runtime, command, cmd_lower)
     context = CommandContext(profile=runtime.profile, session=session, emit=runtime.emit,
         table_chat=runtime._table_chat, history_read=runtime.history.read,
         conversation_summary=runtime._conversation_summary,
@@ -201,44 +172,4 @@ def handle(runtime, command: str):
                 return "Tamam, vazgeçtim."
             # Başka bir komut geldi: onay iptal edildi, normal akışa devam et.
 
-    # "70 yap" sorusunun cevabı (ses mi parlaklık mı?) artık yalnız State Gate'in
-    # `session.pending_level.select` protokolünden Core `level_set` intent'ine gider.
-
-    # Free-language semantic ownership is exclusively the accepted Brain
-    # proposal. There is no raw camera/share, note/calendar, fuzzy shortcut,
-    # plugin or domain cascade reclassification here. The exact registered
-    # shortcut and quoted UI file protocols are claimed at core_brain_adapter.handoff
-    # before this legacy handler, with Core fences; they never reach this tail.
-
-    # Kayıtlı şehir ("şehrim İzmir" / "şehrimi sıfırla") artık burada seçilmiyor: karar Understanding'in
-    # `weather.city.set`/`weather.city.reset` önerisi, değer hükmü Core'un, tercih yazması tek intent
-    # sahibinde (`engine_intents`). BRAIN-03 dilim 1, BRAIN-MIG-099.
-
-    # Hava durumu isteğini artık yalnız Understanding yakalar (`weather.read` / `weather.read.current`);
-    # buradaki ham `\bhava\b` kalıbı başka alan cümlelerini de seçiyordu.
-
-    # Nesnesi söylenmemiş "aç/kapat" ve hedefi söylenmemiş sayı soruları artık Understanding'in
-    # typed eksikleri (APP_TARGET_MISSING / level target unspecified) üzerinden yazılır; buradan
-    # hiçbir netleştirme sorusu üretilmez.
-
-    # Ses, parlaklık, kapatma, medya, ekran görüntüsü ve saat/tarih/sistem durumu okumaları artık
-    # kendi sahiplerinde: Fast Gate (konuşma durdur, saat, tarih, sistem durumu), Understanding +
-    # Core intent (pc.audio.action, pc.media.action, screen.capture, pc.shutdown.*) ve pc.level.set.
-    # Bu yüzeyde ham cümleden seçilen tek bir etki kalmadı.
-
-    # Fiyat/kur sorusu artık buradan seçilmez: Understanding `finance.read` önerir, Core
-    # biçimi doğrular, veri finans domain'inde çekilir.
-
-    # Uygulama açma/kapatma artık yalnız Understanding'in `<ad> aç/kapat` gramerinden ve
-    # doğrulanmış Core `open_app` / `close_app` intent'lerinden yürür. Ham hedef burada seçilmez.
-
-    # Exact admin receives ONLY the original request, never a typo-corrected
-    # second semantic pass. General free-language decisions have already been
-    # accepted (or refused) by the primary Brain model before this handler.
-    view = exact_admin_view(
-        context, cmd_lower, runtime.flags.get("speak"),
-        original_text=command, runtime=runtime,
-    )
-    if view is not None:
-        return view
-    return _canonical_tail(runtime, command, cmd_lower)
+    return exact_admin_view(context, cmd_lower, original_text=command, runtime=runtime)

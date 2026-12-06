@@ -12,12 +12,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
-from modules import brain_actions, brain_context, brain_core_map, brain_precedence, capability_manifest, typo
+from modules import brain_context, brain_core_map, brain_precedence, capability_manifest
 from modules.brain_capabilities import (
     ACTION_REQUEST_CODE,
     APP_CLOSE_CAPABILITY,
     APP_OPEN_CAPABILITY,
-    EXECUTION_REQUEST_CODE,
     EXPLANATION_REQUEST_CODE,
     PHOTO_CAPABILITY,
     PHOTO_FOLLOWUP_CODE,
@@ -764,87 +763,6 @@ def execution_metadata(owner: str) -> dict[str, object] | None:
     }
 
 
-_TYPO_UNVERIFIED_QUESTION = ("Cümlenin Türkçe karakterleri tamamlanmış hâli doğrulanmış bir yetenekte karşılık "
-                             "bulmadı; genel hedef yürütmesi başlatılmadı, işlem başlatılmadı. İsteği tek tek de söyleyebilirsin.")
-
-# Bu cümle yalnız kapının kendisi için bir tanıdır: hedef işleminin karar sahibi Goal
-# Resolver'dır ve o sahibe ulaşılamayan bir turda hiçbir efekt başlamaz.
-_GOAL_CONTROL_DOOR_QUESTION = ("Hedef işlemi bu turda Goal Resolver'a ulaştırılamadı; hiçbir hedef kaydı "
-                               "değiştirilmedi, işlem başlatılmadı.")
-
-
-def _legacy_route_projection(entry: EntryResult) -> dict[str, object]:
-    """Build a legacy-dispatch-shaped result without invoking the legacy classifier."""
-    question = clarification(entry)
-    if question is not None:
-        return {"intent": "clarify", "args": {"question": question}}
-    if entry.state_gate.matched or (entry.fast_gate is not None and entry.fast_gate.matched):
-        return {"intent": "clarify", "args": {"question": "Bounded komut Core handler tarafından işlenemedi; işlem başlatılmadı."}}
-    semantic = entry.understanding
-    if semantic is None:
-        return {"intent": "clarify", "args": {"question": "Canonical Brain sonucu üretilemedi; işlem başlatılmadı."}}
-    if semantic.request_kind is RequestKind.GOAL_CONTROL:
-        # BRAIN-05: hedef işleminin yürütme kapısı Goal Resolver'dır. Bu kapı bir hedef
-        # işlemi turunda cümleyi yeniden sınıflandıramaz — özellikle `task` üretip yeni
-        # GoalState açamaz (hedef uydurma) ve sohbete düşüremez.
-        return {"intent": "clarify", "args": {"question": _GOAL_CONTROL_DOOR_QUESTION}}
-    if semantic.request_kind is RequestKind.CAPABILITY:
-        plan = core_plan(entry)
-        if plan is not None:
-            return {"intent": plan[0], "args": dict(plan[1])}
-        proposal = core_proposal(entry)
-        if proposal["manifest_capability_id"] is None:
-            if proposal["capability_hint"] is None and EXECUTION_REQUEST_CODE in semantic.reason_codes:
-                # Tek canonical yakalama kuralı: Understanding bu cümleyi icra isteği saydı ama hiçbiri
-                # doğrulanmış bir yetenekte karşılık bulmadı. Kaldırılan legacy catch-all'un successor'ı
-                # olarak hedef yürütücüsü cümlenin tamamını devralır; niyet burada yeniden üretilmez.
-                # Çıplak deiktik ("onu sil") yalnız Resolver bu tur için hedef bağlamadıysa hedefsizdir:
-                # bağlanmış referans varsa kapı kendi başına hedef sorusu üretmez, ikinci yetki olmaz.
-                if brain_actions.ambiguous_reference(entry.text) and not semantic.references:
-                    return {"intent": "clarify", "args": {"question": "Hangi hedef üzerinde ne yapmamı istiyorsun?"}}
-                if typo.diacritic_correction(entry.text.casefold()):
-                    # Kaldırılan ikinci `handle()` geçişi düzeltilmiş metni ham kapılara tekrar
-                    # sokuyordu; o geçiş geri gelmez (BRAIN-MIG-042). Yalnız Türkçe karakteri
-                    # geri getirilen — kelime kimliği değişmemiş — bir cümle doğrulanmış hiçbir
-                    # yetenekte karşılık bulmadıysa Goal/Task yetkisi olamaz: bu yolla yeni
-                    # GoalState kaydı, model planlayıcısı veya dosya efekti başlamaz. Düzeltici
-                    # doğru kelimeyi de bozabildiği için ("hazırla" -> "hatırla") kapı bilinçli
-                    # olarak bu dar sınıfla sınırlandı; doğru yazılmış cümleler yetkisini kaybetmez.
-                    return {"intent": "clarify", "args": {"question": _TYPO_UNVERIFIED_QUESTION}}
-                return {"intent": "task", "args": {"request": entry.text}}
-            return {"intent": "clarify", "args": {"question": "Capability önerisi mevcut Core manifestinde doğrulanamadı; işlem başlatılmadı."}}
-        return {"intent": "task", "args": {}}
-    return {"intent": "chat", "args": {}}
-
-
-def nested_step(command: str) -> bool:
-    """True when a canonical entry is bound but this text is a different request: a sequence or macro step.
-
-    The bound entry's decision belongs to the whole utterance, never to one of its steps.
-    A request never runs a second pass (§25 A, BRAIN-MIG-042), so any text that arrives while an
-    entry is bound and differs from that entry's own sentence is a step."""
-    entry = current()
-    return entry is not None and str(command).strip() != entry.text.strip()
-
-
-_NESTED_STEP_QUESTION = ("Bu metin bir adımlar zincirinin adımı; cümlenin canonical kararı ona devredilmez. "
-                         "Adımı ikinci kez kendim yorumlamam: adımı tek başına bir istek olarak söyle.")
-
-
-def route_command(runtime: Any, command: str) -> dict[str, object]:
-    """Core handler'ın tek sınıflandırılmış-istek kapısı; kendisi sınıflandırmaz.
-
-    Bu turn'de Brain'in zaten vermiş olduğu kararın izdüşümünü verir. Bağlı bir Brain girişi
-    yoksa cümle burada hiç yorumlanmaz ve istek fail-closed netleştirmeyle durur."""
-    if nested_step(command):
-        return {"intent": "clarify", "args": {"question": _NESTED_STEP_QUESTION}}
-    entry = current()
-    if entry is None:
-        return {"intent": "clarify",
-                "args": {"question": "Bu cümle Brain turunda yorumlanmadı; işlem başlatılmadı."}}
-    return _legacy_route_projection(entry)
-
-
 def allow_legacy_engine_control(entry: EntryResult | None = None) -> bool:
     """Allow legacy close/sleep/wake effects only after an exact canonical Fast match.
 
@@ -1147,29 +1065,6 @@ def goal_question_superseded(runtime: Any = None) -> bool | None:
             or semantic.conversation_relation is ConversationRelation.TOPIC_CHANGE
             or EXPLANATION_REQUEST_CODE in semantic.reason_codes
             or ACTION_REQUEST_CODE in semantic.reason_codes)
-
-
-def explanation_turn() -> bool:
-    """Bu kanonical tur bir açıklama/sohbet isteğidir; hiçbir ham cephe ona etki yürütemez.
-
-    Hüküm Understanding'in `EXPLANATION_REQUEST` kaydından okunur; yüzey cümleyi ham metinden
-    ikinci kez sınıflandırmaz. Bounded sahiplik korunur: bir State/Fast protokolü turu aldığında,
-    tur açık bir alanın cevabı olduğunda, typed bir yetenek önerisi ya da typed pending sahibi
-    taşıdığında kapılar kendi akışına devam eder. Doğrulanmış Core planı olan tur zaten buraya
-    inmez (handoff planı yürütür)."""
-    entry = current()
-    if entry is None or entry.state_gate.matched:
-        return False
-    if entry.fast_gate is not None and entry.fast_gate.matched:
-        return False
-    semantic = entry.understanding
-    if semantic is None or semantic.capability_hint or semantic.pending_owner is not None:
-        return False
-    if semantic.conversation_relation is not ConversationRelation.NEW_REQUEST:
-        return False
-    if semantic.request_kind not in {RequestKind.CHAT, RequestKind.CAPABILITY}:
-        return False
-    return EXPLANATION_REQUEST_CODE in semantic.reason_codes
 
 
 def matched_protocol(*protocols: str) -> bool:
