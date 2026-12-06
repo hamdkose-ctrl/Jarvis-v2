@@ -15,7 +15,7 @@ class NotStarted(PermissionError):
 LOCAL = {
     'action': 'Jarvis iç işlemleri: action ve params; gerçek app_actions kataloğunu kullan.',
     'observe': 'Güncel ekran/kamera inceleme: kind=screen|camera, question. Kamera önceden açık olmalı; uzak kamera için target cihaz kimliği olabilir.',
-    'application': 'Gerçek kurulu uygulamaları keşfet/aç: operation=list|open, name isteğe bağlı. open yalnız uygulamayı açmanın kendisi kullanıcı hedefiyse başarıdır; uygulama içi fiziksel işlem kullanıcı hedefi olarak "PC görevi" ile canonical hedefe gider.',
+    'application': 'Kurulu uygulamaları salt-okunur listeler: operation=list. Basit açma Brain/Core app.open ile; uygulama içi iş canonical desktop hedefi ile yürür.',
     'diagnose': 'Gerçek yerel önkoşulları oku: kind=system|accounts|media|narration; kurulum yapmaz.',
     'sharing': 'Paylaşım durumunu değiştir: mode=screen|camera|off. Yalnız kullanıcı bunu istemişse.',
     'schedule': 'Kuyruğa gerçek iş kaydet: tasks (mevcut worker DAG), request, seconds; repeat_seconds isteğe bağlı. Dış gönderim/code/browser zamanlanamaz.',
@@ -54,7 +54,7 @@ def validate(kind, data):
     if kind not in LOCAL or not isinstance(data,dict): raise ValueError('Araç girdisi geçersiz.')
     schemas={'action':({'action','params'},{'action','params'}),
              'observe':({'kind','question'},{'kind','question','target'}),
-             'application':({'operation'},{'operation','name'}), 'diagnose':({'kind'},{'kind'}),
+             'application':({'operation'},{'operation'}), 'diagnose':({'kind'},{'kind'}),
              'sharing':({'mode'},{'mode'}),'schedule':({'tasks','request','seconds'},{'tasks','request','seconds','repeat_seconds'}),
              'system':({'operation'},{'operation','level','on','action'})}
     required,allowed=schemas[kind]
@@ -79,7 +79,7 @@ def validate(kind, data):
     else:
         if any(not isinstance(v,str) or not v.strip() or '\x00' in v for v in data.values()):
             raise ValueError('Araç alanları dolu metin olmalı.')
-        enums={'observe':('kind',{'screen','camera','window'}),'application':('operation',{'list','open'}),
+        enums={'observe':('kind',{'screen','camera','window'}),'application':('operation',{'list'}),
                'diagnose':('kind',{'system','accounts','media','narration'})}
         enums['sharing']=('mode',{'screen','camera','off'})
         if kind in enums:
@@ -91,7 +91,6 @@ def validate(kind, data):
                 raise ValueError('Pencere gözlemi için hedef uygulama adı gerekli.')
             if data['kind']=='screen' and has_target:
                 raise ValueError('Ekran gözleminde target kullanılamaz.')
-        if kind=='application' and data['operation']=='open' and not data.get('name'):raise ValueError('Uygulama adı gerekli.')
     return data
 
 
@@ -103,7 +102,7 @@ def replay_safe(kind,data):
             'plugins_list','capabilities','files_list','study_status','study_courses','study_overview',
             'learning_report','update_status','handoff_status','google_oauth_status','processes',
             'sys_series','tasks_list','notes_list','events_list','pc_windows'}
-    return kind in {'observe','diagnose'} or (kind=='application' and data['operation']=='list') or (kind=='system' and data['operation']=='status')
+    return kind in {'observe','diagnose','application'} or (kind=='system' and data['operation']=='status')
 
 
 def _text(value):
@@ -397,13 +396,7 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
     if kind=='application':
         _pc_owner(runtime,owner)
         from modules import system_control
-        if data['operation']=='list':return local_result(owner,kind,_text(sorted(system_control.installed_apps())))
-        if not outcome_contracts.open_only_request(identity.get('request','')):
-            raise NotStarted('Uygulamayı açmak bu hedefin yalnız ara adımı; kullanıcı uygulama içinde bir sonuç istiyor. desktop veya başka uygun araçla gerçek sonucu tamamla ve doğrula.')
-        result=system_control.open_application(data['name'])
-        if getattr(result,'ok',False) is not True:
-            return {'state':'failed','text':_text({'message':str(result),'real_candidates':list(getattr(result,'candidates',()))}),'retry_safe':True}
-        return local_result(owner,kind,str(result))
+        return local_result(owner,kind,_text(sorted(system_control.installed_apps())))
     if kind=='desktop':
         # Karar 2 Aşama C: the Scheduler is the only desktop executor. The old
         # sync-lane approval/resume_id continuation died with this comment; a

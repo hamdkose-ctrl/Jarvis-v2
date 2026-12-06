@@ -50,7 +50,7 @@ Sonra {"action":"tool","goal":0,"tool":"araç","specialist":"kayıtlı uzman id"
 depends yalnız gerçekten tamamlanmış önceki adımlar. Çıktıları oku, kimlik/yol/özet uydurma.
 Araç yanıtı başarısızsa nedenini incele, farklı girdi/araç/yöntem dene; aynı başarısız isteği körlemesine yineleme.
 Bir sağlayıcı/araç bulunamazsa diğer araçları birleştir. Araştırma web sayfası, salt-okuma browser araması veya belgelerle; browser input mode zorunludur ve bu araçta yalnız readonly geçerlidir,
-rapor dosyası writer ile, sohbet raporu complete ile, hesap işleri account/publish ile, medya media ile; uygulama/system ayarı application ve action kataloğuyla yapılır. Fiziksel masaüstü görevi (desktop) bu araç listesinde değildir; yalnız canonical Scheduler hedefi olarak yürür.
+rapor dosyası writer ile, sohbet raporu complete ile, hesap işleri account/publish ile, medya media ile; application yalnız kurulu uygulamaları listeler; basit uygulama açma tipli Core app.open yoluna aittir. Sistem ayarı system ve action kataloğuyla yapılır. Fiziksel masaüstü görevi (desktop) bu araç listesinde değildir; yalnız canonical Scheduler hedefi olarak yürür.
 Rapor dosyası writer aracının filename alanıyla kaydedilir; yazılı kısa video media scenes/caption/duration ile üretilir.
 Bu iki iş için Python kodu veya geliştirme alanı gerekmez. Örnek: media input={"scenes":[{"caption":"İstanbul","duration":3}],"layout":"landscape"}.
 Finans/store CSV hesapları ve günlük kaynak kuru data; haber/duyuru bağlantıları data input={"operation":"headlines","url":"https://kurumun-gercek-duyuru-dizini","query":"araştırma konusu"} ile keşfedilir.
@@ -633,8 +633,7 @@ def _record(runtime,job,step,approval=None):
         job['state']='approval';job['waiting']=step['id'];job['approval_at']=time.time()
     elif output['state']!='done' and not goal_tools.replay_safe(step['tool'],step['input']):
         safe_initial_browser=step['tool']=='browser' and approval is None
-        safe_open=step['tool']=='application' and output.get('retry_safe') is True
-        if not safe_initial_browser and not safe_open and step['started']:
+        if not safe_initial_browser and step['started']:
             job['state']='review';job['blocker']='İşlemin etkisi kesinleşmedi; sonucu kontrol etmeden ikinci işlem başlatılmadı.'
     _save(job)
     runtime.emit('activity','Hedef adımı '+('tamamlandı' if output['state']=='done' else output['state']),

@@ -403,12 +403,13 @@ class AppTargetAuthorityTests(_CanonicalAuthorityHarness):
 
     def test_close_chain_is_handed_to_the_goal_runner_not_to_one_app(self):
         # "Ayarları aç ve Bluetooth'u kapat" iki adımlıktır: tek bir uygulama hedefi uydurulmaz,
-        # cümle bütün olarak yürütücüye devredilir (`outcome_contracts.open_only_request` hükmü).
+        # cümle bütün olarak uygun hedefe devredilir; uygulama açma sonucu görevin tamamı değildir.
         entry, _out, _handle, _feedback = self.turn("Ayarları aç ve Bluetooth’u kapat")
         self.assertIsNone(entry.understanding.capability_hint)
         self.assertNotIn("app", entry.understanding.arguments)
         self.assertIsNone(self.ctx._session().pending_confirm)
         self.ctx.system_control.close_application.assert_not_called()
+        self.ctx.system_control.open_application.assert_not_called()
 
 
     def test_installed_app_names_ending_like_a_converb_are_single_app_targets(self):
