@@ -33,20 +33,20 @@ PR sayısı üretmek değil; Jarvis'in gerçekten çalıştığını kanıtlamak
 
 ## 4. Düzelt ve kanıtla
 
-12. **[B]** "Düzelttim" demek için önce kırmızıyı görmek şart: düzeltme yokken test kırmızı, düzeltmeyle yeşil.
-13. **[G]** Gerçek düzeltme + gerçek test yaz; sadece belge değil.
+12. Önce gerçek hatayı ve kök nedeni doğrula; doğru mimaride çöz. Önce düşen test zorunlu değil.
+13. Gerçek davranışı düzelt; geçersiz test veya yama yaşatma. Belge görevinde üretim kodu/test ekleme.
 14. **[G]** `py -3.13 -m modules.architecture_guard` ve `py -3.13 -X utf8 scripts/roadmap_drift_check.py` çalıştır.
-15. **[G]** `docs/yol_haritasi_girisler/T<n>.md` ekle; numarayı büyüt, eskisini ezme.
-16. **[G]** PR'da kanıt satırı kuralı: önce/sonra ölçüm tablosu (test sayısı, tek testin durumu, komut çıktısı).
+15. Yol haritası gerçekten değiştiyse mevcut roadmap giriş usulünü kullan; her düzeltmeye yeni kural ekleme.
+16. Gerçek davranış ve gerekli önce/sonra kanıtı; test sayısı başarı ölçütü değildir.
 17. **[B]** PR'ın "Sınır" bölümüne görüp de düzeltmediğim şeyleri yaz (kapsam dürüstlüğü).
 18. **[B]** Sayı vermeden "iyileşti" demem; her iddianın yanında ölçüm olur.
 
 ## 5. Teslim
 
-19. **[G]** Açık PR'ım varsa: `gh pr checks` yeşilse `merge --squash --delete-branch`.
+19. Merge yalnız AGENTS.md kullanıcı yetkisi + exact-head Windows CI ve aynı SHA PC Watcher passed/validation.exit_code = 0 ile.
 20. **[B]** CI düşerse önce sebebi bul; log yoksa yeniden koş, yerelde aynı komutu çalıştırıp karşılaştır. Aynı işi tekrar tekrar koşmam.
 21. **[B]** Canlı kurulum git deposu değil: kopyaladıktan sonra SHA-256 eşitliğini doğrularım.
-22. **[B]** Dokunulmazlar: çalışan `Jarvis-v2-watcher` süreci ve PR #924.
+22. Çalışan watcher ve diğer geçerli çalışma alanlarını koru; açık PR durumunu canlı doğrula.
 
 ## 6. Raporla
 

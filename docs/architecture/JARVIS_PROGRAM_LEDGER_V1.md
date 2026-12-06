@@ -4,12 +4,14 @@ Durum: **program/handoff defteri**. Bu belge canlı PR listesi değildir; ajan d
 
 ## 1. Kullanım kuralı
 
-**14 Kasım güncel aktif talimat (Router V2):** BRAIN-10 #629, kullanıcının temizse merge yetkisiyle main `a872bdf8c490a6ba00ca23e103fba3bd73544603` olarak birleşti. Kullanıcının yüklediği `JARVIS_ROUTER_ARCHITECTURE_V2.md` uygulama hedefidir; önceki sabit Groq120B/yalnız-Ollama-vision/harici Router servis önerileri hedef değildir. Tek dal/tek dikey PR; mevcut Router/llm/SQLite/Core sahipleri kullanılır. Kod göçü ve canlı model/hesap/Windows kabulü ayrı tutulur. Uygulama/emeklilik kaydı: `JARVIS_ROUTER_V2_IMPLEMENTATION_AND_RETIREMENT_MAP.md`. Router geliştirilirken #630/#631 main`b3e3993` olarak ilerledi; son doğrulama bu tabana taşınır. #632 main`a8a580f` olarak birleşince #633 Router dalına mevcut sesi koruyan merge ile alındı; ses işi yeniden geliştirilmez. Aşağıdaki önceki Brain sıra notları tarihsel devirdir.
+**6 Aralık 2026 güncel kullanıcı kararı:** Öncelik mevcut mimarinin tamamlanması ve legacy/mükerrer yol, geçici yama, geçersiz test temizliğidir. OTO-SER ve mevcut çalışmalar temiz kodla uzlaştırılır; Dosya Masası ve Çalışma düzeltmeleri körlemesine taşınmaz. Tek Brain + alan içi uzmanlar, merkezi yetenek farkındalığı ve ihtiyaca göre ayrıntı yükleme hedefi korunur. Faz 6 geliştirici kontrollü araç/skill ve kullanıcı işi için güvenli kod çalıştırma olarak daha sonra değerlendirilir; kendi kendini değiştirme/araç kurma ve şifreli geliştirici modu yoktur. Yeni uygulama başlatma yetkisi değildir. Test ve çalışma usulü AGENTS.md'dedir. Aşağıdaki Kasım tarihli sıra/PR kayıtları geçmiş devir kanıtıdır, bugün otomatik iş başlatma emri değildir.
+
+**Tarihsel 14 Kasım talimatı (Router V2):** BRAIN-10 #629, kullanıcının temizse merge yetkisiyle main `a872bdf8c490a6ba00ca23e103fba3bd73544603` olarak birleşti. Kullanıcının yüklediği `JARVIS_ROUTER_ARCHITECTURE_V2.md` uygulama hedefidir; önceki sabit Groq120B/yalnız-Ollama-vision/harici Router servis önerileri hedef değildir. Tek dal/tek dikey PR; mevcut Router/llm/SQLite/Core sahipleri kullanılır. Kod göçü ve canlı model/hesap/Windows kabulü ayrı tutulur. Uygulama/emeklilik kaydı: `JARVIS_ROUTER_V2_IMPLEMENTATION_AND_RETIREMENT_MAP.md`. Router geliştirilirken #630/#631 main`b3e3993` olarak ilerledi; son doğrulama bu tabana taşınır. #632 main`a8a580f` olarak birleşince #633 Router dalına mevcut sesi koruyan merge ile alındı; ses işi yeniden geliştirilmez. Aşağıdaki önceki Brain sıra notları tarihsel devirdir.
 
 
-**14 Kasım son aktif talimat:** BRAIN-09 #628 mainf77ecb0 olarak birleşti; sıradaki yetkilendirilmiş iş BRAIN-10 sonuç doğrulama/cevap/görünürlüğünün tek PR'da tamamlanmasıdır. Plan `BRAIN_10_SINGLE_PR_PLAN_2026-11-14.md`. Mevcut domain/Core ve persona sahipleri kullanılır; Router/GoalState/Scheduler yeniden kurulmaz.
+**Tarihsel 14 Kasım talimatı:** BRAIN-09 #628 mainf77ecb0 olarak birleşti; sıradaki yetkilendirilmiş iş BRAIN-10 sonuç doğrulama/cevap/görünürlüğünün tek PR'da tamamlanmasıdır. Plan `BRAIN_10_SINGLE_PR_PLAN_2026-11-14.md`. Mevcut domain/Core ve persona sahipleri kullanılır; Router/GoalState/Scheduler yeniden kurulmaz.
 
-**14 Kasım aktif kullanıcı talimatı:** #626/#627/#625 birleşti; main1cc32a8 üzerinde sıradaki yetkilendirilmiş iş BRAIN-09 persona/adaptasyonun tek PR'da tamamlanmasıdır. Plan `BRAIN_09_SINGLE_PR_PLAN_2026-11-14.md`. Eski Faz1 sıra notu bu açık Brain talimatını değiştirmez; tamamlanmış temel veya Router yeniden kurulmaz.
+**Tarihsel 14 Kasım kullanıcı talimatı:** #626/#627/#625 birleşti; main1cc32a8 üzerinde sıradaki yetkilendirilmiş iş BRAIN-09 persona/adaptasyonun tek PR'da tamamlanmasıdır. Plan `BRAIN_09_SINGLE_PR_PLAN_2026-11-14.md`. Eski Faz1 sıra notu bu açık Brain talimatını değiştirmez; tamamlanmış temel veya Router yeniden kurulmaz.
 
 Her ajan yeni işe başlamadan önce şu sırayı uygular:
 
@@ -109,8 +111,8 @@ Her PR öncesi ve devralmada şu kontrol yapılır:
 
 - Aynı iş daha önce merge edilmiş mi? `main`, kapalı/merge edilmiş PR ve commit geçmişi kontrol edildi mi?
 - İzinli dosyalar mevcut açık PR’larla çakışıyor mu? Aynı dosyada paralel authority değişikliği var mı?
-- Görev test-first istiyorsa önce düşen test gerçekten çalıştırıldı mı? Çalıştırılamadıysa PASS/red-first iddiası yapılmadı mı?
-- Gerekli `modules.validation`, Windows CI ve kapsam uygunsa PC watcher/acceptance sonucu exact head SHA ile eşleşiyor mu?
+- Gerçek kullanıcı davranışı ve güncel mimari doğrulandı mı? Geçersiz test/yama/legacy temizlendi mi? Önce düşen test zorunlu değildir; çalıştırılmayan kanıt PASS sayılamaz.
+- Gerekli `modules.validation`, Windows CI ve PC Watcher passed/validation.exit_code = 0 aynı exact head SHA ile eşleşiyor mu?
 - PR merge olunca program sırası/kararı değişecek mi; ledger güncellemesi gerekiyor mu?
 - PR çıktısında actual `head_sha`, GitHub synthetic merge SHA’dan ayrıldı mı?
 

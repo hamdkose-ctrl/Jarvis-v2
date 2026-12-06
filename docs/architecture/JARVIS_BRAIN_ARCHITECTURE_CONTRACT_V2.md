@@ -29,6 +29,7 @@ Bu ilkeler tüm PR'lar, ajanlar, model/provider değişiklikleri ve refactor'lar
 - **Tek Brain:** Genel kullanıcı niyeti ve konuşma-hedef ilişkisi için ikinci bir router/mini-brain kurulamaz.
 - **Model birincil semantik karar sahibidir:** Kesin State/Fast protokolleri dışındaki serbest doğal dilde niyet, hedef ilişkisi ve capability seçimini model yapar. Deterministik regex/keyword sonucu modelin ön kararı veya veto şartı olamaz.
 - **Core tek uygulama otoritesidir:** Brain önerir; Core capability, parametre, hedef, izin, risk, onay, effect, dispatch ve completion kurallarını doğrular/yürütür.
+- **Uzman alan içi yetki:** Brain genel niyet ve uzman seçiminin sahibidir; uzman alan içinde problem çözer, planlar ve onaylı araç seçer. Core izin/yürütme sınırları korunur. Tek mantıksal katalogda Brain kısa yetenek farkındalığını korur; ayrıntılı araç sözleşmeleri yalnız gerektiğinde yüklenir. Yeni router, ikinci katalog veya state otoritesi kurulmaz. Durum ve açıklama soruları ilgili uzman ve gerçek görev durumundan yanıtlanır; tek JARVIS sunumu korunur.
 - **Candidate ≠ permission:** Aday veya referans bulmak, o hedef üzerinde işlem izni vermez.
 - **Bir konuşma, çok sayıda bağımsız hedef:** Konuşma geçmişi ortak olabilir; her hedefin ayrı kimliği, yaşam döngüsü, ilerlemesi, plan sürümü ve sonucu bulunur.
 - **Tek kanonik görev gerçeği:** GoalState mevcut canonical state authority olarak kalır. ExecutionRecord bir denemenin kaydıdır; ikinci GoalState veya bağımsız TaskState truth source oluşturulmaz. Alt görevler canonical GoalState aggregate/ilişki modelinin içinde temsil edilir.
@@ -432,7 +433,7 @@ Her PR/ajan devri şu bilgileri yazılı bırakır:
 - Başlangıç `main` SHA'sı; branch adı; güncel head SHA.
 - Kapsam içi ve açıkça kapsam dışı dosyalar.
 - Değiştirilen modüller ve her modülün yeni sorumluluğu.
-- Önce başarısız olan RED test ve beklenen davranış.
+- Beklenen gerçek kullanıcı davranışı, kök neden ve gerekli doğrulama; önce düşen test zorunlu değildir. Geçersiz/legacy/mükerrer testler kaldırılır; geçerli davranış ve güvenlik korunur.
 - Çalıştırılan targeted test, `python -X utf8 -m modules.validation` sonucu, Windows CI run + exact head SHA.
 - Aynı head için PC watcher sonucu + exact SHA.
 - Açık blocker, bilinçli ertelenen konu ve bir sonraki izinli work package.
