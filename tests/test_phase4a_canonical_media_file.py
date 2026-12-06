@@ -340,7 +340,6 @@ class Phase4AMediaFileTests(unittest.TestCase):
                     goal_executor._parse(json.dumps({'tasks':[{
                         'id':'step','agent':agent,'input':data,
                     }]}))
-        self.assertNotIn('media',task_agents._REPLAY_SAFE)
 
 if __name__=='__main__':
     unittest.main()

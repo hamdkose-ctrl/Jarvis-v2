@@ -42,7 +42,7 @@ class SurfaceTests(unittest.TestCase):
     def test_retired_foreground_surfaces_stay_removed(self):
         # Karar 2 Aşama C: eski görev onay tüketicisi ve işçi yeniden-ihracı
         # kaldırıldı; yüzey test listesi bunları geri isteyemez.
-        for name in ('resume', '_resume', 'browser_task', 'continue_job', 'memory_context'):
+        for name in ('resume', '_resume', 'browser_task', 'continue_job', 'memory_context', '_run_parallel', '_REPLAY_SAFE'):
             with self.subTest(name):
                 self.assertFalse(hasattr(agents, name))
 

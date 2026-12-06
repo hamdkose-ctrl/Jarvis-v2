@@ -10,8 +10,6 @@ import re
 import threading
 import time
 import uuid
-import contextvars
-from concurrent.futures import ThreadPoolExecutor
 from config import DATA_DIR
 from modules import llm, privacy, requests_state, task_results, task_tools, task_workers, task_plan_contracts, task_worker_adapter
 from modules.diagnostics import record_failure as _record_failure
@@ -26,8 +24,6 @@ class Busy(ValueError):
     pass
 _CANCEL_REQUESTED = set()
 _JOURNAL_FENCE = '_journal_snapshot'
-_REPLAY_SAFE = {kind for kind, spec in task_tools.CATALOG.items()
-                if spec['replay_safe'] and kind != 'media'}
 
 
 def _root(owner):
@@ -166,12 +162,12 @@ def _active(owner):
             _CANCEL_REQUESTED.difference_update({k for k in _CANCEL_REQUESTED if k[0]==owner})
 
 
-def execute(owner, tasks, instruction='', emit=None, *, job_id=None, parallel=False):
+def execute(owner, tasks, instruction='', emit=None, *, job_id=None):
     with _active(owner):
-        return _execute(owner,tasks,instruction,emit,job_id=job_id,parallel=parallel)
+        return _execute(owner,tasks,instruction,emit,job_id=job_id)
 
 
-def _execute(owner, tasks, instruction='', emit=None, *, job_id=None, parallel=False):
+def _execute(owner, tasks, instruction='', emit=None, *, job_id=None):
     tasks=validate(tasks); root=_root(owner)
     # Karar 2 Aşama C: this legacy DAG never owns a physical desktop task and
     # never hands an effect-capable browser plan to the engine. Both reach the
@@ -180,7 +176,6 @@ def _execute(owner, tasks, instruction='', emit=None, *, job_id=None, parallel=F
         raise ValueError('Masaüstü görevi yalnız canonical Scheduler hedefi olarak yürütülür.')
     if any(t['agent']=='browser' and (t.get('input') or {}).get('mode')!='readonly' for t in tasks):
         raise ValueError('Etkileşimli tarayıcı görevi yalnız canonical Scheduler hedefi olarak yürütülür.')
-    if parallel and any(t['agent'] not in _REPLAY_SAFE for t in tasks):raise ValueError('Paralel görevde dış yayın, tarayıcı veya kod çalıştırılmaz.')
     previous=recent(owner)
     from modules import browser_agent
     if (previous and previous['state'] in ('approval','interrupted','running')) or (browser_agent._root(owner)/'pending.json').exists():
@@ -192,7 +187,6 @@ def _execute(owner, tasks, instruction='', emit=None, *, job_id=None, parallel=F
     from modules import team_center
     for task in job['tasks']:
         task['specialist']=team_center.assign(owner,task['agent'],instruction)
-    if parallel:job['strategy']='parallel'
     requests_state.allow_long_operation(600)
     _save(root,job)
     from modules import hooks
@@ -212,7 +206,6 @@ def _check_job(owner,job):
 def _run_pending(owner,job,emit=None):
     with _LOCK:
         if owner in _ACTIVE:_ACTIVE_JOBS[owner]=job['id']
-    if job.get('strategy')=='parallel':return _run_parallel(owner,job,emit)
     root=_root(owner)
     try:
         for task in job['tasks']:
@@ -267,69 +260,6 @@ def _run_pending(owner,job,emit=None):
             raise
         for pending in job['tasks']:
             if pending['state'] in ('running','queued','blocked'): _transition(job,pending,'cancelled')
-        _transition(job,None,'cancelled')
-        try:
-            _save(root,job)
-        except ValueError as exc:
-            raise requests_state.Cancelled('Görev başka yürütmede değişti; iptal korundu.') from exc
-        raise
-
-
-def _run_parallel(owner,job,emit=None):
-    """Opt-in independent read/production roles, dependency waves, bounded to 3."""
-    if any(t['agent'] not in _REPLAY_SAFE for t in job['tasks']):raise ValueError('Paralel kayıtta güvenli araç sınırı geçersiz.')
-    root=_root(owner)
-    try:
-        with ThreadPoolExecutor(max_workers=3,thread_name_prefix='jarvis-role') as pool:
-            while any(t['state']=='queued' for t in job['tasks']):
-                _check_job(owner,job)
-                ready=[]
-                for task in job['tasks']:
-                    if task['state']!='queued':continue
-                    deps=task.get('depends',[])
-                    dep_states=[next(t['state'] for t in job['tasks'] if t['id']==d) for d in deps]
-                    if any(s in ('failed','blocked','unavailable','cancelled') for s in dep_states):
-                        _transition(job,task,'blocked');_save(root,job)
-                    elif all(s=='done' for s in dep_states):ready.append(task)
-                if not ready:
-                    if any(t['state']=='queued' for t in job['tasks']):raise ValueError('Paralel bağımlılıklar ilerlemiyor.')
-                    break
-                futures=[]
-                def work(task,deps):
-                    _check_job(owner,job)
-                    _gate(owner,job,task)
-                    for output in deps.values():
-                        if output.get('verification'):task_results.verify(output,owner=owner)
-                    return worker(owner,task,deps)
-                for task in ready:
-                    _transition(job,task,'running');task['attempts']=task.get('attempts',0)+1
-                    task['execution']={**task_tools.execution(owner,job['id'],task),'request':job.get('instruction','')};_save(root,job)
-                    if emit:emit('activity',task['agent']+' görevi çalışıyor','working|Görev '+job['id']+'|'+task['id'])
-                    context=contextvars.copy_context()
-                    deps=copy.deepcopy({d:job['outputs'][d] for d in task.get('depends',[])})
-                    futures.append((task,pool.submit(context.run,work,copy.deepcopy(task),deps)))
-                for task,future in futures:
-                    try:
-                        output=future.result()
-                        if not isinstance(output,dict) or output.get('state') not in ('done','failed','blocked','unavailable'):raise ValueError('Paralel worker sonucu geçersiz.')
-                    except requests_state.Cancelled:raise
-                    except Exception as exc:
-                        _record_failure('modules/task_agents.py:parallel')
-                        output={'state':'failed','text':privacy.redact(str(exc))}
-                    with _LOCK:
-                        _check_job(owner,job)
-                        task['execution']['outcome']=task_tools.outcome(task['agent'],output['state'])
-                        _transition(job,task,output['state']);job['outputs'][task['id']]=output;_save(root,job)
-                    if emit:emit('activity',task['agent']+' görevi '+output['state'],('done' if output['state']=='done' else 'error')+'|Görev '+job['id']+'|'+task['id'])
-        _check_job(owner,job)
-        _transition(job,None,'done' if all(t['state']=='done' for t in job['tasks']) else 'incomplete');_save(root,job)
-        return job
-    except requests_state.Cancelled:
-        latest=_load(owner,job['id'])
-        if latest.get(_JOURNAL_FENCE)!=job.get(_JOURNAL_FENCE):
-            raise
-        for task in job['tasks']:
-            if task['state'] in ('queued','running','blocked'):_transition(job,task,'cancelled')
         _transition(job,None,'cancelled')
         try:
             _save(root,job)
