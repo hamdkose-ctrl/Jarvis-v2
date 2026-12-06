@@ -414,6 +414,8 @@ Bunlar BRAIN-03'ün gerçek iş listesidir. Satır numaraları bu tabandadır; g
 | `engine_tools._contact_command` | **üretimde çağıran yok** (`engine_commands.py:184` dalı silindi; export da kaldırıldı) | kişi kaydet/listele grameri | BRAIN-MIG-094 — KAPADI, kanıt §14.2/§14.2e |
 | `learning.handle` | `engine_commands.py:190` | hafıza kural/fakülte komutları | BRAIN-MIG-065 |
 | `main_documents._file_command` | **kaldırıldı**; çağıran bırakmadı (`engine_commands`, `brain_precedence`, `engine_tools` dalları silindi) | alıntılanmış yol + follow-up dosya talebi | BRAIN-MIG-032 — KAPANDI, typed `file_selection` + istek kapsamlı ekler |
+| `main_documents._execute_file_paths` (etiketten OCR/karşılaştırma/Workbench/çeviri/dönüştürme seçimi) | **kaldırıldı**; `execute_file_selection` doğrulanmış `operation`a göre doğrudan dallanıyor (PR #1078, `47a74bf7`) | görünen işlem etiketi metni | BRAIN-MIG-032 ile aynı sınır — KAPANDI |
+| BRAIN-01 zarfında tüm kataloğun `argument_schema` haritası | **kaldırıldı** (PR #1078, `47a74bf7`): ilk tur `allowed.capability_awareness` kısa amaç/önkoşul kartları taşır, ayrıntılı şema yalnız seçilen eylem için ikinci bounded çağrıda yüklenir (§5.3) | — | Sözleşme §5.3 — KAPANDI |
 | `system_control.windows_settings` | `engine_commands.py:203`, `brain_precedence.py:112` | "wifi ayarlarını aç" → sayfa seçimi | BRAIN-MIG-095 |
 | `selfctl.handle` | `engine_commands.py:207` | Jarvis'in kendi sayfası/ayarları NL okuması | BRAIN-MIG-096 |
 | `_user_command` / `_planner_command` | `engine_commands.py:252` / `:256` | görev/hatırlatma/planner grameri | BRAIN-MIG-097/098 |
