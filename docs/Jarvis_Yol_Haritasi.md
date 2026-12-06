@@ -1649,3 +1649,9 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - `prepare` ve `prepare_json` üzerindeki model açma/kapatma parametresi kaldırıldı. Metin, ses, fotoğraf sorusu, kabul ölçümü ve iç adım aynı giriş sözleşmesini kullanır. Kesin State/Fast turları ve soru içermeyen fotoğraf alımı model çağrısı yapmaz.
 - Bilinen çağıranların eski anahtar kelime argümanları kaldırıldı. Fotoğraf alımı için model çağrısı yapılmadığını gerçek girişte sınayan kontrol eklendi. Bu API değişikliği eski doğal dil testlerinin model kararını otomatik olarak kanıtlamaz; kalan harness senaryolarının bağımsız model/worker sınırına geçirilmesi ve güncel SHA kabulü gerekir.
+
+### 2026-12-06 — #1080: Hatırlatma grameri ve bekleyen hedef testi
+
+- Eski anlamlandırıcının tek üretim çağıranı olduğu hatırlatma oluşturma grameri (`reminder_parse.is_creation_request/parse`) kaldırıldı. Core'un `valid_args` sözleşmesi ve mevcut tarih/tekrar yürütücüsü korunur; modelin verdiği başlığın kalıcı kayıtta değişmeden saklandığı kontrol edilir.
+- Bekleyen hedef testi doğrudan Brain karar nesnesi uydurmak yerine sağlayıcı yanıtı sınırında örnek zarf verir. Gerçek hedef gözlemi, model doğrulaması, Core hedef kimliği/yanıt bağı ve bağımsız sohbetin açık hedefi değiştirmemesi sınanır.
+- #1079 ile ortak görev yürütücüsü ve Scheduler dosyaları değiştirilmedi. Güncel SHA'nın CI, fiziksel ve canlı model kabulü doğrulanmadı.

@@ -8,7 +8,6 @@ import re
 import threading
 from datetime import datetime
 
-from modules import reminder_parse
 
 def _plain(runtime, text: str) -> str:
     return runtime.re.sub('\\s+', ' ', text).strip(' .,:;!-')
