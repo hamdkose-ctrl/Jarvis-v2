@@ -296,6 +296,27 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
             self.assertEqual(record['steps'],[])
             self.assertNotIn('goal_plan',state)
 
+    def test_continuity_uses_same_core_cards_and_never_reads_legacy_task_store(self):
+        from modules import continuity, team_center
+        first=self.due(task_queue.enqueue(self.owner,TASKS,'Birinci liste'))
+        second=self.due(task_queue.enqueue(self.owner,TASKS,'İkinci liste'))
+        archive=task_agents._root(self.owner)/'retired.json'
+        archive.write_text('{"state":"approval","id":"retired","tasks":[],"outputs":{}}',encoding='utf-8')
+        before=archive.read_bytes()
+        with patch.object(team_center,'ROOT',self.root/'teams'), \
+             patch.object(task_agents,'_load',side_effect=AssertionError('legacy task read')), \
+             patch.object(task_agents,'recent',side_effect=AssertionError('legacy pointer')), \
+             patch.object(task_queue,'scheduler_active',return_value=True), \
+             patch.object(model_wait,'ask',side_effect=AssertionError('status is read only')):
+            left=continuity.snapshot(self.owner,device_id='work-pc')
+            right=continuity.snapshot(self.owner,device_id='home-pc')
+        self.assertEqual(left['goals'],right['goals'])
+        self.assertEqual({row['id'] for row in left['goals']},{first,second})
+        self.assertTrue(all(row['state']=='queued' for row in left['goals']))
+        self.assertFalse(left['permission_granted'])
+        self.assertNotIn('task',left)
+        self.assertEqual(archive.read_bytes(),before)
+
     def test_task_controls_select_exact_core_identity_and_preserve_other_goal(self):
         from modules import canonical_goal_control, team_center
         q1=task_queue.enqueue(self.owner,TASKS,'Birinci mail listesi')

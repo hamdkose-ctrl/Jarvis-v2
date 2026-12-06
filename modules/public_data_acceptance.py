@@ -1,5 +1,5 @@
 """Opt-in, model-free live public-data acceptance. No goals or accounts changed."""
-from modules import service_store, domain_tools, task_agents, task_results, requests_state
+from modules import service_store, domain_tools, task_worker_adapter, task_results, requests_state
 from modules.diagnostics import record_failure as _record_failure
 import re
 from modules.publisher_news import sources_for
@@ -33,7 +33,7 @@ def run(owner):
     def worker(kind,ident,data,deps):
         task={'id':ident,'agent':kind,'input':data,'execution':{'owner':owner,'job_id':'public-data-acceptance',
               'task_id':ident,'request':request,'source_only':True}}
-        output=task_agents.worker(owner,task,deps)
+        output=task_worker_adapter.worker(owner,task,deps)
         task_results.verify(output,owner=owner)
         return output
     seen=set()

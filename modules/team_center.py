@@ -362,16 +362,21 @@ def _office_canonical_view(owner, job, goal_root):
     return True
 
 
-def jobs_snapshot(owner):
-    """Read the same bounded, verified job projection for both desktop surfaces."""
+def jobs_snapshot(owner, *, canonical_only=False):
+    """Read the same bounded, verified job projection for all work surfaces.
+
+    The live continuity view excludes historical executor records; the work
+    history still displays those records without granting execution authority.
+    """
     _path(owner)
-    from modules import execution_record, goal_executor, task_agents
+    from modules import execution_record, goal_executor
     jobs, warnings = [], []
     goal_root = goal_executor.STORE/owner
-    for kind,root,loader in (
-        ('goal',goal_root,lambda owner,ident:execution_record.load(goal_root,owner,ident)),
-        ('task',task_agents.STORE/owner,task_agents._load),
-    ):
+    sources = [('goal',goal_root,lambda owner,ident:execution_record.load(goal_root,owner,ident))]
+    if not canonical_only:
+        from modules import task_agents
+        sources.append(('task',task_agents.STORE/owner,task_agents._load))
+    for kind,root,loader in sources:
         if not root.exists():
             continue
         if any(p.is_symlink() for p in (root,*root.parents)):
@@ -387,10 +392,20 @@ def jobs_snapshot(owner):
                     warnings.append('Bir görev kaydı okunamadı; diğer işler gösteriliyor.')
                 continue
             if ident!='latest':entries.setdefault(ident,path)
-        for ident,path in list(entries.items())[:25]:
+        loaded = 0
+        for ident,path in entries.items():
+            if loaded >= 25:
+                break
             try:
                 if path.is_symlink() or path.stat().st_size>16_000_000:
                     raise ValueError('Geçersiz görev kaydı.')
+                if canonical_only:
+                    core_path = goal_root / (ident + '.goalstate.json')
+                    if core_path.is_symlink():
+                        raise ValueError('Geçersiz Core durum kaydı.')
+                    if not goal_executor.canonical_scheduler_owned(owner, ident, root=goal_root):
+                        continue
+                loaded += 1
                 job = loader(owner,ident)
                 if job.get('id')!=ident or (kind=='goal' and job.get('owner')!=owner):
                     raise ValueError('Görev sahibi veya kimliği eşleşmiyor.')

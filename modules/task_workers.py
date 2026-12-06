@@ -1,7 +1,6 @@
 """Görev işçileri: media, publish, account, research, writer, browser, verify.
 
-task_agents.py içinden olduğu gibi taşındı (Aşama 2 adım 4); davranış değişmedi. task_agents.worker doğrulama ve
-mühürlemeyi yapar, bu modül yalnız işi yürütür.
+task_worker_adapter doğrulama ve mühürlemeyi yapar; bu modül yalnız somut işi yürütür.
 """
 from __future__ import annotations
 import hashlib

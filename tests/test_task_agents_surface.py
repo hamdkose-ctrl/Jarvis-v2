@@ -47,8 +47,8 @@ class SurfaceTests(unittest.TestCase):
                 self.assertFalse(hasattr(agents, name))
 
     def test_worker_catalog_lists_every_executable_worker(self):
-        from modules import task_tools
-        self.assertEqual(set(agents.WORKER_CATALOG), {'media', 'file', 'publish', 'account', 'research', 'finance', 'computer', 'writer', 'browser', 'verify'})
+        from modules import task_tools, task_plan_contracts
+        self.assertEqual(set(task_plan_contracts.WORKER_CATALOG), {'media', 'file', 'publish', 'account', 'research', 'finance', 'computer', 'writer', 'browser', 'verify'})
         self.assertTrue(set(task_tools.CATALOG) >= {'media', 'publish', 'account', 'research', 'writer', 'verify'})
 
 

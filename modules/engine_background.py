@@ -144,23 +144,20 @@ def _scheduled_brief_facts(runtime) -> list[str]:
         facts.append('İş maili kaynağına şu anda ulaşılamadı.')
     try:
         snap = continuity.snapshot(runtime.profile.slug)
-        goal = snap.get('goal') or {}
-        task = snap.get('task') or {}
         pending = []
         completed = []
         blocked = []
-        if goal.get('state') == 'approval':
-            pending.append('açık hedef kullanıcı onayı bekliyor')
-        if task.get('state') == 'approval':
-            pending.append('açık görev işi kullanıcı onayı bekliyor')
-        if goal.get('state') in {'done', 'complete', 'completed'}:
-            completed.append('son hedef tamamlandı')
-        if task.get('state') in {'done', 'complete', 'completed'}:
-            completed.append('son görev işi tamamlandı')
-        if goal.get('state') in {'blocked', 'failed', 'error'}:
-            blocked.append('hedef=' + str(goal.get('state')))
-        if task.get('state') in {'blocked', 'failed', 'error'}:
-            blocked.append('görev=' + str(task.get('state')))
+        for goal in snap['goals']:
+            state = goal['state']
+            ident = goal['id']
+            if state == 'approval':
+                pending.append('hedef '+ident+' kullanıcı onayı bekliyor')
+            elif state == 'done' and goal['verification_status'] == 'checked':
+                completed.append('hedef '+ident+' tamamlandı')
+            elif state in {'blocked', 'failed', 'review', 'interrupted', 'unavailable'}:
+                blocked.append('hedef '+ident+'='+state)
+        if snap['warnings']:
+            facts.append('Bazı Core görev kayıtları doğrulanamadı; başarı varsayılmadı.')
         if pending:
             facts.append('Bekleyen onay: ' + '; '.join(pending) + '.')
         if completed:

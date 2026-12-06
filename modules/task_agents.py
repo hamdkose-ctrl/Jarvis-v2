@@ -28,9 +28,6 @@ _CANCEL_REQUESTED = set()
 _JOURNAL_FENCE = '_journal_snapshot'
 _REPLAY_SAFE = {kind for kind, spec in task_tools.CATALOG.items()
                 if spec['replay_safe'] and kind != 'media'}
-WORKER_CATALOG = task_plan_contracts.WORKER_CATALOG
-_WORKERS = task_plan_contracts._WORKERS
-_SYSTEM = task_plan_contracts._SYSTEM
 
 
 def _root(owner):
@@ -116,19 +113,6 @@ def _transition(job, task, state):
                                     'from':previous,'to':state},owner=owner)
         else:
             hooks.observe('agent',{'job_id':job.get('id',''),'from':previous,'to':state})
-
-
-def _artifact(output):
-    path=Path(output['file'])
-    if not path.is_file() or path.is_symlink(): return False
-    digest=output.get('sha256')
-    if digest:
-        h=hashlib.sha256()
-        with path.open('rb') as stream:
-            for block in iter(lambda:stream.read(1024*1024),b''): h.update(block)
-        return h.hexdigest()==digest
-    # Legacy records contain no digest; never invent one as proof.
-    return True
 
 
 def validate(tasks):
@@ -549,7 +533,7 @@ def handle(owner, command, emit=None, *, summary=False):
                 qid=task_queue.enqueue_script(owner,tasks,'Modelsiz betik görevi',cron=expression)
                 label='Modelsiz betik görevi'
             else:
-                tasks=validate(_json(llm.ask(cron_match[3],system=_SYSTEM,max_tokens=2200))['tasks'])
+                tasks=validate(_json(llm.ask(cron_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
                 qid=task_queue.enqueue(owner,tasks,cron_match[3],cron=expression)
                 label=cron_match[3]
         finally:llm._key_context.reset(token)
@@ -560,7 +544,7 @@ def handle(owner, command, emit=None, *, summary=False):
         from modules import task_queue
         token=llm._key_context.set(owner)
         try:
-            tasks=validate(_json(llm.ask(queue_match[3],system=_SYSTEM,max_tokens=2200))['tasks'])
+            tasks=validate(_json(llm.ask(queue_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
             interval=int(queue_match[2]);repeat=queue_match[1].casefold()=='tekrarla'
             qid=task_queue.enqueue(owner,tasks,queue_match[3],interval,repeat_seconds=interval if repeat else 0)
         finally:llm._key_context.reset(token)
@@ -619,7 +603,7 @@ def handle(owner, command, emit=None, *, summary=False):
         finally:llm._key_context.reset(token)
         return 'YouTube yorum yazma OAuth izni alındı; youtube_reply hedef yetkisi ayrıca gerekir.'
     if c in ('görev yetenekleri','ajan yetenekleri'):
-        return '\n'.join(k+': '+v for k,v in WORKER_CATALOG.items())
+        return '\n'.join(k+': '+v for k,v in task_plan_contracts.WORKER_CATALOG.items())
     if c in ('hesap bağlantıları','hesap yetenekleri'):
         from modules import account_tools
         return account_tools.capabilities()
