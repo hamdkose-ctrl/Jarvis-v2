@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
-from modules import research_evidence as evidence, task_agents, task_results, nxapi, llm
+from modules import research_evidence as evidence, task_agents, task_results, nxapi, llm, task_worker_adapter
 from writer_consent_fixture import native_writer_after_consent
 
 
@@ -26,13 +26,13 @@ class NewsTests(unittest.TestCase):
         # Untrusted model prose invents a date and event. Only its matching quote survives.
         answer=json.dumps({'supported':True,'answer':'14 Ekim 1999 tarihinde uçan araba üretildi.','quotes':[self.quote]})
         with patch('modules.public_sources.fetch',return_value=self.response()),patch('modules.model_wait.ask',return_value=answer),patch('modules.privacy.blocked',return_value=None):
-            return task_agents.worker('alice',{'agent':'research','input':{'url':self.url},'execution':{'request':'Son yapay zekâ gelişmelerini araştır'}},{})
+            return task_worker_adapter.worker('alice',{'agent':'research','input':{'url':self.url},'execution':{'request':'Son yapay zekâ gelişmelerini araştır'}},{})
 
     def test_index_page_with_other_news_date_is_rejected_before_model(self):
         html='<h1>Haberler</h1><article><time itemprop="datePublished" datetime="'+self.day+'"></time>'+self.quote+'</article>'
         for url in ['https://example.org/haberler','https://example.org/listing']:
             with self.subTest(url=url),patch('modules.public_sources.fetch',return_value=self.response(html,url)),patch('modules.model_wait.ask') as model,patch('modules.privacy.blocked',return_value=None):
-                with self.assertRaises(ValueError):task_agents.worker('alice',{'agent':'research','input':{'url':url,'question':'Son haberler?'}},{})
+                with self.assertRaises(ValueError):task_worker_adapter.worker('alice',{'agent':'research','input':{'url':url,'question':'Son haberler?'}},{})
                 model.assert_not_called()
 
     def test_article_requires_own_published_date_not_modified_or_other_card(self):
@@ -116,7 +116,7 @@ class NewsTests(unittest.TestCase):
         old=(datetime.fromisoformat(self.day).date()-timedelta(days=8)).isoformat()
         task={'agent':'research','input':{'url':self.url,'question':'Son 90 gün haberlerinden alıntı ver'},'execution':{'request':'Son 7 gün haberlerini araştır','source_only':True}}
         with patch('modules.public_sources.fetch',side_effect=lambda *_:self.response(self.html.replace(self.day,old))),patch('modules.privacy.blocked',return_value=None),patch('modules.model_wait.ask') as model:
-            with self.assertRaises(ValueError):task_agents.worker('alice',task,{})
+            with self.assertRaises(ValueError):task_worker_adapter.worker('alice',task,{})
         model.assert_not_called()
 
     def test_weekly_completion_rechecks_previously_verified_article_age(self):
@@ -134,7 +134,7 @@ class NewsTests(unittest.TestCase):
         self.assertNotIn('1999',source['text']);self.assertNotIn('uçan araba',source['text'])
         with patch('modules.model_wait.ask',side_effect=AssertionError('Writer must not call a model')):
             with native_writer_after_consent():
-                result=task_agents.worker('alice',{'agent':'writer','input':{'instruction':'Tarihli haber raporu yaz','filename':'rapor.md'},'execution':{'request':'Son gelişmeleri araştır ve rapor dosyası oluştur'}},{'s1':source})
+                result=task_worker_adapter.worker('alice',{'agent':'writer','input':{'instruction':'Tarihli haber raporu yaz','filename':'rapor.md'},'execution':{'request':'Son gelişmeleri araştır ve rapor dosyası oluştur'}},{'s1':source})
         text=Path(result['file']).read_text(encoding='utf-8')
         self.assertIn('Yayın tarihi: '+self.day,text);self.assertIn('<'+self.url+'>',text)
         self.assertIn(self.quote,text);self.assertNotIn('[[https',text);self.assertNotIn('1999',text)
@@ -150,7 +150,7 @@ class NewsTests(unittest.TestCase):
     def test_menu_quote_cannot_be_article_evidence(self):
         answer=json.dumps({'supported':True,'answer':'Destek programı var.','quotes':['Yapay Zeka Destek Akademik Ulusal destek programları']})
         with patch('modules.public_sources.fetch',return_value=self.response()),patch('modules.model_wait.ask',return_value=answer),patch('modules.privacy.blocked',return_value=None):
-            with self.assertRaises(ValueError):task_agents.worker('alice',{'agent':'research','input':{'url':self.url,'question':'Son gelişmeler?'}},{})
+            with self.assertRaises(ValueError):task_worker_adapter.worker('alice',{'agent':'research','input':{'url':self.url,'question':'Son gelişmeler?'}},{})
 
     def test_model_free_ai_quote_must_be_in_body_and_other_topics_are_not_inferred(self):
         article={'title':'Yapay zekâ haberleri','text':'Yapay zekâ haberleri Bu yazı yalnız futbol sonuçlarını içermektedir.'}

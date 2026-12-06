@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from modules import task_results as results, task_agents as agents
+from modules import task_results as results, task_agents as agents, task_worker_adapter
 
 
 class ResultTests(unittest.TestCase):
@@ -57,9 +57,9 @@ class ResultTests(unittest.TestCase):
     def test_verifier_rechecks_dependency_file(self):
         output = results.seal('browser', self.browser())
         task = {'agent': 'verify'}
-        self.assertTrue(results.verify(agents.worker('alice', task, {'browser': output})))
+        self.assertTrue(results.verify(task_worker_adapter.worker('alice', task, {'browser': output})))
         self.path.unlink()
-        with self.assertRaises(ValueError): agents.worker('alice', task, {'browser': output})
+        with self.assertRaises(ValueError): task_worker_adapter.worker('alice', task, {'browser': output})
 
     def test_empty_and_symlink_files_cannot_prove_success(self):
         self.path.write_bytes(b'')

@@ -6,7 +6,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
-from modules import goal_executor as goals, goal_tools, llm, nxapi, task_results, task_agents
+from modules import goal_executor as goals, goal_tools, llm, nxapi, task_results, task_agents, task_worker_adapter
 
 
 class GoalTests(unittest.TestCase):
@@ -110,7 +110,7 @@ class GoalTests(unittest.TestCase):
         image=self.root/'screen.png';image.write_bytes(b'real saved screenshot fixture')
         browser=task_results.seal('browser',{'state':'done','steps':[{'verified':True}],
             'page':{'url':'https://example.com','text':'actual source'},'image':str(image)})
-        original=task_agents.worker
+        original=task_worker_adapter.worker
         def work(owner,task,deps):
             if task['agent']=='research':raise RuntimeError('HTTP source unavailable')
             if task['agent']=='browser':return browser
@@ -123,7 +123,7 @@ class GoalTests(unittest.TestCase):
             'Gerçek kaynaklı rapor metni',self.done('s3'),
             self.tool('action',{'action':'note_add','params':{'text':'Tamamlandı'}},goal=1),
             self.done('s4',goal=1),self.finish())
-        with patch.object(task_agents,'worker',side_effect=work),patch.object(goal_tools.app_actions,'_owned',return_value=nullcontext(bridge)):
+        with patch.object(task_worker_adapter, 'worker',side_effect=work),patch.object(goal_tools.app_actions,'_owned',return_value=nullcontext(bridge)):
             result=self.run_with_writer_consent('Araştırıp raporu dosyaya kaydet ve not ekle')
         job=goals.latest('alice');self.assertEqual(job['state'],'done',result)
         self.assertEqual([s['tool'] for s in job['steps']],['research','browser','writer','action'])
@@ -137,13 +137,13 @@ class GoalTests(unittest.TestCase):
     def test_a_chat_research_report_becomes_the_session_output_for_export(self):
         report=task_results.seal('research',{'state':'done','text':'Kaynağa dayalı araştırma raporu.',
             'source':'https://example.com','source_chars':500})
-        original=task_agents.worker
+        original=task_worker_adapter.worker
         def work(owner,task,deps):
             return report if task['agent']=='research' else original(owner,task,deps)
         self.responses(self.plan('Şirketlerin yapay zekâ kullanımını araştır'),
             self.tool('research',{'url':'https://example.com','question':'yapay zekâ kullanımı'}),
             self.done('s1'),self.finish())
-        with patch.object(task_agents,'worker',side_effect=work):
+        with patch.object(task_worker_adapter, 'worker',side_effect=work):
             result=goals.run(self.runtime,'Şirketlerin yapay zekâ kullanımını araştır')
         self.assertEqual(goals.latest('alice')['state'],'done',result)
         self.assertIn('Kaynağa dayalı araştırma raporu',result)
@@ -154,7 +154,7 @@ class GoalTests(unittest.TestCase):
     def test_a_research_goal_that_delivered_its_file_keeps_that_path_instead(self):
         report=task_results.seal('research',{'state':'done','text':'Kaynağa dayalı araştırma raporu.',
             'source':'https://example.com','source_chars':500})
-        original=task_agents.worker
+        original=task_worker_adapter.worker
         def work(owner,task,deps):
             return report if task['agent']=='research' else original(owner,task,deps)
         self.responses(self.plan('Araştır ve raporu dosyaya yaz'),
@@ -162,7 +162,7 @@ class GoalTests(unittest.TestCase):
             self.tool('writer',{'instruction':'Kaynağa göre rapor yaz','filename':'rapor.md'},depends=['s1']),
             'Kaynağa dayalı araştırma raporu metni',
             self.done('s1','s2'),self.finish())
-        with patch.object(task_agents,'worker',side_effect=work):
+        with patch.object(task_worker_adapter, 'worker',side_effect=work):
             result=self.run_with_writer_consent('Araştır ve raporu dosyaya yaz')
         job=goals.latest('alice')
         self.assertEqual(job['state'],'done',result)
@@ -583,7 +583,7 @@ class GoalTests(unittest.TestCase):
         self.ask.return_value='Verilen kaynakta herhangi bir bilgi yer almamaktadır. Kaynakta desteklenen bir yanıt verilememektedir.'
         with patch('modules.browser.page_text',return_value='Bu sayfa yalnız arama menüsü ve genel gezinme metninden oluşur. '*8):
             with self.assertRaisesRegex(ValueError,'başarı sayılmadı'):
-                task_agents.worker('alice',{'agent':'research','input':{'url':'https://example.org/'}},{})
+                task_worker_adapter.worker('alice',{'agent':'research','input':{'url':'https://example.org/'}},{})
 
     def test_empty_source_then_dns_failure_then_new_source_delivers_same_goal_report(self):
         import requests
@@ -748,7 +748,7 @@ class GoalTests(unittest.TestCase):
         # This fixture constructs an already-completed historical draft. It
         # tests readback integrity, not the permission path for creating it.
         with patch('modules.model_wait.ask',return_value='Merhaba, görüşmek üzere.'),native_writer_after_consent():
-            draft=task_agents.worker('alice',{'agent':'writer','input':{'instruction':'Mail cevabı yaz','filename':'mail-cevap.md'},'execution':{'request':'Son haberleri araştır ve mailime cevap taslağı yaz'}},{'s1':mail})
+            draft=task_worker_adapter.worker('alice',{'agent':'writer','input':{'instruction':'Mail cevabı yaz','filename':'mail-cevap.md'},'execution':{'request':'Son haberleri araştır ve mailime cevap taslağı yaz'}},{'s1':mail})
         job={'id':'c'*16,'owner':'alice','created':0,'request':'Son haberleri araştır ve mailime cevap taslağı yaz','state':'paused',
              'goals':[{'text':'Haber araştırması','state':'pending','evidence':[]},{'text':'Mail taslağı','state':'done','evidence':['s2']}],
              'steps':[{'id':'s1','goal':1,'tool':'account','input':{'service':'gmail','operation':'read_message','message_id':'M1'},'depends':[],'signature':'mail','state':'done'},
@@ -1120,7 +1120,7 @@ class GoalTests(unittest.TestCase):
         for i,url in enumerate(['https://haber.ornek.edu.tr/news/ai','https://www.ornek.edu.tr/news/ai','https://baska.edu.tr/news/ai']):
             ident='s'+str(i+1)
             with patch.object(public_sources,'fetch',return_value={'url':url,'body':body}),patch('modules.privacy.blocked',return_value=None):
-                outputs[ident]=task_agents.worker('alice',{'agent':'research','input':{'url':url},'execution':{
+                outputs[ident]=task_worker_adapter.worker('alice',{'agent':'research','input':{'url':url},'execution':{
                     'request':'Türkiye yapay zekâ haberleri','source_only':True}}, {})
             steps.append({'id':ident,'tool':'research','input':{'url':url},'depends':[],'state':'done'})
         job={'request':'Türkiye yapay zekâ son gelişmelerini araştır','steps':steps,'outputs':outputs}

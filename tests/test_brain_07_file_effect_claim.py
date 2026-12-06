@@ -129,7 +129,7 @@ class FileEffectClaimTests(unittest.TestCase):
 
     def test_report_writer_joins_physical_claim_and_never_overwrites(self):
         """Writer report output contends with file_ops on actual OS claim."""
-        from modules import task_agents, task_workers, nxapi, model_wait
+        from modules import task_worker_adapter, task_workers, nxapi, model_wait
         root = self.base / 'reports'
         destination = root / 'Jarvis Görevler' / 'alice' / '01234567-rapor.md'
         destination.parent.mkdir(parents=True)
@@ -144,7 +144,7 @@ class FileEffectClaimTests(unittest.TestCase):
                  patch.object(task_workers.uuid, 'uuid4',
                               return_value=SimpleNamespace(hex='0123456789abcdef')), \
                  native_writer_after_consent():
-                return task_agents.worker('alice', task, {})
+                return task_worker_adapter.worker('alice', task, {})
 
         child = self.holder(destination, other_data_dir=True)
         try:
@@ -166,7 +166,7 @@ class FileEffectClaimTests(unittest.TestCase):
         self.assertEqual(destination.read_text(encoding='utf-8'), 'Verified report')
 
     def test_report_writer_failure_removes_only_new_partial_file(self):
-        from modules import task_agents, task_workers, nxapi, model_wait
+        from modules import task_worker_adapter, task_workers, nxapi, model_wait
         root = self.base / 'reports'
         destination = root / 'Jarvis Görevler' / 'alice' / '01234567-rapor.md'
         task = {'agent': 'writer', 'input': {
@@ -179,7 +179,7 @@ class FileEffectClaimTests(unittest.TestCase):
              patch.object(task_workers.os, 'fsync', side_effect=OSError('disk full')), \
              native_writer_after_consent():
             with self.assertRaises(OSError):
-                task_agents.worker('alice', task, {})
+                task_worker_adapter.worker('alice', task, {})
         self.assertFalse(destination.exists(), 'Failed report must not leave a partial file')
         self.assertEqual(list(destination.parent.iterdir()), [],
                          'Failed report must not leave a staging file')
@@ -189,12 +189,12 @@ class FileEffectClaimTests(unittest.TestCase):
              patch.object(task_workers.uuid, 'uuid4',
                           return_value=SimpleNamespace(hex='0123456789abcdef')), \
              native_writer_after_consent():
-            result = task_agents.worker('alice', task, {})
+            result = task_worker_adapter.worker('alice', task, {})
         self.assertEqual(result['state'], 'done')
         self.assertEqual(destination.read_text(encoding='utf-8'), 'Verified report')
 
     def test_report_writer_refuses_symlink_owner_directory(self):
-        from modules import task_agents, task_workers, nxapi, model_wait
+        from modules import task_worker_adapter, task_workers, nxapi, model_wait
         root = self.base / 'reports'
         outside = self.base / 'outside'
         outside.mkdir()
@@ -211,7 +211,7 @@ class FileEffectClaimTests(unittest.TestCase):
              patch.object(model_wait, 'ask', return_value='Verified report'), \
              native_writer_after_consent():
             with self.assertRaises(PermissionError):
-                task_agents.worker('alice', task, {})
+                task_worker_adapter.worker('alice', task, {})
         self.assertEqual(list(outside.iterdir()), [])
 
     def test_studio_scene_source_is_claimed_before_frame_render(self):

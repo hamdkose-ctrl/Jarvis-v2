@@ -22,6 +22,7 @@ if 'pyautogui' not in sys.modules:
     _keyboard.__getattr__ = lambda _: MagicMock()
     sys.modules['pyautogui'] = _keyboard
 
+from modules import task_worker_adapter
 from modules import (
     browser_agent, canonical_desktop_frontdoor, canonical_goal_flow, goal_tools,
     requests_state, task_agents, task_queue, task_tools, team_center,
@@ -163,7 +164,7 @@ class SchedulerOnlyExecutionTests(unittest.TestCase):
 
     def test_interactive_browser_without_offer_is_refused(self):
         identity = {'owner': OWNER, 'job_id': 'g1', 'task_id': 's1'}
-        with patch.object(task_agents, 'worker') as worker:
+        with patch.object(task_worker_adapter, 'worker') as worker:
             with self.assertRaises(goal_tools.NotStarted):
                 goal_tools.execute(self._runtime(), 'browser', dict(BROWSER_INPUT), {}, identity)
         worker.assert_not_called()

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from modules import task_tools as tools, task_agents as agents, browser_agent
+from modules import task_tools as tools, task_agents as agents, browser_agent, task_worker_adapter, task_workers
 
 
 class ToolContractTests(unittest.TestCase):
@@ -21,10 +21,10 @@ class ToolContractTests(unittest.TestCase):
                  ('writer', {'instruction': 'write', 'filename': '../secret.md'}),
 
                  ('verify', {'approval': True})]
-        with patch.object(agents, '_worker') as work:
+        with patch.object(task_workers, 'run') as work:
             for kind, data in cases:
                 with self.subTest(kind=kind, data=data), self.assertRaises(ValueError):
-                    agents.worker('alice', {'agent': kind, 'input': data}, {})
+                    task_worker_adapter.worker('alice', {'agent': kind, 'input': data}, {})
             work.assert_not_called()
 
     def test_invalid_plan_rejected_before_any_worker_or_record(self):
@@ -34,7 +34,7 @@ class ToolContractTests(unittest.TestCase):
                   {'agent': 'writer', 'input': {'instruction': 7}},
                   {'agent': 'browser', 'input': {'url': 'https://u:p@example.com',
                                                  'instruction': 'oku', 'mode': 'readonly'}} ]
-        with patch.object(agents, 'worker') as work:
+        with patch.object(task_worker_adapter, 'worker') as work:
             for extra in cases:
                 tasks = [{'id': 'a', 'agent': 'verify'}, {'id': 'b', 'agent': 'verify', **extra}]
                 with self.subTest(extra=extra), self.assertRaises(ValueError):
@@ -56,13 +56,13 @@ class ToolContractTests(unittest.TestCase):
             self.assertEqual(record['attempt'], 1)
             self.assertEqual(record['outcome'], 'pending')
             raise RuntimeError('Timeout after external effect')
-        with patch.object(agents, 'worker', side_effect=effect):
+        with patch.object(task_worker_adapter, 'worker', side_effect=effect):
             job = agents.execute('alice', [task])
         self.assertEqual(job['tasks'][0]['execution']['outcome'], 'effect_unknown')
         self.assertEqual(task['execution']['owner'], 'bob')
 
     def test_read_failure_is_recorded_without_success(self):
-        with patch.object(agents, 'worker', side_effect=RuntimeError('offline')):
+        with patch.object(task_worker_adapter, 'worker', side_effect=RuntimeError('offline')):
             job = agents.execute('alice', [{'id':'a','agent':'research'}])
         self.assertEqual(job['tasks'][0]['execution']['outcome'], 'failed')
         self.assertNotEqual(job['state'], 'done')

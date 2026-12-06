@@ -203,13 +203,13 @@ class Phase4AMediaFileTests(unittest.TestCase):
 
     def _assert_byte_identical_worker_result(self, task, request, *,
                                              render=None, file_root=None):
-        """Run the exact same native domain operation once through legacy
-        task_agents.worker and once through the real canonical Scheduler.
-        Legacy sealed output predates WorkerResult; bind BOTH outputs to the
+        """Run the exact same native domain operation once through the shared worker adapter
+        and once through the real canonical Scheduler.
+        Direct sealed output predates WorkerResult; bind BOTH outputs to the
         canonical execution identity and compare their complete v2 envelopes.
         """
         job_id = self.create(task, request)
-        legacy_task = {
+        direct_task = {
             'id': task['id'], 'agent': task['agent'],
             'input': task['input'],
             'execution': {'owner':self.owner, 'job_id':job_id,
@@ -224,7 +224,7 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 stack.enter_context(patch.object(task_workers, 'run', return_value=render))
                 stack.enter_context(patch.object(media_tools, 'probe',
                                                  return_value=render['media']))
-            legacy = task_agents.worker(self.owner, legacy_task, {})
+            direct = task_worker_adapter.worker(self.owner, direct_task, {})
             observed = []
             native_wrapper = worker_result_hook.wrap_output
             def capture(output, identity):
@@ -236,22 +236,22 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 self.assertTrue(self.run_offer(job_id))
             self.assertEqual(wrapped.call_count, 1)
             canonical_input, identity = wrapped.call_args.args
-            self.assertEqual(canonical_input, legacy)
+            self.assertEqual(canonical_input, direct)
             state, record = self.snapshots(job_id)
-            self.assertEqual(record['outputs'][task['id']], legacy)
-            legacy_result = worker_result_hook.wrap_output(legacy, identity)
+            self.assertEqual(record['outputs'][task['id']], direct)
+            direct_result = worker_result_hook.wrap_output(direct, identity)
             self.assertEqual(len(observed), 1)
             actual_result = observed[0]
-            self.assertEqual(legacy_result['_worker_result'],
+            self.assertEqual(direct_result['_worker_result'],
                              actual_result['_worker_result'])
             self.assertEqual(worker_result_commit._evidence(
-                legacy_result['_worker_result']), state['evidence'][0])
+                direct_result['_worker_result']), state['evidence'][0])
             self.assertEqual(state['evidence'][0]['command_id'],
                              task['id']+':1:p1')
             self.assertEqual(len(state['evidence']),1)
             self.assertEqual(record['steps'][0]['attempts'],1)
 
-    def test_legacy_file_and_scheduler_have_byte_identical_worker_result(self):
+    def test_direct_file_and_scheduler_have_byte_identical_worker_result(self):
         source = self.root/'equivalent.txt'
         source.write_text('The contract must be filed by 2027-12-01.',
                           encoding='utf-8')
@@ -260,7 +260,7 @@ class Phase4AMediaFileTests(unittest.TestCase):
             'input':{'path':str(source),'operation':'extract_obligations'},
         }, 'Extract obligations from this local file.', file_root=True)
 
-    def test_legacy_media_and_scheduler_have_byte_identical_worker_result(self):
+    def test_direct_media_and_scheduler_have_byte_identical_worker_result(self):
         source = self.root/'files'/'source.png'
         source.parent.mkdir(parents=True,exist_ok=True)
         source.write_bytes(b'fixed mock image bytes')

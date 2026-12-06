@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from modules import task_workers
 from modules import (
     advisory_router, brain_entry, event_channels, event_webhooks, goal_state_store, hooks, llm,
     publish_services, runtime_subscription, service_store, task_agents, task_queue, webhook_server,
@@ -77,7 +78,7 @@ class HookAndGateTests(OwnerFixture):
         seen = []
         for name in ('agent', 'tool', 'kanban'):
             hooks.register(name, lambda event, name=name: seen.append((name, event['payload'])))
-        with patch.object(task_agents, '_worker', return_value={'state': 'done', 'text': 'tamam'}), \
+        with patch.object(task_workers, 'run', return_value={'state': 'done', 'text': 'tamam'}), \
              patch.object(task_agents.task_results, 'seal', side_effect=lambda kind, output: output):
             job = task_agents.execute('alice', [{'id': 'check', 'agent': 'verify', 'depends': [], 'input': {}}], 'kontrol')
         self.assertEqual(job['state'], 'done')
@@ -89,7 +90,7 @@ class HookAndGateTests(OwnerFixture):
 
     def test_broken_observer_never_breaks_the_run(self):
         hooks.register('tool', lambda event: (_ for _ in ()).throw(RuntimeError('gözlemci bozuk')))
-        with patch.object(task_agents, '_worker', return_value={'state': 'done', 'text': 'tamam'}), \
+        with patch.object(task_workers, 'run', return_value={'state': 'done', 'text': 'tamam'}), \
              patch.object(task_agents.task_results, 'seal', side_effect=lambda kind, output: output):
             job = task_agents.execute('alice', [{'id': 'check', 'agent': 'verify', 'depends': [], 'input': {}}], 'kontrol')
         self.assertEqual(job['state'], 'done')

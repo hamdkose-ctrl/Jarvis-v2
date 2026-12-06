@@ -111,12 +111,6 @@ def _transition(job, task, state):
             hooks.observe('agent',{'job_id':job.get('id',''),'from':previous,'to':state})
 
 
-def worker(owner, task, dependencies):
-    # Single shared worker body lives in task_worker_adapter.run; the legacy
-    # lane keeps its injectable `_worker` executor seam for queue migration.
-    return task_worker_adapter.run(owner, task, dependencies, execute=_worker)
-
-
 def _gate(owner, job, task):
     """Shared fail-closed gate before every queued/görev worker call."""
     from modules import runtime_execution_gate
@@ -133,10 +127,6 @@ def _gate(owner, job, task):
         job_authority='execute' if active else 'forbidden',
         effect_state='ready',
     )
-
-
-def _worker(owner, task, dependencies):
-    return task_workers.run(owner, task, dependencies)
 
 
 @contextmanager
@@ -225,7 +215,7 @@ def _run_pending(owner,job,emit=None):
                         task['execution'], 'writer', task['input'],
                     )
                 else:
-                    output=worker(owner,task,{d:job['outputs'][d] for d in deps})
+                    output=task_worker_adapter.worker(owner,task,{d:job['outputs'][d] for d in deps})
                 if not isinstance(output,dict) or output.get('state') not in ('done','failed','blocked','approval','unavailable'):
                     raise ValueError('Araç geçerli bir görev sonucu döndürmedi.')
             except requests_state.Cancelled: raise

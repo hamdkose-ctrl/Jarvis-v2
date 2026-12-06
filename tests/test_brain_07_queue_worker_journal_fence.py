@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from modules import task_worker_adapter
 from modules import llm, requests_state, service_store, task_agents, task_queue
 
 
@@ -58,7 +59,7 @@ class DurableQueuedWorkerFenceTests(unittest.TestCase):
                 task_agents.execute('alice', [{'id':'a','agent':'research'}])
             except requests_state.Cancelled:
                 result.append('cancelled')
-        with patch.object(task_agents, 'worker', side_effect=work):
+        with patch.object(task_worker_adapter, 'worker', side_effect=work):
             thread = threading.Thread(target=worker_thread)
             thread.start()
             self.assertTrue(started.wait(5))

@@ -34,7 +34,7 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(missing, {})
 
     def test_known_entry_points_are_present(self):
-        for name in ('worker', 'execute', 'cancel_job', 'handle', 'render', 'render_summary',
+        for name in ('execute', 'cancel_job', 'handle', 'render', 'render_summary',
                      'recent', 'history', 'Busy', '_root', '_job_path', '_active'):
             with self.subTest(name):
                 self.assertTrue(hasattr(agents, name))
@@ -42,7 +42,7 @@ class SurfaceTests(unittest.TestCase):
     def test_retired_foreground_surfaces_stay_removed(self):
         # Karar 2 Aşama C: eski görev onay tüketicisi ve işçi yeniden-ihracı
         # kaldırıldı; yüzey test listesi bunları geri isteyemez.
-        for name in ('resume', '_resume', 'browser_task', 'continue_job', 'memory_context', '_run_parallel', '_REPLAY_SAFE', 'validate', '_json'):
+        for name in ('resume', '_resume', 'browser_task', 'continue_job', 'memory_context', '_run_parallel', '_REPLAY_SAFE', 'validate', '_json', 'worker', '_worker'):
             with self.subTest(name):
                 self.assertFalse(hasattr(agents, name))
 
@@ -53,13 +53,6 @@ class SurfaceTests(unittest.TestCase):
 
 
 class WorkerMoveTests(unittest.TestCase):
-    def test_workers_live_in_task_workers_and_task_agents_delegates(self):
-        from modules import task_workers
-        self.assertTrue(callable(task_workers.run) and callable(task_workers.browser_task))
-        with patch.object(task_workers, 'run', return_value={'state': 'done'}) as run:
-            self.assertEqual(agents._worker('alice', {'agent': 'verify'}, {}), {'state': 'done'})
-        run.assert_called_once()
-
     def test_unknown_agent_is_still_rejected_by_the_worker(self):
         from modules import task_workers
         with self.assertRaises(ValueError):
