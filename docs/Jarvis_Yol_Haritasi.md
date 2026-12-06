@@ -1685,3 +1685,9 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Kuyruk girişinde ve kayıtlı planın çalıştırılmasında tek kabul politikası kullanılır; DAG doğrulaması task_agents üzerinden değil ortak task_plan_contracts üzerinden yapılır. Görev akışı, goal schedule doğrulaması ve eski plan ayrıştırıcısının gereksiz doğrulama bağımlılığı da kaldırıldı.
 - Cron ve wake testleri gerçek plan sözleşmesini kullanır. Kayıtlı planın izinli kuyruk yetenekleri dışına değiştirilmesi worker başlatmadan bloke edilir; bunun için gerçek SQLite testi eklendi.
 - Bu adım yürütücüyü taşımaz: SQLite lease, tekrar, iptal, outbox ve eski görev günlüğü çağrıları hâlâ task_agents kullanır. Windows/PC kabulü bekleniyor.
+
+### 2026-12-06 — #1080: Zamanlanmış iş kimliği ve tekrar geçişi
+
+- Yeni kuyruk çalıştırmaları Canonical ExecutionRecord ile aynı 16 haneli hex kimliği kullanır. Şimdi çalıştır komutu yalnız mevcut bekleyen çalıştırmanın zamanını öne alır; kimlik ve son gerçekleşen iş kaydı değişmez. Busy nedeniyle geri dönen kayıtlı iş yeni kimlikle yeniden başlatılmaz.
+- Cron ve saniye tekrarı tek terminal başarı geçişinde birleştirildi; yalnız tamamlanan tam job_id bir sonraki kimliği açabilir. Testler bekleyen iş ve mevcut günlükle busy/öne alma davranışını kapsar.
+- Bu değişiklik kimlik/tekrar hazırlığıdır; task_agents yürütme çağrıları henüz taşınmadı. Mevcut kayıtlar yeniden kimliklendirilmedi. Windows ve gerçek PC kabulü bekleniyor.

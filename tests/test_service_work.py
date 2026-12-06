@@ -145,6 +145,8 @@ class WorkTests(unittest.TestCase):
             with agents._active('alice'):return original(*args,**kwargs)
         with patch.object(agents,'continue_job',side_effect=resume):queue.tick('alice')
         self.assertEqual(queue.rows('alice')[0]['state'],'queued')
+        queue.run_now('alice',qid)
+        self.assertEqual(queue.rows('alice')[0]['job_id'],assigned)
         with patch.object(agents,'worker') as work:
             queue.tick('alice');work.assert_not_called()
         self.assertEqual(queue.rows('alice')[0]['state'],'done')

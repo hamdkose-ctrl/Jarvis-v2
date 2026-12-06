@@ -45,8 +45,13 @@ class QueueTests(OwnerFixture):
     def test_run_now_never_revives_cancelled_or_finished_work(self):
         qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', delay=600)
         task_queue.configure('alice', qid, operation='pause')
+        before = task_queue.rows('alice')[0]
+        self.assertRegex(before['job_id'], r'^[a-f0-9]{16}$')
         self.assertEqual(task_queue.run_now('alice', qid), qid)
-        self.assertEqual(task_queue.rows('alice')[0]['state'], 'queued')
+        after = task_queue.rows('alice')[0]
+        self.assertEqual(after['state'], 'queued')
+        self.assertEqual(after['job_id'], before['job_id'])
+        self.assertEqual(after['last_job_id'], before['last_job_id'])
         task_queue.cancel('alice', qid)
         with self.assertRaises(ValueError):
             task_queue.run_now('alice', qid)
@@ -81,6 +86,12 @@ class QueueTests(OwnerFixture):
         row = task_queue.rows('alice')[0]
         self.assertEqual(row['state'], 'queued')
         self.assertGreater(row['due'], time.time())
+        self.assertRegex(row['job_id'], r'^[a-f0-9]{16}$')
+        self.assertNotEqual(row['job_id'], row['last_job_id'])
+        task_queue.run_now('alice', qid)
+        current = task_queue.rows('alice')[0]
+        self.assertEqual(current['job_id'], row['job_id'])
+        self.assertEqual(current['last_job_id'], row['last_job_id'])
 
     def test_chat_commands_run_now_and_script_cron_without_model(self):
         with patch.object(llm, 'ask', side_effect=AssertionError('model çağrılmamalı')):

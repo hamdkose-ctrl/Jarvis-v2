@@ -189,7 +189,7 @@ def enqueue(owner, tasks, instruction='', delay=0, repeat_seconds=0, cron=''):
     schedule = CronExpression(cron) if cron else None
     if schedule and (delay or repeat_seconds):
         raise ValueError('Cron görevi gecikme veya saniye tekrarıyla birlikte kullanılamaz.')
-    qid=uuid.uuid4().hex[:16];job_id=uuid.uuid4().hex[:12]
+    qid=uuid.uuid4().hex[:16];job_id=uuid.uuid4().hex[:16]
     due = schedule.next_after(datetime.now()).timestamp() if schedule else time.time()+delay
     with service_store.database(owner) as db:
         db.execute('INSERT INTO queue(id,tasks,instruction,due,state,job_id,created,error,repeat_seconds,cron) VALUES(?,?,?,?,?,?,?,?,?,?)',
@@ -235,10 +235,11 @@ def run_now(owner, qid):
             raise ValueError('Görev zaten çalışıyor; ikinci bir çalışma başlatılmadı.')
         if row['state'] not in RUN_NOW_STATES:
             raise ValueError('İptal, blocked veya bitmiş iş güvenli yeni deneme sayılmaz; önce eski sonucu incele, sonra yeni görev oluştur.')
-        new_job_id = uuid.uuid4().hex[:12]
+        # Pull forward this occurrence, not a new execution generation.
+        # A busy retry may already have a durable journal under job_id.
         db.execute(
-            "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,error='',lease=0,lease_token='' WHERE id=?",
-            (time.time(), new_job_id, row['job_id'], qid),
+            "UPDATE queue SET state='queued',due=?,error='',lease=0,lease_token='' WHERE id=?",
+            (time.time(), qid),
         )
     wake_scheduler()
     return qid
@@ -446,19 +447,13 @@ def tick(owner, notify=None):
             )
             # A failed or unknown attempt must not spawn a fresh timed
             # command merely because its CRON interval advanced.
-            if state == 'done' and row['cron']:
-                next_due = CronExpression(row['cron']).next_after(datetime.now()).timestamp()
+            if state == 'done' and (row['cron'] or row['repeat_seconds']):
+                next_due = (CronExpression(row['cron']).next_after(datetime.now()).timestamp()
+                            if row['cron'] else time.time() + row['repeat_seconds'])
                 db.execute(
                     "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,lease=0,lease_token='' "
-                    "WHERE id=? AND state IN ('done','blocked')",
-                    (next_due, uuid.uuid4().hex[:12], row['job_id'], row['id']),
-                )
-            elif state == 'done' and row['repeat_seconds']:
-                db.execute(
-                    "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,lease=0,lease_token='' "
-                    "WHERE id=? AND state='done'",
-                    (time.time() + row['repeat_seconds'], uuid.uuid4().hex[:12],
-                     row['job_id'], row['id']),
+                    "WHERE id=? AND job_id=? AND state='done'",
+                    (next_due, uuid.uuid4().hex[:16], row['job_id'], row['id'], row['job_id']),
                 )
     if notify and count:
         notify(owner, row['id'], state, row['job_id'])
