@@ -160,6 +160,36 @@ class PhotoTurnEnvelopeTests(_PhotoHarness):
         self.assertEqual(self.executor.call_args.args[1:3], (PHOTO, "analyze"))
         self.assertEqual(result.result_status, "handled")
 
+    def test_pending_photo_model_continuation_executes_only_the_observed_photo(self):
+        raw = photo_envelope("direct_action", confidence="HIGH",
+                             actions=[photo_action({"operation": "analyze"})])
+        p1, p2, p3, p4 = self.free_route()
+        with p1, p2, p3, p4, routed_response(raw):
+            entry, _ = self.prepare_pending("analiz et")
+        self.assertTrue(brain_entry.photo_followup_owned(entry))
+        plan = brain_entry.core_plan(entry)
+        self.assertEqual(plan[1]["pending_photo_snapshot"]["origin_request_id"], "old-photo")
+        output, feedback, _ = self.run_core(entry)
+        self.assertEqual(output, "PHOTO OK")
+        self.assertEqual(feedback.result_status, "handled")
+        self.executor.assert_called_once()
+        self.assertNotIn(self.owner, self.ctx._pending_photo)
+
+    def test_replaced_pending_photo_at_same_path_cannot_be_executed_or_cleared(self):
+        raw = photo_envelope("direct_action", confidence="HIGH",
+                             actions=[photo_action({"operation": "analyze"})])
+        p1, p2, p3, p4 = self.free_route()
+        with p1, p2, p3, p4, routed_response(raw):
+            entry, _ = self.prepare_pending("analiz et")
+        self.assertTrue(brain_entry.photo_followup_owned(entry))
+        replacement = {**self.ctx._pending_photo[self.owner], "origin_request_id": "replacement"}
+        self.ctx._pending_photo[self.owner] = replacement
+        output, feedback, _ = self.run_core(entry)
+        self.assertIn("fotoğraf değişti", output)
+        self.assertEqual(feedback.result_status, "failed")
+        self.executor.assert_not_called()
+        self.assertEqual(self.ctx._pending_photo[self.owner], replacement)
+
     def test_model_cannot_point_a_photo_operation_at_another_file(self):
         raw = photo_envelope(
             "direct_action", confidence="HIGH",

@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
     """Expire a pending photo or clear it when the current turn changes context."""
     from modules.brain_entry import (
-        PENDING_PHOTO_TTL, photo_followup_owned, relation_decided, time
+        PENDING_PHOTO_TTL, _pending_photo_state, photo_followup_owned, relation_decided, time
     )
     try:
         if getattr(runtime._session(), "_in_multi", False):
@@ -63,14 +63,19 @@ def _photo_lifecycle(runtime: Any, entry: EntryResult) -> None:
         return
     if entry.state_gate.matched and entry.state_gate.protocol == PHOTO_CANCEL_PROTOCOL:
         return
-    if relation_decided(entry):
+    # Never clear a photo that arrived after this turn's observation.
+    observed = _pending_photo_state(entry.active_context)
+    if (observed is not None and observed.owner == entry.owner
+            and all(row.get(key) == observed.provenance.get(key)
+                    for key in ("path", "t", "origin_request_id"))
+            and relation_decided(entry)):
         photos.pop(entry.owner, None)
 
 
 def core_plan(entry: EntryResult) -> tuple[str, dict[str, object]] | None:
     """Validate a capability proposal against the current Core contract."""
     from modules.brain_entry import (
-        RequestKind, _canonical_photo_path, _pending_owns_turn, _translate_source_is_brains, brain_core_map, photo_followup_owned
+        RequestKind, _canonical_photo_path, _pending_photo_state, _pending_owns_turn, _translate_source_is_brains, brain_core_map, photo_followup_owned
     )
     if entry.state_gate.matched or (entry.fast_gate is not None and entry.fast_gate.matched):
         return None
@@ -106,6 +111,17 @@ def core_plan(entry: EntryResult) -> tuple[str, dict[str, object]] | None:
         selected, ambiguous = _canonical_photo_path(entry)
         if ambiguous or selected is None or plan[1].get("photo") != selected:
             return None
+        current_photo = any(ref.owner == entry.owner and ref.kind == "photo"
+                            and ref.source == "engine_queue.photo"
+                            and ref.provenance.get("origin_request_id") == entry.request_id
+                            for ref in entry.active_context.active_artifacts)
+        if not current_photo:
+            if not photo_followup_owned(entry):
+                return None
+            pending = _pending_photo_state(entry.active_context)
+            plan = (plan[0], {**plan[1], "pending_photo_snapshot": {
+                key: pending.provenance.get(key) for key in ("path", "t", "origin_request_id")
+            }})
     # A weather answer consumes only an observed owner-local question and an
     # explicitly validated model location. No raw text is classified by Core.
     if (semantic.conversation_relation is ConversationRelation.ANSWER_TO_PENDING

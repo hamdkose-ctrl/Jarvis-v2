@@ -19,7 +19,6 @@ from modules.brain_capabilities import (
     APP_OPEN_CAPABILITY,
     EXPLANATION_REQUEST_CODE,
     PHOTO_CAPABILITY,
-    PHOTO_FOLLOWUP_CODE,
 )
 from modules.brain_candidates import build_candidates
 from modules.brain_contracts import (
@@ -724,9 +723,24 @@ def photo_followup_owned(entry: EntryResult | None) -> bool:
     semantic = entry.understanding
     if semantic is None:
         return False
-    return (semantic.conversation_relation is ConversationRelation.CONTINUE_ACTIVE
-            and PHOTO_FOLLOWUP_CODE in semantic.reason_codes
-            and _pending_photo_state(entry.active_context) is not None)
+    pending = _pending_photo_state(entry.active_context)
+    if (pending is None or pending.owner != entry.owner
+            or semantic.request_kind is not RequestKind.CAPABILITY
+            or semantic.capability_hint != PHOTO_CAPABILITY
+            or "MODEL_DECIDED" not in semantic.reason_codes
+            or semantic.ambiguities or semantic.needs_input
+            or semantic.conversation_relation not in {
+                ConversationRelation.CONTINUE_ACTIVE, ConversationRelation.ANSWER_TO_PENDING
+            }):
+        return False
+    if any(ref.owner == entry.owner and ref.kind == "photo"
+           and ref.source == "engine_queue.photo"
+           and ref.provenance.get("origin_request_id") == entry.request_id
+           for ref in entry.active_context.active_artifacts):
+        return False
+    path, ambiguous = _canonical_photo_path(entry)
+    return (not ambiguous and path is not None
+            and path == pending.provenance.get("path") == semantic.arguments.get("photo"))
 
 
 def _pending_owns_turn(entry: EntryResult) -> bool:
@@ -781,7 +795,7 @@ def _canonical_photo_path(entry: EntryResult) -> tuple[str | None, bool]:
     More than one candidate is ambiguous and yields no plan."""
     rows = [
         ref for ref in entry.active_context.active_artifacts
-        if ref.kind == "photo" and ref.source == "engine_queue.photo"
+        if ref.owner == entry.owner and ref.kind == "photo" and ref.source == "engine_queue.photo"
         and isinstance(ref.provenance.get("path"), str) and ref.provenance.get("path")
     ]
     current = {
@@ -791,13 +805,14 @@ def _canonical_photo_path(entry: EntryResult) -> tuple[str | None, bool]:
     if current:
         return (next(iter(current)), False) if len(current) == 1 else (None, True)
     pending = _pending_photo_state(entry.active_context)
-    if pending is None:
+    if pending is None or pending.owner != entry.owner:
         return None, False
     pending_path = pending.provenance.get("path")
     if not isinstance(pending_path, str) or not pending_path:
         return None, True
     matching = {str(ref.provenance["path"]) for ref in rows
-                if str(ref.provenance["path"]) == pending_path}
+                if str(ref.provenance["path"]) == pending_path
+                and ref.provenance.get("origin_request_id") == pending.provenance.get("origin_request_id")}
     return (pending_path, False) if len(matching) == 1 else (None, True)
 
 

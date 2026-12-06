@@ -26,7 +26,9 @@ from modules.brain_contracts import (
     UnderstandingResult,
 )
 from modules.brain_gates import GateObservation, exact_state_gate
-from modules.brain_capabilities import PHOTO_FOLLOWUP_CODE
+from modules.brain_capabilities import PHOTO_CAPABILITY
+from provider_fixture import routed_response
+from test_brain_primary_understanding import eligible, action, envelope
 
 OWNER = "hamdi"
 RID = "req-photo-followup"
@@ -71,6 +73,8 @@ def result(*, relation: ConversationRelation, codes=(), kind: RequestKind = Requ
         temporal_need=TemporalNeed.UNSURE,
         confidence=Confidence.MEDIUM,
         reason_codes=tuple(codes),
+        capability_hint=PHOTO_CAPABILITY if kind is RequestKind.CAPABILITY else None,
+        arguments={"operation": "analyze", "photo": PHOTO_PATH} if kind is RequestKind.CAPABILITY else {},
     )
 
 
@@ -97,20 +101,20 @@ class PhotoRelationConsumerTests(unittest.TestCase):
     def test_continuation_with_canonical_state_is_a_photo_followup(self):
         entry = entry_for(semantic=result(
             relation=ConversationRelation.CONTINUE_ACTIVE,
-            codes=("ACTIVE_REFERENCE_CONTINUATION", PHOTO_FOLLOWUP_CODE),
+            codes=("MODEL_DECIDED",), kind=RequestKind.CAPABILITY,
         ))
         self.assertTrue(brain_entry.photo_followup_owned(entry))
 
     def test_topic_change_and_correction_never_consume_the_photo(self):
         for relation in (ConversationRelation.TOPIC_CHANGE, ConversationRelation.CORRECTION):
             with self.subTest(relation=relation):
-                entry = entry_for(semantic=result(relation=relation, codes=(PHOTO_FOLLOWUP_CODE,)))
+                entry = entry_for(semantic=result(relation=relation, codes=("MODEL_DECIDED",), kind=RequestKind.CAPABILITY))
                 self.assertFalse(brain_entry.photo_followup_owned(entry))
 
     def test_continuation_without_a_pending_photo_does_not_consume_it(self):
         entry = entry_for(
             active=context(),
-            semantic=result(relation=ConversationRelation.CONTINUE_ACTIVE, codes=(PHOTO_FOLLOWUP_CODE,)),
+            semantic=result(relation=ConversationRelation.CONTINUE_ACTIVE, codes=("MODEL_DECIDED",), kind=RequestKind.CAPABILITY),
         )
         self.assertFalse(brain_entry.photo_followup_owned(entry))
 
@@ -167,7 +171,7 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
     def context(self):
         return fixtures.ModularEngineTests.context(self)
 
-    def _entry_and_runtime(self, text: str, *, age_seconds: float = 0.0, steps: tuple | None = None):
+    def _entry_and_runtime(self, text: str, *, age_seconds: float = 0.0, steps: tuple | None = None, raw=None):
         runtime = self.context()
         owner = runtime.profile.slug
         runtime._pending_photo[owner] = {
@@ -186,7 +190,14 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
         self.assertTrue(requests_state.register(owner, rid))
         # prepare and handle are two stages of the same request: keep the request queued
         # after preparation, then activate it again while the real handler runs.
-        with requests_state.activate(owner, rid, complete=False):
+        with contextlib.ExitStack() as stack:
+            if raw is not None:
+                for route in eligible(owner):
+                    stack.enter_context(route)
+                stack.enter_context(routed_response(raw))
+            else:
+                stack.enter_context(patch("modules.brain_model_understanding.propose", return_value=None))
+            stack.enter_context(requests_state.activate(owner, rid, complete=False))
             entry = brain_entry.prepare(
                 runtime, owner=owner, request_id=rid, text=text, source="telefon",
             )
@@ -198,7 +209,9 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
         return result
 
     def test_core_executes_only_the_validated_photo_plan(self):
-        runtime, entry, _rid = self._entry_and_runtime("analiz et", steps=("fallback-step",))
+        runtime, entry, _rid = self._entry_and_runtime("analiz et", steps=("fallback-step",),
+            raw=envelope(relation="CONTINUE_ACTIVE", actions=[
+                action(capability_id=PHOTO_CAPABILITY, arguments={"operation": "analyze"})]))
         self.assertIs(entry.understanding.conversation_relation, ConversationRelation.CONTINUE_ACTIVE)
         self.assertTrue(any(ref.id == "pending_photo" for ref in entry.active_context.pending_references))
 
@@ -214,7 +227,7 @@ class PhotoFollowupHandlerAuthorityTests(unittest.TestCase):
 
     def test_core_clears_pending_photo_for_an_unrelated_turn(self):
         text = "önce kahve sonra çay"
-        runtime, entry, _rid = self._entry_and_runtime(text, steps=("fallback-step",))
+        runtime, entry, _rid = self._entry_and_runtime(text, steps=("fallback-step",), raw=envelope(operation="chat"))
         self.assertIs(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
 
         result = self._handoff(runtime, entry)

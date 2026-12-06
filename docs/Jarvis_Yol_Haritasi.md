@@ -1662,3 +1662,9 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Üretim çağıranı bulunmayan `EXECUTION_REQUEST_CODE` sabiti kaldırıldı. Fotoğraf Core testinin emekli modül importu gerçek sabit/kontrat sahiplerine geçirildi; silinmiş fotoğraf gramerini zorunlu tutan test kaldırıldı. Diğer fotoğraf güvenlik/owner/path/izin kontrolleri korunur.
 - Açık teknik bulgu: `photo_followup_owned` hâlâ eski `SEMANTIC_PHOTO_FOLLOWUP` reason kodunu arıyor; canlı model projeksiyonu bu kodu üretmiyor. Bu ilişki gerçek model kararına ve owner-bound fotoğraf kanıtına göre ayrıca doğrulanmalı; bu değişiklikte davranış değiştirilmedi.
 - Güncel SHA CI ve PC kabulü henüz doğrulanmadı.
+
+### 2026-12-06 — #1080: Fotoğraf takip kararı ve kayıt bağı
+
+- Eski `SEMANTIC_PHOTO_FOLLOWUP` kodu kaldırıldı. Takip kararı modelce kabul edilmiş tipli photo.action, devam/bekleyen cevap ilişkisi ve aynı owner'a ait tek fotoğraf kaydıyla belirlenir. Yeni yükleme ile eski bekleyen fotoğraf birbirinden ayrılır.
+- Core bekleyen fotoğrafın yol, zaman ve origin_request_id gözlemini mevcut plana ekler. Worker başlamadan aynı kayıt tekrar doğrulanır; işlem sırasında değişen kayıt silinmez. Eski kaydı yeni fotoğrafa bağlayan bir ham metin yolu eklenmedi.
+- Sağlayıcı yanıtı sınırında gerçek Brain/Core takip ve aynı yolda değişen fotoğraf senaryoları eklendi; canlı model/Windows/PC kabulü henüz doğrulanmadı.

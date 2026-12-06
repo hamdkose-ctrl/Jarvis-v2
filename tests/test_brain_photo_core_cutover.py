@@ -215,7 +215,7 @@ class PendingPhotoCoreTests(_PhotoHarness):
         entry, _rid = self.prepare_pending("analiz et")
         semantic = entry.understanding
         self.assertIs(semantic.conversation_relation, ConversationRelation.CONTINUE_ACTIVE)
-        self.assertIn(brain_capabilities.PHOTO_FOLLOWUP_CODE, semantic.reason_codes)
+        self.assertTrue(brain_entry.photo_followup_owned(entry))
         self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
         self.assertEqual(semantic.arguments.get("operation"), "analyze")
         plan = brain_entry.core_plan(entry)
@@ -442,7 +442,7 @@ class PhotoTranslationTargetParityTests(_PhotoHarness):
                 semantic = entry.understanding
                 self.assertIs(semantic.conversation_relation,
                               ConversationRelation.CONTINUE_ACTIVE)
-                self.assertIn(brain_capabilities.PHOTO_FOLLOWUP_CODE, semantic.reason_codes)
+                self.assertTrue(brain_entry.photo_followup_owned(entry))
                 self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
                 self.assertEqual(semantic.arguments.get("operation"), "translate")
                 self.assertEqual(semantic.arguments.get("target"), target)

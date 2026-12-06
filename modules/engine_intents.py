@@ -894,15 +894,28 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             # Operation and path are Core-validated; the domain executor only applies them.
             from modules import main_documents
             path = str(a.get("photo") or "")
+            owner = runtime.profile.slug
+            photos = getattr(runtime, "_pending_photo", {})
+            snapshot = a.get("pending_photo_snapshot")
+            if snapshot is not None:
+                from modules.brain_entry import _pending_photo_row
+                current = _pending_photo_row(runtime, owner)
+                if (not isinstance(snapshot, dict) or current is None
+                        or snapshot.get("path") != path
+                        or any(current.get(key) != snapshot.get(key)
+                               for key in ("path", "t", "origin_request_id"))):
+                    return ActionOutcome("Bekleyen fotoğraf değişti veya artık açık değil.", False)
             result = main_documents._photo_action(
                 runtime, path, str(a.get("operation") or ""),
                 question=str(a.get("question") or ""),
                 target=str(a.get("target") or ""),
                 note_text=str(a.get("note_text") or ""),
             )
-            pending = getattr(runtime, "_pending_photo", {}).get(runtime.profile.slug)
-            if isinstance(pending, dict) and str(pending.get("path") or "") == path:
-                runtime._pending_photo.pop(runtime.profile.slug, None)
+            pending = photos.get(owner)
+            if (snapshot is not None and isinstance(pending, dict)
+                    and all(pending.get(key) == snapshot.get(key)
+                            for key in ("path", "t", "origin_request_id"))):
+                photos.pop(owner, None)
             return result
         case _:
             if runtime.vision.mode():
