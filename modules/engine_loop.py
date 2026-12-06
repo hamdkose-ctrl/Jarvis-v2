@@ -372,7 +372,7 @@ def main(runtime, ui=None):
     from modules import task_queue
     from modules import event_channels
     def queue_notice(owner,qid,state,job_id):
-        from modules import goal_executor, task_agents
+        from modules import goal_executor
         label={'done':'Zamanlanan görevin tamamlandı.','blocked':'Zamanlanan görev durdu.','cancelled':'Zamanlanan görev iptal edildi.'}.get(state,'Zamanlanan görev güncellendi.')
         detail = None
         if isinstance(job_id, str) and len(job_id) == 16:
@@ -381,10 +381,8 @@ def main(runtime, ui=None):
             except (ValueError, OSError):
                 pass
         if detail is None:
-            # Historic/outbox journal display only; no scheduled worker resumes here.
-            try:job=task_agents._load(owner,job_id)
-            except ValueError:job=None
-            detail = task_agents.render_summary(job) if job else 'Görev sonuç kaydı oluşmadı; görev kuyruğu ile durumu kontrol edebilirsin.'
+            # A retired or incomplete occurrence is not evidence of a current Core result.
+            detail = 'Bu çalıştırmaya ait doğrulanmış Core sonuç kaydı yok. Görev kuyruğundan durumu inceleyebilirsin; eski kayıtlar görev geçmişinde korunur.'
         text=label+'\n'+detail
         event_channels.deliver(runtime,owner,{'source':'task_queue','kind':state,'payload':{'text':text,'queue_id':qid,'job_id':job_id}},
                                title='Jarvis zamanlanmış görev')

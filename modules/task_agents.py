@@ -17,7 +17,6 @@ from modules.diagnostics import record_failure as _record_failure
 STORE = DATA_DIR / 'task_agents'
 _LOCK = threading.RLock()
 _ACTIVE = set()
-_ACTIVE_JOBS = {}
 
 
 class Busy(ValueError):
@@ -142,7 +141,6 @@ def _active(owner):
         llm._key_context.reset(token)
         with _LOCK:
             _ACTIVE.discard(owner)
-            _ACTIVE_JOBS.pop(owner,None)
             _CANCEL_REQUESTED.difference_update({k for k in _CANCEL_REQUESTED if k[0]==owner})
 
 
@@ -188,8 +186,6 @@ def _check_job(owner,job):
 
 
 def _run_pending(owner,job,emit=None):
-    with _LOCK:
-        if owner in _ACTIVE:_ACTIVE_JOBS[owner]=job['id']
     root=_root(owner)
     try:
         for task in job['tasks']:
@@ -274,26 +270,6 @@ def cancel_job(owner,job_id=None):
         # which discards only the token bound to its own step.
         return job
 
-
-def history(owner,limit=20):
-    files=sorted(_root(owner).glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True)
-    return [_load(owner,p.stem) for p in files[:max(1,min(100,int(limit)))]]
-
-
-def render(job):
-    lines=['Görev '+job['id']+': '+job['state']]
-    if job.get('instruction'):lines.append('İstek: '+privacy.redact(job['instruction']))
-    done=sum(t['state']=='done' for t in job['tasks']);lines.append(f'İlerleme: {done}/{len(job["tasks"])} adım')
-    if job['state'] in ('interrupted','incomplete','approval'):lines.append('Eski yürütme kaydı; sonuçlar inceleme için korunur. Yeni iş için açık bir hedef oluştur.')
-    from modules.browser_agent import render as browser_render
-    for task in job['tasks']:
-        output=job['outputs'].get(task['id'],{})
-        lines.append('\n'+task['id']+' · '+task['agent']+' · '+task['state'])
-        lines.append(browser_render(output) if task['agent']=='browser' and output else output.get('text',''))
-        if output.get('file'): lines.append('Kaydedildi: '+output['file'])
-        if output.get('sha256'):lines.append('Dosya bütünlük özeti: '+output['sha256'])
-        if output.get('draft'): lines.append('Kod taslağı hazırlandı; kaynaklara uygulanmadı. Şifreli alanda inceleyip değişiklikleri uygula.')
-    return '\n'.join(lines)
 
 def render_summary(job):
     """Human-facing outcome; journals and hashes remain available in task details."""

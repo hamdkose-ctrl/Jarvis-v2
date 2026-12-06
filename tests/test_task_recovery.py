@@ -53,7 +53,11 @@ class RecoveryTests(unittest.TestCase):
         with patch.object(task_worker_adapter, 'worker',return_value={'state':'done','text':'Alice only'}):job=agents.execute('alice',[{'id':'a','agent':'research'}],'Gizli rapor')
         for action in (agents.cancel_job,agents._load):
             with self.assertRaises(ValueError):action('bob',job['id'])
-        self.assertEqual(agents.history('bob'),[])
+        from modules import team_center
+        own, _ = team_center.jobs_snapshot('alice')
+        foreign, _ = team_center.jobs_snapshot('bob')
+        self.assertTrue(any(row['id'] == job['id'] for row in own))
+        self.assertFalse(any(row['id'] == job['id'] for row in foreign))
 
     def test_owner_model_context_restores_even_after_abrupt_failure(self):
         token=agents.llm._key_context.set('bob')
@@ -144,7 +148,9 @@ class RecoveryTests(unittest.TestCase):
         from modules import nxapi
         with patch.object(nxapi,'FILES_DIR',self.root/'files'),patch.object(agents.llm,'ask',return_value='Rapor'),native_writer_after_consent():
             output=task_worker_adapter.worker('alice',{'agent':'writer','input':{'instruction':'write'}},{})
-        self.assertTrue(agents._artifact(output));self.assertEqual(len(output['sha256']),64)
+        from modules import task_results
+        self.assertTrue(task_results.verify(output, owner='alice', expected_kind='writer'))
+        self.assertEqual(len(output['sha256']),64)
         with patch.object(agents.llm,'ask',return_value=''),native_writer_after_consent():
             with self.assertRaisesRegex(ValueError,'boş'):task_worker_adapter.worker('alice',{'agent':'writer','input':{'instruction':'write'}},{})
 

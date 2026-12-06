@@ -33,7 +33,8 @@ class SimpleResultsTests(unittest.TestCase):
         result=agents.render_summary(job)
         self.assertIn('Test konusu',result);self.assertIn('İyi çalışmalar',result)
         for private in ('SECRET_ID','secret_hash','INTERNAL LIST',' · account · '):self.assertNotIn(private,result)
-        self.assertIn(outputs['mail']['sha256'],agents.render(job))
+        self.assertTrue(task_results.verify(outputs['mail'], owner='alice', expected_kind='account'))
+        self.assertEqual(len(outputs['mail']['sha256']), 64)
 
     def test_mail_draft_only_reports_file_and_no_send(self):
         tasks=[self.task('mail','account',operation='read_message'),self.task('reply','writer',('mail',)),self.task('check','verify',('reply',))]

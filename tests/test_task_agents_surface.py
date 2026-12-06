@@ -34,15 +34,15 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(missing, {})
 
     def test_known_entry_points_are_present(self):
-        for name in ('execute', 'cancel_job', 'handle', 'render', 'render_summary',
-                     'recent', 'history', 'Busy', '_root', '_job_path', '_active'):
+        for name in ('execute', 'cancel_job', 'handle', 'render_summary',
+                     'recent', 'Busy', '_root', '_job_path', '_active'):
             with self.subTest(name):
                 self.assertTrue(hasattr(agents, name))
 
     def test_retired_foreground_surfaces_stay_removed(self):
         # Karar 2 Aşama C: eski görev onay tüketicisi ve işçi yeniden-ihracı
         # kaldırıldı; yüzey test listesi bunları geri isteyemez.
-        for name in ('resume', '_resume', 'browser_task', 'continue_job', 'memory_context', '_run_parallel', '_REPLAY_SAFE', 'validate', '_json', 'worker', '_worker'):
+        for name in ('resume', '_resume', 'browser_task', 'continue_job', 'memory_context', '_run_parallel', '_REPLAY_SAFE', 'validate', '_json', 'worker', '_worker', 'history', 'render', '_ACTIVE_JOBS'):
             with self.subTest(name):
                 self.assertFalse(hasattr(agents, name))
 
