@@ -794,11 +794,10 @@ def _resume_news_recovery(runtime,job,started_steps):
     return news_policy.resume_recovery(runtime,job,started_steps,_save)
 
 
-def _loop(runtime,job,answer=None,resume=False,initial_legacy_call=None,approved_this_turn=False):
+def _loop(runtime,job,answer=None,resume=False,approved_this_turn=False):
     token=_TURN_DEADLINE.set(time.monotonic()+TURN_SECONDS)
     try:
         return _loop_steps(runtime,job,answer,resume=resume,
-                           initial_legacy_call=initial_legacy_call,
                            approved_this_turn=approved_this_turn)
     except _TurnBudget as exc:
         # A consent checkpoint is a durable UI handoff, not a planner timeout.
@@ -811,7 +810,7 @@ def _loop(runtime,job,answer=None,resume=False,initial_legacy_call=None,approved
         _TURN_DEADLINE.reset(token)
 
 
-def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,approved_this_turn=False):
+def _loop_steps(runtime,job,answer=None,resume=False,approved_this_turn=False):
     with _LOCK:
         if job['owner'] in _ACTIVE:_ACTIVE_JOBS[job['owner']]=job['id']
     requests_state.allow_long_operation(600)
@@ -906,12 +905,7 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
         planner_pending=True
         completed_before={key for key,value in job["outputs"].items() if value.get("state")=="done"}
         try:
-            # Consume a validated, same-request canonical handoff only once.
-            if initial_legacy_call is None:
-                call=_planner(runtime,job,prompt,system)
-            else:
-                call=initial_legacy_call
-                initial_legacy_call=None
+            call=_planner(runtime,job,prompt,system)
             planner_pending=False
             model_down=None;job.pop('model_free',None)
             _ensure(runtime,job)
@@ -1149,16 +1143,16 @@ def _publish_report_output(runtime, owner, job, result):
     runtime._session().last_doc = (result, "", "arastirma")
 
 
-def run(runtime,request,*,resume=False,approve=False,initial_failure=None,expected_job_id=None,expected_control=None,job_id=None,initial_legacy_call=None):
+def run(runtime,request,*,resume=False,approve=False,expected_job_id=None,expected_control=None,job_id=None):
     owner=runtime.profile.slug
     from modules import research_evidence
     # Kota beklemesi yalnız model isteyen işleri durdurur: tarihli haber işi modelsiz hattını çalıştırır.
-    if initial_legacy_call is None and not resume and not approve and (wait:=_quota_wait())>0 and not research_evidence.publication_news_requested(request):
+    if not resume and not approve and (wait:=_quota_wait())>0 and not research_evidence.publication_news_requested(request):
         return f'Model kotası şu an dolu; yaklaşık {wait} sn sonra tekrar dene. İş kaydı açılmadı.'
     try:
-        result=_run(runtime,request,resume=resume,approve=approve,initial_failure=initial_failure,
+        result=_run(runtime,request,resume=resume,approve=approve,
                     expected_job_id=expected_job_id,expected_control=expected_control,job_id=job_id,
-                    initial_legacy_call=initial_legacy_call)
+)
     except BaseException:
         llm.discard_success_routes()
         raise
@@ -1168,18 +1162,10 @@ def run(runtime,request,*,resume=False,approve=False,initial_failure=None,expect
     return result
 
 
-def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expected_job_id=None,expected_control=None,job_id=None,initial_legacy_call=None):
+def _run(runtime,request,*,resume=False,approve=False,expected_job_id=None,expected_control=None,job_id=None):
     if not isinstance(request,str) or not request.strip() or len(request)>20000:raise ValueError('Somut hedef gerekli.')
     if job_id is not None and not resume and not approve:
         raise ValueError('Hedef seçimi yalnız sürdürme ve onay için geçerlidir; yeni hedef seçilerek açılmaz.')
-    if initial_legacy_call is not None:
-        if (resume or approve or not isinstance(initial_legacy_call, dict)
-                or initial_legacy_call.get('action') != 'legacy_plan'
-                or not isinstance(initial_legacy_call.get('tasks'), list)):
-            raise ValueError('İlk planın execution handoff sözleşmesi geçersiz.')
-        initial_legacy_call=_parse(json.dumps(
-            {'tasks': initial_legacy_call['tasks']}, ensure_ascii=False,
-        ))
     with _owned(runtime) as owner:
         # Seçilen hedef kendi kimliğinden okunur; `latest.json` tek hedef seçicisi değildir.
         if approve and job_id is None and expected_job_id is None:
@@ -1255,7 +1241,6 @@ def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expec
                 return ('Önceki hedef bitmedi, bu yüzden yeni iş açılmadı. Onu kapatmak için “hedef iptal” de.\n\n' if job['state']=='review' else '')+render(job)
             job={'id':uuid.uuid4().hex[:16],'owner':owner,'request':request,'created':time.time(),
                  'state':'running','goals':[],'steps':[],'outputs':{}}
-            if initial_failure:job['feedback']=[privacy.redact(initial_failure,force=True)[:1600]]
             _save(job)
         # An explicit Core approval is a control action, never a new user
         # answer. Passing "hedef onayla" as an answer also skipped the
@@ -1264,7 +1249,7 @@ def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expec
                 and _low(request) not in RESUME_COMMANDS
                 else None)
         try:return _loop(runtime,job,answer=answer,
-                         resume=resume,initial_legacy_call=initial_legacy_call,
+                         resume=resume,
                          approved_this_turn=approved_this_turn)
         except requests_state.Cancelled:
             # The original cancellation might be a durable terminal decision

@@ -181,12 +181,14 @@ def _fast_command_turn(runtime, cmd):
     baslangic = runtime.time.time()
     try:
         metin = engine_intents.dispatch(runtime, intent, args, cmd, cmd.casefold())
-    except Exception:
-        # Hata yutulmaz: tur Brain/Core yolundan yeniden denenir.
+    except runtime.requests_state.Cancelled:
+        raise
+    except Exception as error:
         runtime._record_failure("modules/engine_loop.py:fast_command")
-        return None
+        from modules import diagnose
+        return diagnose.explain(error)
     if not metin:
-        return None
+        return "Komutun sonucu doğrulanamadı."
     runtime.log.info("hızlı yol: intent=%s süre=%.0f ms", intent,
                      (runtime.time.time() - baslangic) * 1000)
     # `explicit_read` düz metin taşır; demet dönerse ekrana/sese ham tuple sızar
@@ -665,21 +667,6 @@ def main(runtime, ui=None):
                     # it cannot invoke Brain, model, worker or direct fanout.
                     from modules import canonical_goal_flow
                     explicit_read = ('__file_panel__',file_selection) if source=='dosyalar' else canonical_goal_flow.read_result_command(owner, cmd)
-                    if explicit_read is None:
-                        # Exact user-confirmed foreground handoff for a task
-                        # whose first canonical plan was unsupported. The
-                        # background worker never executes an effect. Claim its
-                        # one-shot identity BEFORE invoking the existing
-                        # permissioned foreground goal executor.
-                        from modules import canonical_planning_queue
-                        try:
-                            claimed = canonical_planning_queue.take_foreground(owner, cmd)
-                        except (ValueError, PermissionError, OSError):
-                            explicit_read = ('Bu hedef için güvenli ön plan devri yapılamadı; '
-                                             'başka bir hedef veya worker başlatılmadı.')
-                        else:
-                            if claimed is not None:
-                                explicit_read = ('__foreground_goal__', claimed[0], claimed[1])
                     entry = None
                     if explicit_read is None:
                         # Model gerektirmeyen komutlar (saat, ses, medya, bilinen
@@ -740,14 +727,7 @@ def main(runtime, ui=None):
                         if explicit_read is None or source == 'dosyalar':
                             runtime._llm.take_route()
                         try:
-                            if isinstance(explicit_read, tuple) and explicit_read[0] == '__foreground_goal__':
-                                from modules import goal_executor
-                                out = _turn_with_listening_foreground(
-                                    voice_session,
-                                    lambda: goal_executor.run(runtime, explicit_read[2]),
-                                )
-                                brain_feedback, brain_job_id = None, None
-                            elif isinstance(explicit_read, tuple) and explicit_read[0] == '__file_panel__':
+                            if isinstance(explicit_read, tuple) and explicit_read[0] == '__file_panel__':
                                 from modules import main_documents, session_state
                                 session_state.clear_property(runtime._session())
                                 session_state.clear_note(runtime._session())

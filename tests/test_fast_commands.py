@@ -79,6 +79,8 @@ class _SahteRuntime:
         self.time = _time
         self.log = _SahteLog()
         self.hatalar = []
+        from modules import requests_state
+        self.requests_state = requests_state
 
     def _record_failure(self, kaynak):
         self.hatalar.append(kaynak)
@@ -120,7 +122,7 @@ class FastPathTurnTests(unittest.TestCase):
         self.engine_intents.dispatch = lambda *a: self.fail("eşleşmeyen komut dispatch edilmemeli")
         self.assertIsNone(_fast_command_turn(_SahteRuntime(), "bunu neden yaptın"))
 
-    def test_dispatch_failure_falls_back_instead_of_swallowing_the_turn(self):
+    def test_dispatch_failure_returns_failure_without_a_second_execution(self):
         from modules.engine_loop import _fast_command_turn
         rt = _SahteRuntime()
 
@@ -128,7 +130,9 @@ class FastPathTurnTests(unittest.TestCase):
             raise RuntimeError("bozuk")
 
         self.engine_intents.dispatch = patlat
-        self.assertIsNone(_fast_command_turn(rt, "sesi kıs"))
+        result = _fast_command_turn(rt, "sesi kıs")
+        self.assertIsInstance(result, str)
+        self.assertTrue(result)
         self.assertEqual(rt.hatalar, ["modules/engine_loop.py:fast_command"])
 
 

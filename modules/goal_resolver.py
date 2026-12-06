@@ -107,50 +107,13 @@ def resolve(runtime: Any, entry: Any) -> Resolution:
                          "GOAL_CANCELLATION_NEGATED")
 
     if operation is GoalOperation.CREATE:
-        # The running engine Scheduler may claim the FIRST planning attempt in
-        # its pinned-owner worker pool. Until planning completes, the foreground
-        # turn is free to accept another command. No generic thread pool, model
-        # text classifier, second job store or new Scheduler is introduced.
-        # Without the real engine poll loop (e.g. isolated unit tests), preserve
-        # the original synchronous typed admission contract.
-        if getattr(entry, 'source', None) in {'yazı', 'ses', 'telefon', 'canlı'}:
-            from modules import task_queue
-            if task_queue.scheduler_active():
-                from modules import canonical_planning_queue
-                job_id, message = canonical_planning_queue.enqueue(
-                    owner, str(entry.request_id), text,
-                )
-                return Resolution(
-                    message=message, result_status='handled',
-                    reason_code='GOAL_CANONICAL_PLANNING_QUEUED', job_id=job_id,
-                )
-        # Only real typed-entry turns opt into the supported canonical read-only
-        # background lane. Unsupported DAGs remain on the existing permissioned
-        # legacy path; this is a transport boundary, not a free-text classifier.
-        legacy_plan = []
-        if getattr(entry, 'source', None) in {'yazı', 'ses', 'telefon', 'canlı'}:
-            from modules import canonical_goal_flow
-            queued = canonical_goal_flow.try_create(
-                owner, str(entry.request_id), text,
-                legacy_plan_sink=legacy_plan.append,
-            )
-            if queued is not None:
-                job_id, message = queued
-                # A duplicate of an already claimed LEGACY handoff is a
-                # no-op observation, never a second legacy goal. Do not
-                # falsely report that a canonical background job was queued.
-                reason = ('GOAL_CANONICAL_BACKGROUND_QUEUED' if job_id is not None
-                          else 'GOAL_LEGACY_DUPLICATE_NOT_RESTARTED')
-                return Resolution(message=message, result_status='handled',
-                                  reason_code=reason, job_id=job_id)
-        # Kart modelin "yeni hedef" niyetinin taşıyıcısıdır; kalıcı hedef cümlesi ise
-        # kullanıcının kendi sözüdür. Boş bir cümleyi burada yeniden yorumlamayız:
-        # `goal_executor._run` "Somut hedef gerekli." ile kendisi refusal verir.
-        return _single(
-            lambda: goal_executor.run(
-                runtime, text, **({'initial_legacy_call': legacy_plan[0]}
-                                  if legacy_plan else {}),
-            ), _reason(operation),
+        from modules import canonical_planning_queue
+        job_id, message = canonical_planning_queue.enqueue(
+            owner, str(entry.request_id), text,
+        )
+        return Resolution(
+            message=message, result_status="handled",
+            reason_code="GOAL_CANONICAL_PLANNING_QUEUED", job_id=job_id,
         )
 
     unknown = [ident for ident in targets if ident not in cards]

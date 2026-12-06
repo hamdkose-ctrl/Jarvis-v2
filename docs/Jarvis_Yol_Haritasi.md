@@ -961,14 +961,10 @@ canlı mikrofonlu M-2 ve WhatsApp GUI kabulü hâlâ ayrı ve ölçülmedi.
 - **Kanıt:** kırmızı-before `ImportError`; sonra `test_compression_eval.py` 8/8 OK;
   gerçek `trim_for_request_limit` ile 12 mesaj: `%22 bilgi korundu (4/18)`, kayıp sayi 9, yol 5
 - **Açık:** yalnız sayı/yol/kod ölçer, anlam ölçmez; model tabanlı özetleme yok
-### 2026-12-02 — T121: A/B çalışan karşılaştırması (Faz 5)
+### T121 — A/B çalışan karşılaştırması
 
-- **Sorun:** aynı iş iki yapılandırmaya verildiğinde hangisinin daha iyi olduğu ölçülmüyordu;
-  envanterde "A/B worker karşılaştırması: YOK" satırı duruyordu
-- **Ekleme:** `modules/worker_ab_eval.py` — `stats`, sabit sıralı `compare` (başarı →
-  ortanca süre → token), aynı iş listesini iki kolda koşturan `run_pair`, tek satır `summary`
-- **Kanıt:** kırmızı-before `ImportError`; sonra `test_worker_ab_eval.py` 7/7 OK; muhafız OK
-- **Açık:** otomatik seçici değil (yalnız ölçüm); karar sırası sabit; `ms` ağ dahil süredir
+Yalnız kendi birim testlerinden çağrılan değerlendirme modülü ve testleri kaldırıldı. Worker yürütmesi ve mevcut ölçüm kayıtları güncel akışta devam eder.
+
 ### 2026-12-02 — T120: LLM izi — çağrı süresi ve model bazlı iz (Faz 5)
 
 - **Sorun:** kota satırında sağlayıcı/model/sonuç vardı, **süre** yoktu; “hangi model ne

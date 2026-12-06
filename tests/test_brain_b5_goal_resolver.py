@@ -513,17 +513,16 @@ class GoalResolverTests(unittest.TestCase):
         self.assertGreater(state['version'], 0)
 
     def test_create_never_addresses_an_identity(self):
-        calls = []
-
-        def fake_run(runtime, request, **options):
-            calls.append((request, options))
-            return "açıldı"
-
-        with patch.object(goal_executor, "run", fake_run):
-            result = self.resolve(GoalOperation.CREATE, (), cards=(),
-                                  text="yarınki sunumu hazırla")
-        self.assertEqual(calls, [("yarınki sunumu hazırla", {})])
-        self.assertEqual(result.reason_code, "GOAL_CREATE")
+        from modules import canonical_planning_queue
+        with patch.object(canonical_planning_queue, "enqueue", return_value=("0123456789abcdef", "Sıraya alındı")) as enqueue, \
+             patch.object(goal_executor, "run", side_effect=AssertionError("Old executor started")):
+            entry = goal_entry(operation=GoalOperation.CREATE, targets=(), text="yarınki sunumu hazırla",
+                               goal_card={"kind": "goal", "title": "yarınki sunumu hazırla"})
+            entry.request_id = "resolver-create"
+            result = goal_resolver.resolve(self.runtime, entry)
+        enqueue.assert_called_once_with(OWNER, "resolver-create", "yarınki sunumu hazırla")
+        self.assertEqual(result.job_id, "0123456789abcdef")
+        self.assertEqual(result.reason_code, "GOAL_CANONICAL_PLANNING_QUEUED")
 
     def test_a_core_refusal_is_reported_not_reinterpreted(self):
         ident = self.seed("çalışan hedef")

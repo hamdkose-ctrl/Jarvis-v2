@@ -520,11 +520,7 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 runtime._record_failure("modules.engine_intents:system_update")
                 return f"Güncellemeye bakamadım: {exc}"
         case "app_action":
-            result=app_actions.voice(a, runtime._session(), runtime.profile, runtime.emit, command)
-            if 'bu işlem kayıtlı değil' in str(result).casefold():
-                from modules import goal_executor
-                if not goal_executor.active():return goal_executor.run(runtime,command,initial_failure=str(result))
-            return result
+            return app_actions.voice(a, runtime._session(), runtime.profile, runtime.emit, command)
         case "app_open":
             # Target came from a typed clarify proposal and was re-validated by brain_core_map.
             from modules.command_execution import open_app
@@ -636,8 +632,12 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             return result
 
         case "task":
-            from modules import goal_executor
-            return goal_executor.run(runtime,command)
+            from modules import canonical_planning_queue, requests_state
+            current = requests_state._current.get()
+            if current is None or current[0] != runtime.profile.slug:
+                raise PermissionError("Görev için etkin kullanıcı ve istek kimliği gerekli.")
+            _job_id, message = canonical_planning_queue.enqueue(current[0], current[1], command)
+            return message
         case "level_set":
             runtime._session().pending_level = None   # yeni açık istek eski "ses mi parlaklık mı?" sorusunu geçersiz kılar
             level = max(0, min(100, int(a["level"])))

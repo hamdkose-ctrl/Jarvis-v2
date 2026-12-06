@@ -162,38 +162,88 @@ class DeferredPlannerTests(TestCase):
         self.assertFalse(canonical_planning_queue.execute(
             SimpleNamespace(slug=self.owner), job_id))
         self.assertEqual(self.ask.call_count, 1)
+        self.assertNotIn("ön plan", canonical_planning_queue.status(self.owner, job_id))
 
-    def test_unsupported_job_requires_exact_one_shot_foreground_reauthorization(self):
-        job_id, _ = self.claim()
-        self.ask.return_value = '{"tasks":[]}'
-        self.assertEqual(canonical_planning_queue.execute(
-            SimpleNamespace(slug=self.owner), job_id), "review")
-        self.assertIn("hedef ön plan " + job_id,
-                      canonical_planning_queue.status(self.owner, job_id))
-        self.assertIsNone(canonical_planning_queue.take_foreground(
-            self.owner, "normal conversation"))
-        identity, text = canonical_planning_queue.take_foreground(
-            self.owner, "hedef ön plan " + job_id)
-        self.assertEqual((identity, text), (job_id, self.text))
-        self.assertIn("tek seferlik", canonical_planning_queue.status(self.owner, job_id))
-        with self.assertRaises(ValueError):
-            canonical_planning_queue.take_foreground(
-                self.owner, "hedef ön plan " + job_id)
-        with self.assertRaises(ValueError):
-            canonical_planning_queue.take_foreground(
-                "other-voice", "hedef ön plan " + job_id)
-        self.assertEqual(self.ask.call_count, 1)
+    def test_scheduler_unavailable_still_has_one_durable_admission(self):
+        from modules import goal_resolver
+        from modules.brain_contracts import GoalOperation
+        runtime = SimpleNamespace(profile=SimpleNamespace(slug=self.owner))
+        entry = SimpleNamespace(
+            owner=self.owner, request_id=self.request_id, text=self.text, source="ses",
+            active_context=SimpleNamespace(goal_candidates=()),
+            understanding=SimpleNamespace(goal_operation=GoalOperation.CREATE),
+        )
+        with patch.object(task_queue, "scheduler_active", return_value=False), \
+             patch.object(goal_executor, "run", side_effect=AssertionError("Old execution started")):
+            result = goal_resolver.resolve(runtime, entry)
+        self.assertEqual(result.reason_code, "GOAL_CANONICAL_PLANNING_QUEUED")
+        state, record = self.persisted(self.owner, result.job_id)
+        self.assertEqual(record["state"], "planning_queued")
+        self.assertNotIn("goal_plan", state)
+        self.ask.assert_not_called()
 
-    def test_uncertain_timeout_cannot_use_foreground_shortcut(self):
+    def test_concurrent_duplicate_admission_and_planner_attempt_are_once_only(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = list(pool.map(lambda _: self.claim()[0], range(2)))
+        self.assertEqual(jobs[0], jobs[1])
+        self.register.assert_called_once()
+        entered, release = threading.Event(), threading.Event()
+
+        def plan(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(8))
+            return research_plan()
+
+        self.ask.side_effect = plan
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(canonical_planning_queue.execute, SimpleNamespace(slug=self.owner), jobs[0])
+            try:
+                self.assertTrue(entered.wait(5))
+                second = pool.submit(canonical_planning_queue.execute, SimpleNamespace(slug=self.owner), jobs[0])
+                self.assertFalse(second.result(timeout=5))
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=5), "planned")
+        self.ask.assert_called_once()
+
+    def test_late_plan_after_scheduler_stop_cannot_publish(self):
         job_id, _ = self.claim()
-        self.ask.side_effect = TimeoutError("simulated")
+        stop = threading.Event()
+
+        def late(*args, **kwargs):
+            stop.set()
+            return research_plan()
+
+        self.ask.side_effect = late
         self.assertEqual(canonical_planning_queue.execute(
-            SimpleNamespace(slug=self.owner), job_id), "review")
-        self.assertNotIn("hedef ön plan " + job_id,
-                         canonical_planning_queue.status(self.owner, job_id))
+            SimpleNamespace(slug=self.owner), job_id, stop_event=stop), "review")
+        state, record = self.persisted(self.owner, job_id)
+        self.assertNotIn("goal_plan", state)
+        self.assertEqual(record["steps"], [])
+        self.assertEqual(record["state"], "review")
+        self.assertFalse(canonical_planning_queue.execute(SimpleNamespace(slug=self.owner), job_id))
+        self.ask.assert_called_once()
+
+    def test_changed_text_and_partial_pair_cannot_re_admit(self):
+        job_id, _ = self.claim()
         with self.assertRaises(ValueError):
-            canonical_planning_queue.take_foreground(
-                self.owner, "hedef ön plan " + job_id)
+            canonical_planning_queue.enqueue(self.owner, self.request_id, "Different request")
+        root = goal_executor._owner_root(self.owner)
+        (root / (job_id + ".execution.json")).unlink()
+        with self.assertRaises(ValueError):
+            self.claim()
+        self.register.assert_called_once()
+        self.ask.assert_not_called()
+
+    def test_retired_admission_marker_never_replays_uncertain_work(self):
+        root = goal_executor._root(self.owner)
+        job_id, _ = canonical_planning_queue._identity(self.owner, self.request_id)
+        (root / (job_id + ".planning")).write_text("prior admission", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.claim()
+        self.register.assert_not_called()
+        self.ask.assert_not_called()
 
     def test_cancelled_queued_job_parks_without_provider_call(self):
         job_id, _ = self.claim()
