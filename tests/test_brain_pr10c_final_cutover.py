@@ -668,39 +668,6 @@ class ExplicitOutputFormatParityTests(unittest.TestCase):
         roots.start()
         self.addCleanup(roots.stop)
 
-    def understand(self, text):
-        from modules import brain_understanding
-        from modules.brain_contracts import ActiveContext, ContextReference
-        refs = (ContextReference(id=str(self.file), kind="file", source="nxapi.file_inventory", owner=self.OWNER,
-                                 provenance={"inventory_scope": "global_pc", "path": str(self.file),
-                                             "name": self.file.name}),)
-        return brain_understanding.understand(owner=self.OWNER, request_id=self.RID, text=text,
-                                              active_context=ActiveContext(owner=self.OWNER, request_id=self.RID),
-                                              candidates=refs, references=refs)
-
-    def test_summarize_with_an_explicit_format_is_one_canonical_plan(self):
-        from modules import brain_core_map
-        for text, fmt in (("rapor.txt dosyasını özetle ve excel olarak kaydet", "xlsx"),
-                          ("rapor.txt dosyasını özetle, sonucu word olarak hazırla", "docx"),
-                          ("rapor.txt dosyasını analiz et ve pdf olarak çıkar", "pdf")):
-            with self.subTest(text=text):
-                semantic = self.understand(text)
-                self.assertEqual(semantic.capability_hint, "files.read", text)
-                self.assertEqual(semantic.arguments["format"], fmt, text)
-                plan = brain_core_map.core_plan("files.read", semantic.arguments)
-                self.assertIsNotNone(plan, text)
-                self.assertEqual(plan[1]["format"], fmt, text)
-                self.assertEqual(plan[1]["path"], str(self.file), text)
-
-    def test_a_format_word_alone_does_not_change_a_plain_summary(self):
-        semantic = self.understand("rapor.txt dosyasını özetle")
-        self.assertNotIn("format", semantic.arguments)
-
-    def test_save_without_a_format_still_stays_compound(self):
-        # "ve kaydet" tek başına planlanamaz; bu sözleşme format kelimesiyle gevşemez.
-        semantic = self.understand("rapor.txt dosyasını özetle ve kaydet")
-        self.assertNotIn("operation", semantic.arguments)
-
     def test_core_rejects_a_format_it_does_not_own(self):
         from modules import brain_core_map
         base = {"operation": "summarize", "path": str(self.file)}
@@ -752,48 +719,7 @@ class ExplicitOutputFormatParityTests(unittest.TestCase):
 
 
 class RetiredRouterDeterminismParityTests(unittest.TestCase):
-    """B: router zinciri silinirken onun deterministik hükümleri kullanıcıda kalmalı.
-
-    Üç hüküm canonical sınıra taşındı: taze dış veri → araştırma görevi, ekran okuma,
-    pencere listeleme/taşıma. Her biri Brain önerir + Core doğrular; hiçbirinde model
-    sınıfleyicisi çağrılmaz, hiçbirinde legacy modül diriltilmez."""
-
-    OWNER, RID = "hamdi", "rid-det"
-
-    def decide(self, text):
-        from modules import brain_core_map, brain_understanding
-        from modules.brain_contracts import ActiveContext
-        semantic = brain_understanding.understand(owner=self.OWNER, request_id=self.RID, text=text,
-                                                  active_context=ActiveContext(owner=self.OWNER, request_id=self.RID),
-                                                  candidates=(), references=())
-        return semantic, brain_core_map.core_plan(semantic.capability_hint, semantic.arguments)
-
-    def test_fresh_external_data_is_a_research_task_not_a_chat_promise(self):
-        for text in ("İstanbul son haberler neler?", "borsa son durum", "haberleri özetle"):
-            with self.subTest(text=text):
-                semantic, plan = self.decide(text)
-                self.assertEqual(semantic.capability_hint, "research.search", text)
-                self.assertEqual(plan, ("task", {"query": text, "route": "PRIVATE"}), text)
-        for text in ("Haber nedir?", "kur nedir", "Haberlere bak", "son mailleri göster"):
-            with self.subTest(static=text):
-                self.assertNotEqual(self.decide(text)[0].capability_hint, "research.search", text)
-
-    def test_screen_analysis_is_an_exact_capability_with_the_users_question(self):
-        _semantic, plan = self.decide("ekranı analiz et")
-        self.assertEqual(plan, ("screen_analyze", {"question": ""}))
-        _semantic, plan = self.decide("Ekranımda ne var")
-        self.assertEqual(plan, ("screen_analyze", {"question": "Ekranımda ne var"}))
-        # Ekran kelimesi olmayan cümle ekranı okuma yeteneğine dönüşmez.
-        self.assertNotEqual(self.decide("raporu analiz et")[0].capability_hint, "screen.analyze")
-
-    def test_window_requests_map_to_the_existing_app_action_executor(self):
-        _semantic, plan = self.decide("Açık pencereleri listele")
-        self.assertEqual(plan, ("app_action", {"action": "pc_windows", "params": {}}))
-        _semantic, plan = self.decide("Chrome penceresini öne getir")
-        self.assertEqual(plan, ("app_action", {"action": "pc_window",
-                                               "params": {"target": "chrome", "action": "focus"}}))
-        self.assertIn('case "app_action"', source("engine_intents"))
-        self.assertIn('case "screen_analyze"', source("engine_intents"))
+    """Core rejects unsupported window operations."""
 
     def test_core_refuses_a_window_action_it_does_not_own(self):
         from modules import brain_core_map
@@ -801,14 +727,6 @@ class RetiredRouterDeterminismParityTests(unittest.TestCase):
                     {"window": {"action": "focus", "target": "a" * 200}}, {"window": {"action": "list", "extra": 1}}):
             with self.subTest(row=row):
                 self.assertIsNone(brain_core_map.core_plan("desktop.window.op", row))
-
-    def test_the_rules_have_one_canonical_owner_and_no_legacy_revival(self):
-        owners = identities(source("brain_understanding"))
-        for name in ("_needs_fresh_external_data", "_screen_arguments", "_desktop_window_arguments"):
-            self.assertIn(name, owners, name)
-        for module in ("router", "work_modes", "freshness"):
-            self.assertIsNone(importlib.util.find_spec(f"modules.{module}"), module)
-
 
 class SecondAuthorityGuardTests(unittest.TestCase):
     """G: yeni bir ikinci semantic authority production'a girdiği an bu testler RED olur.

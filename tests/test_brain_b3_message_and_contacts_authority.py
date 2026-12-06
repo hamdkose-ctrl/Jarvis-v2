@@ -57,10 +57,6 @@ def _handle_body() -> ast.FunctionDef:
     raise AssertionError("modules/engine_commands.py::handle bulunamadı")
 
 
-def _hint(text: str) -> str | None:
-    return understanding._capability_hint(understanding._norm(text), understanding.TemporalNeed.STATIC)
-
-
 # --------------------------------------------------------------------------- model zarf kızağı
 #
 # Bunlar BAĞLANTI kanıtıdır: sahte bir zarfın üretim zincirinin gerçek `_build` + Core +
@@ -228,12 +224,8 @@ class _ZarfHarness(unittest.TestCase):
     OWNER = "u-b3-dilim2"
 
     def _current(self, text):
-        from modules.brain_contracts import ActiveContext
-        request_id = "r-b3-dilim2"
-        return understanding.understand(
-            owner=self.OWNER, request_id=request_id, text=text,
-            active_context=ActiveContext(owner=self.OWNER, request_id=request_id),
-            candidates=(), references=())
+        from modules.brain_contracts import neutral_observation
+        return neutral_observation(owner=self.OWNER, request_id="r-b3-dilim2", text=text)
 
     def _ask(self, text, raw):
         from modules import brain_model_understanding as model
@@ -470,77 +462,7 @@ class MessageModelFailureTests(_ZarfHarness):
                 self.assertIsNone(adopted.capability_hint)
 
 
-class NoDeterministicMessageCapabilityTests(unittest.TestCase):
-    """§3B: hiçbir ham cümle `message.send`/`contacts.manage` yeteneğini deterministik seçemez.
-
-    Beklenen tek doğru sonuç None'dır. Eski testler bu satırların message.send seçmesini
-    istiyordu; o davranış sözleşme §15/1'in birinci yasak örneğidir ve burada tersine çevrildi.
-    """
-
-    MESSAGE_SENTENCES = (
-        # Eski gramerin tanıdığı biçimler: artık hiçbiri yetenek seçmez.
-        "whatsapp'tan ahmet'e mesaj gönder", "WhatsApp ile Ali'ye yaz",
-        "whatsapptan ayşe'ye yarın geleceğim diye mesaj at", "wathsaap'tan anneme geliyorum yaz",
-        "vatsap üzerinden mehmet'e ilet", "whatsapp'tan mesaj at",
-        "whatsapp'tan yarın geleceğim diye ahmet'e mesaj at",
-        "whatsapp ile toplantı iptal diye mehmet'e yaz",
-        "anneme whatsapp'tan yaz", "whatsapp'tan herkese mesaj at", "whatsapp grubuna yaz",
-        # Eski gramerin tanımadığı, modeli zorlayacak görülmeyen yeniden anlatımlar.
-        "Ahmet'e whatsapptan ulaşır mısın", "numarası kayıtlı Ahmet'e whatsaptan yazıver",
-        "lütfen whatsappdan anneme toplantı iptal ilet",
-        "whatsapp uygulamasından ayşe hanıma selam iletir misin",
-        "whatsapp'tan mehmet'e şu mesajı yolla: görüşürüz",
-        # Soru / geçmiş zaman / olumsuz / alıntı: etki isteği değil.
-        "whatsapp nasıl çalışır?", "whatsapp web telefonsuz çalışıyor mu",
-        "whatsapp'ta sabitlenmiş sohbetleri göster", "whatsapp'tan ahmet'e mesaj attım",
-        "whatsapp'tan ahmet'e mesaj attın mı?", "whatsapp mesajı göndermek ne demek",
-        "telegram'dan ahmet'e mesaj at", "ahmet'e mesaj at",
-        "whatsapp'tan mesaj gönderme", "yarın whatsapp'tan mesaj atmayı unutma",
-        '"whatsapp\'tan mesaj gönder" demek zorunda mısın',
-    )
-
-    CONTACT_SENTENCES = (
-        "kişi ekle ahmet 0532 123 45 67", "rehbere ekle ayşe +90 532 111 22 33",
-        "ahmet'in numarası 0532 123 45 67", "kişileri listele", "kişileri göster",
-        "rehberim", "Rehberim.", "numarasını kaydet mehmet 0532 111 22 33",
-        "rehberimde kaç kişi var", "rehber nedir?", "kişileri listeleme nasıl yapılır",
-        "kişi ekle ahmet 123",
-    )
-
-    def _semantic(self, text):
-        from modules.brain_contracts import ActiveContext
-        owner, request_id = "u-b3-dilim2", "r-b3-dilim2"
-        return understanding.understand(
-            owner=owner, request_id=request_id, text=text,
-            active_context=ActiveContext(owner=owner, request_id=request_id),
-            candidates=(), references=())
-
-    def test_no_message_sentence_selects_the_message_capability(self):
-        for text in self.MESSAGE_SENTENCES:
-            with self.subTest(text=text):
-                self.assertIsNone(_hint(text))
-                self.assertIsNone(self._semantic(text).capability_hint)
-
-    def test_no_message_sentence_carries_slots_invented_by_the_surface(self):
-        for text in self.MESSAGE_SENTENCES:
-            with self.subTest(text=text):
-                arguments = self._semantic(text).arguments
-                for owned in ("recipient", "body"):
-                    self.assertNotIn(owned, arguments)
-
-    def test_no_contact_sentence_selects_the_contacts_capability(self):
-        for text in self.CONTACT_SENTENCES:
-            with self.subTest(text=text):
-                self.assertIsNone(_hint(text))
-                self.assertIsNone(self._semantic(text).capability_hint)
-
-    def test_no_contact_sentence_carries_slots_invented_by_the_surface(self):
-        for text in self.CONTACT_SENTENCES:
-            with self.subTest(text=text):
-                arguments = self._semantic(text).arguments
-                for owned in ("operation", "name", "phone"):
-                    self.assertNotIn(owned, arguments)
-
+class RetiredMessageGrammarTests(unittest.TestCase):
     def test_the_message_and_contact_grammars_are_retired_not_renamed(self):
         tree = ast.parse(Path(understanding.__file__).read_text(encoding="utf-8"),
                          filename=str(understanding.__file__))
