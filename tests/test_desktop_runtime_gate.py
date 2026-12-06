@@ -98,15 +98,16 @@ class DesktopRuntimeGateTests(unittest.TestCase):
         The producer-less 'desktop_task' dispatch case is gone; an execution request now reaches
         this consumer only through the canonical 'task' projection, and it still hands the durable
         goal path instead of driving the native desktop adapter itself."""
-        from modules import engine_intents
+        from modules import engine_intents, requests_state
         runtime = SimpleNamespace(profile=SimpleNamespace(slug='alice'))
-        with patch('modules.goal_executor.run', return_value='Onay bekliyor.') as run, \
-             patch('modules.desktop_agent.handle') as native:
-            output = engine_intents.dispatch(
-                runtime, 'task', {'request': 'Paint içinde bir çizgi çiz'},
-                'Paint içinde bir çizgi çiz', 'paint içinde bir çizgi çiz')
-        self.assertEqual(output, 'Onay bekliyor.')
-        run.assert_called_once_with(runtime, 'Paint içinde bir çizgi çiz')
+        text = 'Paint içinde bir çizgi çiz'
+        token = requests_state._current.set(('alice', 'desktop-request'))
+        self.addCleanup(requests_state._current.reset, token)
+        with patch('modules.canonical_planning_queue.enqueue',
+                   return_value=('a'*16, 'Kuyruğa alındı.')) as enqueue,              patch('modules.desktop_agent.handle') as native:
+            output = engine_intents.dispatch(runtime, 'task', {}, text, text.casefold())
+        self.assertEqual(output, 'Kuyruğa alındı.')
+        enqueue.assert_called_once_with('alice', 'desktop-request', text)
         native.assert_not_called()
 
     def test_reconcile_accepts_only_verified_matching_completed_native_task(self):

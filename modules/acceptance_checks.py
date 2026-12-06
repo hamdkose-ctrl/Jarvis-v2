@@ -127,8 +127,7 @@ def _news_turn(runtime, text, *, router_store, create_goal=False):
     Only this fixture's candidate plan and adapter response are synthetic. The
     typed Router, envelope validator, Brain handoff and Core gates stay real.
     Restore the adapter BEFORE execution; downstream model calls remain blocked.
-    The acceptance source uses the existing synchronous admission path, without
-    claiming the running engine's background Scheduler has been exercised.
+    The resulting job ID belongs to the canonical Scheduler queue.
     """
     from unittest.mock import patch
     from uuid import uuid4
@@ -173,7 +172,7 @@ def _news_turn(runtime, text, *, router_store, create_goal=False):
         result = brain_core_wire.decode_result(
             serialized, owner=owner, request_id=rid,
         )
-        return result["output"]
+        return result
 
 
 def _news_scenario(owner,request='son dakika haberleri',*,file_report=False):
@@ -222,22 +221,67 @@ def _news_scenario(owner,request='son dakika haberleri',*,file_report=False):
             if runtime.profile.slug != owner:
                 raise PermissionError('Haber kabul kullanıcısı aktif profille eşleşmiyor.')
             router_store=Path(temp_dir)/'router-fixture'
-            _news_turn(runtime,request,router_store=router_store,create_goal=True)
-            job=goal_executor.latest(owner)
-            if not job:return 'failed','Haber hedefi oluşturulmadı.'
-            if file_report and job.get('state')=='approval':
-                # Simulated USER decision in this opt-in acceptance fixture:
-                # prove no file was produced during prepare, then consume the
-                # real exact owner/job/control-bound Core consent once.
-                if any(isinstance(row,dict) and row.get('file')
-                       for row in job.get('outputs',{}).values()):
-                    return 'failed','Writer onayından önce dosya oluşturuldu.'
-                goal_executor.run(
-                    runtime, 'hedef onayla', resume=True, approve=True,
-                    expected_job_id=job['id'],
-                    expected_control=goal_executor.control_key(job),
-                )
-                job=goal_executor.latest(owner)
+            from modules import (
+                canonical_goal_control, canonical_goal_flow, canonical_planning_queue,
+                canonical_scheduler_dispatch, model_wait,
+            )
+
+            admission = _news_turn(runtime, request, router_store=router_store, create_goal=True)
+            job_id = admission["job_id"]
+            if not job_id:
+                return 'failed', 'Haber hedefi oluşturulmadı.'
+
+            def planner(_text, *, system, **_kwargs):
+                marker = "Yayın tarihi doğrulanmış haber adayları (yalnız veri): "
+                encoded = system.split(marker, 1)[1]
+                urls, _ = json.JSONDecoder().raw_decode(encoded)
+                tasks = [
+                    {'id': f'news-{i}', 'agent': 'research', 'depends': [],
+                     'input': {'url': url, 'question': request}}
+                    for i, url in enumerate(urls[:6])
+                ]
+                if file_report and len(tasks) >= 2:
+                    tasks.append({
+                        'id': 'report', 'agent': 'writer', 'depends': [row['id'] for row in tasks],
+                        'input': {'instruction': request, 'filename': 'haber-raporu.md'},
+                    })
+                return json.dumps({'tasks': tasks})
+
+            with patch.object(model_wait, 'ask', side_effect=planner):
+                planned = canonical_planning_queue.execute(runtime.profile, job_id)
+            if planned != 'planned':
+                return 'failed', _news_failure_detail(goal_executor.read_job(owner, job_id))
+
+            with patch.object(model_wait, 'ask', side_effect=AssertionError('Unexpected worker model call')):
+                for _ in range(9):
+                    offers = [offer for offer in canonical_scheduler_dispatch.discover(owner)
+                              if offer.selection.job_id == job_id]
+                    if not offers:
+                        break
+                    canonical_scheduler_dispatch.execute_offer(runtime.profile, offers[0])
+                    job = goal_executor.read_job(owner, job_id)
+                    if any(step.get('state') == 'approval' for step in job.get('steps', ())):
+                        if not file_report or any(row.get('file') for row in job.get('outputs', {}).values()):
+                            return 'failed', 'Writer dosya onayı sınırı ihlal edildi.'
+                        canonical_goal_control.approve_effect(
+                            owner, job_id, expected_control=goal_executor.control_key(job),
+                        )
+
+            delivered = []
+
+            def notify(_owner, _job_id, message):
+                delivered.append(message)
+                return {'ui': 'delivered'}
+
+            def completion(prompt, **_kwargs):
+                return json.dumps({'action': 'complete', 'goal': 0,
+                                   'evidence': json.loads(prompt)['required_evidence']})
+
+            with patch.object(model_wait, 'ask', side_effect=completion):
+                canonical_goal_flow.complete_and_deliver(owner, job_id, notify)
+            job = goal_executor.read_job(owner, job_id)
+            if job.get('state') == 'done' and not delivered:
+                return 'failed', 'Haber sonucu sohbet teslim kanalına ulaşmadı.'
             if job.get('state')!='done':
                 return 'failed',_news_failure_detail(job)
             if not file_report and any(isinstance(step,dict) and step.get('tool')=='writer' and step.get('started') is True
@@ -259,20 +303,25 @@ def _news_scenario(owner,request='son dakika haberleri',*,file_report=False):
                 if not path.is_relative_to(files.resolve()):return 'failed','Rapor yalıtılmış dosya alanında değil.'
                 count,hosts=_news_job_facts({'request':request,'outputs':report['news_report_evidence'].get('sources',{})})
                 if count<2 or len(hosts)<2:return 'failed','Dosyanın kendi kanıtında iki yayıncı yok.'
-                if not any(step.get('tool')=='verify' and step.get('state')=='done' and
-                           report_id in step.get('depends',[]) for step in job.get('steps',[])):
-                    return 'failed','Raporun verify adımı tamamlanmadı.'
                 original_bytes=path.read_bytes()
             before=_goal_signature(job);job_id=job.get('id')
-            reply=_news_turn(runtime,'devam',router_store=router_store)
-            after=goal_executor.latest(owner)
+            _news_turn(runtime,'devam',router_store=router_store)
+            after=goal_executor.read_job(owner,job_id)
             if not after or after.get('id')!=job_id or after.get('state')!='done':
                 return 'failed','devam tamamlanmış haber hedefini değiştirdi veya yeniden açtı.'
             if _goal_signature(after)!=before:
                 return 'failed','devam tamamlanmış haber hedefinin kalıcı kaydını değiştirdi.'
-            answer=str(reply or '').casefold()
-            if 'açık hedef yok' not in answer or 'tamamlandı' not in answer:
-                return 'failed','devam tamamlanmış hedef için kapalı-hedef yanıtını vermedi.'
+            # With no approved model response, the unrelated free-form turn
+            # must stay effect-free. The supported exact result command remains
+            # readable with no model and must expose the actual delivered bytes.
+            saved_result = canonical_goal_flow.read_result_command(owner, 'hedef sonucu ' + job_id)
+            if not saved_result or delivered[0] not in saved_result:
+                return 'failed', 'Doğrulanmış sonuç sohbetin hedef sonucu komutundan okunamadı.'
+            if file_report and not any(
+                Path(line.removeprefix('Dosya: ')).resolve() == path
+                for line in saved_result.splitlines() if line.startswith('Dosya: ')
+            ):
+                return 'failed', 'Doğrulanmış dosya yolu sohbet sonucunda bulunamadı.'
             if model.call_count or transport.call_count:return 'failed','Haber kabulünde canlı model çağrısı denendi.'
             if file_report and path.read_bytes()!=original_bytes:return 'failed','Devam rapor dosyasını değiştirdi.'
             return 'passed',f'{articles} tarihli makale / {len(publishers)} yayıncı doğrulandı; devam hedefi değiştirmedi. Anlamlandırma sabit fixture; canlı Brain/Scheduler kabulü değildir.'

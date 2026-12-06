@@ -277,12 +277,11 @@ class PlannerAdmissionTests(unittest.TestCase):
     def test_all_canonical_planner_prompts_see_the_note(self):
         import inspect
         from modules import (
-            canonical_goal_flow, canonical_plan_revision, canonical_planning_queue,
+            canonical_plan_revision, canonical_planning_queue,
             task_plan_contracts,
         )
         self.assertIn('desktop input', task_plan_contracts.CANONICAL_EFFECT_NOTE)
-        for fn in (canonical_planning_queue.execute, canonical_plan_revision.execute,
-                   canonical_goal_flow._try_create_planned):
+        for fn in (canonical_planning_queue.execute, canonical_plan_revision.execute):
             self.assertIn('CANONICAL_EFFECT_NOTE', inspect.getsource(fn))
 
     def test_legacy_planner_enumeration_stays_desktop_free(self):

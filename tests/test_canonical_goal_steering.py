@@ -105,7 +105,7 @@ class CanonicalSteeringTests(unittest.TestCase):
 
     def test_queued_first_planner_can_pause_and_resume_without_a_second_goal(self):
         with patch.object(task_queue, 'scheduler_active', return_value=True):
-            ident = self.c.typed_turn()[3]
+            ident = self.c.typed_turn(run_planner=False)[3]
         self.control(ident, 'pause_goal', 'bu araştırmayı beklet')
         self.assertFalse(canonical_planning_queue.discover(self.owner))
         self.control(ident, 'resume_goal', 'bu araştırmayı sürdür')
@@ -116,7 +116,7 @@ class CanonicalSteeringTests(unittest.TestCase):
 
     def test_edit_before_first_plan_uses_same_goal_and_new_explicit_planning_generation(self):
         with patch.object(task_queue, 'scheduler_active', return_value=True):
-            ident = self.c.typed_turn()[3]
+            ident = self.c.typed_turn(run_planner=False)[3]
         old_rid = self.c.persisted(ident)[1]['_planner_rid']
         self.control(ident, 'add_task', 'bu araştırmaya üçüncü kaynağı ekle')
         with patch.object(model_wait, 'ask', return_value=json.dumps(fixture.research_tasks('first', 'third'))) as model:
@@ -128,7 +128,7 @@ class CanonicalSteeringTests(unittest.TestCase):
 
     def test_direct_resume_of_unplanned_canonical_goal_never_calls_legacy_model_loop(self):
         with patch.object(task_queue, 'scheduler_active', return_value=True):
-            ident = self.c.typed_turn()[3]
+            ident = self.c.typed_turn(run_planner=False)[3]
         self.control(ident, 'pause_goal', 'bu araştırmayı beklet')
         self.assertTrue(goal_executor.canonical_scheduler_owned(self.owner, ident))
         with patch.object(goal_executor, '_loop', side_effect=AssertionError('second execution authority')):
@@ -272,7 +272,7 @@ class CanonicalSteeringTests(unittest.TestCase):
 
     def test_edits_before_first_plan_keep_their_order_and_require_core_evidence(self):
         with patch.object(task_queue, 'scheduler_active', return_value=True):
-            ident = self.c.typed_turn()[3]
+            ident = self.c.typed_turn(run_planner=False)[3]
         self.control(ident, 'add_task', 'araştırmaya A kaynağını ekle')
         self.control(ident, 'revise_goal', 'yalnız B kaynağını araştır')
         with patch.object(model_wait, 'ask', return_value=json.dumps(fixture.research_tasks('B'))) as model:

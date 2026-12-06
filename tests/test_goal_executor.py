@@ -302,11 +302,25 @@ class GoalTests(unittest.TestCase):
         self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
         self.assertIsNone(dispatch)
 
-    def test_native_task_intent_uses_common_executor_without_magic_command_prefix(self):
-        from modules import engine_intents
-        with patch.object(goals,'run',return_value='done') as run:
-            self.assertEqual(engine_intents.dispatch(self.runtime,'task',{'request':'Araştır ve belge üret'},'original','original'),'done')
-        run.assert_called_once_with(self.runtime,'original')
+    def test_native_task_intent_queues_original_request(self):
+        from modules import canonical_planning_queue, engine_intents, execution_record, requests_state
+        from uuid import uuid4
+
+        owner = self.profile.slug
+        rid = uuid4().hex
+        self.assertTrue(requests_state.register(owner, rid))
+        with requests_state.activate(owner, rid):
+            reply = engine_intents.dispatch(
+                self.runtime, 'task', {'request': 'model rewrite'}, 'original', 'original',
+            )
+        job_id, _ = canonical_planning_queue._identity(owner, rid)
+        record = execution_record.load(goals._owner_root(owner), owner, job_id)
+        self.assertEqual(record['request'], 'original')
+        self.assertEqual(record['state'], 'planning_queued')
+        self.assertEqual(record['steps'], [])
+        self.assertIn('kuyru', reply)
+        self.ask.assert_not_called()
+
 
     def test_account_read_and_draft_use_actual_worker_contract_and_never_send(self):
         from modules import google_api,account_tools,publish_services
@@ -530,13 +544,13 @@ class GoalTests(unittest.TestCase):
 
 
 
-    def test_execution_request_goes_to_execution_not_chat_snippet(self):
-        """The legacy 'code' case is gone; the canonical 'task' projection still never degrades an
-        execution request into a chat snippet."""
-        from modules import engine_intents
-        with patch.object(goals,'run',return_value='Çalıştırıldı') as execute:
-            result=engine_intents.dispatch(self.runtime,'task',{'request':'model rewrite'},'Toplama dosyasını oluştur ve test et','toplama dosyasını oluştur ve test et')
-        self.assertEqual(result,'Çalıştırıldı');execute.assert_called_once_with(self.runtime,'Toplama dosyasını oluştur ve test et')
+    def test_task_admission_requires_an_active_owner_request(self):
+        from modules import canonical_planning_queue, engine_intents
+
+        with self.assertRaises(PermissionError):
+            engine_intents.dispatch(self.runtime, 'task', {}, 'original', 'original')
+        self.assertEqual(canonical_planning_queue.discover(self.profile.slug), ())
+
 
     def test_rejected_before_effect_can_find_alternative_without_review_stop(self):
         self.responses(self.plan('Durumu raporla'),self.tool('sharing',{'mode':'camera'}),

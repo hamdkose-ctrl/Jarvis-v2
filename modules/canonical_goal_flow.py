@@ -177,101 +177,23 @@ def _planning_once(root, job_id):
             yield
 
 
-_LEGACY_ADMISSION_SCHEMA = 'jarvis.canonical_legacy_admission.v1'
-
-
-def _legacy_admission_path(root, job_id):
-    return root / (job_id + '.planning')
-
-
-def _legacy_admission_identity(owner, request_id, text, job_id):
-    # Owner namespace, request ID and exact user text are bound without
-    # persisting raw request content in an additional file.
-    expected_id = hashlib.sha256(
-        (owner + '\x00' + request_id).encode('utf-8')
-    ).hexdigest()[:16]
-    if expected_id != job_id:
-        raise ValueError('Canonical admission request identity differs.')
-    return {
-        'schema': _LEGACY_ADMISSION_SCHEMA,
-        'job_id': job_id,
-        'request_sha256': hashlib.sha256(
-            (owner + '\x00' + request_id).encode('utf-8')
-        ).hexdigest(),
-        'text_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest(),
-        'result': 'legacy_claimed',
-    }
-
-
-def _legacy_admitted(root, owner, request_id, text, job_id):
-    """Durable one-shot fallback receipt, NOT a second Goal/worker store.
-
-    The outer per-request planning gate owns the .planning.lock OS lock.
-    An unreadable, changed or foreign receipt is never interpreted as new.
-    """
-    path = _legacy_admission_path(root, job_id)
-    if path.is_symlink():
-        raise ValueError('Legacy admission receipt cannot be a symlink.')
-    if not path.exists():
-        return False
-    if not path.is_file() or path.stat().st_size > 2048:
-        raise ValueError('Legacy admission receipt is invalid.')
-    try:
-        receipt = json.loads(path.read_text(encoding='utf-8'))
-    except (UnicodeError, ValueError) as exc:
-        raise ValueError('Legacy admission receipt is unreadable.') from exc
-    if receipt != _legacy_admission_identity(owner, request_id, text, job_id):
-        raise ValueError('Legacy admission identity collision or corruption.')
-    return True
-
-
-def _claim_legacy_once(root, owner, request_id, text, job_id):
-    if _legacy_admitted(root, owner, request_id, text, job_id):
-        raise ValueError('Legacy handoff already claimed.')
-    path = _legacy_admission_path(root, job_id)
-    receipt = _legacy_admission_identity(owner, request_id, text, job_id)
-    # The receipt precedes the first legacy execution. Crash before execution
-    # is a conservative blocked retry, never a license to replay the effect.
-    release_guard.atomic(path, json.dumps(
-        receipt, ensure_ascii=False, sort_keys=True,
-    ).encode('utf-8'))
-
-
-def _legacy_duplicate_reply():
-    return (
-        None,
-        'Bu istek kimliği daha önce eski hedef yürütücüsüne devredildi; '
-        'ikinci kez çalıştırılmadı. İlk çalıştırmanın sonucu burada '
-        'doğrulanmadı; hedef durumunu ayrı kontrol et.',
-    )
-
-
-def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None, direct_tasks=None):
-    """Admit one request ID to canonical or one-shot legacy fallback.
-
-    An unsupported first plan returns None only AFTER a durable single
-    fallback claim. Subsequent identical attempts return a no-op reply.
-    No worker is authorized by the planner or this receipt.
-    """
-    if legacy_plan_sink is not None and not callable(legacy_plan_sink):
-        raise TypeError('Legacy plan sink must be callable.')
+def try_create(owner: str, request_id: str, text: str, *, direct_tasks):
+    """Admit a developer-validated typed plan to the existing Scheduler."""
     # Only an explicit developer-validated typed command may avoid the model
     # planner (see _DIRECT_ADMISSION). It still passes through the SAME RID
     # admission and Core plan, permission, resource lease, intent,
     # WorkerResult and CAS fences.
-    if direct_tasks is not None:
-        node = (direct_tasks[0] if isinstance(direct_tasks, list)
-                and len(direct_tasks) == 1 and isinstance(direct_tasks[0], dict) else None)
-        key = node.get('id') if node and isinstance(node.get('id'), str) else None
-        rule = _DIRECT_ADMISSION.get(key)
-        if (legacy_plan_sink is not None or rule is None
-                or node.get('agent') != rule[0] or node.get('depends', []) != []
-                or not isinstance(text, str) or not rule[1].match(text.strip())):
-            raise ValueError('Direct canonical admission needs an explicit typed command.')
+    node = (direct_tasks[0] if isinstance(direct_tasks, list)
+            and len(direct_tasks) == 1 and isinstance(direct_tasks[0], dict) else None)
+    key = node.get('id') if node and isinstance(node.get('id'), str) else None
+    rule = _DIRECT_ADMISSION.get(key)
+    if (rule is None
+            or node.get('agent') != rule[0] or node.get('depends', []) != []
+            or not isinstance(text, str) or not rule[1].match(text.strip())):
+        raise ValueError('Direct canonical admission needs an explicit typed command.')
     if not isinstance(text, str) or not text.strip() or len(text) > 20000:
         return None
     if not isinstance(request_id, str) or not request_id.strip():
-        # An uncorrelated request must not silently allocate a legacy UUID.
         raise ValueError('Canonical typed request ID is required.')
 
     job_id = hashlib.sha256(
@@ -282,73 +204,21 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
     # and is held only for this request's one admission/planning window.
     with _planning_once(root, job_id):
         return _try_create_planned(owner, request_id, text, job_id, root,
-                                   legacy_plan_sink=legacy_plan_sink, direct_tasks=direct_tasks)
+                                   direct_tasks=direct_tasks)
 
 
 def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, root,
-                        *, legacy_plan_sink=None, direct_tasks=None):
+                        *, direct_tasks):
     # Ordinary client retries must not spend model tokens.
     with goal_job_control.locked(root, job_id):
         prior = _existing_request(root, owner, job_id, request_id, text)
-        receipt = _legacy_admitted(root, owner, request_id, text, job_id)
-        if prior is not None and receipt:
-            raise ValueError('Canonical and legacy admission cannot coexist.')
         if prior is not None:
             return prior
-        if receipt:
-            return _legacy_duplicate_reply()
+        if (root / (job_id + ".planning")).exists():
+            raise ValueError("Bu istek kimliği daha önce kullanılmış; yeni bir istek gerekli.")
 
-    # Same planner used by task_agents for its multi-node task format. No
-    # duplicate free-text classifier, model/router, or autonomous capability.
-    system = (
-        task_plan_contracts._SYSTEM +
-        task_plan_contracts.CANONICAL_EFFECT_NOTE +
-        '\nBu tur canonical arka plan hedefidir. Research, salt-okunur file '
-        've account görevleri öner; media yalnız açık video isteği ve gerçek kaynak hash kanıtıyla üretilir; doğrulanmış research/account '
-        'bağımlı verify ile writer raporunu oluşturabilirsin. Coder yalnız '
-        'kilitli geliştirici alanında onayla, publish yalnız kullanıcının açık '
-        'gönderim isteği ve kesin hedefi için Core ve Outbox onayıyla çalışır. '
-        'Desteklenmeyen etkiyi planlama. '
-        'Kullanıcının istediği kapsamı karşılayamıyorsan uydurma kaynak verme.'
-    )
-    if direct_tasks is None:
-        token = llm._key_context.set(owner)
-        try:
-            raw = model_wait.ask(text, system=system, max_tokens=2200, seconds=60)
-        finally:
-            llm._key_context.reset(token)
-    try:
-        proposed = (task_plan_contracts._json(raw) if direct_tasks is None
-                    else {'tasks': copy.deepcopy(direct_tasks)})
-        tasks = task_plan_contracts.validate(proposed['tasks'])
-        plan = _canonical_plan(tasks, allow_effects=True)
-    except (KeyError, TypeError, ValueError):
-        if direct_tasks is not None:
-            # Deterministic command failure is NOT a license to run the
-            # same external effect through legacy fallback.
-            raise
-        # Unsupported/invalid FIRST planner decision is still a decision
-        # for this request ID. Persist its one-shot legacy handoff before
-        # returning None so a concurrent/restarted duplicate cannot launch
-        # a different canonical plan while legacy might be effectful.
-        requests_state.check()
-        with goal_job_control.locked(root, job_id):
-            prior = _existing_request(root, owner, job_id, request_id, text)
-            if prior is not None:
-                return prior
-            _claim_legacy_once(root, owner, request_id, text, job_id)
-        # Reuse the SAME first proposal only when the legacy executor's
-        # strict parser deems it replay-safe. This transfers no permission.
-        if legacy_plan_sink is not None and isinstance(locals().get('tasks'), list):
-            try:
-                safe_call = goal_executor._parse(json.dumps(
-                    {'tasks': tasks}, ensure_ascii=False,
-                ))
-            except (KeyError, TypeError, ValueError):
-                pass
-            else:
-                legacy_plan_sink(copy.deepcopy(safe_call))
-        return None
+    tasks = task_plan_contracts.validate(copy.deepcopy(direct_tasks))
+    plan = _canonical_plan(tasks, allow_effects=True)
 
     record_path = execution_record.path_for(root, job_id)
     state_path = root / (job_id + '.goalstate.json')
@@ -357,13 +227,10 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
         # new work after the request has been stopped.
         requests_state.check()
         prior = _existing_request(root, owner, job_id, request_id, text)
-        receipt = _legacy_admitted(root, owner, request_id, text, job_id)
-        if prior is not None and receipt:
-            raise ValueError('Canonical and legacy admission cannot coexist.')
         if prior is not None:
             return prior
-        if receipt:
-            return _legacy_duplicate_reply()
+        if (root / (job_id + ".planning")).exists():
+            raise ValueError("Bu istek kimliği daha önce kullanılmış; yeni bir istek gerekli.")
 
         job = {
             'id': job_id, 'owner': owner, 'request_id': request_id,

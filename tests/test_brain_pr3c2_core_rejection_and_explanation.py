@@ -159,13 +159,15 @@ class ExplanationRequestAuthorityTests(_Pr3c2Harness):
 
     def test_a_real_research_request_still_reaches_its_owner(self):
         self.reset()
-        entry, out, _handle, _ = self.turn("dolar kaç tl araştır")
+        text = "dolar kaç tl araştır"
+        with patch("modules.canonical_planning_queue.enqueue", return_value=("a"*16, "QUEUED")) as enqueue:
+            entry, out, _handle, _ = self.turn(text)
         self.assertEqual(entry.understanding.capability_hint, "research.search")
         self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
         self.assertEqual(brain_core_map.core_plan(entry.understanding.capability_hint,
                                                   entry.understanding.arguments)[0], "task")
-        self.assertEqual(out, "GOAL_RUN")
-        self.run_goal.assert_called_once()
+        self.assertEqual(out, "QUEUED")
+        enqueue.assert_called_once_with(self.owner, entry.request_id, text)
 
     def test_provider_outage_never_converts_unverified_move_or_draft_to_a_goal(self):
         self.reset()
@@ -192,20 +194,24 @@ class ExplanationRequestAuthorityTests(_Pr3c2Harness):
         for text in ("güncel dolar kuru nedir?", "bugünkü dolar kuru nedir?"):
             with self.subTest(text=text):
                 self.reset()
-                entry, out, _handle, _ = self.turn(text)
+                with patch("modules.canonical_planning_queue.enqueue", return_value=("a"*16, "QUEUED")) as enqueue:
+                    entry, out, _handle, _ = self.turn(text)
                 self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
                 self.assertEqual(entry.understanding.capability_hint, "research.search")
-                self.assertEqual(out, "GOAL_RUN")
-                self.run_goal.assert_called_once()
+                self.assertEqual(out, "QUEUED")
+                enqueue.assert_called_once_with(self.owner, entry.request_id, text)
 
     def test_a_fresh_news_tell_request_is_not_an_explanation(self):
         # "haberleri anlat" bir açıklama fiiliyle biter ama taze dış veri isteğidir; tek
         # kanonical tazelik kuralı kazanır, araştırma planı korunur.
         self.reset()
-        entry, out, _handle, _ = self.turn("yapay zeka haberlerini anlat")
+        text = "yapay zeka haberlerini anlat"
+        with patch("modules.canonical_planning_queue.enqueue", return_value=("a"*16, "QUEUED")) as enqueue:
+            entry, out, _handle, _ = self.turn(text)
+        enqueue.assert_called_once_with(self.owner, entry.request_id, text)
         self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
         self.assertEqual(entry.understanding.capability_hint, "research.search")
-        self.assertEqual(out, "GOAL_RUN")
+        self.assertEqual(out, "QUEUED")
 
     def test_a_troubleshooting_phrase_without_model_authority_does_not_probe(self):
         # Soru işareti tek başına açıklama yetkisi değildir: teşhis sahibi çalışmaya devam eder.

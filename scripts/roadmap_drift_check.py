@@ -25,10 +25,12 @@ Karar:
 from __future__ import annotations
 
 import ast
+import os
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+BASE_REF = os.environ.get("JARVIS_ROADMAP_BASE_REF", "main")
 ROADMAP_FILE = "docs/Jarvis_Yol_Haritasi.md"
 ROADMAP_ENTRIES_DIR = "docs/yol_haritasi_girisler/"
 
@@ -62,7 +64,7 @@ def _run(args, cwd=None):
 
 
 def _is_new_file(root: Path, path: str) -> bool:
-    cp = _run(["git", "cat-file", "-e", f"main:{path}"], cwd=str(root))
+    cp = _run(["git", "cat-file", "-e", f"{BASE_REF}:{path}"], cwd=str(root))
     return cp.returncode != 0
 
 
@@ -89,7 +91,7 @@ def _public_symbols(source: str) -> set[str]:
 
 
 def _symbols_on_main(root: Path, path: str) -> set[str]:
-    cp = _run(["git", "show", f"main:{path}"], cwd=str(root))
+    cp = _run(["git", "show", f"{BASE_REF}:{path}"], cwd=str(root))
     if cp.returncode != 0:
         return set()
     return _public_symbols(cp.stdout)
@@ -109,7 +111,7 @@ def _symbol_delta(root: Path, path: str) -> set[str]:
 def _body_changed_on_main(root: Path, path: str) -> bool:
     """Mevcut dosyanin normalized govdesi ile main'deki govdesini karsilastirir.
     Farkliysa True (mantik degisti)."""
-    cp = _run(["git", "show", f"main:{path}"], cwd=str(root))
+    cp = _run(["git", "show", f"{BASE_REF}:{path}"], cwd=str(root))
     if cp.returncode != 0:
         return False
     main_norm = _normalize(cp.stdout)
@@ -196,9 +198,9 @@ def classify(
 
 def _changed_files(root: Path = ROOT) -> list[str]:
     """PR ana dala (main) gore degisen dosyalari dondurur."""
-    cp = _run(["git", "diff", "--name-only", "main...HEAD"], cwd=str(root))
+    cp = _run(["git", "diff", "--name-only", f"{BASE_REF}...HEAD"], cwd=str(root))
     if cp.returncode != 0:
-        raise RuntimeError(f"git diff main...HEAD basarisiz: {cp.stderr.strip()}")
+        raise RuntimeError(f"git diff {BASE_REF}...HEAD basarisiz: {cp.stderr.strip()}")
     return [line for line in cp.stdout.splitlines() if line.strip()]
 
 

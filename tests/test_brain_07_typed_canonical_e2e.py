@@ -25,7 +25,7 @@ from unittest.mock import Mock, patch
 from test_brain_pr3_raw_text_authority import _CanonicalAuthorityHarness
 from modules import (
     account_tools, brain_entry, canonical_goal_flow, canonical_plan_evidence,
-    canonical_scheduler_dispatch, execution_record, goal_executor, goal_job_control,
+    canonical_scheduler_dispatch, canonical_planning_queue, execution_record, goal_executor, goal_job_control,
     goal_state_compat, goal_state_store, model_wait, requests_state, service_store,
     smart_router, task_agents, task_queue, task_results, task_worker_adapter, untrusted_flow,
     scheduler_resource_gate,
@@ -89,7 +89,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             'confidence': 'HIGH',
         })
 
-    def typed_turn(self, request='İki kaynağı araştır ve karşılaştır.', rid=None, *, source='yazı'):
+    def typed_turn(self, request='İki kaynağı araştır ve karşılaştır.', rid=None, *, source='yazı', run_planner=True):
         rid = rid or ('brain07-' + uuid.uuid4().hex[:12])
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid):
@@ -100,6 +100,9 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             result, feedback, job_id = core_brain_adapter.handoff(
                 self.ctx, entry, Mock(return_value='LEGACY_HANDLER'), request,
             )
+        if run_planner and feedback.reason_code == "GOAL_CANONICAL_PLANNING_QUEUED":
+            from modules import canonical_planning_queue
+            canonical_planning_queue.execute(self.ctx.profile, job_id)
         return rid, result, feedback, job_id
 
     def persisted(self, job_id):
@@ -140,16 +143,16 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
         self.assertIs(llm.dispatch,self.router_stub)
         self.assertNotEqual(left_result[3], right_result[3])
         self.assertEqual(left_result[2].reason_code,
-                         'GOAL_CANONICAL_BACKGROUND_QUEUED')
+                         'GOAL_CANONICAL_PLANNING_QUEUED')
         self.assertEqual(right_result[2].reason_code,
-                         'GOAL_CANONICAL_BACKGROUND_QUEUED')
+                         'GOAL_CANONICAL_PLANNING_QUEUED')
         self.run_goal.assert_not_called()
 
     def test_typed_user_request_publishes_matching_core_plan_and_queued_record(self):
         with patch.object(model_wait, 'ask', return_value=json.dumps(research_tasks('first', 'second'))):
             rid, reply, fb, job_id = self.typed_turn()
-        self.assertEqual(fb.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
-        self.assertIn('arka plana', reply)
+        self.assertEqual(fb.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
+        self.assertIn('kuyruğuna', reply)
         self.assertEqual(len(job_id), 16)
         state, journal = self.persisted(job_id)
         self.assertEqual(state['authority'], 'canonical')
@@ -168,8 +171,8 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
         with patch.object(model_wait, 'ask',
                           return_value=json.dumps(research_tasks('first'))):
             _, reply, feedback, job_id = self.typed_turn(source='ses')
-        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
-        self.assertIn('arka plana', reply)
+        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
+        self.assertIn('kuyruğuna', reply)
         state, record = self.persisted(job_id)
         self.assertEqual(state['authority'], 'canonical')
         self.assertEqual(record['steps'][0]['state'], 'queued')
@@ -287,8 +290,8 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             _, answer, fb, duplicate = self.typed_turn(rid=rid)
         planner.assert_called_once()
         self.assertEqual(job_id, duplicate)
-        self.assertEqual(fb.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
-        self.assertIn('ikinci kez başlatılmadı', answer)
+        self.assertEqual(fb.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
+        self.assertIn('ikinci planlama başlatılmadı', answer)
         self.assertEqual(self.persisted(job_id), (state_before, journal_before))
 
     def test_duplicate_with_unsupported_second_model_plan_never_enters_legacy(self):
@@ -308,324 +311,15 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             rid, _, first_fb, job_id = self.typed_turn()
             before = self.persisted(job_id)
             _, reply, second_fb, same_job = self.typed_turn(rid=rid)
-        self.assertEqual(first_fb.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
+        self.assertEqual(first_fb.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
         planner.assert_called_once()
         self.assertEqual(same_job, job_id)
-        self.assertEqual(second_fb.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
-        self.assertIn('ikinci kez başlatılmadı', reply)
+        self.assertEqual(second_fb.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
+        self.assertIn('ikinci planlama başlatılmadı', reply)
         self.assertEqual(before, self.persisted(job_id))
         self.run_goal.assert_not_called()
         root = goal_executor._owner_root(self.owner)
         self.assertEqual(len(tuple(root.glob('*.execution.json'))), 1)
-
-    def test_concurrent_missing_request_cannot_escape_to_legacy_with_unsupported_second_plan(self):
-        """Two real parallel typed turns enter before either record is created.
-
-        A valid canonical planner call is blocked on an event. The other caller
-        enters the same request before publication; under the old two-check
-        design it could receive an unsupported model plan and fall back to
-        goal_executor.run with an unrelated UUID. The new admission gate
-        forces it to observe the first published journal without a model call.
-        """
-        entered_model = threading.Event()
-        entered_second_turn = threading.Event()
-        release_first = threading.Event()
-        guard = threading.Lock()
-        calls = []
-        arrivals = 0
-        rid = 'concurrent-first-admission'
-        original = canonical_goal_flow.try_create
-        effectful = {'tasks': [{
-            'id': 'write', 'agent': 'writer', 'depends': [],
-            'input': {'instruction': 'Write a duplicate', 'filename': 'duplicate.md'},
-        }]}
-
-        def observed_try(*args, **kwargs):
-            nonlocal arrivals
-            with guard:
-                arrivals += 1
-                if arrivals == 2:
-                    entered_second_turn.set()
-            return original(*args, **kwargs)
-
-        def held_model(*args, **kwargs):
-            with guard:
-                calls.append(1)
-                which = len(calls)
-            if which == 1:
-                entered_model.set()
-                if not release_first.wait(15):
-                    raise AssertionError('First planner was never released')
-                return json.dumps(research_tasks('first'))
-            return json.dumps(effectful)
-
-        with patch.object(canonical_goal_flow, 'try_create', side_effect=observed_try), \
-                patch.object(model_wait, 'ask', side_effect=held_model):
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                first = executor.submit(self.typed_turn, rid=rid)
-                try:
-                    self.assertTrue(entered_model.wait(10), 'First model did not start')
-                    second = executor.submit(self.typed_turn, rid=rid)
-                    self.assertTrue(entered_second_turn.wait(10),
-                                    'Second typed turn never entered admission')
-                    # Both callers entered admission before any first
-                    # publication. The first model remains blocked here.
-                    root = goal_executor._owner_root(self.owner)
-                    self.assertEqual(tuple(root.glob('*.execution.json')), ())
-                finally:
-                    release_first.set()
-                first_result = first.result(timeout=20)
-                second_result = second.result(timeout=20)
-        self.assertEqual(len(calls), 1, 'Same request called the DAG planner twice')
-        self.assertEqual(first_result[3], second_result[3])
-        self.assertEqual(first_result[2].reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
-        self.assertEqual(second_result[2].reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
-        self.assertIn('ikinci kez başlatılmadı', second_result[1])
-        self.assertEqual(len(tuple(root.glob('*.execution.json'))), 1)
-        self.run_goal.assert_not_called()
-
-    def test_unrelated_request_planning_is_not_blocked_by_first_provider(self):
-        """The new gate is keyed by request identity, never by owner alone."""
-        first_waiting = threading.Event()
-        first_release = threading.Event()
-
-        def planned(prompt, **kwargs):
-            if 'One source' in prompt:
-                first_waiting.set()
-                if not first_release.wait(15):
-                    raise AssertionError('Independent planner did not release')
-                return json.dumps(research_tasks('first'))
-            return json.dumps(research_tasks('second'))
-
-        with patch.object(model_wait, 'ask', side_effect=planned):
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                first = executor.submit(canonical_goal_flow.try_create,
-                                        self.owner, 'independent-one', 'One source')
-                try:
-                    self.assertTrue(first_waiting.wait(10), 'First request did not plan')
-                    second = executor.submit(canonical_goal_flow.try_create,
-                                             self.owner, 'independent-two', 'Other source')
-                    second_job, _ = second.result(timeout=8)
-                finally:
-                    first_release.set()
-                first_job, _ = first.result(timeout=20)
-        self.assertNotEqual(first_job, second_job)
-        self.assertEqual(len(tuple((goal_executor.STORE / self.owner).glob(
-            '*.execution.json',
-        ))), 2)
-        self.run_goal.assert_not_called()
-
-    def test_concurrent_valid_plans_admit_only_one_model_decision(self):
-        first_entered = threading.Event()
-        release = threading.Event()
-        started_second = threading.Event()
-        calls = []
-        original = canonical_goal_flow.try_create
-        guard = threading.Lock()
-
-        def observe(*args, **kwargs):
-            with guard:
-                if first_entered.is_set():
-                    started_second.set()
-            return original(*args, **kwargs)
-
-        def planned(*args, **kwargs):
-            with guard:
-                calls.append(1)
-                count = len(calls)
-            if count == 1:
-                first_entered.set()
-                self.assertTrue(release.wait(12), 'First planning never released')
-                return json.dumps(research_tasks('first'))
-            return json.dumps(research_tasks('different'))
-
-        with patch.object(model_wait, 'ask', side_effect=planned), \
-                patch.object(canonical_goal_flow, 'try_create', side_effect=observe):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                first = pool.submit(self.typed_turn, rid='parallel-valid-valid')
-                try:
-                    self.assertTrue(first_entered.wait(10))
-                    second = pool.submit(self.typed_turn, rid='parallel-valid-valid')
-                    self.assertTrue(started_second.wait(10))
-                finally:
-                    release.set()
-                one = first.result(timeout=20)
-                two = second.result(timeout=20)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(one[3], two[3])
-        self.assertEqual(self.persisted(one[3])[1]['steps'][0]['id'], 'first')
-        self.run_goal.assert_not_called()
-
-    def test_invalid_first_plan_has_durable_one_shot_legacy_fallback(self):
-        """Invalid-first/valid-second must not create a second canonical Goal."""
-        entered = threading.Event()
-        release = threading.Event()
-        second_entered = threading.Event()
-        calls = []
-        original_try = canonical_goal_flow.try_create
-        effectful = {'tasks': [{
-            'id': 'write', 'agent': 'finance', 'depends': [],
-            'input': {'operation': 'calculate', 'payload': '1+1'},
-        }]}
-
-        def planned(*args, **kwargs):
-            calls.append(1)
-            if len(calls) == 1:
-                entered.set()
-                self.assertTrue(release.wait(12))
-                return json.dumps(effectful)
-            return json.dumps(research_tasks('first'))
-
-        def observed(*args, **kwargs):
-            if entered.is_set():
-                second_entered.set()
-            return original_try(*args, **kwargs)
-
-        with patch.object(model_wait, 'ask', side_effect=planned), \
-                patch.object(canonical_goal_flow, 'try_create', side_effect=observed):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                first = pool.submit(self.typed_turn, rid='parallel-invalid-first')
-                try:
-                    self.assertTrue(entered.wait(10))
-                    second = pool.submit(self.typed_turn, rid='parallel-invalid-first')
-                    self.assertTrue(second_entered.wait(10),
-                                    'Second typed request did not reach admission')
-                    self.assertFalse(first.done())
-                finally:
-                    release.set()
-                first_result = first.result(timeout=20)
-                second_result = second.result(timeout=20)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(first_result[2].reason_code, 'GOAL_CREATE')
-        self.assertEqual(second_result[2].reason_code,
-                         'GOAL_LEGACY_DUPLICATE_NOT_RESTARTED')
-        self.assertIsNone(second_result[3])
-        self.assertIn('ikinci kez çalıştırılmadı', second_result[1])
-        self.run_goal.assert_called_once()
-        root = goal_executor._owner_root(self.owner)
-        self.assertEqual(tuple(root.glob('*.goalstate.json')), ())
-        self.assertEqual(tuple(root.glob('*.execution.json')), ())
-        # Even a process restart sees a durable refusal, not a new plan.
-        with patch.object(model_wait, 'ask',
-                          side_effect=AssertionError('no model for legacy duplicate')):
-            _, _, again, _ = self.typed_turn(rid='parallel-invalid-first')
-        self.assertEqual(again.reason_code, 'GOAL_LEGACY_DUPLICATE_NOT_RESTARTED')
-        self.run_goal.assert_called_once()
-
-    def test_legacy_receipt_survives_a_separate_process_restart(self):
-        effectful = {'tasks': [{
-            'id': 'write', 'agent': 'finance', 'depends': [],
-            'input': {'operation': 'calculate', 'payload': '1+1'},
-        }]}
-        rid, text = 'cross-process-legacy-receipt', 'Write report'
-        with patch.object(model_wait, 'ask', return_value=json.dumps(effectful)):
-            self.assertIsNone(canonical_goal_flow.try_create(self.owner, rid, text))
-        # A fresh interpreter has no in-process mutex, test mocks or request
-        # context. It still must observe the same durable fallback receipt.
-        script = (
-            "import sys\nfrom pathlib import Path\n"
-            "from modules import canonical_goal_flow as c, goal_executor, model_wait\n"
-            "goal_executor.STORE=Path(sys.argv[1])\n"
-            "model_wait.ask=lambda *a,**k: (_ for _ in ()).throw("
-            "AssertionError('duplicate called model'))\n"
-            "result=c.try_create(sys.argv[2],sys.argv[3],sys.argv[4])\n"
-            "assert result[0] is None and 'ikinci kez' in result[1]\n"
-            "print('legacy_duplicate_blocked')\n"
-        )
-        p = subprocess.run(
-            [sys.executable, '-c', script, str(goal_executor.STORE),
-             self.owner, rid, text],
-            cwd=str(Path(__file__).resolve().parents[1]),
-            capture_output=True, text=True, timeout=20,
-        )
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn('legacy_duplicate_blocked', p.stdout)
-        self.run_goal.assert_not_called()
-
-    def test_legacy_handoff_receipt_rejects_new_text_and_corruption(self):
-        invalid = {'tasks': [{
-            'id': 'write', 'agent': 'finance', 'depends': [],
-            'input': {'operation': 'calculate', 'payload': '1+1'},
-        }]}
-        rid = 'legacy-one-shot-collision'
-        with patch.object(model_wait, 'ask', return_value=json.dumps(invalid)):
-            canonical_goal_flow.try_create(self.owner, rid, 'Write report')
-        with patch.object(model_wait, 'ask',
-                          side_effect=AssertionError('should not replan')):
-            with self.assertRaises(ValueError):
-                canonical_goal_flow.try_create(
-                    self.owner, rid, 'Different work with same request ID',
-                )
-        job_id = canonical_goal_flow.hashlib.sha256(
-            (self.owner + '\x00' + rid).encode('utf-8')
-        ).hexdigest()[:16]
-        marker = goal_executor._owner_root(self.owner) / (job_id + '.planning')
-        marker.write_text('corrupt receipt', encoding='utf-8')
-        with patch.object(model_wait, 'ask',
-                          side_effect=AssertionError('must fail closed')):
-            with self.assertRaises(ValueError):
-                canonical_goal_flow.try_create(self.owner, rid, 'Write report')
-
-    def test_timeout_first_attempt_never_claims_legacy_or_stale_completion(self):
-        entered = threading.Event()
-        release = threading.Event()
-        calls = []
-
-        def planned(*args, **kwargs):
-            calls.append(1)
-            if len(calls) == 1:
-                entered.set()
-                self.assertTrue(release.wait(12))
-                raise model_wait.ModelWaitTimeout('mock first provider timed out')
-            return json.dumps(research_tasks('first'))
-
-        with patch.object(model_wait, 'ask', side_effect=planned):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                first = pool.submit(canonical_goal_flow.try_create,
-                                    self.owner, 'timeout-first', 'Read sources')
-                try:
-                    self.assertTrue(entered.wait(10))
-                    second = pool.submit(canonical_goal_flow.try_create,
-                                         self.owner, 'timeout-first', 'Read sources')
-                finally:
-                    release.set()
-                with self.assertRaises(model_wait.ModelWaitTimeout):
-                    first.result(timeout=20)
-                job_id, _ = second.result(timeout=20)
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(self.persisted(job_id)[0]['state'], 'pending')
-        self.run_goal.assert_not_called()
-
-    def test_cancelled_model_cannot_publish_after_its_provider_returns(self):
-        entered = threading.Event()
-        release = threading.Event()
-        rid = 'cancel-during-planning'
-        requests_state.register(self.owner, rid)
-
-        def planned(*args, **kwargs):
-            entered.set()
-            self.assertTrue(release.wait(12))
-            return json.dumps(research_tasks('first'))
-
-        with patch.object(model_wait, 'ask', side_effect=planned):
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                def task():
-                    with requests_state.activate(self.owner, rid):
-                        return canonical_goal_flow.try_create(
-                            self.owner, rid, 'Read a source',
-                        )
-                future = pool.submit(task)
-                try:
-                    self.assertTrue(entered.wait(10))
-                    requests_state.cancel(self.owner, rid)
-                finally:
-                    release.set()
-                with self.assertRaises(requests_state.Cancelled):
-                    future.result(timeout=20)
-        self.assertEqual(tuple((goal_executor.STORE / self.owner).glob(
-            '*.goalstate.json',
-        )), ())
-        self.run_goal.assert_not_called()
 
     def test_cross_process_same_id_planning_guard_excludes_second_process(self):
         """Directly verify the OS lock with a separately imported Python process."""
@@ -672,155 +366,10 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             self.assertEqual(proc.returncode, 0, stderr + stdout)
         self.assertTrue(acquired.exists())
 
-    def test_concurrent_half_published_goal_does_not_fall_back_to_legacy(self):
-        entered = threading.Event()
-        release = threading.Event()
-        calls = []
-        original_atomic = canonical_goal_flow.release_guard.atomic
-
-        def held_model(*args, **kwargs):
-            calls.append(1)
-            if len(calls) == 1:
-                entered.set()
-                self.assertTrue(release.wait(12))
-            return json.dumps(research_tasks('first'))
-
-        def partial_write(path, content):
-            if str(path).endswith('.execution.json'):
-                raise OSError('simulated power loss before journal publication')
-            return original_atomic(path, content)
-
-        with patch.object(model_wait, 'ask', side_effect=held_model), \
-                patch.object(canonical_goal_flow.release_guard, 'atomic',
-                             side_effect=partial_write):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                first = pool.submit(self.typed_turn, rid='concurrent-partial-publication')
-                try:
-                    self.assertTrue(entered.wait(10))
-                    second = pool.submit(self.typed_turn,
-                                         rid='concurrent-partial-publication')
-                finally:
-                    release.set()
-                with self.assertRaises(OSError):
-                    first.result(timeout=20)
-                with self.assertRaises(ValueError):
-                    second.result(timeout=20)
-        self.assertEqual(len(calls), 1)
-        self.run_goal.assert_not_called()
-        root = goal_executor._owner_root(self.owner)
-        self.assertEqual(len(tuple(root.glob('*.goalstate.json'))), 1)
-        self.assertEqual(tuple(root.glob('*.execution.json')), ())
-
-    def test_concurrent_same_request_id_different_text_is_rejected(self):
-        entered = threading.Event()
-        release = threading.Event()
-        calls = []
-
-        def planned(*args, **kwargs):
-            calls.append(1)
-            entered.set()
-            self.assertTrue(release.wait(12))
-            return json.dumps(research_tasks('first'))
-
-        with patch.object(model_wait, 'ask', side_effect=planned):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                first = pool.submit(canonical_goal_flow.try_create,
-                                    self.owner, 'same-id-conflicting-text', 'First question')
-                try:
-                    self.assertTrue(entered.wait(10))
-                    second = pool.submit(canonical_goal_flow.try_create,
-                                         self.owner, 'same-id-conflicting-text',
-                                         'Different question')
-                finally:
-                    release.set()
-                job_id, _ = first.result(timeout=20)
-                with self.assertRaises(ValueError):
-                    second.result(timeout=20)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(self.persisted(job_id)[1]['request'], 'First question')
-        self.run_goal.assert_not_called()
-
-    def test_failed_legacy_receipt_write_prevents_any_legacy_effect(self):
-        legacy = {'tasks': [{
-            'id': 'write', 'agent': 'finance', 'depends': [],
-            'input': {'operation': 'calculate', 'payload': '1+1'},
-        }]}
-        actual_atomic = canonical_goal_flow.release_guard.atomic
-
-        def fail_receipt(path, content):
-            if str(path).endswith('.planning'):
-                raise OSError('simulated admission receipt fsync error')
-            return actual_atomic(path, content)
-
-        with patch.object(model_wait, 'ask', return_value=json.dumps(legacy)), \
-                patch.object(canonical_goal_flow.release_guard, 'atomic',
-                             side_effect=fail_receipt):
-            with self.assertRaises(OSError):
-                self.typed_turn(rid='legacy-receipt-write-fails')
-        self.run_goal.assert_not_called()
-        self.assertEqual(tuple((goal_executor.STORE / self.owner).glob(
-            '*.execution.json',
-        )), ())
-
-    def test_cancelled_duplicate_waiter_does_not_resume_and_unrelated_id_progresses(self):
-        """Two copies of a cancelled ID fail, while an independent ID completes."""
-        rid = 'cancel-both-concurrent-copies'
-        requests_state.register(self.owner, rid)
-        first_entered = threading.Event()
-        second_entered = threading.Event()
-        release_first = threading.Event()
-        calls = []
-        original_try = canonical_goal_flow.try_create
-
-        def observed(owner, request_id, text):
-            if request_id == rid and first_entered.is_set():
-                second_entered.set()
-            return original_try(owner, request_id, text)
-
-        def planned(prompt, **kwargs):
-            calls.append(prompt)
-            if prompt == 'Slow cancelled read':
-                first_entered.set()
-                self.assertTrue(release_first.wait(12))
-                return json.dumps(research_tasks('cancelled'))
-            return json.dumps(research_tasks('independent'))
-
-        def cancelled_turn():
-            with requests_state.activate(self.owner, rid):
-                return canonical_goal_flow.try_create(self.owner, rid,
-                                                      'Slow cancelled read')
-
-        with patch.object(model_wait, 'ask', side_effect=planned), \
-                patch.object(canonical_goal_flow, 'try_create', side_effect=observed):
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                first = pool.submit(cancelled_turn)
-                try:
-                    self.assertTrue(first_entered.wait(10))
-                    second = pool.submit(cancelled_turn)
-                    self.assertTrue(second_entered.wait(10))
-                    # The same-ID planner is still waiting. A distinct ID
-                    # must be able to publish without acquiring its gate.
-                    independent = pool.submit(canonical_goal_flow.try_create,
-                                              self.owner, 'unrelated-during-cancel',
-                                              'Independent read')
-                    independent_job, _ = independent.result(timeout=8)
-                    requests_state.cancel(self.owner, rid)
-                finally:
-                    release_first.set()
-                for task in (first, second):
-                    with self.assertRaises(requests_state.Cancelled):
-                        task.result(timeout=20)
-        self.assertEqual(self.persisted(independent_job)[1]['request'],
-                         'Independent read')
-        self.assertEqual(len(tuple((goal_executor.STORE / self.owner).glob(
-            '*.goalstate.json',
-        ))), 1)
-        self.run_goal.assert_not_called()
-
     def test_missing_request_identity_never_starts_legacy(self):
         with patch.object(model_wait, 'ask') as planner:
             with self.assertRaises(ValueError):
-                canonical_goal_flow.try_create(self.owner, '', 'Read a source')
+                canonical_planning_queue.enqueue(self.owner, '', 'Read a source')
         planner.assert_not_called()
         self.run_goal.assert_not_called()
 
@@ -830,7 +379,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
         with patch.object(model_wait, 'ask',
                           side_effect=AssertionError('model called for an existing request')):
             with self.assertRaises(ValueError):
-                canonical_goal_flow.try_create(
+                canonical_planning_queue.enqueue(
                     self.owner, rid, 'Different request under an existing ID',
                 )
         self.assertEqual(self.persisted(job_id)[1]['request_id'], rid)
@@ -848,11 +397,11 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
                 patch.object(canonical_goal_flow.release_guard, 'atomic',
                              side_effect=crash_before_record):
             with self.assertRaises(OSError):
-                canonical_goal_flow.try_create(self.owner, rid, 'Read two sources')
+                canonical_planning_queue.enqueue(self.owner, rid, 'Read two sources')
         with patch.object(model_wait, 'ask',
                           side_effect=AssertionError('model called after partial publication')):
             with self.assertRaises(ValueError):
-                canonical_goal_flow.try_create(self.owner, rid, 'Read two sources')
+                canonical_planning_queue.enqueue(self.owner, rid, 'Read two sources')
 
     def _completed_with_unknown_delivery(self):
         with patch.object(model_wait, 'ask', return_value=json.dumps(research_tasks('first'))):
@@ -1047,7 +596,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             message = canonical_goal_flow.read_result_command(
                 self.owner, 'hedef sonucu ' + job_id,
             )
-        self.assertIn('henüz', message)
+        self.assertIn('Scheduler', message)
         self.assertEqual(self.persisted(job_id)[0]['state'], 'pending')
 
     def test_writer_plan_enters_canonical_scheduler_without_legacy_execution(self):
@@ -1057,7 +606,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
         }]}
         with patch.object(model_wait, 'ask', return_value=json.dumps(writer)):
             _, _, fb, job_id = self.typed_turn('Bir raporu dosyaya kaydet.')
-        self.assertEqual(fb.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
+        self.assertEqual(fb.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
         self.assertIsInstance(job_id,str)
         self.run_goal.assert_not_called()
         state,record=self.persisted(job_id)
@@ -1430,7 +979,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             _, _, feedback, job_id = self.typed_turn(
                 'Beş okunmamış e-postanın başlığını getir.',
             )
-        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
+        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
         clock = [10.0]
         deadline = runtime_worker_result.CanonicalWorkerDeadline(
             threading.Event(), 2, clock=lambda: clock[0],
@@ -1502,7 +1051,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             _, reply, feedback, job_id = self.typed_turn(
                 'Okunmamış e-postalarımı listele ve ilkini oku.',
             )
-        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
+        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
         self.assertIn(job_id, reply)
         self.assertEqual([o.selection.node_id for o in
                           canonical_scheduler_dispatch.discover(self.owner)], ['unread'])
@@ -1608,7 +1157,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             _, _, feedback, job_id = self.typed_turn(
                 'İlk okunmamış e-postamı oku ve bağımsız kaynağı araştır.',
             )
-        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
+        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
         research_started, research_release = threading.Event(), threading.Event()
         read_started, read_release = threading.Event(), threading.Event()
         errors, finished, threads = [], {}, []
@@ -1765,7 +1314,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
                 'E-postamı doğrula ve bağımsız araştırmayı tamamla.',
             )
         self.assertEqual(feedback.reason_code,
-                         'GOAL_CANONICAL_BACKGROUND_QUEUED')
+                         'GOAL_CANONICAL_PLANNING_QUEUED')
         other_started = threading.Event()
         other_release = threading.Event()
         verify_started = threading.Event()
@@ -1894,7 +1443,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             _, _, feedback, job_id = self.typed_turn(
                 'Araştırma ve Gmail verisini doğrula, özetle.',
             )
-        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
+        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
         self.assertEqual(
             {o.selection.node_id for o in canonical_scheduler_dispatch.discover(
                 self.owner, max_offers=3,
@@ -2057,7 +1606,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             _, _, feedback, job_id = self.typed_turn(
                 'Araştır ve okunmamış ilk Gmail mesajını oku.',
             )
-        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_BACKGROUND_QUEUED')
+        self.assertEqual(feedback.reason_code, 'GOAL_CANONICAL_PLANNING_QUEUED')
         research_entered, research_release = threading.Event(), threading.Event()
         read_entered, delivered = threading.Event(), threading.Event()
         observed = []
@@ -2345,9 +1894,10 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
 
     def test_unrelated_owner_cannot_observe_foreign_result(self):
         with patch.object(model_wait, 'ask', return_value=json.dumps(research_tasks('private'))):
-            foreign, _ = canonical_goal_flow.try_create(
+            foreign, _ = canonical_planning_queue.enqueue(
                 'another-owner', 'other-request', 'Read a private source',
             )
+            canonical_planning_queue.execute(SimpleNamespace(slug='another-owner'), foreign)
         notify = Mock()
         self.assertFalse(canonical_goal_flow.complete_and_deliver(self.owner, foreign, notify))
         notify.assert_not_called()
@@ -2667,47 +2217,6 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
         self.assertEqual(journal['state'], 'running')
         self.assertNotIn('_canonical_dialog', journal)
         notified.assert_not_called()
-
-    def test_first_legacy_safe_plan_is_forwarded_without_second_model_plan(self):
-        """A read-only/replay-safe but non-canonical worker stays permissioned.
-
-        Its first model plan is passed to legacy once. No parallel canonical
-        job exists, and a repeated request ID never runs that worker again.
-        """
-        # Finance is now a canonical ROOT, but an intentionally dependent
-        # finance node is still non-canonical and retains the one-shot legacy
-        # fallback. Every worker input stays valid under the current schema.
-        proposal = {'tasks': [{
-            'id': 'source', 'agent': 'research', 'depends': [],
-            'input': {'url': 'https://example.org', 'question': 'Verify source'},
-        }, {
-            'id': 'report', 'agent': 'finance', 'depends': ['source'],
-            'input': {'operation': 'portfolio_summary', 'payload':
-                      '[{"ticker":"THYAO","quantity":"2","price":"100","currency":"TRY"}]'},
-        }]}
-        rid = 'safe-first-legacy-handoff'
-        with patch.object(model_wait, 'ask', return_value=json.dumps(proposal)) as model:
-            _, _, feedback, job_id = self.typed_turn(
-                'Kaynakları kullanıp rapor oluştur.', rid=rid,
-            )
-        self.assertIsNone(job_id)
-        self.assertEqual(feedback.reason_code, 'GOAL_CREATE')
-        model.assert_called_once()
-        self.run_goal.assert_called_once()
-        forwarded = self.run_goal.call_args.kwargs.get('initial_legacy_call')
-        self.assertIsInstance(forwarded, dict)
-        self.assertEqual(forwarded.get('action'), 'legacy_plan')
-        self.assertEqual(forwarded.get('tasks'), proposal['tasks'])
-        # Claim is durable before any legacy worker can run.
-        with patch.object(model_wait, 'ask',
-                          side_effect=AssertionError('duplicate model decision')):
-            _, _, duplicate, _ = self.typed_turn(
-                'Kaynakları kullanıp rapor oluştur.', rid=rid,
-            )
-        self.assertEqual(duplicate.reason_code,
-                         'GOAL_LEGACY_DUPLICATE_NOT_RESTARTED')
-        self.run_goal.assert_called_once()
-
 
 class EffectfulCanonicalStagingFenceTests(unittest.TestCase):
     """The explicit production lane is permissioned, not a blanket manifest grant."""

@@ -642,7 +642,14 @@ def _open_core_pending(runtime: Any) -> frozenset[str]:
 
 def _correlated_job_id(entry: EntryResult) -> str | None:
     try:
-        from modules import goal_executor
+        from modules import canonical_planning_queue, execution_record, goal_executor
+        root = goal_executor._owner_root(entry.owner)
+        job_id, _planner_rid = canonical_planning_queue._identity(entry.owner, entry.request_id)
+        if execution_record.path_for(root, job_id).exists():
+            _state, record = canonical_planning_queue._check_pair(
+                root, entry.owner, job_id, request_id=entry.request_id, text=entry.text,
+            )
+            return record["id"]
         # BRAIN-05: bir hedef işlemi çıplak kontrollerin duran hedefi `latest.json`ı
         # taşımayabilir; hedef kendi kimliğiyle anılır. Tek hedefli turlarda o kimlik
         # okunur, çok hedefli turlarda tek bir kayıt korrelate edilemez.
