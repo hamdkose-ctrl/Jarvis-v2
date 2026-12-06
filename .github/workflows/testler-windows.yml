@@ -35,6 +35,8 @@ jobs:
         with:
           fetch-depth: 0
       - name: Roadmap drift kontrolü
+        env:
+          JARVIS_ROADMAP_BASE_REF: refs/remotes/origin/main
         run: |
           # PR checkout'u merge ref olabilir; origin/main'i ayrı remote-tracking refte
           # güncelle. main push'unda checked-out main'e fetch etmek Git tarafından
