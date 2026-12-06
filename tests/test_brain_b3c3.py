@@ -9,38 +9,7 @@ from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 from log_helpers import detach_new_log_handlers  # noqa: F401  (log kilidi temizliği)
-import test_brain_production_entry as fx
-from modules import brain_core_map, brain_entry, brain_precedence, brain_understanding, engine_runtime, requests_state
-from modules.brain_contracts import ContextReference
-
-
-def note_ref(ident, text="alışveriş listesi"):
-    return ContextReference(id=str(ident), kind="note", source="profile.items", owner=fx.OWNER,
-                            provenance={"collection": "items", "text": text})
-
-
-class UnderstandingTests(unittest.TestCase):
-    def understand(self, text, refs=()):
-        return brain_understanding.understand(owner=fx.OWNER, request_id=fx.RID, text=text, active_context=fx.context(),
-                                              candidates=tuple(refs), references=tuple(refs))
-
-    def test_plural_show_proposes_all(self):
-        for text in ("notlarımı göster", "notları göster", "notlarımı oku", "notlarımı say", "notları listele"):
-            result = self.understand(text)
-            self.assertEqual(result.capability_hint, "notes.read", text)
-            self.assertEqual(result.arguments["notes"], {"which": "all"}, text)
-
-    def test_single_resolved_note_proposes_its_id(self):
-        result = self.understand("notu göster", [note_ref("n7")])
-        self.assertEqual(result.arguments.get("notes"), {"which": "one", "id": "n7"})
-
-    def test_no_or_many_references_for_singular_propose_nothing(self):
-        self.assertNotIn("notes", self.understand("notu göster").arguments)
-        self.assertNotIn("notes", self.understand("notu göster", [note_ref("a"), note_ref("b")]).arguments)
-
-    def test_other_verbs_or_second_action_stay_legacy(self):
-        for text in ("notlarımı göster ve sil", "notlarımı göster ve hava durumu nasıl"):
-            self.assertNotIn("notes", self.understand(text).arguments, text)
+from modules import brain_core_map, brain_entry, brain_precedence, engine_runtime, requests_state
 
 
 class CoreValidationTests(unittest.TestCase):

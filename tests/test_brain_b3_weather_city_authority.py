@@ -94,15 +94,6 @@ class WeatherCityPlanContractTests(unittest.TestCase):
             with self.subTest(location=bad):
                 self.assertIsNone(validate({"location": bad}))
 
-    def test_core_holds_the_form_rule_and_brain_holds_the_meaning_rule(self):
-        # Katman sözleşmesi: Core işlev sözcüğü listesi TUTMAZ (ikinci bir anlam otoritesi olmaz);
-        # biçimce geçerli ama anlamca şehir olmayan öbek, Brain önermediği için pref'e yazılmaz.
-        validate = brain_core_map.CORE_INTENTS[understanding.WEATHER_CITY_SET_CAPABILITY][1]
-        self.assertEqual(validate({"location": "çok sıcak"}), {"location": "Çok Sıcak"})
-        for text in ("şehrim çok sıcak", "şehrim güzel", "şehrim İstanbul çok güzel"):
-            with self.subTest(text=text):
-                self.assertIsNone(understanding._weather_city_request(understanding._norm(text)))
-
     def test_the_location_value_uses_the_same_core_rule_as_the_weather_location(self):
         # Şehir ve hava aynı `_CITY`+büyük harf sözleşmesini paylaşır; iki ayrı hüküm doğamaz.
         weather = brain_core_map.CORE_INTENTS["weather.read"][1]
@@ -152,184 +143,6 @@ class WeatherCityPlanContractTests(unittest.TestCase):
             ("city_set", {"location": "Çok Sıcak"}))
         self.assertTrue(brain_model_understanding._supplied_schema(
             understanding.WEATHER_CITY_SET_CAPABILITY))
-
-
-class WeatherCityUnderstandingTests(unittest.TestCase):
-    """Tanıyıcı, retire edilen iki regex ile birebir aynı biçimleri görür — fazlasını değil."""
-
-    def _hint(self, text):
-        return understanding._capability_hint(understanding._norm(text), understanding.TemporalNeed.STATIC)
-
-    def test_every_retired_set_shape_is_a_city_set_capability(self):
-        for text in ("şehrim İzmir", "konumum Ankara", "yaşadığım şehir İzmir",
-                     "şehrim İzmir olsun", "konumum Ankara olsun", "şehrim İzmir'dir",
-                     "şehrim İzmir'de", "Şehrim İzmir", "şehrim    izmir",
-                     # Taban `(.+?)` çok kelimeli adı da alıyordu ("şehrim Yeni Delhi"i olduğu gibi
-                     # yazıyordu); emeklilik bu biçimi korur, yalnız Türkçe büyük harf hükmünü düzeltir.
-                     "şehrim Yeni Delhi", "konumum Kırıkkale",
-                     # Sesli yüzey noktalama taşır: taban "izmir."i olduğu gibi pref'e yazıyordu.
-                     # Hitap/dolgu kümesi kapalıdır (`_CITY_FILLERS`); taban `^` yüzünden "Jarvis,
-                     # şehrim İzmir"i kaçırıyordu — bu genişleme bilinçlidir, kelime taraması değildir.
-                     "şehrim İzmir.", "Şehrim İzmir!", "şehrim: İzmir", "Jarvis, şehrim İzmir",
-                     # Ölçülen denetim BLOCKER'ı: taban `\s*(?:olsun|dır|dir)?$` boşluklu aorist
-                     # ekini de düşürüyordu — "şehrim İzmir dir" tabanda "İzmir" yazdırdı. İlk
-                     # dilim denemesi ekleri yalnız kesme işaretli sanıp "İzmir Dir" üretti:
-                     # tabanın DOĞRU yaptığı bir biçimi bozan gerileme, burada RED olarak pinlendi.
-                     "şehrim İzmir dir", "konumum Ankara dır", "şehrim İzmir olur"):
-            with self.subTest(text=text):
-                self.assertEqual(self._hint(text), understanding.WEATHER_CITY_SET_CAPABILITY)
-
-    def test_every_retired_clear_shape_is_a_city_reset_capability(self):
-        for text in ("şehrimi sıfırla", "konumumu sil", "şehrimi unut", "Şehrimi Sıfırla",
-                     "lütfen konumumu sil", "şehrimi temizle", "şehrimi sil lütfen",
-                     "şehrimi sıfırla."):
-            with self.subTest(text=text):
-                self.assertEqual(self._hint(text), understanding.WEATHER_CITY_RESET_CAPABILITY)
-
-    def test_the_clear_rule_is_a_whole_sentence_rule(self):
-        # Taban kalıbı ankonjenli `search`ti: içinde "şehrimi sil" geçen HER cümleyi çalıştırırdı.
-        # Kapı artık cascade'in önünde plan olarak yürüdüğü için bu genişlik başka sahibin işini
-        # silerdi (ölçülen BLOCKER); kalıbın sahipliği tüm cümleye daraltıldı.
-        for text in ("kural ekle: şehrimi sil", "whatsapp ile şehrimi unut gönder",
-                     "telefonumdan konumumu sil", "yarın şehrimi sıfırlamayı hatırlat",
-                     "şehrimi silme", "şehrimi sil demedim", "bana şehrimi silmeyi öğret",
-                     "şehrimizi konuş", "şehrimiz İzmir", "konumumuza bak"):
-            with self.subTest(text=text):
-                self.assertNotIn(self._hint(text),
-                                 (understanding.WEATHER_CITY_SET_CAPABILITY,
-                                  understanding.WEATHER_CITY_RESET_CAPABILITY))
-
-    def test_the_recognizer_is_a_full_sentence_rule_not_a_keyword_scan(self):
-        # Retire edilen set kalıbı `^...$` zincirliydi; kelime taramasına dönerse sohbet yutulur.
-        for text in ("şehrimiz İzmir", "şehirde yaşamak güzel", "İzmir şehri nasıl",
-                     "şehrim关于", "konumumuza bak", "bu şehir neresi",
-                     "şehrim İzmir ve hava güzel", "şehrim İzmir. Hava nasıl?",
-                     "hava durumu için şehrim İzmir mi diyeyim", "şehrim güzel"):
-            with self.subTest(text=text):
-                self.assertNotIn(self._hint(text),
-                                 (understanding.WEATHER_CITY_SET_CAPABILITY,
-                                  understanding.WEATHER_CITY_RESET_CAPABILITY))
-
-    def test_a_city_value_that_is_not_a_name_is_not_proposed_at_all(self):
-        # Retire edilen kapı `(.+?)` kabul ediyordu: "şehrim çok sıcak" pref'i bozuyordu (ölçülen kusur).
-        # Emeklilikte bu sınıf Brain'de geri çevrilir; Core-red yüzeyine ("güvenli biçimde
-        # doğrulayamadım") düşmez. Beklentiler bu ayrımı pinler.
-        for text in ("şehrim çok sıcak", "şehrim İstanbul çok güzel", "konumum bilinmiyor",
-                     "şehrim nerede", "şehrim nerde", "şehrim nerelerde", "konumum 12"):
-            with self.subTest(text=text):
-                self.assertIsNone(self._hint(text))
-                # `core_plan(None, …)` tek başına hiçbir şey iddia etmez; asıl sözleşme şu ki
-                # tanıyıcı ateşlenmediyse önerilen ARGÜMAN da yoktur, dolayısıyla plan kurulamaz.
-                self.assertEqual(self._arguments(text), {})
-                self.assertIsNone(brain_core_map.core_plan(self._hint(text), self._arguments(text)))
-
-    def _arguments(self, text):
-        normalized = understanding._norm(text)
-        return understanding._weather_city_arguments(normalized) or {}
-
-    def test_the_argument_is_the_spoken_city_token(self):
-        # Beyin yalnız söylenen biçimi önerir; Türkçe büyük/küçük harf ve geçerlilik hükmü Core'un.
-        self.assertEqual(self._arguments("şehrim izmir"), {"location": "izmir"})
-        self.assertEqual(self._arguments("şehrim Ankara'dır"), {"location": "ankara"})
-        self.assertEqual(self._arguments("konumum Muğla"), {"location": "muğla"})
-        self.assertEqual(self._arguments("şehrim İzmir'de"), {"location": "izmir"})
-        # Noktalama ve hitap öneriye sızmaz: taban "izmir."i olduğu gibi taşıyordu.
-        self.assertEqual(self._arguments("şehrim İzmir."), {"location": "izmir"})
-        self.assertEqual(self._arguments("Jarvis, şehrim İzmir"), {"location": "izmir"})
-        # Çok kelimeli ad tabanda kaydediliyordu; burada da tek öneri olarak taşınır.
-        self.assertEqual(self._arguments("şehrim Yeni Delhi"), {"location": "yeni delhi"})
-
-    def test_a_spaced_copula_yields_the_city_the_base_wrote(self):
-        # DENETİM BLOCKER'ı (bu turda RED→GREEN): taban `\s*(?:olsun|dır|dir)?$` boşluklu aorist
-        # ekini de düşürüyordu, yani "şehrim İzmir dir" tabanda "İzmir" yazdırıyordu. İlk dilim
-        # denemesi eki yalnız kesme işaretli sanıp "İzmir Dir" yazdı — tabanın DOĞRU yaptığı bir
-        # biçimi bozan gerileme. Boşluklu ek düşürülür, BİRLEŞİK yazım adın parçası kalır
-        # ("Boludur" tabanla aynı sonuç; "Burdur"u "Bur"a çevirmemek bu ayrımın gerekçesidir).
-        for text, expected in (("şehrim İzmir dir", "İzmir"), ("konumum Ankara dır", "Ankara"),
-                               ("şehrim İzmir olur", "İzmir"),
-                               ("şehrim Yeni Delhi dir", "Yeni Delhi"),
-                               ("şehrim Boludur", "Boludur")):
-            with self.subTest(text=text):
-                self.assertEqual(self._hint(text), understanding.WEATHER_CITY_SET_CAPABILITY)
-                self.assertEqual(
-                    brain_core_map.core_plan(self._hint(text), self._arguments(text)),
-                    ("city_set", {"location": expected}))
-
-    def test_a_spaced_locative_yields_the_city_the_base_wrote(self):
-        # DENETİM GERİLEMESİ (RED→GREEN): taban kalıbı `(.+?)(?:['’]?(?:da|de|ta|te))?` idi, yani
-        # boşluklu bulunma halini DÜŞÜRÜYORDU. İlk dilim denemesinde bu yoktu ve "şehrim İzmir de"
-        # hiç öneri üretmiyordu — tabanın tanıdığı bir biçimi bozan gerileme, burada RED pinlendi.
-        # Küme kapalıdır (`_CITY_SPACED_LOCATIVES`); kesme işaretli biçim zaten çalışıyordu.
-        for text, expected in (("şehrim İzmir de", "İzmir"), ("konumum İstanbul de", "İstanbul"),
-                               ("şehrim Bolu'da", "Bolu"), ("şehrim İzmir de olsun", "İzmir"),
-                               ("yaşadığım şehir Ankara'da", "Ankara")):
-            with self.subTest(text=text):
-                self.assertEqual(self._hint(text), understanding.WEATHER_CITY_SET_CAPABILITY)
-                self.assertEqual(
-                    brain_core_map.core_plan(self._hint(text), self._arguments(text)),
-                    ("city_set", {"location": expected}))
-
-    def test_a_polite_or_hedged_clear_request_is_still_a_reset(self):
-        # DENETİM GERİLEMESİ (RED→GREEN): taban `(şehrimi|konumumu)\s+(sıfırla|sil|unut)` ankonjenli
-        # `search`ti, yani "haydi şehrimi sil" ve "şehrimi siler misin" de tercihi siliyordu. Tüm-
-        # cümle kuralına geçiş bu biçimleri de düşürdü; kapalı baş-dolgu, fiil ve kibar-yardımcı
-        # kümeleriyle geri alınır — ankonjenlik geri gelmez (aşağıdaki negatif test pinler).
-        for text in ("şehrimi siler misin", "haydi şehrimi sil", "rica etsem konumumu unut",
-                     "şehrimi unutur musun", "hadi konumumu sıfırla", "şehrimi silebilir misin",
-                     "rica etsem şehrimi temizler misin", "haydi şehrimi sil lütfen"):
-            with self.subTest(text=text):
-                self.assertEqual(self._hint(text), understanding.WEATHER_CITY_RESET_CAPABILITY)
-
-    def test_a_hedge_does_not_reopen_the_anconjunct_clear_scan(self):
-        # Kibarlık kümeleri cümlenin BAŞINDA ve SONUNDA dizilir; ortada kalan fiil başka bir sahibin
-        # işidir. Genişleme ankonjen taramaya dönüşürse ölçülen BLOCKER geri gelir — negatif pin.
-        for text in ("kural ekle: haydi şehrimi sil", "yarın şehrimi siler misin",
-                     "telefonumdan konumumu siler misin", "rica etsem şehrimi silmeyi öğret",
-                     "haydi şehrimi silmemi söylüyor", "şehrimi siler misin bak",
-                     "diyor ki şehrimi sil"):
-            with self.subTest(text=text):
-                self.assertNotIn(self._hint(text),
-                                 (understanding.WEATHER_CITY_SET_CAPABILITY,
-                                  understanding.WEATHER_CITY_RESET_CAPABILITY))
-
-    def test_a_predicate_about_the_city_is_never_taken_as_its_name(self):
-        # Taban `(.+?)` yargıyı da adı da olduğu gibi pref'e yazıyordu; ölçülen üç biçim
-        # ("değişti", "oldu", "hava durumu") hâlâ geçiyordu ve denetimde yeniden ölçüldü. Kapalı
-        # kümeler bunları ayıklar: "oldu" ek, "midir" soru, ötekiler işlev sözcüğü.
-        self.assertEqual(brain_core_map.core_plan(
-            self._hint("şehrim Ankara oldu"), self._arguments("şehrim Ankara oldu")),
-            ("city_set", {"location": "Ankara"}))
-        for text in ("şehrim İzmir midir", "şehrim değişti", "şehrim Ankara hava durumu",
-                     "şehrim İstanbul mu", "konumum taşındı"):
-            with self.subTest(text=text):
-                # Ölçülen: "şehrim Ankara hava durumu" artık HAVA okuması önerir (tanıyıcının
-                # kendi sahibi); sözleşme hiçbir tercih yazma önerisi üretmemesidir.
-                self.assertNotIn(self._hint(text),
-                                 (understanding.WEATHER_CITY_SET_CAPABILITY,
-                                  understanding.WEATHER_CITY_RESET_CAPABILITY))
-                self.assertEqual(self._arguments(text), {})
-
-    def test_the_proposal_the_brain_makes_is_always_the_one_core_accepts(self):
-        # İKİ KATMANLI RED YÜZEYİ KORUMASI: Brain önerir, Core hükmünü bağımsız verir. Brain'in
-        # kabul ettiği her biçim Core'da da doğrulanmalıdır; aksi hâlde kullanıcı "güvenli biçimde
-        # doğrulayamadım" redi görür — emekli edilen kapının böyle bir yüzeyi yoktu (ölçülen BLOCKER).
-        corpus = ["şehrim İzmir", "şehrim İzmir.", "konumum Ankara olsun", "şehrim İzmir'dir",
-                  "şehrim İzmir'de", "yaşadığım şehir Muğla", "şehrim Yeni Delhi",
-                  "Jarvis, şehrim Uşak", "şehrim Iğdır", "şehrim Şırnak",
-                  "şehrim Ordu", "şehrim Burdur", "şehrim Bolu de olsun",
-                  "şehrim İzmir dir", "konumum Ankara dır", "şehrim İzmir de",
-                  "şehrimi sıfırla", "konumumu sil", "şehrimi unut lütfen",
-                  "haydi şehrimi sil", "rica etsem konumumu unut", "şehrimi siler misin"]
-        for text in corpus:
-            with self.subTest(text=text):
-                normalized = understanding._norm(text)
-                hint = understanding._weather_city_request(normalized)
-                self.assertIsNotNone(hint)
-                self.assertIsNotNone(
-                    brain_core_map.core_plan(hint, self._arguments(text)))
-
-    def test_clear_carries_no_target(self):
-        self.assertEqual(self._arguments("şehrimi sıfırla"), {})
 
 
 class WeatherCityAuthorityHarnessTests(pr3a._CanonicalAuthorityHarness):
@@ -533,15 +346,8 @@ class WeatherCityModelEnvelopeTests(unittest.TestCase):
     OWNER = "b3-city-envelope"
 
     def _current(self, text):
-        # Zarf testi Production'ın kendi satırı ile kurulur: `understand` güveni MEDIUM,
-        # ilişkisi NEW_REQUEST üretiyor (ölçüldü) — elle yazılmış bir fixture, yüksek güvenli
-        # bir zarfı `._apply_semantic_fences`teki güven tavanında düşürüp kontrolü sahte yapardı.
-        from modules.brain_contracts import ActiveContext
-        request_id = "r-city-envelope"
-        return understanding.understand(
-            owner=self.OWNER, request_id=request_id, text=text,
-            active_context=ActiveContext(owner=self.OWNER, request_id=request_id),
-            candidates=(), references=())
+        from modules.brain_contracts import neutral_observation
+        return neutral_observation(owner=self.OWNER, request_id="r-city-envelope", text=text)
 
     def _envelope(self, capability, arguments):
         from modules.brain_model_understanding import SCHEMA_VERSION
@@ -562,7 +368,7 @@ class WeatherCityModelEnvelopeTests(unittest.TestCase):
                 patch("modules.llm.privacy.mode", return_value="normal"), \
                 patch("modules.smart_router.selection", return_value={"candidates": ["groq"]}), \
                 routed_response(raw):
-            return model.propose(owner=self.OWNER, text=understanding._norm(text),
+            return model.propose(owner=self.OWNER, text=text,
                                  current=current, arguments=dict(current.arguments))
 
     def test_preference_write_requires_words_from_the_current_user(self):

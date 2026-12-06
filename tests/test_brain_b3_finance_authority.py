@@ -39,10 +39,6 @@ ENGINE_COMMANDS = ROOT / "modules" / "engine_commands.py"
 FINANCE = ROOT / "modules" / "finance.py"
 
 
-def _hint(text: str) -> str | None:
-    return understanding._capability_hint(understanding._norm(text), understanding.TemporalNeed.STATIC)
-
-
 def _calls(path: Path, marker: str) -> set[str]:
     """`marker` (örn. "finance.answer") çağrısının sahibi dosyalar; tanımlar sayılmaz."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -110,14 +106,6 @@ class FinanceCapabilityContractTests(unittest.TestCase):
 
 class FinanceModelContractTests(unittest.TestCase):
     """Finance values are model-proposed and Core-validated, never phrase-classified."""
-
-    def test_deterministic_understanding_does_not_classify_finance_phrases(self):
-        for text in ("dolar kaç lira", "100 dolar kaç TL", "bitcoin kaç TL",
-                     "gram altın ne kadar", "THYAO kaç lira", "bist 100 kaç puan"):
-            with self.subTest(text=text):
-                self.assertNotEqual(_hint(text), understanding.FINANCE_READ_CAPABILITY)
-        self.assertFalse(hasattr(understanding, "finance_request"))
-        self.assertFalse(hasattr(understanding, "_finance_arguments"))
 
     def test_finance_model_schema_exposes_only_typed_domain_values(self):
         from modules.brain_model_understanding import _supplied_schema

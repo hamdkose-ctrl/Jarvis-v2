@@ -20,127 +20,8 @@ from unittest.mock import Mock, patch
 from log_helpers import detach_new_log_handlers
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
-import test_brain_production_entry as fx
-from modules import brain_core_map, brain_entry, brain_reference, brain_understanding, engine_runtime, requests_state
-from modules.brain_contracts import ActiveContext, ContextReference, RequestKind
-
-SEARCH_QUERY_MISSING = "note search query missing"
-
-
-def note_ref(ident, text="market listesi", **provenance):
-    return ContextReference(id=str(ident), kind="note", source="profile.items", owner=fx.OWNER,
-                            provenance={"collection": "items", "text": text, **provenance})
-
-
-def understand(text, refs=(), *, active=None):
-    context = active or fx.context()
-    return brain_understanding.understand(
-        owner=fx.OWNER, request_id=fx.RID, text=text, active_context=context,
-        candidates=tuple(refs), references=tuple(refs),
-    )
-
-
-def resolve(text, refs=(), *, active=None):
-    context = active or fx.context()
-    return brain_reference.resolve_references(
-        owner=fx.OWNER, request_id=fx.RID, text=text, active_context=context, candidates=tuple(refs),
-    )
-
-
-class UnderstandingSearchTests(unittest.TestCase):
-    def test_required_search_phrases_propose_typed_query(self):
-        cases = {
-            "notlarımda proje alfa ara": "proje alfa",
-            "proje alfa geçen notu bul": "proje alfa",
-            "notlarda toplantı geçenleri göster": "toplantı",
-            "hangi notumda bütçe yazıyor": "bütçe",
-        }
-        for text, query in cases.items():
-            with self.subTest(text=text):
-                result = understand(text)
-                self.assertEqual(result.capability_hint, "notes.read", text)
-                self.assertEqual(result.arguments.get("notes"), {"which": "search", "query": query}, text)
-
-    def test_date_window_is_a_typed_structured_field(self):
-        result = understand("bugünkü notlarım")
-        self.assertEqual(result.arguments.get("notes"), {"which": "search", "window": "today"})
-        self.assertIn("notes", result.arguments)
-
-    def test_empty_query_is_a_fail_closed_clarification(self):
-        result = understand("notlarımda ara")
-        self.assertTrue(result.needs_input)
-        self.assertIn(SEARCH_QUERY_MISSING, result.ambiguities)
-        self.assertNotIn("notes", result.arguments)
-
-    def test_search_does_not_steal_other_domains(self):
-        for text in ("internette yapay zeka ara", "dosyada bütçe ara", "mailde bütçe ara",
-                     "bu dosyayı özetle", "maili özetle", "web sayfasını özetle", "noter göster"):
-            with self.subTest(text=text):
-                result = understand(text)
-                self.assertNotEqual(result.capability_hint, "notes.read", text)
-                self.assertNotIn("notes", result.arguments, text)
-
-    def test_multi_intent_sentence_keeps_search_out_of_the_plan(self):
-        for text in ("notları göster ve hava durumu nasıl", "notlarımı göster, haberleri oku",
-                     "notlarımı göster ve sil"):
-            with self.subTest(text=text):
-                result = understand(text)
-                self.assertNotEqual(result.arguments.get("notes", {}).get("which"), "search", text)
-
-
-class UnderstandingSummaryTests(unittest.TestCase):
-    def test_all_notes_summary_is_one_canonical_operation(self):
-        for text in ("notlarımı özetle", "tüm notlarımı özetle"):
-            with self.subTest(text=text):
-                result = understand(text)
-                self.assertEqual(result.capability_hint, "notes.read", text)
-                self.assertEqual(result.arguments.get("notes"), {"which": "summary"}, text)
-
-    def test_ordinal_summary_resolves_through_candidate_reference(self):
-        refs = (note_ref("n1", "süt al", list_position=1, list_count=2),
-                note_ref("n2", "diş randevusu", list_position=2, list_count=2))
-        resolved = resolve("ikinci notumu özetle", refs)
-        self.assertEqual([ref.id for ref in resolved], ["n2"])
-        result = understand("ikinci notumu özetle", resolved)
-        self.assertEqual(result.arguments.get("notes"), {"which": "summary", "id": "n2"})
-
-    def test_named_summary_uses_the_existing_reference_resolver(self):
-        refs = (note_ref("n1", "proje alfa toplantı"), note_ref("n2", "proje beta"))
-        resolved = resolve("proje alfa başlıklı notu özetle", refs)
-        self.assertEqual([ref.id for ref in resolved], ["n1"])
-        result = understand("proje alfa başlıklı notu özetle", resolved)
-        self.assertEqual(result.arguments.get("notes"), {"which": "summary", "id": "n1"})
-
-    def test_ambiguous_named_summary_never_picks_one(self):
-        refs = (note_ref("n1", "market süt"), note_ref("n2", "market ekmek"))
-        resolved = resolve("market notunu özetle", refs)
-        self.assertEqual(len(resolved), 2)
-        result = understand("market notunu özetle", resolved)
-        self.assertTrue(result.needs_input)
-        self.assertNotIn("notes", result.arguments)
-
-    def test_deictic_summary_without_active_note_context_fails_closed(self):
-        for text in ("bu notu özetle", "şu notu özetle", "o notu özetle"):
-            with self.subTest(text=text):
-                result = understand(text)
-                self.assertTrue(result.needs_input, text)
-                self.assertIn("note target unresolved", result.ambiguities, text)
-                self.assertNotIn("notes", result.arguments, text)
-
-    def test_deictic_summary_uses_only_an_existing_active_note_reference(self):
-        ref = note_ref("n9", "aktif not")
-        active = ActiveContext(owner=fx.OWNER, request_id=fx.RID, recent_references=(ref,))
-        resolved = resolve("bu notu özetle", (ref,), active=active)
-        self.assertEqual([row.id for row in resolved], ["n9"])
-        result = understand("bu notu özetle", resolved, active=active)
-        self.assertEqual(result.arguments.get("notes"), {"which": "summary", "id": "n9"})
-
-    def test_summary_does_not_steal_other_domains(self):
-        for text in ("bu dosyayı özetle", "maili özetle", "web sayfasını özetle", "bu sayfayı özetle"):
-            with self.subTest(text=text):
-                result = understand(text)
-                self.assertNotEqual(result.arguments.get("notes", {}).get("which"), "summary", text)
-
+from modules import brain_core_map, brain_entry, brain_understanding, engine_runtime, requests_state
+from modules.brain_contracts import RequestKind
 
 class CoreValidationTests(unittest.TestCase):
     def test_search_and_summary_payloads_are_core_validated(self):
@@ -474,20 +355,6 @@ class StaticSecondAuthorityGuardTests(unittest.TestCase):
         self.assertNotIn("_NOTE_ASK_END", {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)})
         self.assertIn("notes_search", module_names)
         self.assertIn("notes_summary", module_names)
-
-    def test_semantic_extraction_lives_only_in_understanding(self):
-        tree = self._tree("brain_understanding.py")
-        functions = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
-        for name in ("_notes_search_arguments", "_notes_summary_request", "_notes_request_kind"):
-            self.assertIn(name, functions)
-        imports = {
-            alias.name
-            for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
-            for alias in node.names
-        }
-        self.assertNotIn("main_planner", imports)
-        self.assertFalse(any(isinstance(node, ast.ImportFrom) and (node.module or "").endswith("main_planner")
-                             for node in ast.walk(tree)))
 
     def test_core_intent_is_the_only_execution_entry(self):
         tree = self._tree("engine_intents.py")
