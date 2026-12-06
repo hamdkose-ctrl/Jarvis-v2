@@ -622,7 +622,8 @@ def run(owner, task, dependencies):
             # Türkçe kaynak önce gelir: kullanıcı Türkçe okuyor (22 Kasım 2026 geri bildirimi).
             academic = search_academic_rows(data['query'], user_request) if akademik else []
             if news and not academic:
-                raise ValueError('Güncel haber araştırması doğrulanmış makale URL’siyle başlamalı.')
+                from modules import model_free_news
+                return model_free_news.run(owner, data, user_request, source_only=True, dependencies=dependencies)
             try:
                 candidates = research_providers.search_public(data['query'])
             except ValueError:

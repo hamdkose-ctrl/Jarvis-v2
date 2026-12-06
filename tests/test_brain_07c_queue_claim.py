@@ -574,6 +574,44 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
             self.assertTrue(canonical_goal_flow.complete_and_deliver(
                 self.owner, job_id, Mock(return_value={'ui': 'delivered'})))
 
+    def test_scheduled_news_queries_use_verified_pipeline_and_distinct_publishers(self):
+        from modules import news_pipeline, task_results
+        day = news_pipeline._today().isoformat()
+        articles = [
+            {'url': 'https://a.example/story', 'published': day,
+             'title': 'Yeni araştırma duyuruldu',
+             'text': 'Araştırmacılar yeni çalışmanın bulgularını kamuoyuna açıkladı. Çalışmanın yöntemi ve sonuçları ayrıntılarıyla yayımlandı.'},
+            {'url': 'https://b.example/story', 'published': day,
+             'title': 'Yeni bilimsel çalışma',
+             'text': 'Bilim insanları yeni çalışmanın bulgularını ayrıntılarıyla açıkladı. Sonuçlar kamuoyuna açık biçimde yayımlandı.'},
+        ]
+        request = 'Güncel haberler'
+        tasks = [{'id': 'first', 'agent': 'research', 'input': {'query': request}},
+                 {'id': 'second', 'agent': 'research', 'depends': ['first'],
+                  'input': {'query': request}}]
+        qid = task_queue.enqueue(self.owner, tasks, request)
+        ident = self.due(qid)
+        verified = [{'verification': 'verified', 'news_article': article} for article in articles]
+        with patch.object(news_pipeline, 'run', return_value={'verified': verified}) as discover, \
+             patch('modules.privacy.blocked', return_value=None), \
+             patch('modules.public_sources.fetch', side_effect=AssertionError('Do not fetch a sealed article twice')), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('No model for concrete scheduled news DAG')):
+            for node in ('first', 'second'):
+                self.assertEqual([o.selection.node_id for o in self.offers(ident)], [node])
+                self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                    SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+            state, record = self.pair(ident)
+            self.assertEqual([record['outputs'][node]['source'] for node in ('first', 'second')],
+                             [article['url'] for article in articles])
+            self.assertTrue(all(task_results.verify(record['outputs'][node], owner=self.owner)
+                                for node in ('first', 'second')))
+            self.assertEqual([row['status'] for row in state['evidence']], ['succeeded', 'succeeded'])
+            self.assertTrue(canonical_goal_flow.complete_and_deliver(
+                self.owner, ident, Mock(return_value={'ui': 'delivered'})))
+            self.assertEqual(discover.call_count, 2)
+        task_queue.tick(self.owner)
+        self.assertEqual(self.row(qid)['state'], 'done')
+
     def test_media_verify_rechecks_real_file_digest_without_second_render(self):
         from modules import media_tools, nxapi
         image = self.root / 'source.png'

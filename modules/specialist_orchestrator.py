@@ -192,7 +192,7 @@ def _execute_step(runtime,job,step,identity,*,approval=None):
                         raise ValueError('Pipeline kanıtı araştırma adresiyle eşleşmiyor.')
                     output=model_free_news.receipt(snapshot['news_article'],job['request'])
                 else:
-                    output=model_free_news.run(job['owner'],step['input'],job['request'],source_only=identity.get('source_only') is True)
+                    output=model_free_news.run(job['owner'],step['input'],job['request'],source_only=identity.get('source_only') is True,**({'dependencies': deps} if step['input'].get('query') else {}))
                 if expected is not None:
                     from modules import runtime_worker_result,worker_result_hook
                     if isinstance(output,dict) and output.get('state')=='done':

@@ -178,13 +178,41 @@ def receipt(article,request,*,source_only=True):
         'source_only':bool(source_only),'news_article':article})
 
 
-def run(owner,data,request,*,source_only=False):
-    """Fetch, verify and render one dated article without any LLM call."""
-    if not isinstance(data,dict) or not isinstance(data.get('url'),str):raise ValueError('Araştırma için haber adresi gerekli.')
-    if (blocked:=privacy.blocked('web')) and not privacy.public_read(data['url']):raise PermissionError(blocked)
+def run(owner,data,request,*,source_only=False,dependencies=None):
+    """Discover or read one verified dated article using the existing news pipeline."""
+    if not isinstance(data,dict) or bool(data.get('url')) == bool(data.get('query')):
+        raise ValueError('Araştırma için haber adresi veya sorgusu gerekli.')
+    scope = request or data.get('question') or data.get('query','')
     requests_state.check()
-    response=public_sources.fetch(data['url'])
-    article=research_evidence.article(response)
-    sealed=receipt(article,request or data.get('question',''),source_only=source_only)
-    return sealed if source_only else research_delivery.synthesize(sealed,request)
+    if data.get('query'):
+        if not research_evidence.publication_news_requested(scope):
+            raise ValueError('Bu haber sorgusu tekil yayın araştırması değil.')
+        if blocked := privacy.blocked('web'):
+            raise PermissionError(blocked)
+        from modules import news_pipeline, publisher_news
+        # Scope is the user's original request, never the planner's wider query.
+        # Direct dependencies are already Core-verified by the Scheduler.
+        used = set()
+        for output in (dependencies or {}).values():
+            if output.get('news_article'):
+                task_results.verify(output, owner=owner, expected_kind='research')
+                used.add(output['news_article']['url'])
+        result = news_pipeline.run(scope, owner=owner)
+        requests_state.check()
+        articles = [row['news_article'] for row in result['verified']
+                    if row.get('verification') == 'verified'
+                    and row.get('news_article', {}).get('url') not in used]
+        if not articles:
+            raise ValueError('İstenen kapsamda yeni doğrulanmış tekil haber bulunamadı.')
+        publishers = {publisher_news.publisher_key(url) for url in used}
+        article = next((item for item in articles
+                        if publisher_news.publisher_key(item['url']) not in publishers), articles[0])
+    else:
+        if not isinstance(data.get('url'),str):
+            raise ValueError('Araştırma için haber adresi gerekli.')
+        if (blocked:=privacy.blocked('web')) and not privacy.public_read(data['url']):
+            raise PermissionError(blocked)
+        article=research_evidence.article(public_sources.fetch(data['url']))
+    sealed=receipt(article,scope,source_only=source_only)
+    return sealed if source_only else research_delivery.synthesize(sealed,scope)
 
