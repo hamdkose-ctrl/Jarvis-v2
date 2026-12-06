@@ -281,7 +281,7 @@ def _job(owner, job, kind):
             'verification_status':'unverified' if checked['unverified'] else 'checked',
             'control':goal_executor.control_key(original),
             'approval':_public(pending.get('text',pending.get('message','')),4000) if job.get('state')=='approval' else '',
-            'approval_id':pending.get('id','') if job.get('state')=='approval' else '',
+            'approval_id':pending.get('id','') if kind=='goal' and job.get('state')=='approval' else '',
             'request':_public(job.get('request',job.get('instruction','')),1500),
             'created':job.get('created',0),'steps':result,
             'question':_public(('Sonuç kanıtı doğrulanamadı; kayıtlı iş tekrar çalıştırılmadı. ' if checked['unverified'] else '')+

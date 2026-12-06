@@ -118,13 +118,6 @@ class RecoveryTests(unittest.TestCase):
         for value in ('../bob','x/y','',None):
             with self.assertRaises(ValueError):agents._load('alice',value)
 
-    def test_no_planner_call_when_interrupted_job_waits(self):
-        with patch.object(agents,'worker',side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):agents.execute('alice',[{'id':'a','agent':'research'}])
-        with patch.object(agents.llm,'ask') as model:
-            reply=agents.handle('alice','görev: yeni bir rapor hazırla');model.assert_not_called()
-        self.assertIn('açık görevi',reply)
-
     def pending(self,body):
         path=browser._root('alice')/'pending.json'
         path.parent.mkdir(parents=True,exist_ok=True)

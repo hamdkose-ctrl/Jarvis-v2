@@ -35,6 +35,8 @@ def explicit_workflow_owner_protocol(text: str) -> bool:
         return False
     if _EXPLICIT_WORKFLOW_OWNER.match(text.strip()) is not None:
         return True
+    if re.fullmatch(r'görev(?: yap| paralel)?:\s*\S.*', text.strip(), re.I | re.S):
+        return True
     from modules.task_workflows import fixed_mail_command
     try:
         return (fixed_mail_command(text) is not None

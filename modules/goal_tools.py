@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import copy
+import time
 from modules import app_actions, llm, privacy, requests_state, task_agents, task_results, task_tools, outcome_contracts
 from modules import goal_extensions
 
@@ -258,6 +259,50 @@ def reconcile(runtime,kind,data,identity,check):
     return None
 
 
+def _publish_approved(owner, data, identity, oid):
+    """Continue only the exact approved container in the same live worker.
+
+    No timer poll, new attempt, renewed approval or ambiguous-send replay.
+    The Scheduler owns the entire bounded wait and the final WorkerResult.
+    """
+    from modules import outbox, runtime_worker_result
+    expected_key = identity['job_id'] + ':' + identity['task_id']
+    def check():
+        requests_state.check()
+        runtime_worker_result.require_scheduler_active()
+        runtime_worker_result.prepare(identity, 'publish', data)
+        record = outbox.get(owner, oid)
+        if record['work_key'] != expected_key:
+            raise PermissionError('Gönderim kaydı Core adımına ait değil.')
+        return record
+
+    check()
+    result = outbox.dispatch(owner, oid, approve=True)
+    # Instagram preparing is proof of a known, not-yet-published container,
+    # unlike 'sending'/'unknown'. Poll at most eight times, 30 seconds apart.
+    for _ in range(8):
+        if result.get('state') != 'approval':
+            return result
+        record = check()
+        container = record['receipt'].get('container_id')
+        if (record['state'] != 'preparing'
+                or record['payload']['service'] != 'instagram'
+                or not isinstance(container, str) or not container.isdigit()):
+            return result
+        for _second in range(30):
+            requests_state.check()
+            runtime_worker_result.require_scheduler_active()
+            time.sleep(1)
+        record = check()
+        if (record['state'] != 'preparing'
+                or record['receipt'].get('container_id') != container):
+            return outbox._result(record)
+        # Recheck unchanged connection/content and permission in Outbox.
+        # The original approval remains consumed; do not approve again.
+        result = outbox.dispatch(owner, oid)
+    return result
+
+
 def execute(runtime,kind,data,dependencies,identity,*,approval=None):
     owner=runtime.profile.slug;validate(kind,data);requests_state.check()
     if kind in goal_extensions.TOOLS:return goal_extensions.execute(runtime,kind,data,identity,approval)
@@ -320,6 +365,8 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
             raise NotStarted('Etkileşimli tarayıcı adımını yalnız canonical Scheduler yürütür.')
         if approval and kind=='publish':
             from modules import outbox
+            if identity.get('_canonical_scheduler_offer') is not None:
+                return task_results.seal('publish', _publish_approved(owner, data, identity, approval['id']))
             return task_results.seal('publish',outbox.dispatch(owner,approval['id'],approve=True))
         # All Canonical Scheduler offers execute through the shared Core worker
         # adapter. Legacy job execution keeps its historical worker path.

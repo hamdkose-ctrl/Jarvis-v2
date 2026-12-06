@@ -87,10 +87,14 @@ class TrackingTests(unittest.TestCase):
             result=outbox.dispatch('alice',oid,approve=True)
             self.assertEqual(result['state'],'approval');self.assertEqual(outbox.get('alice',oid)['state'],'preparing');self.assertEqual(post.call_count,1)
         with patch.object(services,'_http',return_value={'id':'published'}) as post,patch.object(social_reads,'_get',return_value={'status_code':'FINISHED'}):
-            result=outbox.poll('alice',min_age=0)[0]
+            # Low-level adapter contract: the same immutable record reuses
+            # its prepared container. Only a live Canonical worker invokes
+            # this continuation in production.
+            result=outbox.dispatch('alice',oid)
             self.assertEqual(result['state'],'done');self.assertEqual(post.call_count,1)
             self.assertTrue(post.call_args.args[0].endswith('/media_publish'))
-            self.assertEqual(outbox.poll('alice'),[])
+            self.assertEqual(outbox.dispatch('alice',oid)['state'],'done')
+            self.assertEqual(post.call_count,1)
 
     def test_telegram_consuming_poll_saves_before_next_ack(self):
         self.settings.update(bot_token='123:fake',read_chat_id='123',consume_updates=True)

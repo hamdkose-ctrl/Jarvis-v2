@@ -271,6 +271,31 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         self.assertEqual(self.pair(ident)[1]['steps'][-1]['attempts'], 0)
         self.assertFalse(self.offers(ident))
 
+    def test_general_task_prefix_uses_real_background_planner_admission(self):
+        from modules import canonical_planning_queue, requests_state, brain_precedence
+        for index, prefix in enumerate(('görev:', 'görev yap:', 'görev paralel:')):
+            command=prefix+' Test raporu oluştur'
+            self.assertTrue(brain_precedence.explicit_workflow_owner_protocol(command))
+            rid='generic-'+str(index)
+            token=requests_state._current.set((self.owner,rid))
+            try:
+                with patch.object(task_queue,'scheduler_active',return_value=True), \
+                     patch.object(task_agents,'execute',side_effect=AssertionError('old executor')), \
+                     patch.object(llm,'ask',side_effect=AssertionError('foreground planner')), \
+                     patch.object(model_wait,'ask',side_effect=AssertionError('foreground planner')):
+                    reply=task_agents.handle(self.owner,command)
+                    self.assertIn('planlama kuyruğuna',reply)
+                    self.assertIn('ikinci planlama',task_agents.handle(self.owner,command))
+            finally:
+                requests_state._current.reset(token)
+        ids=canonical_planning_queue.discover(self.owner,max_results=3)
+        self.assertEqual(len(ids),3)
+        for ident in ids:
+            state,record=self.pair(ident)
+            self.assertEqual(record['state'],'planning_queued')
+            self.assertEqual(record['steps'],[])
+            self.assertNotIn('goal_plan',state)
+
     def test_due_occurrence_publishes_once_and_never_uses_legacy_worker(self):
         qid = task_queue.enqueue(self.owner, TASKS, 'Mail listesi', delay=600)
         job_id = self.row(qid)['job_id']

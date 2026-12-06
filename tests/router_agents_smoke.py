@@ -45,38 +45,26 @@ with tempfile.TemporaryDirectory() as folder:
     with patch.object(smart_router,'_STORE',root/'router'),patch.object(task_agents,'STORE',root/'tasks'),patch.object(nxapi,'FILES_DIR',root/'files'):
         response=main.handle('router durumu');assert '| Sağlayıcı |' in response
         assert main.handle('görev durumu')=='Henüz kayıtlı görev yok.'
-        plan={'tasks':[{'id':'report','agent':'writer','input':{'instruction':'Yaz','filename':'test.md'}}]}
-        # Writer is ask-required. This legacy Task entrypoint cannot mint a
-        # Core GoalApproval certificate, so it must park without model or file
-        # effects. Canonical Writer post-consent file delivery is covered by
-        # test_canonical_effectful_scheduler; this smoke checks the real Bridge
-        # route and fail-closed legacy journal instead of faking success.
-        with patch.object(main._llm,'ask',side_effect=[__import__('json').dumps(plan)]) as planning:
-            answer=task_agents.handle(main.profile.slug,'görev: Test raporu hazırla',main.emit)
-            job=task_agents.recent(main.profile.slug)
-        assert planning.call_count==1
-        assert job['state']=='approval' and job['tasks'][0]['state']=='approval'
-        assert job['outputs']['report']['approval_schema']=='runtime_prepare_approval.v1'
-        assert 'approval' in answer and not list((root/'files').rglob('*.md'))
-        response=main.handle('görev durumu')
-        assert job['id'] in response and 'approval' in response
-        task_agents.cancel_job(main.profile.slug,job['id'])
-        # Natural language still reaches the one Goal entrypoint. A synthetic
-        # Goal→Task adapter cannot grant Writer permission or claim a file.
-        def fixed_goal_worker(runtime, command):
-            return task_agents.render(task_agents.execute(runtime.profile.slug, plan['tasks'], command, runtime.emit))
-        with patch.object(main._llm,'ask',side_effect=AssertionError('No Writer model before consent')) as model, \
-             patch.object(goal_executor,'run',side_effect=fixed_goal_worker):
-            answer=headless_smoke.canonical('Test raporu oluştur ve kaydet','agents-nl-plan',
-                'research.search',{'research':{'query':'Test raporu oluştur ve kaydet','route':'PRIVATE'}})
-            assert 'approval' in answer
-            pending=task_agents.recent(main.profile.slug)
-            assert pending['state']=='approval' and pending['outputs']['report']['state']=='approval'
+        # The exact task prefix now publishes a queued Core goal without
+        # invoking a foreground model or writing a report before consent.
+        from modules import requests_state, task_queue, canonical_planning_queue, model_wait
+        owner=main.profile.slug
+        rid='agents-report-queue'
+        with patch.object(goal_executor,'STORE',root/'goals'), \
+             patch.object(requests_state,'_journal',root/'requests.json'), \
+             patch.object(task_queue,'scheduler_active',return_value=True), \
+             patch.object(task_agents,'execute',side_effect=AssertionError('legacy executor')), \
+             patch.object(model_wait,'ask',side_effect=AssertionError('foreground planner')):
+            requests_state.register(owner,rid)
+            with requests_state.activate(owner,rid):
+                answer=task_agents.handle(owner,'görev: Test raporu hazırla',main.emit)
+            assert 'planlama kuyruğuna' in answer
+            ids=canonical_planning_queue.discover(owner)
+            assert len(ids)==1
+            job=goal_executor.read_job(owner,ids[0])
+            assert job['state']=='planning_queued' and not job['steps']
+            assert ids[0] in task_agents.handle(owner,'görev durumu')
             assert not list((root/'files').rglob('*.md'))
-            model.assert_not_called()
-        with headless_smoke.model_decision():
-            voice_response=main._live_command('görev durumu')
-        assert 'sohbet ekranında' in voice_response
         state=web.bridge.smart_router_status();assert 'capabilities' in state and 'key' not in str(state['capabilities'])
         with patch.object(system_doctor,'check',return_value={'checks':[{'name':'Mikrofon','state':'unverified','detail':'Fiziksel test gerekli'}],'hardware_verified':False}):
             assert 'unverified' in main.handle('pc ses kontrolü')

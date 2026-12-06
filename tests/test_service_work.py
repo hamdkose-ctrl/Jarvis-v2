@@ -71,16 +71,14 @@ class WorkTests(unittest.TestCase):
         with store.database('alice') as db:db.execute('INSERT INTO grants VALUES(?,?,?)',('gmail','friend@example.com',1))
         self.assertEqual(outbox.dispatch('alice',oid)['state'],'approval')
 
-    def test_task_approval_is_bound_to_exact_job_and_receipt_is_rechecked(self):
-        task={'id':'send','agent':'publish','input':self.payload}
-        job=agents.execute('alice',[task]);self.assertEqual(job['state'],'approval')
-        oid=job['outputs']['send']['id']
-        with patch.object(services,'send',return_value=self.receipt) as send:
-            with self.assertRaises(ValueError):agents.handle('alice','işlem onayla '+'0'*16)
-            self.assertIn('done',agents.handle('alice','işlem onayla '+oid));send.assert_called_once()
-        saved=agents.recent('alice');self.assertTrue(task_results.verify(saved['outputs']['send'],owner='alice'))
-        saved['outputs']['send']['receipt']['remote_id']='forged'
-        with self.assertRaises(ValueError):task_results.verify(saved['outputs']['send'],owner='alice')
+    def test_retired_outbox_approval_protocol_is_observation_only(self):
+        oid=outbox.prepare('alice',self.payload,'retired-job:send')
+        with patch.object(services,'send') as send:
+            self.assertIn('Eski gönderim',agents.handle('alice','işlem onayla '+oid))
+            self.assertIn('Core hedef onay',agents.handle('alice','işlem takip '+oid))
+            self.assertIn('iptal',agents.handle('alice','işlem iptal '+oid))
+            send.assert_not_called()
+        self.assertEqual(outbox.get('alice',oid)['state'],'cancelled')
 
     def test_adapter_gmail_mime_and_telegram_remote_identity(self):
         svc=Mock();svc.users.return_value.messages.return_value.send.return_value.execute.return_value={'id':'mail-id'}

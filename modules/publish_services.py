@@ -331,6 +331,7 @@ def send(owner, data, progress, checkpoint=None):
             status=social_reads._get(base+container+'?fields=status_code',headers)
             if status.get('status_code')=='IN_PROGRESS':raise Preparing('Instagram hazırlama sürüyor; yayın henüz uygulanmadı.')
             if status.get('status_code')!='FINISHED':raise RuntimeError('Instagram hazırlama başarısız; yayın uygulanmadı.')
+            requests_state.check()
             result=_http(base+data['destination']+'/media_publish',{'creation_id':container},headers)
             remote=result.get('id')
     else:

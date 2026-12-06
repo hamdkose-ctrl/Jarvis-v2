@@ -264,25 +264,18 @@ class LegacyTaskControlTests(unittest.TestCase):
         task_agents._save(task_agents._root(OWNER), job)
         return job, approval_id
 
-    def test_only_publish_keeps_a_legacy_task_approval(self):
+    def test_no_legacy_task_card_can_approve_an_effect(self):
         from modules import goal_executor
-        for agent_kind, allowed in (('browser', False), ('desktop', False), ('publish', True)):
+        for agent_kind in ('browser', 'desktop', 'publish'):
             with self.subTest(agent=agent_kind):
                 job, approval_id = self._job(agent_kind)
                 control = goal_executor.control_key(task_agents._load(OWNER, job['id']))
                 submit = mock.Mock(return_value=True)
-                if allowed:
-                    reply = team_control_service.dispatch(
+                with self.assertRaises(ValueError):
+                    team_control_service.dispatch(
                         OWNER, 'Alice', submit, 'task', job['id'], 'approve', control,
                         approval_id=approval_id)
-                    self.assertIn('iletildi', reply)
-                    self.assertEqual(submit.call_args.args[0], 'işlem onayla ' + approval_id)
-                else:
-                    with self.assertRaises(ValueError):
-                        team_control_service.dispatch(
-                            OWNER, 'Alice', submit, 'task', job['id'], 'approve', control,
-                            approval_id=approval_id)
-                    submit.assert_not_called()
+                submit.assert_not_called()
 
 
 class EnginePausePointerTests(unittest.TestCase):

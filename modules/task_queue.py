@@ -714,20 +714,10 @@ def start(stop_event, notify=None, allowed_owners=None, source_notify=None,
                     if stop_event.is_set():return
                     if allowed_owners is not None and path.stem not in allowed_owners():continue
                     token=llm._key_context.set(path.stem)
-                    from modules import outbox,task_agents,privacy
                     try:
                         admit_owner(path.stem)
                         from modules import source_watch
                         source_watch.poll(path.stem,source_notify)
-                        if not privacy.blocked('web') and outbox.has_pending(path.stem):
-                            with task_agents._active(path.stem):results=outbox.poll(path.stem)
-                            for result in results:
-                                if result['state'] in ('done','failed','blocked'):
-                                    job=task_agents.recent(path.stem)
-                                    if job and any(o.get('id')==result['id'] for o in job['outputs'].values()):
-                                        resumed=task_agents.continue_job(path.stem,job['id'])
-                                        if notify:notify(path.stem,result['id'],resumed['state'],job['id'])
-                    except task_agents.Busy:pass
                     except Exception:
                         _record_failure('modules/task_queue.py:loop')
                         pass # corrupt/foreign journal never runs work
