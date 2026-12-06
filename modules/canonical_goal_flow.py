@@ -33,7 +33,7 @@ _EFFECTS = frozenset({'writer', 'publish', 'media', 'browser', 'desktop'})
 _RESULT_QUERY = re.compile(r'hedef sonucu\s+([a-f0-9]{16})\s*[.!?]?\Z', re.IGNORECASE)
 _REPLY_QUERY = re.compile(r'hedef cevap\s+([a-f0-9]{16})\s+(.{1,2000})\Z', re.IGNORECASE | re.DOTALL)
 
-# Typed one-node admissions that skip the planner. Each entry keeps its own
+# Typed admissions that skip the planner. Each one-node entry keeps its own
 # sentence gate, so no free text can request a deterministic effect node; the
 # node still passes the SAME RID admission, Core plan, permission, resource
 # lease, intent, WorkerResult and CAS fences.
@@ -246,9 +246,15 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
                 and len(direct_tasks) == 1 and isinstance(direct_tasks[0], dict) else None)
         key = node.get('id') if node and isinstance(node.get('id'), str) else None
         rule = _DIRECT_ADMISSION.get(key)
-        if (legacy_plan_sink is not None or rule is None
-                or node.get('agent') != rule[0] or node.get('depends', []) != []
-                or not isinstance(text, str) or not rule[1].match(text.strip())):
+        from modules import task_workflows
+        fixed = task_workflows.fixed_text_plan(text)
+        single = (rule is not None and node.get('agent') == rule[0]
+                  and node.get('depends', []) == []
+                  and isinstance(text, str) and rule[1].match(text.strip()) is not None)
+        # The exact registered workflow is derived from the user command;
+        # arbitrary additional nodes or model-proposed effects are not valid.
+        if (legacy_plan_sink is not None
+                or not (single or (fixed is not None and direct_tasks == fixed))):
             raise ValueError('Direct canonical admission needs an explicit typed command.')
     if not isinstance(text, str) or not text.strip() or len(text) > 20000:
         return None
@@ -348,7 +354,7 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
         publish_planned_goal(root, owner, job_id, request_id, text, plan)
     # Do not move the legacy latest-pointer: it would turn an independent
     # canonical job into the blocking foreground legacy single-goal target.
-    return (job_id, 'Araştırma arka plana alındı. Diğer isteklerini yazabilirsin. '
+    return (job_id, 'Görevi arka plana aldım. Diğer isteklerini yazabilirsin. '
             f'Sonuç hazır olduğunda "hedef sonucu {job_id}" yazabilirsin.')
 
 

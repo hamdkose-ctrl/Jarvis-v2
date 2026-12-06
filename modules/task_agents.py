@@ -582,50 +582,19 @@ def mail_attachments_typed(owner, operation, *, emit=None, display=None):
 
 
 
-def _canonical_video(owner: str, command: str, media_data: dict) -> str:
-    """No new legacy video job: admit one explicit video to the real Scheduler.
-
-    An already persisted legacy task/queue still uses its own resume and
-    cancel journal; migrating those records on the fly would bypass their
-    original SQLite lease and could repeat an uncertain FFmpeg attempt.
-    """
+def _admit_direct(owner: str, command: str, tasks: list) -> str:
+    """One explicit-protocol handoff; Core validates and owns the plan."""
     from modules import canonical_goal_flow, task_queue
     request = requests_state._current.get()
     if (not isinstance(request, tuple) or len(request) != 2
             or request[0] != owner or not isinstance(request[1], str)
             or not request[1]):
-        raise PermissionError('Video için açık owner/RID komut kimliği gerekli.')
+        raise PermissionError('Görev için açık owner/RID komut kimliği gerekli.')
     if not task_queue.scheduler_active():
-        return 'Canonical Scheduler hazır değil; video başlatılmadı.'
+        return 'Canonical Scheduler hazır değil; görev başlatılmadı.'
     _ident, reply = canonical_goal_flow.try_create(
-        owner, request[1], command, direct_tasks=[
-            {'id':'video', 'agent':'media', 'depends':[], 'input':media_data},
-        ],
-    )
-    return reply
-
-
-def _canonical_browser(owner: str, command: str, url: str, instruction: str) -> str:
-    """Same typed admission as video: one interactive browser root, Core card.
-
-    The legacy foreground plan and its raw approval token are retired in
-    Karar 2 Aşama C; only the canonical Scheduler may hand this exact plan to
-    the engine, and only after the displayed Core approval is consumed.
-    """
-    from modules import canonical_goal_flow, task_queue
-    request = requests_state._current.get()
-    if (not isinstance(request, tuple) or len(request) != 2
-            or request[0] != owner or not isinstance(request[1], str)
-            or not request[1]):
-        raise PermissionError('Tarayıcı görevi için açık owner/RID komut kimliği gerekli.')
-    if not task_queue.scheduler_active():
-        return 'Canonical Scheduler hazır değil; tarayıcı görevi başlatılmadı.'
-    _ident, reply = canonical_goal_flow.try_create(
-        owner, request[1], command, direct_tasks=[
-            {'id': 'browser', 'agent': 'browser', 'depends': [],
-             'input': {'url': url, 'instruction': instruction, 'mode': 'interactive'}},
-        ],
-    )
+        owner, request[1], command, direct_tasks=tasks)
+    task_queue.wake_scheduler()
     return reply
 
 
@@ -639,14 +608,19 @@ def handle(owner, command, emit=None, *, summary=False):
     if c=='görev akışları':
         from modules.task_workflows import CATALOG
         return '\n'.join(k+': '+v for k,v in CATALOG.items())
-    flow=re.fullmatch(r'görev akışı (rapor|mail|kod|video)\s*:\s*(.+)',command.strip(),re.I|re.S)
+    from modules.task_workflows import fixed_text_plan
+    tasks = fixed_text_plan(command)
+    if tasks is not None:
+        return _admit_direct(owner, command, tasks)
+    flow=re.fullmatch(r'görev\s+akışı\s+(kod|video)\s*:\s*(.+)',command.strip(),re.I|re.S)
     if flow:
         if flow[1].casefold() == 'video':
             from modules import media_tools
             data = media_tools.prepare(_json(flow[2]))
-            return _canonical_video(owner, command, data)
-        from modules.task_workflows import build
-        return display(execute(owner,build(flow[1].casefold(),flow[2]),command,emit))
+            return _admit_direct(owner, command, [
+                {'id':'video', 'agent':'media', 'depends':[], 'input':data},
+            ])
+        return 'Hazır akışlar: rapor, mail, video.'
     attachment_command=' '.join(c.split()).strip(' .!?')
     if attachment_command in ('ilk mailin eklerini göster','ilk e-postanın eklerini göster','görev ilk mail ekleri','ilk mailin ilk ekini oku','ilk mailin ekini oku','ilk ekini oku','ilk eki oku','görev ilk mail ek oku'):
         display=render if attachment_command.startswith('görev ') and not summary else render_summary
@@ -678,7 +652,7 @@ def handle(owner, command, emit=None, *, summary=False):
     if c.startswith('video üret '):
         from modules import media_tools
         data=media_tools.prepare(_json(command.strip()[len('video üret '):]))
-        return _canonical_video(owner, command, data)
+        return _admit_direct(owner, command, [{'id':'video','agent':'media','depends':[],'input':data}])
     if c=='görev kuyruğu':
         from modules import task_queue
         token=llm._key_context.set(owner)
@@ -861,6 +835,7 @@ def handle(owner, command, emit=None, *, summary=False):
         if not match: return 'Tarayıcı görevi için site adresini http/https olarak yaz.'
         # Karar 2 Aşama C: no legacy browser DAG is started from the typed
         # command; the exact plan waits on the canonical goal's Core card.
-        return _canonical_browser(owner, command, match.group(), instruction)
+        return _admit_direct(owner, command, [{'id':'browser','agent':'browser','depends':[],
+            'input':{'url':match.group(),'instruction':instruction,'mode':'interactive'}}])
     return None
 

@@ -54,6 +54,101 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         return [o for o in canonical_scheduler_dispatch.discover(self.owner)
                 if o.selection.job_id == job_id]
 
+    def admit_workflow(self, command, rid):
+        import hashlib
+        from modules import requests_state
+        token = requests_state._current.set((self.owner, rid))
+        try:
+            with patch.object(task_queue, 'scheduler_active', return_value=True), \
+                 patch.object(task_agents, 'execute', side_effect=AssertionError('old executor')), \
+                 patch.object(model_wait, 'ask', side_effect=AssertionError('fixed workflow must not plan')):
+                reply = task_agents.handle(self.owner, command, summary=True)
+                self.assertIn('arka plana', reply)
+        finally:
+            requests_state._current.reset(token)
+        return hashlib.sha256((self.owner + '\x00' + rid).encode('utf-8')).hexdigest()[:16]
+
+    def test_fixed_report_and_mail_workflows_enter_same_core_without_planner(self):
+        report = self.admit_workflow(
+            'görev akışı rapor: https://example.test/article | kısa rapor',
+            'fixed-report')
+        mail = self.admit_workflow('görev akışı mail: M1 | cevap taslağı',
+                                   'fixed-mail')
+        for ident, expected in ((report, ['research', 'writer']),
+                                (mail, ['account', 'writer'])):
+            state, record = self.pair(ident)
+            self.assertEqual([s['tool'] for s in record['steps']], expected)
+            self.assertEqual(state['evidence'], [])
+            self.assertEqual([o.selection.node_id for o in self.offers(ident)],
+                             [record['steps'][0]['id']])
+            self.assertFalse((task_agents.STORE / self.owner / (ident + '.json')).exists())
+
+    def test_fixed_workflow_rejects_unrequested_effect_and_foreign_owner(self):
+        from modules import requests_state, task_workflows
+        command = 'görev akışı mail: M1 | cevap taslağı'
+        tasks = task_workflows.fixed_text_plan(command)
+        tasks[0]['input']['message_id'] = 'other'
+        with self.assertRaises(ValueError):
+            canonical_goal_flow.try_create(self.owner, 'mutated', command, direct_tasks=tasks)
+        token = requests_state._current.set(('foreign-owner', 'wrong-owner'))
+        try:
+            with self.assertRaises(PermissionError):
+                task_agents.handle(self.owner, command)
+        finally:
+            requests_state._current.reset(token)
+        self.assertFalse(list(goal_executor._owner_root(self.owner).glob('*.execution.json')))
+
+    def test_fixed_report_failed_source_never_admits_writer(self):
+        ident = self.admit_workflow(
+            'görev akışı rapor: https://example.test/article | özet',
+            'failed-source')
+        with patch.object(task_worker_adapter, 'worker',
+                          side_effect=RuntimeError('source unavailable')) as worker:
+            with self.assertRaises(Exception):
+                canonical_scheduler_dispatch.execute_offer(
+                    SimpleNamespace(slug=self.owner), self.offers(ident)[0])
+            self.assertFalse(self.offers(ident))
+            worker.assert_called_once()
+        self.assertEqual(self.pair(ident)[1]['steps'][1]['attempts'], 0)
+
+    def test_fixed_mail_writer_waits_for_core_then_writes_verified_local_file(self):
+        from modules import canonical_goal_control, google_api, nxapi
+        ident = self.admit_workflow('görev akışı mail: M1 | kısa cevap taslağı',
+                                   'approved-mail')
+        service = Mock()
+        messages = service.users.return_value.messages.return_value
+        messages.get.return_value.execute.return_value = {
+            'id': 'M1', 'payload': {
+                'mimeType': 'text/plain', 'body': {'data': 'SGVsbG8='},
+                'headers': [{'name': 'Subject', 'value': 'Meeting'}]}}
+        with patch.object(nxapi, 'FILES_DIR', self.root / 'files'), \
+             patch.object(google_api, '_service', return_value=service), \
+             patch.object(account_tools.privacy, 'blocked', return_value=None), \
+             patch.object(untrusted_flow, 'observe', lambda *_: None), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('no model before consent')):
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+            self.assertEqual([o.selection.node_id for o in self.offers(ident)], ['reply'])
+            self.assertFalse(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+            state, record = self.pair(ident)
+            self.assertEqual(record['steps'][1]['state'], 'approval')
+            self.assertFalse(list((self.root / 'files').rglob('*.md')))
+            shown = goal_executor.read_job(self.owner, ident)
+            canonical_goal_control.approve_effect(
+                self.owner, ident, expected_control=goal_executor.control_key(shown))
+            messages.get.assert_called_once_with(userId='me', id='M1', format='full')
+        with patch.object(nxapi, 'FILES_DIR', self.root / 'files'), \
+             patch.object(model_wait, 'ask', return_value='Teşekkür ederim.'):
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+        result = self.pair(ident)[1]['outputs']['reply']
+        self.assertTrue(task_results.verify(result, owner=self.owner))
+        self.assertTrue(Path(result['file']).is_file())
+        self.assertEqual(task_results.file_digest(result['file']), result['sha256'])
+        self.assertFalse(self.offers(ident))
+        messages.send.assert_not_called()
+
     def test_due_occurrence_publishes_once_and_never_uses_legacy_worker(self):
         qid = task_queue.enqueue(self.owner, TASKS, 'Mail listesi', delay=600)
         job_id = self.row(qid)['job_id']

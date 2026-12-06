@@ -1,8 +1,9 @@
 """Deterministic specialist workflows using existing workers and permissions."""
 import json
+import re
 
-CATALOG={'rapor':'Kaynak araştırmacısı → rapor yazarı → doğrulayıcı',
-         'mail':'Gmail okuyucusu → yerel cevap yazarı → doğrulayıcı; gönderim yok',
+CATALOG={'rapor':'Kaynak araştırmacısı → kendi çıktısını doğrulayan rapor yazarı',
+         'mail':'Gmail okuyucusu → kendi çıktısını doğrulayan yerel cevap yazarı; gönderim yok',
 
          'video':'Yerel montaj üreticisi → doğrulayıcı; otomatik yayın yok'}
 
@@ -24,8 +25,25 @@ def build(kind, request):
     else:
         from modules import media_tools
         tasks=[{'id':'video','agent':'media','input':media_tools.prepare(json.loads(request))}]
-    tasks.append({'id':'check','agent':'verify','depends':[t['id'] for t in tasks]})
+    # Media can explicitly request an independent readback. Writer already
+    # verifies its file and SHA-256 in the native worker and Core acceptance.
+    if kind == 'video':
+        tasks.append({'id':'check','agent':'verify','depends':['video']})
     from modules import task_plan_contracts,task_tools
     task_plan_contracts.validate(tasks)
     for task in tasks:task_tools.validate_input(task['agent'],task.get('input',{}))
     return tasks
+
+def fixed_text_plan(command):
+    """Build only explicit, user-addressed report/mail workflow protocols.
+
+    This is not a natural-language classifier or a general task admission
+    bypass. The same plan is checked at the Core direct-admission boundary.
+    """
+    if not isinstance(command, str):
+        return None
+    match = re.fullmatch(r'görev\s+akışı\s+(rapor|mail)\s*:\s*(.+)',
+                         command.strip(), re.I | re.S)
+    if match is None:
+        return None
+    return build(match[1].casefold(), match[2])
