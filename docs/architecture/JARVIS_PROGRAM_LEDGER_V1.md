@@ -6,12 +6,6 @@ Durum: **program/handoff defteri**. Bu belge canlı PR listesi değildir; ajan d
 
 **6 Aralık 2026 güncel kullanıcı kararı:** Öncelik mevcut mimarinin tamamlanması ve legacy/mükerrer yol, geçici yama, geçersiz test temizliğidir. OTO-SER ve mevcut çalışmalar temiz kodla uzlaştırılır; Dosya Masası ve Çalışma düzeltmeleri körlemesine taşınmaz. Tek Brain + alan içi uzmanlar, merkezi yetenek farkındalığı ve ihtiyaca göre ayrıntı yükleme hedefi korunur. Faz 6 geliştirici kontrollü araç/skill ve kullanıcı işi için güvenli kod çalıştırma olarak daha sonra değerlendirilir; kendi kendini değiştirme/araç kurma ve şifreli geliştirici modu yoktur. Yeni uygulama başlatma yetkisi değildir. Test ve çalışma usulü AGENTS.md'dedir. Aşağıdaki Kasım tarihli sıra/PR kayıtları geçmiş devir kanıtıdır, bugün otomatik iş başlatma emri değildir.
 
-**Tarihsel 14 Kasım talimatı (Router V2):** BRAIN-10 #629, kullanıcının temizse merge yetkisiyle main `a872bdf8c490a6ba00ca23e103fba3bd73544603` olarak birleşti. Kullanıcının yüklediği `JARVIS_ROUTER_ARCHITECTURE_V2.md` uygulama hedefidir; önceki sabit Groq120B/yalnız-Ollama-vision/harici Router servis önerileri hedef değildir. Tek dal/tek dikey PR; mevcut Router/llm/SQLite/Core sahipleri kullanılır. Kod göçü ve canlı model/hesap/Windows kabulü ayrı tutulur. Uygulama/emeklilik kaydı: `JARVIS_ROUTER_V2_IMPLEMENTATION_AND_RETIREMENT_MAP.md`. Router geliştirilirken #630/#631 main`b3e3993` olarak ilerledi; son doğrulama bu tabana taşınır. #632 main`a8a580f` olarak birleşince #633 Router dalına mevcut sesi koruyan merge ile alındı; ses işi yeniden geliştirilmez. Aşağıdaki önceki Brain sıra notları tarihsel devirdir.
-
-
-**Tarihsel 14 Kasım talimatı:** BRAIN-09 #628 mainf77ecb0 olarak birleşti; sıradaki yetkilendirilmiş iş BRAIN-10 sonuç doğrulama/cevap/görünürlüğünün tek PR'da tamamlanmasıdır. Plan `BRAIN_10_SINGLE_PR_PLAN_2026-11-14.md`. Mevcut domain/Core ve persona sahipleri kullanılır; Router/GoalState/Scheduler yeniden kurulmaz.
-
-**Tarihsel 14 Kasım kullanıcı talimatı:** #626/#627/#625 birleşti; main1cc32a8 üzerinde sıradaki yetkilendirilmiş iş BRAIN-09 persona/adaptasyonun tek PR'da tamamlanmasıdır. Plan `BRAIN_09_SINGLE_PR_PLAN_2026-11-14.md`. Eski Faz1 sıra notu bu açık Brain talimatını değiştirmez; tamamlanmış temel veya Router yeniden kurulmaz.
 
 Her ajan yeni işe başlamadan önce şu sırayı uygular:
 
@@ -37,7 +31,7 @@ Aşağıdaki sınırlar program boyunca değişmez kabul edilir; aksi ancak ayr�
 - **Core tek authority’dir.** Planner/model/worker/watcher/UI/external agent yalnız proposal/result/event üretir; global lifecycle ve completion kararı Core’dadır. Kaynak: `docs/architecture/JARVIS_STAGE_0_4_GUARD.md`, `docs/architecture/JARVIS_EXECUTION_ARCHITECTURE_V1.md`.
 - **Worker yalnız WorkerResult/evidence döndürür.** Worker `succeeded` dese bile global `done` değildir. Fence alanları kabul edilmeden sonuç state’e işlenmez. Kaynak: `modules/worker_result.py`, `modules/worker_result_commit.py`.
 - **GoalState yalnız Reducer/CAS üzerinden ilerler.** Worker/model/UI/watcher doğrudan canonical state yazamaz. Stale version, identity ve audit-prefix korunur. Canonical storage mutation API’lerinin her biri ayrı dosya allowlist’ine bağlıdır ve allowlist’ler birbirine izin vermez: `create` yalnız `goal_state_compat`, `compare_and_swap` yalnız onaylı commit adaptörleri (`goal_state_compat`, `worker_result_commit`, `runtime_event_commit`), `compensate` yalnız onaylı rollback/promotion yolları. Kaynak: `modules/core_state_reducer.py`, `modules/goal_state_store.py`, `modules/architecture_guard.py` (ARCH-001/004/005), `docs/architecture/JARVIS_STAGE_0_4_GUARD.md`.
-- **Canonical sync başarısızsa işlem orada durur.** `goal_state_compat.sync()` hatası yutulmaz; legacy write ve compensation başlamaz, hiçbir dosyada otomatik repair yapılmaz. Canonical-authority işlerde başarılı sync/ExecutionRecord sonrasında legacy lifecycle JSON yazımı yapılmaz (#385); legacy-authority kayıtlar geçiş süresince uyumluluk yazımını sürdürebilir. Hata kendi tanı noktasıyla (`_atomic:canonical_sync`) ayrıştırılır. Kaynak: `modules/goal_state_save_hook.py`, `docs/architecture/GOALSTATE_CUTOVER_GAP_REGISTER_V1.md`.
+- **Canonical sync başarısızsa işlem orada durur.** `goal_state_compat.sync()` hatası yutulmaz; legacy write ve compensation başlamaz, hiçbir dosyada otomatik repair yapılmaz. Canonical-authority işlerde başarılı sync/ExecutionRecord sonrasında legacy lifecycle JSON yazımı yapılmaz (#385); legacy-authority geçişinin tarihsel yazım biçimi güncel kod uyumluluğu zorunluluğu değildir; gerekli kayıt göçü kanıtlanıp eski yazım kaldırılır. Hata kendi tanı noktasıyla (`_atomic:canonical_sync`) ayrıştırılır. Kaynak: `modules/goal_state_save_hook.py`, `docs/architecture/GOALSTATE_CUTOVER_GAP_REGISTER_V1.md`.
 - **Karar sırası:** Domain invariant → Decision Authority → JIT Permission → Effect Policy → Worker. Permission/effect kararları worker’dan önce ve gerektiğinde yan etkiden hemen önce tekrar doğrulanır. `worker_result_hook.execute(...)` yalnız durable specialist orchestrator sınırından çağrılabilir; bu wrapper ikinci execution authority değildir. Kaynak: `modules/runtime_execution_gate.py`, `modules/permission_gate.py`, `modules/architecture_guard.py` (ARCH-002/003/007), capability manifest sözleşmeleri.
 - **Effect/crash recovery:** journal-required effect dış çağrıdan önce durable intent ister; intent var/receipt yoksa `unknown`, blind retry yok, yalnız read-only reconcile. Receipt-required effect `done` dönse bile doğrulanmış receipt yoksa Core success commit’i yapılmaz (#445). Receipt olsa bile global completion değildir. Kaynak: `modules/effect_journal.py`, `modules/crash_recovery.py`, `modules/effect_recovery_runtime.py`, `docs/architecture/JARVIS_EFFECTFUL_WORKER_JOURNAL_MATRIX_V1.md`.
 - **UI business authority taşımaz.** UI presentation/interaction katmanıdır; lifecycle/verification/execution kararları canonical Core servislerindedir. Ödenmiş `team_control` / `team_verify` borcu yeniden eklenirse ARCH-006 blocker olur; güncel UI authority baseline boştur. Kaynak: `docs/architecture/JARVIS_UI_CORE_BOUNDARY.md`, `modules/architecture_guard.py`.
@@ -81,18 +75,16 @@ Kapanışta doğrulananlar:
 7. **F-003 — yeni Faz 0 capability işi değildir.** Memory ≠ Task State ≠ Context ayrımı 0–4 invariantıdır; ayrıntılı context/memory lifecycle Faz 11’dedir.
 8. **Final exact-main acceptance — kapalı.** `main@2da471412a53d275659d2f82ac91f2558478c0e9` üzerinde Architecture Guard PASS, full validation `3391 test / 3 skip` PASS, Windows CI #910 SUCCESS ve gerçek-PC watcher `STATUS=passed` exact-SHA arşivi mevcut.
 
-#347 compatibility bridge Faz 0 kapanışını bloklamaz. Gerçek-PC legacy-authority adayı kalmadığı için köprü daha sonra ayrı ve kanıtlı cleanup olarak değerlendirilebilir; cleanup yapılmadan da Faz 0 kapalıdır.
+Geçmiş Faz 0 kabulü güncel legacy köprüleri koruma gerekçesi değildir; gerekli veri/işlev korunarak mevcut temizlik kapsamında emekli edilir.
 
-## 5. Sıradaki iş sırası
+## 5. Güncel iş sırası
 
-Program sırası şudur:
+1. Güncel main, açık PR ve gerçek üretim bağlantıları üzerinden mevcut mimari temizlik durumunu doğrula. Eski Faz 0/1 ve Brain paketleri yalnız gerçek açık bulgu varsa yeniden ele alınır.
+2. Legacy, mükerrer yollar, geçersiz yamalar ve eski testleri kaldır; tek Brain/Core/Canonical Scheduler, uzman sınırları ve OTO-SER'in güncel sözleşmelerini koru.
+3. Mevcut Dosya Masası/Çalışma düzeltmelerini temiz mimariye göre tekrar değerlendir; eski kodu körlemesine geri taşıma. Yeni tasarım veya Faz 6 uygulaması bu aşamada başlatılmaz.
+4. Her merge için AGENTS.md'deki exact-head Windows CI SUCCESS ve aynı SHA PC Watcher passed, validation.exit_code = 0 şartı geçerlidir. Canlı ürün kabulü ayrıca raporlanır.
 
-1. **Faz 0’ı yeniden açma.** `docs/architecture/JARVIS_PHASE0_CLOSEOUT_2026-10-29.md` final kanıt kaydıdır; yeni somut regresyon veya ayrı RFC yoksa eski Faz 0 backlog satırları tekrar iş seçimi değildir.
-2. **Faz 1 canlı durumunu yeniden denetle.** GitHub’daki açık/merge edilmiş PR’ları ve güncel `main` kodunu roadmap satırlarıyla karşılaştır; stale F-009/#428 veya benzeri satırları yeniden kodlama işi sanma.
-3. **Gerçek açık Faz 1 işini tek PR olarak ele al.** Aynı iş daha önce merge edilmişse tekrar açma; açık PR varsa onu doğrula/bitir.
-4. **Her Faz 1 adımında** exact-head validation + Windows CI + kapsam uygunsa gerçek-PC acceptance kuralını sürdür.
-
-Bu sıra, aktif PR’ların merge sırası değildir; canlı mergeability/CI için GitHub kontrol edilir. Bir adım kaynakta zaten merge edilmişse yeniden yapılmaz, sonraki açık adıma geçilir.
+Bu sıra PR merge sırası değildir; canlı durum GitHub'dan doğrulanır. Yeni özellik veya ayrı mimari değişiklik kullanıcı kararı gerektirir.
 
 ## 6. Bilinçli ertelenenler
 
@@ -133,10 +125,4 @@ Handoff sohbet hafızasına dayanmaz. Yeni ajan bu beş satırı yalnız başlan
 Ledger karar ve sırayı taşır; kanıt üretmez. Bir madde ancak kaynakta merge edilmiş ve ilgili test/validation sonucu exact head SHA ile gösterilmişse “kapanmış” sayılır; belge yazılmış olmak karar verilmiş demek değildir. Ledger ile GitHub çelişirse GitHub’ın gösterdiği kaynak durumu, ledger ile bir mimari sözleşme çelişirse sözleşme kazanır ve ledger düzeltilir. Ledger’ı güncel tutmak her adımın kendi PR’sının işidir; bayat ledger, bayat daldan daha tehlikelidir çünkü sonraki ajan ona güvenerek iş seçer.
 
 
-Router #633 kabul takibi: `d2d6cf24ff1e` Windows CI başarılı; gerçek PC validation/yerel model passed, haberin üç eski raw giriş senaryosu failed. Aynı PR'da canonical request/Brain/Core kabul girişi ve salt-okunur terminal-hedef devamı düzeltilir. Anlamlandırma fixture'ı rol/hesap/Brain/Scheduler canlı kanıtı değildir; haber kaynak/dosya doğrulaması korunur. Yeni exact-head Windows/gerçek PC ve canlı rol kabulü bekler; ayrı PR veya yeni yürütme sahibi yoktur.
-
-
-Router #633 ikinci PC takibi: `fd03dba` Windows CI/PC validation/yerel model/desktop başarılı, haber failed. Aynı PR'da pending kullanıcı durumundan bağımsız kabul alanı ve Türkçe stop-word normalizasyon düzeltmesi yapılır. #634 `main a3bd8e5` mevcut ses tabanı olarak normal merge ile alınır; `request_identity` ve `execution_seconds`/iptal/queue status sahipleri birlikte korunur. Yeni exact-head Windows/PC kanıtı gerekir; ayrı PR veya Core/Scheduler sahibi yoktur.
-
-
-15 Kasım Router canlı rol ölçümü takibi: #633/#637 birleşmiştir; bunlar yeniden açılmaz. Gerçek Windows raporundaki Groq413 kapasite reddinin generic provider/health hatası sayılması dar bir Router düzeltmesidir. Aynı request/exact aday tekrarı engellenir, küçük sonraki çağrı korunur ve neden Brain/Core/Full raporuna taşınır. Owner/Core yetkileri, iki fiziksel deneme ve30sn Brain bütçesi değişmez. BRAIN-11 #639 ayrı operatör kabul şerididir. Yeni kodun Windows/PC ve gerçek bulut rol kabulü ayrı kanıttır.
+Eski Router #633/#637 kabul ayrıntıları ilgili PR ve Git geçmişindedir; bugünkü sonuç veya tekrar iş emri değildir.

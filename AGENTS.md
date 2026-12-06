@@ -46,6 +46,7 @@
 - [Görev çekirdeği](docs/agents/gorev-cekirdegi.md) · [Persona](docs/agents/persona.md) · [Ses/video](docs/agents/ses-video.md) · [Görsel](docs/agents/gorsel-komutlar.md)
 - [Haber](docs/agents/haber.md) · [Finans](docs/agents/finans.md) · [Mail/takvim](docs/agents/mail-takvim.md)
 - [CI/kota](docs/agents/guncelleme-ci-kota.md) · [PR kabulü](docs/agents/pr-test-bekleme.md) · [Git güvenliği](docs/agents/yerel-git-emniyet-kemeri.md) · [Nöbet](docs/agents/nobet.md)
+- [Kullanıcı senaryoları](docs/Kullanici_Senaryolari.md) · [Dış araç kabulü](docs/architecture/JARVIS_EXTERNAL_SKILL_ADOPTION_V1.md)
 - [Geliştirme ortamı](docs/GELISTIRME_ORTAMI.md) · [PC Watcher](docs/PC_TEST_WATCHER.md) · [Mimari kurallar](docs/MIMARI_KURALLAR_v5.7.md) · [API/profil](docs/KULLANICI_API_KURALI.md)
 
 Anahtarlar kullanıcıya özeldir; başka profilin anahtarı fallback olmaz. Kullanıcı verileri, günlükler, modeller, .venv, anahtarlar ve yerel .claude depoya girmez. Kurulum/açılışta izinsiz bağımlılık/model kurulumu veya otomatik kaynak güncellemesi yoktur. Mevcut açık kurulum ve resmî güncelleme yolları korunur. Ses değişikliklerinde gürültü/yankı, gizlilik ve gerçek aygıt kabulünü dikkate al.
