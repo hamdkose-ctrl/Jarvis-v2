@@ -709,6 +709,69 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
             self.assertFalse(self.offers(job_id))
             render.assert_called_once()
 
+    def test_scheduled_file_and_finance_share_canonical_verification(self):
+        import json
+        from modules import file_worker
+        source = self.root / 'source.txt'
+        original = 'The equipment was inspected.'
+        source.write_text(original, encoding='utf-8')
+        tasks = [
+            {'id': 'read', 'agent': 'file', 'input': {
+                'path': str(source), 'operation': 'read'}},
+            {'id': 'calculate', 'agent': 'finance', 'input': {
+                'operation': 'portfolio_summary', 'payload': json.dumps([
+                    {'ticker': 'AAA', 'quantity': '2', 'price': '10', 'currency': 'TRY'}])}},
+            {'id': 'check', 'agent': 'verify', 'depends': ['read', 'calculate'], 'input': {}},
+        ]
+        qid = task_queue.enqueue(self.owner, tasks, 'Read the document and calculate the supplied portfolio.')
+        ident = self.due(qid)
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('No model for this concrete DAG')), \
+             patch.object(task_worker_adapter, 'worker', wraps=task_worker_adapter.worker) as worker:
+            self.assertEqual({o.selection.node_id for o in self.offers(ident)}, {'read', 'calculate'})
+            for node in ('read', 'calculate', 'check'):
+                offer = next(o for o in self.offers(ident) if o.selection.node_id == node)
+                self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                    SimpleNamespace(slug=self.owner), offer))
+            state, record = self.pair(ident)
+            self.assertIn(original, record['outputs']['read']['text'])
+            self.assertEqual(record['outputs']['calculate']['analysis']['total_value'], '20')
+            self.assertEqual(record['outputs']['check']['checks'], {'read': True, 'calculate': True})
+            self.assertEqual([e['capability_id'] for e in state['evidence']],
+                             ['task.file', 'task.finance', 'task.verify'])
+            self.assertTrue(all(task_results.verify(value, owner=self.owner)
+                                for value in record['outputs'].values()))
+            self.assertTrue(canonical_goal_flow.complete_and_deliver(
+                self.owner, ident, Mock(return_value={'ui': 'delivered'})))
+            self.assertEqual(worker.call_count, 2)
+        task_queue.tick(self.owner)
+        self.assertEqual(self.row(qid)['state'], 'done')
+        self.assertEqual(source.read_text(encoding='utf-8'), original)
+
+    def test_scheduled_finance_writer_still_needs_core_approval(self):
+        import json
+        tasks = [
+            {'id': 'calculate', 'agent': 'finance', 'input': {
+                'operation': 'portfolio_summary', 'payload': json.dumps([
+                    {'ticker': 'AAA', 'quantity': '2', 'price': '10', 'currency': 'TRY'}])}},
+            {'id': 'report', 'agent': 'writer', 'depends': ['calculate'],
+             'input': {'instruction': 'Hesaplama sonuçlarını raporla', 'filename': 'finance.md'}},
+        ]
+        qid = task_queue.enqueue(self.owner, tasks, 'Calculate the supplied portfolio and save a report.')
+        ident = self.due(qid)
+        with patch.object(model_wait, 'ask', side_effect=AssertionError('No model before consent')):
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+            self.assertEqual([o.selection.node_id for o in self.offers(ident)], ['report'])
+            with patch.object(task_worker_adapter, 'worker') as worker:
+                self.assertFalse(canonical_scheduler_dispatch.execute_offer(
+                    SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+                worker.assert_not_called()
+            state, record = self.pair(ident)
+            self.assertEqual(record['steps'][1]['state'], 'approval')
+            self.assertNotEqual(state['state'], 'done')
+            self.assertFalse(self.offers(ident))
+
     def test_writer_schedule_waits_for_real_core_approval(self):
         qid = task_queue.enqueue(self.owner, [
             {'id': 'report', 'agent': 'writer',

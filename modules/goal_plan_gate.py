@@ -206,7 +206,7 @@ def _effect_node_allowed(plan: dict, node: dict) -> bool:
         if 'source_path' in node['input']:
             return not deps
         return all(parents[d]['capability_id']
-                   in ('task.research','task.account','task.file','task.verify') for d in deps)
+                   in ('task.research','task.account','task.file','task.finance','task.verify') for d in deps)
     if kind == 'task.publish':
         return (not node['input'].get('source_task')
                 and (not deps or (len(deps)==1
@@ -405,7 +405,7 @@ def supported_verify_dependencies(plan: dict, node: dict) -> bool:
     return (node['capability_id'] == 'task.verify'
             and 1 <= len(deps) <= 6
             and all(parents.get(dep, {}).get('capability_id')
-                    in ('task.research', 'task.account', 'task.file', 'task.media')
+                    in ('task.research', 'task.account', 'task.file', 'task.media', 'task.finance')
                     for dep in deps))
 
 
@@ -420,7 +420,7 @@ def validate_dependent_verify_attempt(
             or selection not in ready_read_only_candidates(
                 state, owner=selection.owner, job_id=selection.job_id,
             )):
-        raise PlanFenceError('Verify requires accepted research, account, file or media predecessor proofs.')
+        raise PlanFenceError('Verify requires accepted research, account, file, finance or media predecessor proofs.')
     return node
 
 

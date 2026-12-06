@@ -66,7 +66,7 @@ def _canonical_plan(tasks, *, allow_effects=False):
             raise ValueError('Document conversion requires a standalone source.')
         if kind == 'writer' and (not deps or any(
                 next((p for p in tasks if p['id'] == dep), {}).get('agent')
-                not in ('research', 'account', 'file', 'verify') for dep in deps)):
+                not in ('research', 'account', 'file', 'finance', 'verify') for dep in deps)):
             # A standalone writer may be explicitly requested, but no model
             # can silently make a draft from an effectful dependency.
             if deps:
@@ -96,7 +96,7 @@ def _canonical_plan(tasks, *, allow_effects=False):
     for node in plan['nodes']:
         kind = node['capability_id']
         if kind == 'task.verify' and not goal_plan_gate.supported_verify_dependencies(plan, node):
-            raise ValueError('Verify requires research, account, file or media predecessor proofs.')
+            raise ValueError('Verify requires research, account, file, finance or media predecessor proofs.')
         if kind == 'task.account':
             if node['depends_on']:
                 if not goal_plan_gate.supported_gmail_indexed_dependency(plan, node):

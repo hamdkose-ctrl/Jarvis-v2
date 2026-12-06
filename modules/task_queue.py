@@ -175,7 +175,7 @@ def _validate_queue_tasks(tasks):
     from modules import canonical_goal_flow
     task_plan_contracts.validate(tasks)
     # A schedule is a time expression for a Core plan, never a permission.
-    if any(t['agent'] not in ('research', 'writer', 'account', 'verify', 'media') for t in tasks):
+    if any(t['agent'] not in ('research', 'writer', 'account', 'verify', 'media', 'file', 'finance') for t in tasks):
         raise ValueError('Arka plan kuyruğu yalnız okuma/rapor/doğrulama kabul eder; dış gönderim burada çalışmaz.')
     return canonical_goal_flow._canonical_plan(
         [dict(t, input=t.get('input', {})) for t in tasks], allow_effects=True)
