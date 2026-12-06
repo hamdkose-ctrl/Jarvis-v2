@@ -62,16 +62,17 @@ class ModelFreeDeliveryTests(unittest.TestCase):
     def test_changed_file_is_not_delivered(self):
         case = self.case()
         path = case.root / 'document.txt'; path.write_text('Merhaba dünya', encoding='utf-8')
-        case.responses(case.plan('Belgeyi oku', 'Özet'), case.tool('document', {'operation': 'read', 'path': str(path)}),
-                       llm.LocalModelError('Ollama kurulu değil'))
-        from modules import nxapi
-        with patch.object(nxapi, 'allowed', return_value=path):
-            goals.run(case.runtime, 'Dosyayı oku ve özetle')
-        job = goals.latest('alice')
-        self.assertEqual(job['model_free']['evidence'], ['s1'])
-        path.write_text('değişti', encoding='utf-8')
-        self.assertEqual(model_free_delivery.verified_outputs(job), [])
-        self.assertEqual(model_free_delivery.render_lines(job), [])
+        from modules import file_worker, task_worker_adapter
+        with patch.object(file_worker, 'allowed_roots', return_value=[case.root]):
+            output = task_worker_adapter.worker('alice',
+                {'agent': 'file', 'input': {'operation': 'read', 'path': str(path)}}, {})
+            job = {'owner': 'alice', 'state': 'paused', 'steps': [
+                {'id': 's1', 'tool': 'file', 'state': 'done'}], 'outputs': {'s1': output}}
+            model_free_delivery.attach(job, llm.LocalModelError('Ollama kurulu değil'))
+            self.assertEqual(job['model_free']['evidence'], ['s1'])
+            path.write_text('değişti', encoding='utf-8')
+            self.assertEqual(model_free_delivery.verified_outputs(job), [])
+            self.assertEqual(model_free_delivery.render_lines(job), [])
 
     def test_resume_after_model_returns_clears_delivery_and_completes(self):
         case = self.case()

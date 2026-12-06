@@ -13,7 +13,7 @@ CATALOG = {
     'research': {'risk': 'network_read', 'replay_safe': True,
                  'required': (), 'optional': ('url', 'query', 'question')},
     'file': {'risk': 'local_evidence_read', 'replay_safe': True,
-             'required': ('path', 'operation'), 'optional': ('offset',)},
+             'required': ('path', 'operation'), 'optional': ('offset', 'question', 'target')},
     'finance': {'risk': 'local_evidence_read', 'replay_safe': True,
                 'required': ('operation', 'payload'), 'optional': ()},
     'computer': {'risk': 'local_evidence_read', 'replay_safe': True,
@@ -74,8 +74,16 @@ def validate_input(kind, data, *, complete=True):
     if complete and kind == 'research' and (bool(data.get('url')) == bool(data.get('query'))):
         raise ValueError('Araştırma için tam olarak bir URL veya sorgu gerekli.')
     if kind == 'file':
-        if 'operation' in data and data['operation'] not in ('read', 'extract_obligations'):
+        operation = data.get('operation')
+        if 'operation' in data and operation not in ('read', 'extract_obligations', 'summarize', 'insights', 'translate'):
             raise ValueError('Salt-okunur dosya worker işlemi geçersiz.')
+        if operation is not None:
+            if ('offset' in data and operation not in ('read', 'extract_obligations')
+                    or 'question' in data and operation != 'insights'
+                    or 'target' in data and operation != 'translate'):
+                raise ValueError('Belge işlemi için desteklenmeyen alan.')
+            if complete and operation == 'translate' and not data.get('target'):
+                raise ValueError('Çeviri için hedef dil gerekli.')
         if 'offset' in data and (type(data['offset']) is not int or data['offset'] < 0):
             raise ValueError('Dosya worker devam offset geçersiz.')
     for key, value in data.items():

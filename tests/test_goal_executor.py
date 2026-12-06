@@ -218,18 +218,6 @@ class GoalTests(unittest.TestCase):
             self.run_with_writer_consent('Hesap durumunu oku')
         check.assert_called_once_with('alice');self.assertEqual(goals.latest('alice')['state'],'done')
 
-    def test_real_document_read_and_translation_share_goal_with_verified_source(self):
-        path=self.root/'document.txt';path.write_text('Merhaba dünya',encoding='utf-8')
-        self.runtime.tr=SimpleNamespace(translate=Mock(return_value='Hello world'))
-        self.responses(self.plan('Belgeyi oku','İngilizceye çevir'),
-            self.tool('document',{'operation':'read','path':str(path)}),self.done('s1'),
-            self.tool('document',{'operation':'translate','path':str(path),'target':'English'},goal=1),self.done('s2',goal=1),self.finish())
-        with patch.object(nxapi,'allowed',return_value=path):result=self.run_with_writer_consent('Dosyayı oku ve İngilizceye çevir')
-        job=goals.latest('alice');self.assertEqual(job['state'],'done',result)
-        self.assertIn('Hello world',result)
-        path.write_text('changed')
-        with self.assertRaises(ValueError):goal_tools.verify(job['outputs']['s1'],'alice')
-
     def test_desktop_active_owner_gate_and_camera_not_opened_implicitly(self):
         identity={'owner':'alice','job_id':'1','task_id':'s1'}
         self.runtime._cur_source='telefon'

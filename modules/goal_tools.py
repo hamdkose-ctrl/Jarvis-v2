@@ -14,7 +14,7 @@ class NotStarted(PermissionError):
 
 LOCAL = {
     'action': 'Jarvis iç işlemleri: action ve params; gerçek app_actions kataloğunu kullan.',
-    'document': 'Kullanıcı dosyasında read/summarize/insights/translate/convert: operation,path; question,target,format isteğe bağlı.',
+    'document': 'Belge biçimi dönüşümü: operation=convert,path,format (pdf/docx/xlsx). Okuma/özet/analiz/çeviri için file kullan.',
     'observe': 'Güncel ekran/kamera inceleme: kind=screen|camera, question. Kamera önceden açık olmalı; uzak kamera için target cihaz kimliği olabilir.',
     'application': 'Gerçek kurulu uygulamaları keşfet/aç: operation=list|open, name isteğe bağlı. open yalnız uygulamayı açmanın kendisi kullanıcı hedefiyse başarıdır; uygulama içi fiziksel işlem kullanıcı hedefi olarak "PC görevi" ile canonical hedefe gider.',
     'diagnose': 'Gerçek yerel önkoşulları oku: kind=system|accounts|media|narration; kurulum yapmaz.',
@@ -54,7 +54,7 @@ def validate(kind, data):
         return task_tools.validate_input(kind,data)
     if kind not in LOCAL or not isinstance(data,dict): raise ValueError('Araç girdisi geçersiz.')
     schemas={'action':({'action','params'},{'action','params'}),
-             'document':({'operation','path'},{'operation','path','question','target','format'}),
+             'document':({'operation','path','format'},{'operation','path','format'}),
              'observe':({'kind','question'},{'kind','question','target'}),
              'application':({'operation'},{'operation','name'}), 'diagnose':({'kind'},{'kind'}),
              'sharing':({'mode'},{'mode'}),'schedule':({'tasks','request','seconds'},{'tasks','request','seconds','repeat_seconds'}),
@@ -81,7 +81,7 @@ def validate(kind, data):
     else:
         if any(not isinstance(v,str) or not v.strip() or '\x00' in v for v in data.values()):
             raise ValueError('Araç alanları dolu metin olmalı.')
-        enums={'document':('operation',{'read','summarize','insights','translate','convert'}),
+        enums={'document':('operation',{'convert'}),
                'observe':('kind',{'screen','camera','window'}),'application':('operation',{'list','open'}),
                'diagnose':('kind',{'system','accounts','media','narration'})}
         enums['sharing']=('mode',{'screen','camera','off'})
@@ -106,7 +106,7 @@ def replay_safe(kind,data):
             'plugins_list','capabilities','files_list','study_status','study_courses','study_overview',
             'learning_report','update_status','handoff_status','google_oauth_status','processes',
             'sys_series','tasks_list','notes_list','events_list','pc_windows'}
-    return kind in {'document','observe','diagnose'} or (kind=='application' and data['operation']=='list') or (kind=='system' and data['operation']=='status')
+    return kind in {'observe','diagnose'} or (kind=='application' and data['operation']=='list') or (kind=='system' and data['operation']=='status')
 
 
 def _text(value):
@@ -457,7 +457,7 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
             raise ValueError('Masaüstü adımlarının sonuç kanıtı eksik.')
         return _desktop_result(owner,native,str(result))
     if kind=='document':
-        from modules import docs,nxapi,conversion
+        from modules import nxapi,conversion
         path=nxapi.allowed(data['path'])
         if not path or not path.is_file() or Path(data['path']).is_symlink() or any(p.is_symlink() for p in Path(data['path']).parents):raise ValueError('Dosya izinli kullanıcı alanında bulunamadı.')
         if any(word in path.name.casefold() for word in ('secret','credential','token','.env')):
@@ -476,13 +476,7 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
             if not target:raise ValueError('Belge dönüşümü çıktı yolu üretmedi.')
             return local_result(owner,kind,'Belgeyi dönüştürdüm.'+(' '+str(converted.get('note','')) if isinstance(converted,dict) else ''),
                                 file=str(target),sha256=task_results.file_digest(target),source_file=str(path),source_sha256=digest)
-        if op=='read':text=docs.read_document(str(path))
-        elif op=='summarize':text=docs.summarize(str(path))
-        elif op=='insights':text=docs.insights(str(path),data.get('question',''))
-        else:
-            if not data.get('target'):raise ValueError('Çeviri için hedef dil gerekli.')
-            text=runtime.tr.translate(docs.read_document(str(path)),data['target'])
-        return local_result(owner,kind,text,source_file=str(path),source_sha256=digest)
+        raise ValueError('Belge işlemi geçersiz.')
     if kind=='observe':
         _pc_owner(runtime,owner)
         if blocked:=privacy.blocked('screen' if data['kind']=='window' else data['kind']):raise NotStarted(blocked)

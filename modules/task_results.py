@@ -282,6 +282,12 @@ def check(kind, output):
                     or not output['text'].startswith('Dosyanın sınırlı metin çıkarımı (kaynak verisi):')
                     or len(output['text']) > file_worker.EVIDENCE_BUDGET + 100_000):
                 raise ValueError('Sınırlı belge okuma sonucu geçersiz.')
+        elif output.get('operation') in ('summarize', 'insights', 'translate'):
+            if (output['obligations'] or evidence['locations']
+                    or type(output.get('source_chars')) is not int or output['source_chars'] <= 0
+                    or not isinstance(output.get('text'), str) or not output['text'].strip()
+                    or output.get('file') is not None):
+                raise ValueError('Salt-okunur belge işleme kanıtı geçersiz.')
     elif kind == 'media':
         from modules import media_tools
         if file_digest(output.get('file',''))!=output.get('sha256'):raise ValueError('Video dosyası değişmiş.')

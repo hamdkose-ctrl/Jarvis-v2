@@ -86,6 +86,45 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 task_results.verify(record['outputs']['read'],owner=self.owner)
         self.assertEqual(canonical_scheduler_dispatch.discover(self.owner),())
 
+    def test_document_text_operations_use_the_same_canonical_file_worker(self):
+        from modules import docs, translate, goal_tools, task_tools
+        source = self.root / 'document.txt'
+        original = 'Merhaba dünya. ' + ('Belgenin açıklaması. ' * 80) + 'SON BOLUM'
+        source.write_text(original, encoding='utf-8')
+        for operation, extra, answer in (
+                ('summarize', {}, 'Belge özeti'),
+                ('insights', {'question': 'Son bölüm nedir?'}, 'Son bölüm bulundu.'),
+                ('translate', {'target': 'English'}, 'Hello world.')):
+            with self.subTest(operation=operation):
+                data = {'path': str(source), 'operation': operation, **extra}
+                ident = self.create({'id': 'read', 'agent': 'file', 'depends': [],
+                                     'input': data}, 'İstenen belge işlemini gerçekleştir.')
+                with patch.object(file_worker, 'allowed_roots', return_value=[self.root]), \
+                     patch.object(docs, 'read_document', wraps=docs.read_document) as read, \
+                     patch.object(model_wait, 'ask', return_value=answer) as model, \
+                     patch.object(translate, 'ask', return_value='ÇEVİRİ: Hello world.\nNOTLAR: yok') as translator:
+                    self.assertTrue(self.run_offer(ident))
+                    read.assert_called_once()
+                    state, record = self.snapshots(ident)
+                    output = record['outputs']['read']
+                    self.assertEqual(output['operation'], operation)
+                    self.assertEqual(output['source_chars'], len(original))
+                    self.assertIn(answer, output['text'])
+                    self.assertTrue(task_results.verify(output, owner=self.owner, expected_kind='file'))
+                    self.assertEqual(state['evidence'][0]['capability_id'], 'task.file')
+                    self.assertIn('SON BOLUM', (translator if operation == 'translate' else model).call_args.args[0])
+                    self.assertEqual(source.read_text(encoding='utf-8'), original)
+                    source.write_text('Changed.', encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        task_results.verify(output, owner=self.owner)
+                    source.write_text(original, encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    goal_tools.validate('document', data)
+        with self.assertRaises(ValueError):
+            task_tools.validate_input('file', {'path': str(source), 'operation': 'convert'})
+        with self.assertRaises(ValueError):
+            task_tools.validate_input('file', {'path': str(source), 'operation': 'translate'})
+
     def test_document_read_to_writer_uses_source_text_without_legacy_document_tool(self):
         source = self.root / 'source.txt'
         original = 'The equipment was inspected. The blue valve requires maintenance.'

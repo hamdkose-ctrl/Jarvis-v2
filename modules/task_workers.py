@@ -408,13 +408,40 @@ def file_task(data):
                 'text': 'Metin yaması uygulandı: ' + str(kayit['chars']) + ' karakter.',
                 'operation': 'patch_text', **kayit}
     operation = data.get('operation')
-    if operation not in ('read', 'extract_obligations'):
+    if operation not in ('read', 'extract_obligations', 'summarize', 'insights', 'translate'):
         raise ValueError('Dosya worker işlemi geçersiz.')
-    from modules import file_worker, file_worker_extensions
+    from modules import file_worker, file_worker_extensions, requests_state
     offset = data.get('offset', 0)
     if type(offset) is not int or offset < 0:
         raise ValueError('Dosya worker devam offset geçersiz.')
-    observation = file_worker.extract(data['path'], offset=offset)
+    transform = operation in ('summarize', 'insights', 'translate')
+    if transform:
+        from modules import docs, model_wait, translate
+        observation = file_worker.source_observation(data['path'])
+        if not observation.content_digest:
+            raise ValueError('Belge içeriğinin özeti doğrulanamadı.')
+        # Use the actual reader once, not the clipped location previews.
+        # Disable metadata-only caching for digest-bound work.
+        source_text = docs._read_text(observation.path, cache=False)
+        if file_worker.content_digest(Path(observation.path)) != observation.content_digest:
+            raise ValueError('Belge okuma sırasında değişti.')
+        requests_state.check()
+        if operation == 'summarize':
+            transformed = docs.summarize_text(source_text, ask=model_wait.ask)
+        elif operation == 'insights':
+            transformed = docs.insights_text(source_text, data.get('question', ''), ask=model_wait.ask)
+        else:
+            transformed = translate.translate(source_text, data['target'])
+        requests_state.check()
+        if not isinstance(transformed, str) or not transformed.strip():
+            raise ValueError('Belge işleme sonucu boş.')
+        # The transform is derived from the source; do not imply semantic
+        # verification of model text, or that OCR/reader limits were absent.
+        text = transformed + '\n\nKaynak: ' + Path(observation.path).name
+        if '[Yerel OCR ile okundu' in source_text:
+            text += '\nOkuma sınırı: Yerel OCR kullanıldı; asıl belgeyle kontrol et.'
+    else:
+        observation = file_worker.extract(data['path'], offset=offset)
     if observation.reason_code != 'OK':
         raise ValueError('Dosya okunamadı: ' + observation.reason_code)
     # Her bulgu kendi konumundan çıkar: sayfa/satır/sayfa adı bilgisi kaybolmaz.
@@ -434,7 +461,8 @@ def file_task(data):
         'locations': [{'page': row.page, 'line': row.line, 'sheet': row.sheet,
                        'cell_or_range': row.cell_or_range} for row in observation.locations],
     }
-    text = 'Dosya salt-okunur incelendi.'
+    if not transform:
+        text = 'Dosya salt-okunur incelendi.'
     if observation.truncated:
         text += (f' Kanıt kesildi ({len(observation.locations)} konum); '
                  f'devamı için offset={observation.continuation} ile yeni tur gerekir.')
@@ -456,7 +484,8 @@ def file_task(data):
         text = '\n\n'.join(parts)
     return {'state': 'done', 'text': text, 'obligations': obligations,
             'file_evidence': evidence,
-            **({'operation': 'read'} if operation == 'read' else {})}
+            **({'operation': operation} if operation != 'extract_obligations' else {}),
+            **({'source_chars': len(source_text)} if transform else {})}
 
 
 

@@ -234,21 +234,8 @@ def _locations_from_structured(content, ext: str, offset: int):
     return [], "document_conversion", "stdlib", False, None, 0
 
 
-def extract(path: str, *, offset: int = 0) -> FileObservation:
-    """Bir dosyadan evidence-bağlı, salt-okunur çıkarım. Hiçbir şey yazmaz/değiştirmez.
-
-    Desteklenen biçimlerde (`modules.docs.SUPPORTED`) başarısızsa `reason_code` ile
-    dönen bir `FileObservation` üretir; hiçbir durumda istisna yutarak sessiz
-    "başarı" üretmez. Desteklenmeyen biçim veya izin dışı klasör için
-    `FileWorkerError` fırlatılır.
-
-    `offset` önceki turda işlenen kaynak birimi (sayfa/blok/satır) sayısıdır; uzun
-    belge parça parça incelenir. Konum/bütçe sınırına takılan tur `truncated=True`,
-    `continuation` (sonraki parçanın offset'i) ve açık bir uyarı taşır — içerik
-    sessizce atılmaz.
-    """
-    if type(offset) is not int or offset < 0:
-        raise FileWorkerError("Devam offset'i negatif olmayan tam sayı olmalı.", "INVALID_OFFSET")
+def source_observation(path: str) -> FileObservation:
+    """One allowed-source identity and digest boundary for FileWorker operations."""
     p = Path(path)
     if not p.is_file():
         raise FileWorkerError(f"Dosya bulunamadı: {path}", "FILE_NOT_FOUND")
@@ -267,8 +254,29 @@ def extract(path: str, *, offset: int = 0) -> FileObservation:
 
     identity = str(p.resolve())
     digest = content_digest(p)
-    obs = FileObservation(path=str(p), file_identity=identity, content_digest=digest,
+    return FileObservation(path=str(p), file_identity=identity, content_digest=digest,
                            extractor_name="", extractor_version="")
+
+
+
+def extract(path: str, *, offset: int = 0) -> FileObservation:
+    """Bir dosyadan evidence-bağlı, salt-okunur çıkarım. Hiçbir şey yazmaz/değiştirmez.
+
+    Desteklenen biçimlerde (`modules.docs.SUPPORTED`) başarısızsa `reason_code` ile
+    dönen bir `FileObservation` üretir; hiçbir durumda istisna yutarak sessiz
+    "başarı" üretmez. Desteklenmeyen biçim veya izin dışı klasör için
+    `FileWorkerError` fırlatılır.
+
+    `offset` önceki turda işlenen kaynak birimi (sayfa/blok/satır) sayısıdır; uzun
+    belge parça parça incelenir. Konum/bütçe sınırına takılan tur `truncated=True`,
+    `continuation` (sonraki parçanın offset'i) ve açık bir uyarı taşır — içerik
+    sessizce atılmaz.
+    """
+    if type(offset) is not int or offset < 0:
+        raise FileWorkerError("Devam offset'i negatif olmayan tam sayı olmalı.", "INVALID_OFFSET")
+    obs = source_observation(path)
+    p = Path(obs.path)
+    ext = p.suffix.lower()
 
     def _mark_truncation(truncated: bool, continuation: int | None, unprocessed: int) -> None:
         if not truncated:
