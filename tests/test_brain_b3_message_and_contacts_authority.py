@@ -39,6 +39,7 @@ if str(ROOT) not in sys.path:
 
 import test_brain_pr3_raw_text_authority as pr3a  # noqa: E402  (kanonical harness'ın tek sahibi)
 from modules import brain_core_map, engine_intents, messaging, whatsapp_ui  # noqa: E402
+from modules.brain_model_understanding import apply_model_understanding
 from modules import brain_understanding as understanding  # noqa: E402
 from modules.brain_contracts import RequestKind  # noqa: E402
 
@@ -307,7 +308,7 @@ class MessageModelAuthorityTests(_ZarfHarness):
                 patch("modules.llm.privacy.mode", return_value="normal"), \
                 patch("modules.smart_router.selection", return_value={"candidates": ["groq"]}), \
                 routed_response(raw):
-            adopted = understanding.apply_model_understanding(deterministic, self.SEND)
+            adopted = apply_model_understanding(deterministic, self.SEND)
         self.assertEqual(adopted.request_kind, RequestKind.CAPABILITY)
         self.assertEqual(adopted.capability_hint, _MESSAGE)
         self.assertEqual(adopted.arguments.get("recipient"), "ahmet")
@@ -427,7 +428,7 @@ class MessageModelFailureTests(_ZarfHarness):
                 patch("modules.llm.privacy.mode", return_value="normal"), \
                 patch("modules.smart_router.selection", return_value={"candidates": ["groq"]}), \
                 patch("modules.smart_router.run_request", side_effect=RuntimeError("sağlayıcı yok")):
-            adopted = understanding.apply_model_understanding(current, self.SEND)
+            adopted = apply_model_understanding(current, self.SEND)
         self.assertIsNone(adopted.capability_hint)
         self.assertNotEqual(adopted.request_kind, RequestKind.CAPABILITY)
 
@@ -443,7 +444,7 @@ class MessageModelFailureTests(_ZarfHarness):
                         patch("modules.smart_router.selection",
                               return_value={"candidates": ["groq"]}), \
                         routed_response(raw):
-                    adopted = understanding.apply_model_understanding(current, self.SEND)
+                    adopted = apply_model_understanding(current, self.SEND)
                 self.assertIsNone(adopted.capability_hint)
 
     def test_a_local_or_paid_route_is_not_used_for_the_message_decision(self):
@@ -457,7 +458,7 @@ class MessageModelFailureTests(_ZarfHarness):
                         patch("modules.smart_router.selection",
                               return_value={"candidates": ["groq"]}), \
                         patch("modules.llm.dispatch") as run:
-                    adopted = understanding.apply_model_understanding(current, self.SEND)
+                    adopted = apply_model_understanding(current, self.SEND)
                 run.assert_not_called()
                 self.assertIsNone(adopted.capability_hint)
 

@@ -34,7 +34,7 @@ from modules.brain_contracts import (
 )
 from modules.brain_gates import PHOTO_CANCEL_PROTOCOL, GateObservation, deterministic_fast_gate, exact_state_gate
 from modules.brain_reference import resolve_references
-from modules.brain_understanding import apply_model_understanding, understand
+from modules.brain_model_understanding import apply_model_understanding
 from modules.diagnostics import record_failure as _record_failure
 from modules import core_brain_adapter as _core_scope
 
@@ -395,7 +395,6 @@ def _semantic_pass(
     text: str,
     active: ActiveContext,
     allow_file_scan: bool,
-    model_only: bool = False,
 ):
     candidates = build_candidates(
         owner=owner,
@@ -412,44 +411,15 @@ def _semantic_pass(
         active_context=active,
         candidates=candidates,
     )
-    if model_only:
-        # Candidate and reference observations are not intent judgments.
-        # The primary model receives a neutral proposal: no legacy keyword
-        # capability, argument, relation or ambiguity may become authority.
-        semantic = neutral_observation(owner=owner, request_id=request_id, text=text, references=references)
-    else:
-        # Legacy isolated test fixture path only. Production engine and
-        # nested canonical steps ALWAYS request model_only=True.
-        semantic = understand(
-            owner=owner,
-            request_id=request_id,
-            text=text,
-            active_context=active,
-            candidates=candidates,
-            references=references,
-        )
+    # Candidate/reference observations do not select an intent.
+    semantic = neutral_observation(owner=owner, request_id=request_id, text=text, references=references)
     if semantic.owner != owner or semantic.request_id != request_id:
         raise ValueError("Understanding owner/request fence eşleşmiyor.")
     return candidates, references, semantic
 
 
-def _needs_file_discovery(references: tuple[ContextReference, ...], semantic: Any) -> bool:
-    """Use resolved Understanding evidence to decide whether cold file discovery is needed."""
-    return bool(
-        semantic is not None
-        and (
-            semantic.capability_hint == "files.read"
-            or (
-                semantic.capability_hint == "files.mutate"
-                and "file mutation target unresolved" in semantic.ambiguities
-            )
-        )
-        and not any(reference.kind == "file" for reference in references)
-    )
-
-
 def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str,
-            artifact: ContextReference | None = None, model_understanding: bool = False) -> EntryResult:
+            artifact: ContextReference | None = None, model_understanding: bool = True) -> EntryResult:
     """Build one canonical Brain observation/proposal for the already-active request."""
     owner = _required("owner", owner)
     request_id = _required("request_id", request_id)
@@ -484,10 +454,13 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
     if fast.matched:
         return EntryResult(owner, request_id, source, text, active, state, fast)
 
-    if artifact is not None and not text.strip() and not model_understanding:
+    if artifact is not None and not text.strip():
         # Upload intake only: the owner-bound artifact already lives in ActiveContext.
         return EntryResult(owner, request_id, source, text, active, state, fast,
                            state_references=state_refs)
+
+    if model_understanding is not True:
+        raise ValueError("Free-language Brain turns require the primary model.")
 
     # Native questions are owner-bound observations, not selectable targets.
     # Include their text in model context even after the session flag was lost
@@ -503,44 +476,33 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
         request_id=request_id,
         text=text,
         active=active,
-        allow_file_scan=model_understanding and file_observation_requested(text),
-        model_only=model_understanding,
+        allow_file_scan=file_observation_requested(text),
     )
-    if not model_understanding and _needs_file_discovery(references, semantic):
-        candidates, references, semantic = _semantic_pass(
-            runtime,
-            owner=owner,
-            request_id=request_id,
-            text=text,
-            active=active,
-            allow_file_scan=True,
-        )
-    if model_understanding:
-        # Identity is the admission fence: apply_model_understanding returns the
-        # ORIGINAL evidence result on invalid, rejected or unavailable model
-        # proposals, and a NEW immutable result only on accepted proposals.
-        # Tests can supply a model adapter without forging authority flags.
-        evidence = semantic
-        from modules.brain_model_understanding import proposal_diagnostic
-        proposal_diagnostic(clear=True)
-        semantic = apply_model_understanding(evidence, text, active_context=active)
-        if semantic is evidence:
-            from modules.brain_failure_synthesis import PROVIDER_RECOVERY
+    # Identity is the admission fence: apply_model_understanding returns the
+    # ORIGINAL evidence result on invalid, rejected or unavailable model
+    # proposals, and a NEW immutable result only on accepted proposals.
+    # Tests can supply a model adapter without forging authority flags.
+    evidence = semantic
+    from modules.brain_model_understanding import proposal_diagnostic
+    proposal_diagnostic(clear=True)
+    semantic = apply_model_understanding(evidence, text, active_context=active)
+    if semantic is evidence:
+        from modules.brain_failure_synthesis import PROVIDER_RECOVERY
 
-            diagnostic = proposal_diagnostic()
-            reason = diagnostic.get("reason_code")
-            unavailable = (not diagnostic or reason in PROVIDER_RECOVERY or reason in {
-                "PROVIDER_UNAVAILABLE", "PROVIDER_ROUTE_DISABLED", "MODEL_CALL_ERROR",
-                "MODEL_CALL_OR_VALIDATION_ERROR", "REQUEST_CANCELLED",
-            })
-            semantic = replace(
-                evidence, reason_codes=evidence.reason_codes + (
-                    "MODEL_UNAVAILABLE" if unavailable else "MODEL_PROPOSAL_REJECTED",)
-                    + ((reason,) if reason in PROVIDER_RECOVERY else ()))
-        elif "MODEL_DECIDED" not in semantic.reason_codes:
-            semantic = replace(
-                semantic, reason_codes=semantic.reason_codes + ("MODEL_DECIDED",))
-        references = semantic.references
+        diagnostic = proposal_diagnostic()
+        reason = diagnostic.get("reason_code")
+        unavailable = (not diagnostic or reason in PROVIDER_RECOVERY or reason in {
+            "PROVIDER_UNAVAILABLE", "PROVIDER_ROUTE_DISABLED", "MODEL_CALL_ERROR",
+            "MODEL_CALL_OR_VALIDATION_ERROR", "REQUEST_CANCELLED",
+        })
+        semantic = replace(
+            evidence, reason_codes=evidence.reason_codes + (
+                "MODEL_UNAVAILABLE" if unavailable else "MODEL_PROPOSAL_REJECTED",)
+                + ((reason,) if reason in PROVIDER_RECOVERY else ()))
+    elif "MODEL_DECIDED" not in semantic.reason_codes:
+        semantic = replace(
+            semantic, reason_codes=semantic.reason_codes + ("MODEL_DECIDED",))
+    references = semantic.references
     return EntryResult(owner, request_id, source, text, active, state, fast, candidates, references, semantic, state_references=state_refs)
 
 

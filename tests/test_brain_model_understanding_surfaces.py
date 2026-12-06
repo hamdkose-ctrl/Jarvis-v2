@@ -21,7 +21,7 @@ from modules.brain_contracts import (
     Confidence, ContextReference, ConversationRelation, RequestKind,
     TemporalNeed, UnderstandingResult,
 )
-from modules.brain_understanding import apply_model_understanding
+from modules.brain_model_understanding import apply_model_understanding
 
 
 OWNER = "hamdi"

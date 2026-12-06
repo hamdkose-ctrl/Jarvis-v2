@@ -135,20 +135,6 @@ class ProductionPrepareSiteTests(unittest.TestCase):
         self.assertTrue(live and all(_enabled(call) for call in live))
         self.assertTrue(step and all(_enabled(call) for call in step))
 
-    def test_only_the_documented_acceptance_harness_keeps_the_envelope_off(self):
-        unwired = []
-        sources = (sorted((REPO / "modules").rglob("*.py")) + sorted(REPO.glob("*.py"))
-                   + [REPO / "scripts" / "brain_acceptance.py"])
-        for path in sources:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            bare = "brain_entry.py" if path.name == "brain_entry.py" else None
-            for call in _prepare_calls(tree, bare_names_in=bare):
-                if not _enabled(call):
-                    unwired.append(str(path.relative_to(REPO)).replace("\\", "/"))
-        self.assertEqual(unwired, ["scripts/brain_acceptance.py"],
-                         "production dışında bilinçli kapalı tek yüzey kalmalı: çok turlu kabul harness'i")
-
-
 class PhotoTurnEnvelopeTests(_PhotoHarness):
     """Photo turu zarfla birlikte de aynı canonical kararı ve aynı yetki sınırlarını taşır."""
 

@@ -199,8 +199,7 @@ class InitialPhotoCoreTests(_PhotoHarness):
 
     def test_no_question_photo_has_no_plan_and_reports_needs_input(self):
         forbidden = AssertionError("Photo intake must not interpret a missing question")
-        with patch.object(brain_entry, "understand", side_effect=forbidden), \
-             patch.object(brain_entry, "apply_model_understanding", side_effect=forbidden):
+        with patch.object(brain_entry, "apply_model_understanding", side_effect=forbidden):
             entry, _rid = self.prepare_initial("")
         self.assertIsNone(entry.understanding)
         self.assertIsNone(brain_entry.core_plan(entry))

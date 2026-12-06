@@ -212,7 +212,7 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "_state_refs", return_value=()), \
              patch.object(module, "exact_state_gate", side_effect=lambda **k: (order.append("state") or hit)), \
              patch.object(module, "deterministic_fast_gate", side_effect=lambda **k: (order.append("fast") or None)), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understanding") or understanding())):
+             patch.object(module, "apply_model_understanding", side_effect=lambda *a, **k: (order.append("model") or understanding())):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="devam", source="yazı")
         self.assertEqual(order, ["context", "state"])
         self.assertTrue(result.state_gate.matched)
@@ -226,7 +226,7 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "_state_refs", return_value=()), \
              patch.object(module, "exact_state_gate", side_effect=lambda **k: (order.append("state") or state_miss)), \
              patch.object(module, "deterministic_fast_gate", side_effect=lambda **k: (order.append("fast") or fast_hit)), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understanding") or understanding())):
+             patch.object(module, "apply_model_understanding", side_effect=lambda *a, **k: (order.append("model") or understanding())):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="saat kaç", source="yazı")
         self.assertEqual(order, ["state", "fast"])
         self.assertTrue(result.fast_gate.matched)
@@ -244,10 +244,11 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "deterministic_fast_gate", side_effect=lambda **k: (order.append("fast") or miss_fast)), \
              patch.object(module, "build_candidates", side_effect=lambda **k: (order.append("candidates") or (candidate,))), \
              patch.object(module, "resolve_references", side_effect=lambda **k: (order.append("references") or ())), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understanding") or semantic)):
+             patch.object(module, "apply_model_understanding", side_effect=lambda *a, **k: (order.append("model") or semantic)):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="notlarımı göster", source="yazı")
-        self.assertEqual(order, ["state", "fast", "candidates", "references", "understanding"])
-        self.assertIs(result.understanding, semantic)
+        self.assertEqual(order, ["state", "fast", "candidates", "references", "model"])
+        self.assertEqual(result.understanding.capability_hint, semantic.capability_hint)
+        self.assertIn("MODEL_DECIDED", result.understanding.reason_codes)
 
     def test_model_understanding_runs_once_after_final_candidate_resolution(self):
         module = self.module()
@@ -265,7 +266,6 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "deterministic_fast_gate", return_value=miss_fast), \
              patch.object(module, "build_candidates", side_effect=lambda **k: (order.append("candidates") or (candidate,))), \
              patch.object(module, "resolve_references", side_effect=lambda **k: (order.append("references") or (candidate,))), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understand") or semantic)), \
              patch.object(module, "apply_model_understanding", side_effect=lambda value, text, **kwargs: (order.append("model") or semantic)) as propose:
             result = module.prepare(
                 self.runtime(), owner=OWNER, request_id=RID, text="şu raporu incele",

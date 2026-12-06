@@ -21,7 +21,7 @@ from modules.brain_contracts import (
 from modules.brain_core_map import core_plan
 from modules.brain_gates import GateObservation
 from modules.brain_model_understanding import propose
-from modules.brain_understanding import apply_model_understanding
+from modules.brain_model_understanding import apply_model_understanding
 
 
 OWNER = "hamdi"

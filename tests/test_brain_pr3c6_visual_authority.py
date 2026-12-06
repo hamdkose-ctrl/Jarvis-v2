@@ -15,7 +15,8 @@ from modules.brain_contracts import (
     Confidence, ConversationRelation, RequestKind, TemporalNeed, neutral_observation,
 )
 from modules.brain_core_map import core_plan
-from modules.brain_understanding import VISUAL_CAPABILITY, apply_model_understanding
+from modules.brain_capabilities import VISUAL_CAPABILITY
+from modules.brain_model_understanding import apply_model_understanding
 
 
 OWNER = "hamdi"

@@ -1624,3 +1624,11 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - #1080: Üretim çağıranı bulunmayan `brain_understanding.is_sequenced`, `sequence_steps` ve üç sıra regex'i kaldırıldı; canlı modelin tipli action_batch/Core yolu değiştirilmedi.
 - Eski deterministik anlama beklentileri ve mükerrer test koşumları kaldırılıyor. Birincil model testleri üretimdeki `neutral_observation` ile başlıyor. Klasör yürütücüsünün gerçek disk kimliği ve bulunamayan alt klasörde üst köke genişlememe kontrolleri korunuyor.
 - Eski `understand()` ve kalan test çağrıları, Core'un şehir yanıtı bağımlılığı ve canlı `apply_model_understanding` ayrımı henüz tamamen kapatılmadı. Bu kayıt bir tamamlanma veya fiziksel kabul iddiası değildir. Windows CI ve aynı SHA PC Watcher sonucu ayrıca gereklidir.
+
+---
+
+### 2026-12-06 — #1080: Tek canlı Brain girişinin zorunlu kılınması (geçiş)
+
+- `brain_entry._semantic_pass` artık yalnız owner/request bağlı gözlem üretir; eski `understand()` çağrısı ve ona ait ikinci dosya keşfi kaldırıldı. Serbest dil her zaman birincil model kararına gider; modelin kapatılması kabul edilmez. Soru içermeyen fotoğraf alımı model kullanmadan mevcut State/Fast sınırlarında kalır.
+- Canlı zarfı sonuç nesnesine uygulayan `apply_model_understanding`, pending-owner gözlemi ve tipli önizleme projeksiyonu mevcut `brain_model_understanding.py` modülüne taşındı; yeni katman veya ikinci karar sahibi yoktur.
+- Eski yorumlayıcının doğrudan test çağrıları ve Core hava-konum bağımlılığı henüz temizlenmedi. Eski deterministik kabul harness'i artık geçerli ürün kabulü değildir; çağıranları ayrıştırılacaktır. Güncel SHA için Windows ve fiziksel kabul henüz ölçülmedi.

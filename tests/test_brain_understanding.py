@@ -32,7 +32,7 @@ class BrainModelIntegrationTests(unittest.TestCase):
             side_effect=requests_state.Cancelled("cancelled"),
         ):
             with self.assertRaises(requests_state.Cancelled):
-                from modules.brain_understanding import apply_model_understanding
+                from modules.brain_model_understanding import apply_model_understanding
                 apply_model_understanding(result, "rapor dosyasını özetle")
 
     def test_model_file_proposal_is_wired_into_canonical_understanding(self):
@@ -49,7 +49,7 @@ class BrainModelIntegrationTests(unittest.TestCase):
         )
         result = self.call('şu raporu bir incele', references=(source,))
         with patch('modules.brain_model_understanding.propose', return_value=proposal):
-            from modules.brain_understanding import apply_model_understanding
+            from modules.brain_model_understanding import apply_model_understanding
             result = apply_model_understanding(result, 'şu raporu bir incele')
         self.assertIs(result.request_kind, RequestKind.CAPABILITY)
         self.assertEqual(result.capability_hint, 'files.read')
