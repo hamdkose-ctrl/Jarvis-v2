@@ -280,13 +280,13 @@ def cancel(owner, qid):
         if row['state'] in ('done', 'cancelled'):
             return
         ident = row['job_id']
-        if not re.fullmatch(r'[a-f0-9]{16}', ident):
+        if not isinstance(ident, str) or not re.fullmatch(r'[a-f0-9]{16}', ident):
             # Retired, pre-canonical schedule: stop future occurrences without
             # running or reviving any historic journal.
             with service_store.database(owner) as db:
                 changed = db.execute(
                     "UPDATE queue SET state='cancelled',lease=0,lease_token='' "
-                    "WHERE id=? AND job_id=? AND state NOT IN ('done','cancelled')",
+                    "WHERE id=? AND job_id IS ? AND state NOT IN ('done','cancelled')",
                     (qid, ident)).rowcount
             if changed:
                 return
@@ -335,6 +335,7 @@ def configure(owner,qid,*,operation,repeat_seconds=None):
             if row['state']!='paused':raise ValueError('Takip zaten sırada.')
             db.execute("UPDATE queue SET state='queued',due=?,lease=0,lease_token='' WHERE id=?",(time.time(),qid))
         else:
+            validate_timing(0, repeat_seconds, row['cron'])
             db.execute('UPDATE queue SET repeat_seconds=? WHERE id=?',(repeat_seconds,qid))
     if operation == 'resume':
         wake_scheduler()
@@ -345,7 +346,7 @@ def _finish_occurrence(db, row, state, error=''):
     """Project terminal Core evidence (or stop a bad schedule definition)."""
     changed = db.execute(
         "UPDATE queue SET state=?,error=?,lease=0,lease_token='' "
-        "WHERE id=? AND job_id=? AND state IN ('queued','running')",
+        "WHERE id IS ? AND job_id IS ? AND state IN ('queued','running')",
         (state, error, row['id'], row['job_id']),
     ).rowcount
     if not changed:
@@ -353,8 +354,17 @@ def _finish_occurrence(db, row, state, error=''):
     db.execute('INSERT OR IGNORE INTO queue_runs VALUES(?,?,?,?)',
                (row['id'], row['job_id'], state, time.time()))
     if state == 'done' and (row['cron'] or row['repeat_seconds']):
-        due = (CronExpression(row['cron']).next_after(datetime.now()).timestamp()
-               if row['cron'] else time.time() + row['repeat_seconds'])
+        try:
+            schedule = validate_timing(0, row['repeat_seconds'], row['cron'])
+            due = (schedule.next_after(datetime.now()).timestamp()
+                   if schedule else time.time() + row['repeat_seconds'])
+        except (ValueError, TypeError, OverflowError):
+            # Keep this occurrence's verified completion, but never create a
+            # successor from a damaged or contradictory recurrence definition.
+            db.execute("UPDATE queue SET state='blocked',error='INVALID_RECURRENCE' "
+                       "WHERE id=? AND job_id=? AND state='done'",
+                       (row['id'], row['job_id']))
+            return True
         db.execute(
             "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,lease=0,lease_token='' "
             "WHERE id=? AND job_id=? AND state='done'",
@@ -372,11 +382,15 @@ def _scheduled_occurrence(owner, row):
             return 'blocked' if _finish_occurrence(db, row, 'blocked', 'INVALID_SCHEDULE_ID') else False
     # Existing historical task journals are user data, not executable
     # fallback authority. An uncertain old attempt must be reviewed.
-    old = task_agents.STORE / owner / (ident + '.json') if re.fullmatch(r'(?:[a-f0-9]{12}|[a-f0-9]{16})', ident) else None
+    old = (task_agents.STORE / owner / (ident + '.json')
+           if isinstance(ident, str) and re.fullmatch(r'(?:[a-f0-9]{12}|[a-f0-9]{16})', ident)
+           else None)
     if old is None or old.exists() or old.is_symlink() or old.parent.is_symlink() or len(ident) != 16:
         with service_store.database(owner) as db:
-            current = db.execute('SELECT * FROM queue WHERE id=? AND job_id=?', (qid, ident)).fetchone()
+            current = db.execute('SELECT * FROM queue WHERE id=? AND job_id IS ?', (qid, ident)).fetchone()
             if not current or current['state'] not in ('queued', 'running'):
+                return False
+            if current['state'] == 'queued' and current['due'] > time.time():
                 return False
             if (old is not None and len(ident) == 12 and not old.exists()
                     and not old.is_symlink() and not old.parent.is_symlink()
@@ -426,6 +440,9 @@ def _scheduled_occurrence(owner, row):
                 else:
                     if current['state'] != 'queued':
                         raise ValueError('Başlamış zamanlama için canonical kayıt eksik; tekrar yok.')
+                    schedule = validate_timing(0, current['repeat_seconds'], current['cron'])
+                    if schedule:
+                        schedule.next_after(datetime.now())
                     canonical_goal_flow.publish_planned_goal(
                         root, owner, ident, rid, text, plan, schedule_id=qid)
                 db.execute(

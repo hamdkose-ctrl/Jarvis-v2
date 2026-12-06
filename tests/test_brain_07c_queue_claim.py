@@ -384,6 +384,50 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         self.assertFalse(self.offers(job_id))
         self.assertEqual(self.row(qid)['job_id'], job_id)
 
+    def test_cron_interval_edit_cannot_create_a_second_cadence(self):
+        qid = task_queue.enqueue(self.owner, TASKS, cron='*/5 * * * *')
+        before = self.row(qid)
+        with self.assertRaises(ValueError):
+            task_queue.configure(self.owner, qid, operation='interval', repeat_seconds=300)
+        self.assertEqual(self.row(qid), before)
+
+    def test_corrupt_occurrence_identity_is_blocked_once_without_admission(self):
+        qid = task_queue.enqueue(self.owner, TASKS)
+        with service_store.database(self.owner) as db:
+            db.execute('UPDATE queue SET job_id=NULL WHERE id=?', (qid,))
+        notify = Mock()
+        with patch.object(canonical_goal_flow, 'publish_planned_goal') as publish:
+            task_queue.tick(self.owner, notify)
+            task_queue.tick(self.owner, notify)
+            publish.assert_not_called()
+        self.assertEqual(self.row(qid)['state'], 'blocked')
+        notify.assert_called_once_with(self.owner, qid, 'blocked', None)
+        task_queue.cancel(self.owner, qid)
+        self.assertEqual(self.row(qid)['state'], 'cancelled')
+
+    def test_invalid_persisted_cadence_never_publishes(self):
+        qid = task_queue.enqueue(self.owner, TASKS, cron='*/5 * * * *')
+        with service_store.database(self.owner) as db:
+            db.execute('UPDATE queue SET repeat_seconds=300 WHERE id=?', (qid,))
+        with patch.object(canonical_goal_flow, 'publish_planned_goal') as publish:
+            ident = self.due(qid)
+            publish.assert_not_called()
+        self.assertEqual(self.row(qid)['state'], 'blocked')
+        self.assertFalse(self.offers(ident))
+
+    def test_invalid_recurrence_keeps_completed_run_without_successor(self):
+        qid = task_queue.enqueue(self.owner, TASKS, cron='*/5 * * * *')
+        with service_store.database(self.owner) as db:
+            db.execute("UPDATE queue SET state='running',repeat_seconds=300 WHERE id=?", (qid,))
+            row = db.execute('SELECT * FROM queue WHERE id=?', (qid,)).fetchone()
+            self.assertTrue(task_queue._finish_occurrence(db, row, 'done'))
+            run = db.execute('SELECT state FROM queue_runs WHERE job_id=?', (row['job_id'],)).fetchone()
+            self.assertEqual(run['state'], 'done')
+        after = self.row(qid)
+        self.assertEqual(after['state'], 'blocked')
+        self.assertEqual(after['error'], 'INVALID_RECURRENCE')
+        self.assertEqual(after['job_id'], row['job_id'])
+
     def test_partial_publication_never_replays_or_advances_cron(self):
         qid = task_queue.enqueue(self.owner, TASKS, cron='*/5 * * * *')
         job_id = self.row(qid)['job_id']
@@ -418,7 +462,7 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         job = {'id': old_id, 'queue_id': old_qid, 'state': 'interrupted',
                'tasks': TASKS, 'outputs': {}}
         task_agents._save(task_agents._root(self.owner), job)
-        with patch.object(task_agents, 'worker') as worker:
+        with patch.object(task_worker_adapter, 'worker') as worker:
             task_queue.tick(self.owner)
             self.assertEqual(self.row(old_qid)['state'], 'blocked')
             self.assertIn('Eski görev yeniden yürütülmez',
