@@ -1616,3 +1616,11 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Brain kararı JSON sınırından Core'a geçer. Genel komut işleyicisinden Brain kararına geri giden yürütme yolu ve ona bağlı kelime düzeltme listesi kaldırıldı.
 - Sahibi bir protokolü işleyemezse Core başarısızlık bildirir. Kullanıcı isteği için ikinci bir görev ya da onay başlatılmaz.
+
+---
+
+### 2026-12-06 — Eski Brain testlerinin ve sıra gramerinin emekliliği (devam ediyor)
+
+- #1080: Üretim çağıranı bulunmayan `brain_understanding.is_sequenced`, `sequence_steps` ve üç sıra regex'i kaldırıldı; canlı modelin tipli action_batch/Core yolu değiştirilmedi.
+- Eski deterministik anlama beklentileri ve mükerrer test koşumları kaldırılıyor. Birincil model testleri üretimdeki `neutral_observation` ile başlıyor. Klasör yürütücüsünün gerçek disk kimliği ve bulunamayan alt klasörde üst köke genişlememe kontrolleri korunuyor.
+- Eski `understand()` ve kalan test çağrıları, Core'un şehir yanıtı bağımlılığı ve canlı `apply_model_understanding` ayrımı henüz tamamen kapatılmadı. Bu kayıt bir tamamlanma veya fiziksel kabul iddiası değildir. Windows CI ve aynı SHA PC Watcher sonucu ayrıca gereklidir.

@@ -17,7 +17,7 @@ if 'pyautogui' not in sys.modules:
 
 from modules import brain_core_map, brain_entry, engine_intents, engine_queue, session_state
 from modules.brain_contracts import ActiveContext, ContextReference, ConversationRelation, RequestKind
-from modules.brain_understanding import LEVEL_CAPABILITY, LEVEL_UNSPECIFIED, understand
+from modules.brain_understanding import LEVEL_CAPABILITY, understand
 import test_brain_production_entry as fixtures
 
 OWNER = fixtures.OWNER
@@ -36,39 +36,6 @@ def with_property(value):
 def understood(text, prop=None):
     return understand(owner=OWNER, request_id=RID, text=text, active_context=with_property(prop),
                       candidates=(), references=())
-
-
-class LevelUnderstandingTests(unittest.TestCase):
-    def test_explicit_property_needs_no_context(self):
-        for text, prop, level in [("sesi 50 yap", "volume", 50), ("ses seviyesini 20 yap", "volume", 20),
-                                  ("parlaklığı 30 yap", "brightness", 30), ("ekran parlaklığı 80", "brightness", 80),
-                                  ("sesi yüzde 40 yap", "volume", 40), ("parlaklığı 250 yap", "brightness", 100)]:
-            result = understood(text)
-            self.assertEqual(result.request_kind, RequestKind.CAPABILITY, text)
-            self.assertEqual(result.capability_hint, LEVEL_CAPABILITY, text)
-            self.assertEqual((result.arguments["property"], result.arguments["level"]), (prop, level), text)
-
-    def test_bare_number_uses_fresh_last_property(self):
-        for prop in ("volume", "brightness"):
-            for text in ("70 yap", "yüzde 70 yap", "yüzde 70"):
-                result = understood(text, prop)
-                self.assertEqual(result.capability_hint, LEVEL_CAPABILITY, text)
-                self.assertEqual((result.arguments["property"], result.arguments["level"]), (prop, 70))
-
-    def test_bare_number_without_property_asks(self):
-        for prop in (None, "sicaklik"):
-            result = understood("70 yap", prop)
-            self.assertEqual(result.request_kind, RequestKind.CLARIFY)
-            self.assertTrue(result.needs_input)
-            self.assertIn(LEVEL_UNSPECIFIED, result.ambiguities)
-            self.assertIsNone(result.capability_hint)
-            self.assertEqual(result.arguments["level"], 70)
-
-    def test_plain_number_and_other_text_are_not_level_requests(self):
-        for text in ("70", "ses nedir", "sesi aç", "70 kişi geldi", "başka konu", "boşver, 70 yap"):
-            result = understood(text, "volume")
-            self.assertNotEqual(result.capability_hint, LEVEL_CAPABILITY, text)
-            self.assertNotIn(LEVEL_UNSPECIFIED, result.ambiguities, text)
 
 
 class CoreMapTests(unittest.TestCase):
