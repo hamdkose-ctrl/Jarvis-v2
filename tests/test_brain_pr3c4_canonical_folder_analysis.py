@@ -461,7 +461,7 @@ class CoreValidationTests(_FolderHarness):
 
     def test_precedence_keeps_the_legacy_gates_off_a_validated_folder_plan(self):
         plan = ("folder_analyze", {"operation": FOLDER_ANALYSIS_OPERATION, "folder": "downloads"})
-        self.assertEqual(brain_precedence.FRONT_GATES, ("file_command", "macro_run"))
+        self.assertEqual(brain_precedence.FRONT_GATES, ("macro_run",))
         self.assertFalse(hasattr(brain_precedence, "_gates"))
         self.assertFalse(hasattr(engine_tools, "_extra_commands"))
         self.assertIsNone(brain_precedence.claim(self.ctx, "indirilenler klasörünü incele", plan))

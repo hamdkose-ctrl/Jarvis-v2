@@ -162,15 +162,15 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
         raw.assert_not_called()
         extra.assert_not_called()
 
-    def test_accepted_model_chat_keeps_explicit_quoted_file_ui(self):
+    def test_accepted_model_chat_is_not_stolen_by_quoted_file_text(self):
         command = '"C:\\Temp\\report.docx" özetle'
         with patch.object(brain_entry, "apply_model_understanding",
-                          side_effect=self.model_chat), \
-             patch.object(self.ctx, "_file_command", return_value="EXPLICIT FILE UI") as file_gate:
+                          side_effect=self.model_chat):
             entry, answer, _handler, feedback = self.turn_real(command, model_understanding=True)
-        self.assertEqual(answer, "EXPLICIT FILE UI")
+        self.assertEqual(answer, "CHAT")
         self.assertEqual(feedback.result_status, "handled")
-        file_gate.assert_called_once_with(command)
+        self.assertFalse(hasattr(self.ctx, "_file_command"))
+        self.assertFalse(hasattr(self.ctx, "_FILE_CMD"))
 
     def test_model_outage_negative_or_quoted_note_clear_never_mutates(self):
         from modules import brain_model_understanding
@@ -376,13 +376,9 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
         self.assertEqual(response, "PAYLASIM")
         worker.assert_called_once_with("screen")
         self.assertFalse(hasattr(self.ctx, "_user_controls"))
-    def test_explicit_quoted_file_ui_keeps_priority_over_core(self):
+    def test_quoted_file_ui_no_longer_claims_precedence(self):
         ui = '"C:\\Temp\\report.docx" özetle'
-        self.assertIsNotNone(self.ctx._FILE_CMD.match(ui))
-        with patch.object(self.ctx, "_file_command", return_value="DOSYA UI") as file_gate:
-            claimed = brain_precedence.claim(self.ctx, ui, ("notes_read", {"which": "all"}))
-        self.assertEqual(claimed, ("file_command", "DOSYA UI"))
-        file_gate.assert_called_once_with(ui)
+        self.assertIsNone(brain_precedence.claim(self.ctx, ui, ("notes_read", {"which": "all"})))
 
 
 if __name__ == "__main__":

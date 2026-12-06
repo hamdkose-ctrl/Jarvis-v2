@@ -86,10 +86,16 @@ def queue_free_request(text: str) -> bool:
     return value in _QUEUE_FREE_COMMANDS
 
 
-def submit(runtime, text: str, source: str = "yazı", user: str | None = None, rid: str | None = None, *, file_selection=None) -> bool:
+def submit(runtime, text: str, source: str = "yazı", user: str | None = None, rid: str | None = None, *, file_selection=None, attachments=None) -> bool:
     """Arayüzden ya da telefondan gelen komutu motora iletir; 'dur' okumayı keser.
     user: komutu gönderen kişi (telefonlar). Boşsa bilgisayardaki aktif kullanıcı.
+    attachments: seçilmiş sohbet eklerinin doğrulanmış owner yolları; metne gömülmez.
     Kuyruğa alındıysa True, doğrudan durdurulduysa veya reddedildiyse False döner."""
+    if attachments is not None and (
+            source == 'dosyalar' or not isinstance(attachments, (list, tuple))):
+        return False
+    if attachments is not None:
+        attachments = tuple(attachments)
     if file_selection is not None or source == 'dosyalar':
         from modules import brain_core_map, main_documents
         if source!='dosyalar':
@@ -274,7 +280,11 @@ def submit(runtime, text: str, source: str = "yazı", user: str | None = None, r
                               source,rid=rid)
         _release_inline_voice_pause(runtime, source)
         return True
-    runtime.events.put(("command", text, source, user, rid))
+    event = ("command", text, source, user, rid)
+    if attachments:
+        # A separate request-scoped channel: the model sees slot names, never these paths.
+        event = ("command", text, source, user, rid, None, attachments)
+    runtime.events.put(event)
     waiting = _notify_waiting_while_busy(runtime, owner, user, source, rid)
     if waiting and source == "ses":
         # VoiceSession.submit_voice paused capture for this accepted command,

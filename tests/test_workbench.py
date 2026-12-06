@@ -392,53 +392,28 @@ class WorkbenchPhysicalClaimTests(unittest.TestCase):
 
 class FileCommandTests(unittest.TestCase):
     def runtime(self):
-        import re
-        return SimpleNamespace(_FILE_CMD=re.compile(r'^((?:"[^"]{4,400}"\s+){1,10})(.+)$'), _tr_lower=str.lower, re=re,
+        return SimpleNamespace(_tr_lower=str.lower, re=__import__('re'),
                                _IMG_EXT=(".png",), profile=SimpleNamespace(slug="hamdi"),
                                tr=SimpleNamespace(target_from_command=lambda a: None))
 
     def test_several_files_go_to_the_workbench_together(self):
-        from modules import main_documents, nxapi
+        from modules import main_documents, nxapi, requests_state
         tmp = Path(tempfile.mkdtemp())
         a, b = tmp / "a.pdf", tmp / "b.docx"
         a.write_bytes(b"x")
         b.write_bytes(b"x")
         with patch.object(nxapi, "allowed", side_effect=lambda p: Path(p)), \
+             patch.object(requests_state, "check"), \
              patch.object(workbench, "handle", return_value="Hazır") as handle:
-            self.assertEqual(main_documents._file_command(self.runtime(), f'"{a}" "{b}" iki şartnameyi karşılaştır'), "Hazır")
-        handle.assert_called_once_with("hamdi", [str(a), str(b)], "iki şartnameyi karşılaştır")
+            selected = brain_core_map.file_selection('compare', [str(a), str(b)])
+            self.assertEqual(main_documents.execute_file_selection(self.runtime(), selected), "Hazır")
+        handle.assert_called_once_with("hamdi", [str(a), str(b)], "dosyalarını karşılaştır")
 
-    def test_quoted_path_ui_does_not_turn_negative_words_into_effects(self):
-        from modules import main_documents, nxapi, filesend
-        runtime = self.runtime()
-        for command in (
-            '"C:/Docs/report.pdf" telefonuma gönderme',
-            '"C:/Docs/report.pdf" telefonuma gönder, ama silme',
-            '"C:/Docs/report.pdf" dosyasını dönüştürme',
-            '"C:/Docs/report.pdf" dosyasını görselleştirme',
-            '"C:/Docs/report.pdf" telefonuma gönder?',
-            '"C:/Docs/report.pdf" telefonuma gönder ne demek?',
-        ):
-            with self.subTest(command=command), \
-                 patch.object(nxapi, "allowed",
-                              side_effect=AssertionError("untrusted file path opened")) as allowed, \
-                 patch.object(filesend, "send",
-                              side_effect=AssertionError("negative send executed")) as send:
-                self.assertFalse(
-                    main_documents.explicit_ui_file_command(command, runtime._FILE_CMD))
-                self.assertIsNone(main_documents._file_command(runtime, command))
-                allowed.assert_not_called()
-                send.assert_not_called()
-
-    def test_quoted_path_ui_accepts_only_known_positive_whole_actions(self):
+    def test_quoted_path_parser_is_physically_removed(self):
         from modules import main_documents
-        runtime = self.runtime()
-        for action in ("özetle", "yerel OCR ile oku", "dosyasını Türkçeye çevir",
-                       "dosyasını görselleştir", "pdf'e dönüştür", "telefonuma gönder",
-                       "iki şartnameyi karşılaştır", "tablo yap"):
-            with self.subTest(action=action):
-                self.assertTrue(main_documents.explicit_ui_file_command(
-                    f'"C:/Docs/report.pdf" {action}', runtime._FILE_CMD))
+        self.assertFalse(hasattr(main_documents, "_file_command"))
+        self.assertFalse(hasattr(main_documents, "explicit_ui_file_command"))
+        self.assertFalse(hasattr(self.runtime(), "_FILE_CMD"))
 
     def test_typed_file_selection_keeps_paths_without_lexical_reparse(self):
         from modules import main_documents, nxapi, requests_state
@@ -446,7 +421,7 @@ class FileCommandTests(unittest.TestCase):
             a=Path(folder)/'a.pdf';b=Path(folder)/'b.docx'
             a.write_bytes(b'a');b.write_bytes(b'b')
             runtime=self.runtime()
-            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)), patch.object(requests_state,'check'), patch.object(workbench,'handle',return_value='Hazır') as handle, patch.object(main_documents,'explicit_ui_file_command',side_effect=AssertionError('lexical routing used')):
+            with patch.object(nxapi,'allowed',side_effect=lambda p:Path(p)), patch.object(requests_state,'check'), patch.object(workbench,'handle',return_value='Hazır') as handle:
                 selected=brain_core_map.file_selection('compare',[str(a),str(b)])
                 self.assertEqual(main_documents.execute_file_selection(runtime,selected),'Hazır')
                 handle.assert_called_once_with('hamdi',[str(a),str(b)],'dosyalarını karşılaştır')
@@ -624,23 +599,24 @@ class FileCommandTests(unittest.TestCase):
             with self.assertRaises(ValueError):brain_core_map.file_selection('watcher',[],{**proposal,'folder':'unknown'})
             with self.assertRaises(ValueError):brain_core_map.file_selection('watcher',['anything'],proposal)
 
-    def test_every_file_panel_label_matches_the_existing_exact_protocol(self):
-        from modules import nxapi, main_documents
+    def test_every_file_panel_label_is_a_typed_selection(self):
+        from modules import nxapi
         with tempfile.TemporaryDirectory() as folder:
             p=Path(folder)/'rapor.pdf';p.write_bytes(b'pdf')
             with patch.object(nxapi,'allowed',return_value=p):
                 for operation in nxapi.ACTIONS:
                     with self.subTest(operation=operation):
-                        self.assertTrue(main_documents.explicit_ui_file_command(
-                            nxapi.action_command(str(p),operation),self.runtime()._FILE_CMD))
+                        selected=brain_core_map.file_selection(operation,[str(p)])
+                        self.assertEqual(selected['operation'],operation)
+                        self.assertEqual(selected['paths'],[str(p)])
 
-    def test_disallowed_file_and_followup_without_paths(self):
-        from modules import main_documents, nxapi
+    def test_disallowed_file_cannot_enter_typed_selection(self):
+        from modules import nxapi
         with patch.object(nxapi, "allowed", return_value=None):
-            self.assertIn("erişemiyorum", main_documents._file_command(self.runtime(), '"C:/gizli/a.pdf" "C:/x/b.pdf" tablo yap'))
+            with self.assertRaises(ValueError):
+                brain_core_map.file_selection('ozet', ["C:/gizli/a.pdf"])
         # The raw language-followup adapter was physically retired.
         self.assertFalse(hasattr(workbench, "followup"))
-        self.assertIsNone(main_documents._file_command(self.runtime(), "merhaba"))
 
 
 if __name__ == "__main__":

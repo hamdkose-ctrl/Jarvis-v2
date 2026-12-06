@@ -184,8 +184,7 @@ class SecondSemanticAuthorityCensusTests(unittest.TestCase):
         "messaging.extract": set(),
         "_contact_command": set(),
         "learning.handle": set(),  # BRAIN-03 dilim6: legacy semantic owner physically removed
-        "_file_command": {"modules/brain_precedence.py", "modules/engine_commands.py",
-                          "modules/engine_tools.py"},  # typed file panel no longer invokes raw parser
+        "_file_command": set(),  # quoted-path parser physically removed; typed File Desk only
         "system_control.windows_settings": set(),  # typed Windows Core adapter
         "selfctl.handle": set(),  # typed Jarvis-control Core adapter
         "_user_command": set(),
@@ -225,7 +224,7 @@ class SecondSemanticAuthorityCensusTests(unittest.TestCase):
 
     def test_only_exact_front_gates_survive_and_no_raw_cascade_is_exported(self):
         from modules import brain_precedence, engine_runtime
-        self.assertEqual(set(brain_precedence.FRONT_GATES), {"file_command", "macro_run"})
+        self.assertEqual(set(brain_precedence.FRONT_GATES), {"macro_run"})
         self.assertNotIn("_extra_commands", engine_runtime._HANDLERS["engine_tools"])
         self.assertNotIn("_planner_command", engine_runtime._HANDLERS["engine_tools"])
         self.assertNotIn("_user_controls", engine_runtime._HANDLERS["engine_context"])

@@ -35,13 +35,16 @@ class EngineConnectionTests(unittest.TestCase):
                 context.requests_state.register.return_value=True
 
     def test_file_action_keeps_captured_owner_when_pc_user_changes(self):
+        from tempfile import TemporaryDirectory
         context=self.context()
         captured=SimpleNamespace(name='Ebru',slug='ebru')
         context.requests_state=SimpleNamespace(register=Mock(return_value=True))
         context.profile=SimpleNamespace(name='Hamdi',slug='hamdi')
-        bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:captured)
-        with patch('modules.nxapi.action_command',return_value='"report.txt" özetle'):
-            self.assertEqual(bridge.file_do('report.txt','ozet'),'"report.txt" özetle')
+        bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:captured,secrets=__import__('secrets'))
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'report.txt';path.write_text('x',encoding='utf8')
+            with patch('modules.nxapi.allowed',return_value=path):
+                self.assertEqual(bridge.file_do(str(path),'ozet'),f'"{path}" dosyasını özetle')
         self.assertEqual(context.events.get_nowait()[3],'Ebru')
         context.requests_state.register.assert_called_once()
         self.assertEqual(context.requests_state.register.call_args.args[0],'ebru')
@@ -99,12 +102,15 @@ class EngineConnectionTests(unittest.TestCase):
             self.assertTrue(context.events.empty())
 
     def test_file_action_rejection_is_not_reported_as_success(self):
+        from tempfile import TemporaryDirectory
         context=self.context()
         context.requests_state=SimpleNamespace(register=Mock(return_value=False))
-        bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:context.pc_profile())
-        with patch('modules.nxapi.action_command',return_value='"report.txt" özetle'):
-            with self.assertRaisesRegex(ValueError,'kuyruğa alınmadı'):
-                bridge.file_do('report.txt','ozet')
+        bridge=WebFiles();bridge._runtime=SimpleNamespace(engine=context,_p=lambda:context.pc_profile(),secrets=__import__('secrets'))
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'report.txt';path.write_text('x',encoding='utf8')
+            with patch('modules.nxapi.allowed',return_value=path):
+                with self.assertRaisesRegex(ValueError,'kuyruğa alınmadı'):
+                    bridge.file_do(str(path),'ozet')
         self.assertTrue(context.events.empty())
 
     def context(self):

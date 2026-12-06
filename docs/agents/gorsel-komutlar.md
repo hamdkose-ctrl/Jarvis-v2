@@ -12,7 +12,7 @@ PR #521 sohbetten gelen görsel talebinin erken `visual_chat` keyword kapısın�
 4. `modules/brain_core_map.py` kind değerini yedi türlük allowlist'e göre yeniden doğrular; `engine_intents.visual_create` mevcut görsel akışına dispatch eder.
 5. `visual_chat.begin` yalnız “sohbetten mi, dosyadan mı?” kaynak sorusunu açar. Zaten `pending_visual` kaynak sorusu varsa ikinci görsel isteği ilk isteğin metin/tür/source bilgisini ezmez; kullanıcıya önce bekleyen kaynağı cevaplaması söylenir.
 6. Kaynak cevabı State Gate tarafından sahiplenilir; `visual_chat.handle` yalnız bu bağlı source cevabını veya son görsel retry'ını işler. “Sohbet” bounded geçmişi içerik yapar; “dosya” cevabı kullanıcıyı Dosyalar ekranındaki açık Görselleştir düğmesine yönlendirir.
-7. Dosyalar ekranındaki Görselleştir düğmesi ayrı, açık UI eylemi olarak kalır: `main_documents._file_command` açık dosya özetini ve kullanıcı tarafından seçilen türü mevcut worker'a verir. Bu chat sınıflandırması değildir ve bu PR onu Brain'e taşımayı iddia etmez.
+7. Dosya Masası'ndaki Görselleştir düğmesi ayrı, tipli UI eylemi olarak kalır: `brain_core_map.file_selection('gorsellestir', ...)` Core'da doğrulanır, `main_documents.execute_file_selection` açık dosya özetini mevcut worker'a verir. Serbest metindeki tür sözcüğü tipli seçimi ezmez; genel `visualize` türü kullanılır. Bu chat sınıflandırması değildir.
 8. Üretim mevcut image_gen/Cloudflare yapılandırmasını kullanır; yeni sağlayıcı, ücretli fallback veya yeni effect yetkisi eklenmez. Üretilen PNG mevcut Görseller klasörüne kaydedilir.
 9. Photo turları (analiz/çeviri/not) BRAIN-02'den beri `engine_loop.py:250–254` üzerinden aynı birincil zarfı çalıştırır; bayrak `model_understanding=bool(question)` şeklindedir, çünkü sorusuz photo turunda yüzey zaten "ne yapayım?" sorusunu yazar ve model kararı kullanılmaz (boş kota çağrısı açılmaz). Model photo argümanına yol yazamaz: `"photo"` `_MODEL_DENIED_ARGUMENT_KEYS` içindedir ve yazsaydı canonical artifact eşitliği çiti tüm isteği `PHOTO_TARGET_NOT_VALIDATED`'a düşürürdü. Kanıt: `tests/test_brain_photo_model_understanding.py` (14 test; kabul head `e835bd6…` Windows CI #1452 + aynı SHA PC watcher `passed`, squash `eb5ea39…`).
 
@@ -103,13 +103,13 @@ kısım tamamlandı.
   "dosya" → kullanıcı Dosyalar ekranındaki "Görselleştir" düğmesine
   yönlendirilir (dosya adı çözümleme burada tekrar kurulmadı, tek
   yerde — Dosyalar ekranında — tutuldu).
-- **Dosyalar ekranından tetikleme:** `nxapi.ACTIONS['gorsellestir']`
-  ("dosyasını görselleştir") + `main_documents._file_command`: açık
-  dosyanın `runtime.docs.summarize()` özeti içerik olur, soru
-  sorulmaz (Hamdi'nin kararı: "Dosya kısmında olduğum için sohbeti
-  sormaması gerekmiyormuş"). Eylem metninde tür kelimesi geçiyorsa
-  ("...zaman çizelgesi olarak görselleştir") o tür zorlanır, yoksa
-  `visualize` (genel) türüne düşer.
+- **Dosya Masası'ndan tetikleme:** tipli `gorsellestir` seçimi
+  `brain_core_map.file_selection` ile doğrulanır ve
+  `main_documents.execute_file_selection` içinde yürür: açık dosyanın
+  `runtime.docs.summarize()` özeti içerik olur, soru sorulmaz
+  (Hamdi'nin kararı: "Dosya kısmında olduğum için sohbeti sormaması
+  gerekmiyormuş"). Serbest metinle tür zorlama yolu kaldırıldı; tür
+  `visualize` (genel) olarak sabittir.
 - **Yeniden dene:** `session.last_visual` son içerik+türü tutar;
   "yeniden dene"/"tekrar dene" aynı parametrelerle yeniden üretir
   (Hamdi: "tabii ki tekrar denesin, kota harcar ama sonuç olmadıktan
@@ -128,7 +128,7 @@ patlıyordu; import artık `try` içinde. Ayrıca `visual_chat.py`'deki
 bir `except Exception`'da tanılama kaydı ilk ifade olmadığı için
 proje testi (`test_cleanup_security`) yakaladı, düzeltildi.
 
-Tam paket: `_file_command` üzerinden geçen 2 yeni test, bu sandbox'ta
+Tarihsel not: O günkü `_file_command` üzerinden geçen 2 test, bu sandbox'ta
 zaten var olan `modules.llm`/`google-genai` eksikliğine çarpıyor
 (`test_translation_regressions.py`'deki eşdeğer test de aynı şeyi
 yapıyor, kontrol edildi) — gerçek bir regresyon değil, PC'de sorun
@@ -190,7 +190,7 @@ listesiyle değiştiriyor; araya giren bu ekstra çağrı listeyi kaydırdı).
 Düzeltme: `visual_chat.handle`'daki otomatik sohbet tetiklemesi artık
 yalnız ücretsiz `detect_type_by_keyword`'ü kullanıyor, model
 fallback'ine (`detect_type_via_model`) hiç düşmüyor. Dosyalar
-ekranındaki "Görselleştir" düğmesi (`main_documents._file_command`)
+ekranındaki "Görselleştir" düğmesi (`main_documents.execute_file_selection`)
 zaten sabit "görselleştir" kelimesiyle `visualize` türüne eşleştiği
 için bu değişiklikten etkilenmedi — model çağrısı o yolda zaten hiç
 tetiklenmiyordu.

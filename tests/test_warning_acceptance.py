@@ -63,17 +63,18 @@ class LocalOcrTests(unittest.TestCase):
         self.assertIn('JARVIS ACCEPTANCE 12345', result['body'])
         self.assertFalse(result['truncated'])
 
-    def test_explicit_file_command_bypasses_models_and_workbench(self):
-        from modules import main_documents, nxapi, workbench
+    def test_typed_ocr_bypasses_models_and_workbench(self):
+        from modules import brain_core_map, main_documents, nxapi, workbench
         session = SimpleNamespace(last_doc=None)
-        runtime = SimpleNamespace(_FILE_CMD=re.compile(r'^((?:"[^"]{4,400}"\s+){1,10})(.+)$'),
-            re=re, _tr_lower=str.lower, _session=lambda: session, ask_image=Mock(), profile=SimpleNamespace(slug='alice'))
+        runtime = SimpleNamespace(re=re, _tr_lower=str.lower, _session=lambda: session,
+                                  ask_image=Mock(), profile=SimpleNamespace(slug='alice'))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'scan.pdf'
             path.write_bytes(b'pdf')
             with patch.object(nxapi, 'allowed', return_value=path), patch.object(workbench, 'handle') as writer, patch.object(
                     local_ocr, 'read', return_value={'body': 'Okunan metin', 'truncated': False}) as read:
-                result = main_documents._file_command(runtime, f'"{path}" yerel OCR ile oku')
+                selected = brain_core_map.file_selection('ocr', [str(path)])
+                result = main_documents.execute_file_selection(runtime, selected)
             self.assertIn('Okunan metin', result)
             self.assertEqual(session.last_doc[0], 'Okunan metin')
             read.assert_called_once_with(b'pdf')

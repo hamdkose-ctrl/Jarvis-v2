@@ -161,11 +161,6 @@ def handle(runtime, command: str):
     # Learning semantics are model-proposed and Core-validated; exact pending
     # selections are handled by the canonical State Gate, never raw text here.
 
-    # Dosyalar ekranındaki düğmeler: '"C:\...\x.pdf" dosyasını özetle' -> yapay zekâya sormadan doğrudan o dosyada
-    file_reply = runtime._file_command(command)
-    if file_reply is not None:
-        return file_reply
-
     # Mikrofon açma/kapama ve uyandırma kurulumu artık yalnız Fast Gate (`fast.mic.toggle`)
     # ve Core `voice.wake.enable` intent'i üzerinden yürür; burada ham cümle kalıbı yoktur.
 

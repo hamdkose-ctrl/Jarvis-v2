@@ -129,6 +129,18 @@ class BrainModelUnderstandingTests(unittest.TestCase):
         self.assertIs(only_other["current"]["current_output"]["available"], False)
         self.assertIsNone(only_other["current"]["current_output"]["slot"])
 
+    def test_explicit_attachment_is_marked_and_named_as_the_request_object(self):
+        ref = ContextReference(
+            id="attachment:ek_alfa.pdf", kind="file", owner=OWNER,
+            source="engine_queue.attachments",
+            provenance={"path": "C:/Users/hamdi/Documents/Jarvis Dosyaları/ek_alfa.pdf",
+                        "name": "ek_alfa.pdf"})
+        payload = self.payload("özetle", active=current(references=(ref,)))
+        self.assertEqual(payload["current"]["explicit_attachment_count"], 1)
+        self.assertIs(payload["file_candidates"][0]["attached"], True)
+        self.assertIn("explicit_attachment_count is the number", self.model_input)
+        self.assertIn("not chat", self.model_input)
+
     def test_absent_output_still_leaves_named_file_candidates_intact(self):
         # current_output.available false yalnız üretilmiş oturum çıktısını anlatır;
         # dosya adaylarının yokluğu değildir ve netleştirmeyi engellemez.
@@ -439,6 +451,34 @@ class BrainModelUnderstandingTests(unittest.TestCase):
                              ("file_action", {"operation": "analyze",
                                               "path": "C:/Users/hamdi/Documents/rapor.pdf",
                                               "question": "kalan bütçe ne kadar?"}))
+
+    def test_document_question_drops_redundant_format_instead_of_failing_core(self):
+        from modules.brain_contracts import ContextReference
+        from modules.brain_core_map import core_plan
+        file_ref = ContextReference(
+            id="file-ref-1", kind="file", source="candidate", owner=OWNER,
+            provenance={"path": "C:/Users/hamdi/Documents/rapor.pdf", "name": "rapor.pdf"},
+        )
+        text = "şu rapor.pdf dosyasında kalan bütçe ne kadar?"
+        active = current(request_kind=RequestKind.CHAT, capability_hint=None,
+                         arguments={"original_text": text}, references=(file_ref,))
+        raw = answer(operation="direct_action", confidence="MEDIUM", actions=[{
+            "action_id": "a1", "capability_id": "files.read",
+            "arguments": {"operation": "analyze", "question": "kalan bütçe ne kadar?",
+                          "format": "pdf"},
+            "reference_slots": ["file_0"], "depends_on": [],
+            "argument_sources": {"question": "kalan bütçe ne kadar?"},
+        }])
+        with patch("modules.brain_core_map._validated_file_path", side_effect=lambda value: value):
+            result = self.ask(raw, text=text, active=active)
+            self.assertIsNotNone(result)
+            arguments = dict(result.actions[0].arguments)
+            self.assertNotIn("format", arguments)
+            self.assertEqual(arguments["question"], "kalan bütçe ne kadar?")
+            self.assertEqual(core_plan(result.actions[0].capability_id, arguments),
+                             ("file_action", {"operation": "analyze",
+                                               "path": "C:/Users/hamdi/Documents/rapor.pdf",
+                                               "question": "kalan bütçe ne kadar?"}))
 
     def test_document_question_must_be_in_the_user_text(self):
         from modules.brain_contracts import ContextReference

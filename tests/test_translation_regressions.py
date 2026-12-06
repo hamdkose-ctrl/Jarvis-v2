@@ -41,13 +41,17 @@ class TranslationTests(unittest.TestCase):
         self.assertEqual(brain_understanding._file_language(brain_understanding._norm('PDF belgeyi turkceye cevir')), 'Türkçe')
 
     def test_file_button_uses_turkish_without_format_conversion(self):
-        from modules.main_documents import _file_command
-        from modules import nxapi
-        runtime=SimpleNamespace(_FILE_CMD=re.compile(r'^((?:"[^"]{4,400}"\s+){1,10})(.+)$'),_tr_lower=str.lower,
+        import tempfile
+        from pathlib import Path
+        from modules import brain_core_map, main_documents, nxapi
+        runtime=SimpleNamespace(_tr_lower=str.lower,
             _IMG_EXT=('.png',),re=re,tr=tr,_translate_file=Mock(return_value='Türkçe sonuç'))
         source=Mock();source.is_file.return_value=True;source.__str__=Mock(return_value='example.docx')
-        with patch.object(nxapi,'allowed',return_value=source):
-            self.assertEqual(_file_command(runtime,'"example.docx" dosyasını Türkçeye çevir'),'Türkçe sonuç')
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'example.docx';path.write_bytes(b'x')
+            with patch.object(nxapi,'allowed',return_value=source):
+                selected=brain_core_map.file_selection('cevir_tr',[str(path)])
+                self.assertEqual(main_documents.execute_file_selection(runtime,selected),'Türkçe sonuç')
         runtime._translate_file.assert_called_once_with('example.docx','Türkçe')
         self.assertIn('Türkçeye',nxapi.ACTIONS['cevir_tr'])
 

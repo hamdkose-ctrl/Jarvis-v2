@@ -2,6 +2,7 @@
 import sys
 import threading
 import time
+import tempfile
 import concurrent.futures
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,11 +48,14 @@ with patch.object(web.study,'add_async',return_value={'ok':True}) as add:
     assert web.bridge.study_add_path('example.txt')=={'ok':True}
     assert add.call_args.args[0] is web._p()
 
-from modules import nxapi
-document=Mock();document.is_file.return_value=True
-with patch.object(nxapi,'allowed',return_value=document),patch.object(main.docs,'summarize',return_value='Belge özeti'):
-    assert 'Belge özeti' in main._file_command('"example.txt" özetle')
-    assert main._session().last_doc[0]=='Belge özeti'
+from modules import brain_core_map, main_documents, nxapi
+document=Mock();document.is_file.return_value=True;document.__str__=Mock(return_value='example.txt')
+with tempfile.TemporaryDirectory() as folder:
+    path=Path(folder)/'example.txt';path.write_text('x',encoding='utf8')
+    with patch.object(nxapi,'allowed',return_value=document),patch.object(main.docs,'summarize',return_value='Belge özeti'):
+        selection=brain_core_map.file_selection('ozet',[str(path)])
+        assert 'Belge özeti' in main_documents.execute_file_selection(main,selection)
+        assert main._session().last_doc[0]=='Belge özeti'
 print('Real integration: concurrent engine profiles, study page dispatch and document actions passed')
 
 from modules.session_state import SessionStore

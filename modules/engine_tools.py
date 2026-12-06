@@ -86,10 +86,6 @@ def mail_read_typed(runtime, source: str) -> str:
             "iş maili için o da kullanılamıyor.")
 
 
-def _file_command(runtime, command: str) -> str | None:
-    from modules import main_documents
-    return main_documents._file_command(runtime, command)
-
 def study_read(runtime, view: str, *, missing_reply: bool = True) -> str | None:
     """Typed Core study read; never classifies a new natural-language request.
 

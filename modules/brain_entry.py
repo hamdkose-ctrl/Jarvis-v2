@@ -134,13 +134,48 @@ def photo_artifact(*, owner: str, request_id: str, path: str) -> ContextReferenc
     )
 
 
+def file_attachment(*, owner: str, request_id: str, path: str,
+                  name: str | None = None) -> ContextReference:
+    owner = _required("owner", owner)
+    request_id = _required("request_id", request_id)
+    path = _required("path", path)
+    from pathlib import Path
+    display = str(name or "").strip() or Path(path).name
+    return ContextReference(
+        id="attachment:" + path,
+        kind="file",
+        source="engine_queue.attachments",
+        owner=owner,
+        provenance={"path": path, "name": display, "origin_request_id": request_id},
+    )
+
+
+def _attachment_refs(owner: str, request_id: str, attachments) -> tuple[ContextReference, ...]:
+    if not attachments:
+        return ()
+    if not isinstance(attachments, (list, tuple)) or len(attachments) > 10:
+        raise ValueError("Sohbet ekleri en fazla 10 öğe olmalı.")
+    rows = []
+    for item in attachments:
+        if not isinstance(item, Mapping):
+            raise ValueError("Sohbet eki sözlük olmalı.")
+        path = item.get("path")
+        if not isinstance(path, str) or not path or '\x00' in path:
+            raise ValueError("Sohbet eki yolu geçersiz.")
+        rows.append(file_attachment(
+            owner=owner, request_id=request_id, path=path,
+            name=item.get("name") if isinstance(item.get("name"), str) else None,
+        ))
+    return tuple(rows)
+
+
 def _append_artifact(active: ActiveContext, artifact: ContextReference | None) -> ActiveContext:
     if artifact is None:
         return active
     if not isinstance(artifact, ContextReference):
         raise ValueError("artifact ContextReference olmalı.")
     if artifact.owner != active.owner:
-        raise ValueError("Photo artifact başka owner'a ait olamaz.")
+        raise ValueError("Artifact başka owner'a ait olamaz.")
     artifacts = active.active_artifacts
     if not any(row is artifact or (row.kind, row.id) == (artifact.kind, artifact.id) for row in artifacts):
         artifacts = artifacts + (artifact,)
@@ -284,7 +319,8 @@ def _pending_photo_artifact(runtime: Any, owner: str) -> ContextReference | None
 
 
 def _build_context(runtime: Any, owner: str, request_id: str,
-                   artifact: ContextReference | None = None) -> ActiveContext:
+                   artifact: ContextReference | None = None,
+                   attachments: tuple[ContextReference, ...] = ()) -> ActiveContext:
     active = brain_context.build_active_context(
         owner=owner,
         request_id=request_id,
@@ -321,6 +357,8 @@ def _build_context(runtime: Any, owner: str, request_id: str,
             id="pending_filesend", kind="pending_state", source="filesend", owner=owner,
             provenance={"choices": names, "expires": expires},
         ))
+    for attachment in attachments:
+        active = _append_artifact(active, attachment)
     return _append_artifact(active, artifact)
 
 
@@ -397,6 +435,7 @@ def _semantic_pass(
     active: ActiveContext,
     allow_file_scan: bool,
     model_only: bool = False,
+    attachments: tuple[ContextReference, ...] = (),
 ):
     candidates = build_candidates(
         owner=owner,
@@ -405,6 +444,10 @@ def _semantic_pass(
         active_context=active,
         profile=getattr(runtime, "profile", None),
         allow_file_scan=allow_file_scan,
+        # An explicit attachment is the whole file context. Do not append
+        # cached inventory rows that may contain a second copy of the same
+        # filename and make Core grounding ambiguous.
+        file_reader=((lambda *, limit: ()) if attachments else None),
     )
     references = resolve_references(
         owner=owner,
@@ -413,6 +456,12 @@ def _semantic_pass(
         active_context=active,
         candidates=candidates,
     )
+    if attachments:
+        # Selected files are the whole request-scoped file context, not lexical
+        # path evidence. They lead the slot order and suppress any older file
+        # observation that could name a second copy of the same file.
+        references = attachments + tuple(
+            ref for ref in references if ref.kind != "file")
     if model_only:
         # Candidate and reference observations are not intent judgments.
         # The primary model receives a neutral proposal: no legacy keyword
@@ -450,7 +499,8 @@ def _needs_file_discovery(references: tuple[ContextReference, ...], semantic: An
 
 
 def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str,
-            artifact: ContextReference | None = None, model_understanding: bool = False) -> EntryResult:
+            artifact: ContextReference | None = None, attachments=(),
+            model_understanding: bool = False) -> EntryResult:
     """Build one canonical Brain observation/proposal for the already-active request."""
     owner = _required("owner", owner)
     request_id = _required("request_id", request_id)
@@ -461,13 +511,14 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
         raise ValueError("Brain request owner aktif profile ile eşleşmiyor.")
     if artifact is not None:
         if not isinstance(artifact, ContextReference) or artifact.owner != owner:
-            raise ValueError("Photo artifact başka owner'a ait olamaz.")
+            raise ValueError("Artifact başka owner'a ait olamaz.")
         origin_request_id = artifact.provenance.get("origin_request_id")
         if origin_request_id is not None and str(origin_request_id) != request_id:
-            raise ValueError("Current photo artifact request_id eşleşmiyor.")
+            raise ValueError("Current artifact request_id eşleşmiyor.")
+    attachment_refs = _attachment_refs(owner, request_id, attachments)
     _verify_activation(runtime, owner, request_id)
 
-    active = _build_context(runtime, owner, request_id, artifact)
+    active = _build_context(runtime, owner, request_id, artifact, attachment_refs)
     if active.owner != owner or active.request_id != request_id:
         raise ValueError("ActiveContext owner/request fence eşleşmiyor.")
     state_refs = _state_refs(runtime, owner, request_id, active)
@@ -504,8 +555,13 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
         request_id=request_id,
         text=text,
         active=active,
-        allow_file_scan=model_understanding and file_observation_requested(text),
+        # Explicit attachments are the user's bounded file context. A cold
+        # inventory scan would add a second copy of the same filename from
+        # Desktop/Downloads and make the attached file ambiguous.
+        allow_file_scan=(model_understanding and not attachment_refs
+                         and file_observation_requested(text)),
         model_only=model_understanding,
+        attachments=attachment_refs,
     )
     if not model_understanding and _needs_file_discovery(references, semantic):
         candidates, references, semantic = _semantic_pass(
@@ -515,6 +571,7 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
             text=text,
             active=active,
             allow_file_scan=True,
+            attachments=attachment_refs,
         )
     if model_understanding:
         # Identity is the admission fence: apply_model_understanding returns the
@@ -955,10 +1012,6 @@ def _is_explicit_owner_protocol(runtime: Any, command: str) -> bool:
     if (brain_precedence.explicit_desktop_owner_protocol(command)
             or brain_precedence.explicit_workflow_owner_protocol(command)
             or brain_precedence.explicit_task_control_protocol(command)):
-        return True
-    from modules import main_documents
-    match = getattr(runtime, "_FILE_CMD", None)
-    if main_documents.explicit_ui_file_command(command, match):
         return True
     from modules import git_publish
     if git_publish.requested(command):

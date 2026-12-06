@@ -126,11 +126,16 @@ def _chat(runtime, args, request_id):
         if args.get('owner') != owner:
             raise ValueError('Etkin kullanıcı değişti. Sohbeti yenile.')
         with llm.owner_context(owner), _pinned(runtime, profile):
-            if action == 'send' and set(args) == {'action', 'owner', 'text'}:
+            if action == 'send' and set(args) in (
+                    {'action', 'owner', 'text'},
+                    {'action', 'owner', 'text', 'attachments'}):
                 text = args['text']
                 if not isinstance(text, str) or not text.strip() or len(text) > 12000:
                     raise ValueError('Geçerli mesaj gerekli (en fazla 12000 karakter).')
-                queued = runtime.bridge.send(text.strip(), request_id)
+                attachments = args.get('attachments', [])
+                if not isinstance(attachments, list):
+                    raise ValueError('Geçersiz sohbet ekleri.')
+                queued = runtime.bridge.send(text.strip(), request_id, attachments)
                 result = {'owner': owner, 'queued': queued is True}
             elif action == 'reset' and set(args) == {'action', 'owner'}:
                 if runtime.bridge.chat_reset() is not True:

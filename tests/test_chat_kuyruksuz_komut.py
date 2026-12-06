@@ -11,7 +11,7 @@ class KuyruksuzKomut(unittest.TestCase):
         bridge = WebChat()
         bridge._runtime = SimpleNamespace(
             engine=SimpleNamespace(submit=lambda *a, **k: kabul),
-            _p=lambda: SimpleNamespace(name='hamdi'),
+            _p=lambda: SimpleNamespace(name='hamdi', slug='hamdi'),
         )
         return bridge
 

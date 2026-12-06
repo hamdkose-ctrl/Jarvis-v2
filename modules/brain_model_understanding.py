@@ -980,10 +980,22 @@ def _file_slots(current: Any) -> tuple[list[dict[str, str]], list[tuple[str, Any
         parent_parts = [part for part in ntpath.dirname(path_value).replace("/", "\\").split("\\") if part]
         folder_value = " / ".join(parent_parts[-2:])
         slot = f"file_{len(slot_refs)}"
-        slot_rows.append({"slot": slot, "name": name_value[:180], "folder": folder_value[:100]})
+        slot_rows.append({
+            "slot": slot, "name": name_value[:180], "folder": folder_value[:100],
+            "attached": reference.source == "engine_queue.attachments",
+        })
         slot_refs.append((slot, reference))
         slot_labels[slot] = (name_value.casefold().strip(), folder_value.casefold().strip())
     return slot_rows, slot_refs, slot_labels
+
+
+def _attached_file_count(current: Any) -> int:
+    """How many offered file references came from THIS turn's explicit attachment."""
+    return sum(
+        1 for reference in getattr(current, "references", ())
+        if getattr(reference, "kind", None) == "file"
+        and getattr(reference, "source", None) == "engine_queue.attachments"
+    )
 
 
 def _note_slots(current: Any) -> tuple[list[dict[str, str]], list[tuple[str, Any]]]:
@@ -1126,6 +1138,10 @@ def _file_read_arguments(*, text: str, supplied: Mapping[str, Any], slots: tuple
                 or len(question.strip()) > 4000 or "\x00" in question):
             return None
         arguments["question"] = question.strip()
+        # Core treats an analyze question as the whole request and rejects a
+        # parallel output format. Drop the redundant model field instead of
+        # losing a grounded document question to a corrective retry.
+        arguments.pop("format", None)
     return arguments, selected
 
 
@@ -1654,6 +1670,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
                 "needs_input": bool(pending_context),
                 "ambiguities": [],
                 "file_operation_hint": None,
+                "explicit_attachment_count": _attached_file_count(current),
                 "current_output": current_output,
                 "last_verified_level_property": (
                     last_verified_level_property
@@ -1741,6 +1758,13 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             "rename/move select exactly one file_N; create/undo selects none. For notes.write "
             "select exactly one note_N. For notes.read one selects one note_N; summary may select "
             "one or none. Never invent an ID or slot; clarify absent or ambiguous targets. "
+            "current.explicit_attachment_count is the number of files the user attached to THIS request; "
+            "those rows in file_candidates carry attached=true. When it is greater than zero, the "
+            "attachment is the request's object. A bare summarise, analyse, explain or answer request "
+            "about \"this\" or \"the file\" (for example 'özetle', 'analiz et', 'bunu özetle', 'ne yazıyor') "
+            "refers to the attached file; choose files.read with the attached file_N in reference_slots, "
+            "not chat, and do not ask the user to repeat the filename. If several attached files are "
+            "equally plausible and the utterance does not distinguish them, clarify instead of guessing. "
 
             "All other capabilities use empty reference_slots. For text.translate with origin "
             "assistant/user select an offered recent_turns id and omit text: Core binds the "

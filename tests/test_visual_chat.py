@@ -176,7 +176,7 @@ if __name__ == "__main__":
 
 
 class FileButtonGorsellestirTests(unittest.TestCase):
-    """Dosyalar ekranındaki 'Görselleştir' düğmesi -> _file_command. Bu akışta
+    """Dosyalar ekranındaki 'Görselleştir' düğmesi -> tipli File Desk uzmanı. Bu akışta
     içerik otomatik (dosya özetinden) alınır, sohbet/dosya sorusu sorulmaz."""
 
     def _runtime(self, summarize_result="A, B, C adımları"):
@@ -190,31 +190,26 @@ class FileButtonGorsellestirTests(unittest.TestCase):
         source.is_dir.return_value = False
         source.__str__ = Mock(return_value="rapor.docx")
         runtime = SimpleNamespace(
-            _FILE_CMD=re.compile(r'^((?:"[^"]{4,400}"\s+){1,10})(.+)$'), _tr_lower=str.lower,
-            _IMG_EXT=(".png",), re=re, tr=tr,
+            _tr_lower=str.lower, _IMG_EXT=(".png",), re=re, tr=tr,
             profile=_Profile(), _session=lambda: session,
             docs=SimpleNamespace(summarize=Mock(return_value=summarize_result)),
         )
         return runtime, source
 
     def test_gorsellestir_action_generates_from_file_summary(self):
-        from modules.main_documents import _file_command
-        from modules import nxapi
+        from modules import brain_core_map, main_documents, nxapi
         runtime, source = self._runtime()
         fake = VisualResult(kind="visualize", label="görsel özet", path="/x/visualize_1.png")
         with patch.object(nxapi, "allowed", return_value=source), \
              patch("modules.visual_commands.create_visual", return_value=fake) as gen:
-            reply = _file_command(runtime, '"rapor.docx" dosyasını görselleştir')
+            selected = brain_core_map.file_selection('gorsellestir', ['C:/Docs/rapor.docx'])
+            reply = main_documents.execute_file_selection(runtime, selected)
         self.assertIn("/x/visualize_1.png", reply)
         gen.assert_called_once_with("dosyasını görselleştir", "A, B, C adımları", slug="hamdi", kind="visualize")
         self.assertEqual(runtime._session().last_visual["kind"], "visualize")
 
-    def test_gorsellestir_honors_explicit_type_word(self):
-        from modules.main_documents import _file_command
-        from modules import nxapi
-        runtime, source = self._runtime()
-        fake = VisualResult(kind="timeline", label="zaman çizelgesi", path="/x/timeline_1.png")
-        with patch.object(nxapi, "allowed", return_value=source), \
-             patch("modules.visual_commands.create_visual", return_value=fake) as gen:
-            _file_command(runtime, '"rapor.docx" dosyasını zaman çizelgesi olarak görselleştir')
-        self.assertEqual(gen.call_args.kwargs["kind"], "timeline")
+    def test_gorsellestir_button_takes_no_free_text_type_override(self):
+        from modules import brain_core_map
+        with self.assertRaises(ValueError):
+            brain_core_map.file_selection('gorsellestir', ['C:/Docs/rapor.docx'],
+                                          {'kind': 'timeline'})

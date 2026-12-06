@@ -25,9 +25,14 @@ class ChatTests(unittest.TestCase):
         modules.conversation_reset.recent.assert_called_once_with('alice',self.rows)
         data=self.call(action='read',past=True);self.assertEqual(len(data['rows']),2);self.assertNotIn('secret',data['rows'][0]);self.bridge.history.assert_called_with('',60)
     def test_submit_exact_request(self):
-        self.assertTrue(self.call(action='send',owner='alice',text='  merhaba ')['queued']);self.bridge.send.assert_called_once_with('merhaba',self.rid)
+        self.assertTrue(self.call(action='send',owner='alice',text='  merhaba ')['queued']);self.bridge.send.assert_called_once_with('merhaba',self.rid,[])
     def test_immediate_command(self):
-        self.bridge.send.return_value=False;self.assertFalse(self.call(action='send',owner='alice',text='dur')['queued']);self.bridge.send.assert_called_once_with('dur',self.rid)
+        self.bridge.send.return_value=False;self.assertFalse(self.call(action='send',owner='alice',text='dur')['queued']);self.bridge.send.assert_called_once_with('dur',self.rid,[])
+    def test_submit_carries_attachments_as_separate_context(self):
+        files=[{'path':'C:/Users/alice/.jarvis/uploads/alice/a.pdf','name':'a.pdf'}]
+        self.assertTrue(self.call(action='send',owner='alice',text='özetle',attachments=files)['queued'])
+        self.bridge.send.assert_called_once_with('özetle',self.rid,files)
+
     def test_reset_uses_existing_bridge(self):
         self.assertTrue(self.call(action='reset',owner='alice')['reset']);self.bridge.chat_reset.assert_called_once_with()
     def test_owner_stale_and_unknown_fields(self):
@@ -92,7 +97,7 @@ class ChatTests(unittest.TestCase):
         messages=[]; done=threading.Event(); entered=threading.Event(); release=threading.Event()
         def write(data):
             messages.append(json.loads(data));done.set()
-        def stop(text,rid):
+        def stop(text,rid,attachments):
             entered.set()
             if not release.wait(3):raise RuntimeError('test release missing')
             return False
@@ -116,7 +121,7 @@ class ChatTests(unittest.TestCase):
             release.set()
             self.assertTrue(done.wait(2));self.assertTrue(messages[-1]['ok'])
             self.assertFalse(messages[-1]['data']['queued'])
-            self.bridge.send.assert_called_once_with('dur','e'*32)
+            self.bridge.send.assert_called_once_with('dur','e'*32,[])
         finally:
             release.set();rpc.busy.release()
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -63,11 +63,14 @@ class WebChat:
         runtime.hub.publish('activity', 'Aktivite ekranı temizlendi', 'info|Sistem|')
         return True
 
-    def send(self, text: str, rid: str='') -> bool:
+    def send(self, text: str, rid: str='', attachments=None) -> bool:
         runtime = self._runtime
         profile = runtime._p()
         text = str(text).strip()
-        accepted = runtime.engine.submit(text, 'yazı', profile.name, rid=rid or None)
+        from modules import nxapi
+        files = nxapi.chat_attachments(profile.slug, attachments) if attachments else ()
+        accepted = runtime.engine.submit(
+            text, 'yazı', profile.name, rid=rid or None, attachments=files)
         if accepted is False:
             from modules.engine_queue import queue_free_request
             if queue_free_request(text):
