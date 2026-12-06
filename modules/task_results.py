@@ -97,6 +97,11 @@ def check(kind, output):
         if output.get('news_article'):
             from modules import research_evidence
             research_evidence.news_receipt(output)
+        if 'news_discovery' in output:
+            if not output.get('news_article'):
+                raise ValueError('Haber keşfi tekil makale kanıtına bağlı olmalı.')
+            from modules import model_free_news
+            model_free_news.discovery_evidence(output)
         if output.get('event_evidence'):
             from modules import news_temporal
             news_temporal.event_receipt(output)

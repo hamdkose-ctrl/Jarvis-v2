@@ -608,7 +608,9 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
             self.assertEqual([row['status'] for row in state['evidence']], ['succeeded', 'succeeded'])
             self.assertTrue(canonical_goal_flow.complete_and_deliver(
                 self.owner, ident, Mock(return_value={'ui': 'delivered'})))
-            self.assertEqual(discover.call_count, 2)
+            discover.assert_called_once_with(request, owner=self.owner)
+            self.assertEqual(record['outputs']['first']['news_discovery']['remaining'], [articles[1]])
+            self.assertEqual(record['outputs']['second']['news_discovery']['remaining'], [])
         task_queue.tick(self.owner)
         self.assertEqual(self.row(qid)['state'], 'done')
 

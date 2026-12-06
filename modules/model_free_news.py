@@ -178,12 +178,55 @@ def receipt(article,request,*,source_only=True):
         'source_only':bool(source_only),'news_article':article})
 
 
+# The task graph admits at most eight nodes. Keep only the bounded set of
+# already-read, unconsumed articles in the existing research result.
+_MAX_DISCOVERY_ARTICLES = 8
+
+
+def discovery_evidence(output):
+    """Validate the bounded discovery continuation carried by a research receipt.
+
+    Remaining articles are input to later nodes, not completed-node evidence.
+    Date and topic are rechecked against the original request when consumed.
+    """
+    batch = output.get('news_discovery')
+    if (not isinstance(batch, dict) or set(batch) != {'request', 'used', 'remaining'}
+            or not isinstance(batch['request'], str) or not 0 < len(batch['request']) <= 20000
+            or not isinstance(batch['used'], list) or not isinstance(batch['remaining'], list)
+            or not 1 <= len(batch['used']) <= _MAX_DISCOVERY_ARTICLES
+            or len(batch['used']) + len(batch['remaining']) > _MAX_DISCOVERY_ARTICLES):
+        raise ValueError('Haber keşif kanıtı geçersiz.')
+    used = set()
+    for url in batch['used']:
+        if not isinstance(url, str) or public_sources.address(url) != url or url in used:
+            raise ValueError('Haber keşif kimliği geçersiz.')
+        used.add(url)
+    if output.get('source') not in used:
+        raise ValueError('Haber sonucu keşif kaydıyla eşleşmiyor.')
+    seen = set(used)
+    for article in batch['remaining']:
+        if (not isinstance(article, dict)
+                or not isinstance(article.get('text'), str)
+                or not 80 <= len(article['text']) <= 20000
+                or not isinstance(article.get('url'), str)
+                or article['url'] in seen):
+            raise ValueError('Haber keşif makalesi geçersiz.')
+        evidence = quotes(article, batch['request'])
+        research_evidence.news_receipt({
+            'news_article': article, 'source': article['url'],
+            'text': ' '.join(evidence), 'source_quotes': evidence,
+        })
+        seen.add(article['url'])
+    return batch
+
+
 def run(owner,data,request,*,source_only=False,dependencies=None):
     """Discover or read one verified dated article using the existing news pipeline."""
     if not isinstance(data,dict) or bool(data.get('url')) == bool(data.get('query')):
         raise ValueError('Araştırma için haber adresi veya sorgusu gerekli.')
     scope = request or data.get('question') or data.get('query','')
     requests_state.check()
+    continuation = None
     if data.get('query'):
         if not research_evidence.publication_news_requested(scope):
             raise ValueError('Bu haber sorgusu tekil yayın araştırması değil.')
@@ -193,20 +236,51 @@ def run(owner,data,request,*,source_only=False,dependencies=None):
         # Scope is the user's original request, never the planner's wider query.
         # Direct dependencies are already Core-verified by the Scheduler.
         used = set()
+        batches = []
         for output in (dependencies or {}).values():
             if output.get('news_article'):
                 task_results.verify(output, owner=owner, expected_kind='research')
                 used.add(output['news_article']['url'])
-        result = news_pipeline.run(scope, owner=owner)
+                if 'news_discovery' in output:
+                    batch = discovery_evidence(output)
+                    if batch['request'] != scope:
+                        raise ValueError('Haber keşif kapsamı değişti; yeni plan gerekli.')
+                    used.update(batch['used'])
+                    batches.append(batch)
+        if batches:
+            # Accepted predecessors own the only discovery continuation.
+            # An empty remainder is not permission to start a second scan.
+            candidates = [item for batch in batches for item in batch['remaining']]
+        else:
+            result = news_pipeline.run(scope, owner=owner)
+            candidates = [row['news_article'] for row in result['verified']
+                          if row.get('verification') == 'verified']
         requests_state.check()
-        articles = [row['news_article'] for row in result['verified']
-                    if row.get('verification') == 'verified'
-                    and row.get('news_article', {}).get('url') not in used]
-        if not articles:
-            raise ValueError('İstenen kapsamda yeni doğrulanmış tekil haber bulunamadı.')
+        articles = {}
+        for item in candidates:
+            if item['url'] in used or item['url'] in articles:
+                continue
+            try:
+                research_evidence.news_date(item, scope)
+                quotes(item, scope)
+            except (ValueError, KeyError, TypeError):
+                continue
+            articles[item['url']] = item
+        if not articles or len(used) >= _MAX_DISCOVERY_ARTICLES:
+            raise ValueError('İstenen kapsamda kullanılmamış doğrulanmış haber kalmadı.')
+        # Prefer new publishers before filling the bounded continuation.
         publishers = {publisher_news.publisher_key(url) for url in used}
-        article = next((item for item in articles
-                        if publisher_news.publisher_key(item['url']) not in publishers), articles[0])
+        ordered = []
+        while articles and len(ordered) + len(used) < _MAX_DISCOVERY_ARTICLES:
+            item = next((row for row in articles.values()
+                         if publisher_news.publisher_key(row['url']) not in publishers),
+                        next(iter(articles.values())))
+            ordered.append(item)
+            publishers.add(publisher_news.publisher_key(item['url']))
+            del articles[item['url']]
+        article = ordered[0]
+        continuation = {'request': scope, 'used': sorted(used | {article['url']}),
+                        'remaining': ordered[1:]}
     else:
         if not isinstance(data.get('url'),str):
             raise ValueError('Araştırma için haber adresi gerekli.')
@@ -214,5 +288,7 @@ def run(owner,data,request,*,source_only=False,dependencies=None):
             raise PermissionError(blocked)
         article=research_evidence.article(public_sources.fetch(data['url']))
     sealed=receipt(article,scope,source_only=source_only)
+    if continuation is not None:
+        sealed = task_results.seal('research', {**sealed, 'news_discovery': continuation})
     return sealed if source_only else research_delivery.synthesize(sealed,scope)
 
