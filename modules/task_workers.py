@@ -605,7 +605,8 @@ def resolve_publish_payload(owner, data, dependencies):
         from modules import nxapi
         source=dependencies.get(data['text_from_task'])
         task_results.verify(source,owner=owner)
-        if source.get('verification',{}).get('agent')!='writer':
+        if (source.get('verification',{}).get('agent')!='writer'
+                or source.get('operation') == 'convert'):
             raise ValueError('Gönderim metni doğrulanmış yerel taslaktan gelmeli.')
         path=Path(source['file'])
         expected=(Path(nxapi.FILES_DIR)/'Jarvis Görevler'/owner).resolve()
@@ -795,6 +796,27 @@ def run(owner, task, dependencies):
         # Model input or a legacy queue must never mint file-write authority.
         from modules import runtime_prepare_approval
         runtime_prepare_approval.require_writer_execution(owner, task)
+        if 'source_path' in data:
+            from modules import agent_workspace, conversion, file_worker, requests_state
+            if dependencies:
+                raise ValueError('Belge dönüşümü bağımsız kaynak dosya ister.')
+            source = file_worker.source_observation(data['source_path'])
+            if not source.content_digest:
+                raise ValueError('Dönüşüm kaynak özeti doğrulanamadı.')
+            root = agent_workspace.writer_root(owner, task)
+            path = root / (uuid.uuid4().hex + '-donusturulmus.' + data['format'])
+            requests_state.check()
+            result = conversion.convert(source.path, path)
+            if Path(result['path']) != path:
+                raise ValueError('Dönüşüm beklenen dosyayı üretmedi.')
+            if file_worker.content_digest(Path(source.path)) != source.content_digest:
+                raise ValueError('Dönüşüm sırasında kaynak değişti; çıktı teslim edilmedi.')
+            requests_state.check()
+            return {'state': 'done', 'operation': 'convert',
+                    'text': 'Belge dönüştürüldü. ' + result.get('note', ''),
+                    'file': str(path), 'verified': True, 'sha256': task_results.file_digest(path),
+                    'source_file': source.path, 'source_sha256': source.content_digest,
+                    'format': data['format']}
         from modules import nxapi,model_wait
         from datetime import datetime, timezone, timedelta
         data={**data,'instruction':'Güncel tarih (Europe/Istanbul): '+datetime.now(timezone(timedelta(hours=3))).date().isoformat()+'\n'+data['instruction']}

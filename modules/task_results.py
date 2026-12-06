@@ -111,6 +111,16 @@ def check(kind, output):
             raise ValueError('Raporun içerik özeti eksik.')
         if file_digest(output.get('file', '')) != digest:
             raise ValueError('Rapor dosyası değişmiş veya eksik.')
+        if output.get('operation') == 'convert':
+            from modules import file_worker
+            source = file_worker.source_observation(output.get('source_file', ''))
+            fmt = output.get('format')
+            target = Path(output['file'])
+            if (fmt not in ('pdf', 'docx', 'xlsx') or target.suffix.lower() != '.' + fmt
+                    or target.resolve() == Path(source.path).resolve()
+                    or not source.content_digest or source.content_digest != output.get('source_sha256')
+                    or 'news_report_evidence' in output):
+                raise ValueError('Belge dönüşümü kaynak/çıktı kanıtı değişmiş.')
         if 'news_report_evidence' in output:
             from modules import research_evidence
             evidence=output['news_report_evidence']
@@ -324,6 +334,11 @@ def verify(output, owner=None, *, expected_kind=None):
         if metadata['outcome'] != output['outcome_contract']['id']:
             raise ValueError('Doğrulama kaydı sonuç sözleşmesiyle eşleşmiyor.')
 
+    if owner is not None and metadata.get('agent') == 'writer' and output.get('operation') == 'convert':
+        from modules import nxapi
+        root = (Path(nxapi.FILES_DIR) / 'Jarvis Görevler' / owner).resolve()
+        if root not in Path(output['file']).resolve().parents:
+            raise PermissionError('Dönüşüm çıktısı farklı kullanıcıya ait.')
     if owner is not None and metadata.get('agent') == 'account' and output.get('snapshot', {}).get('owner') != owner:
         raise PermissionError('Hesap sonucu farklı kullanıcıya ait.')
     if owner is not None and metadata.get('agent') == 'publish':

@@ -203,12 +203,15 @@ def _effect_node_allowed(plan: dict, node: dict) -> bool:
         # another node's output inside the same canonical plan.
         return not deps
     if kind == 'task.writer':
+        if 'source_path' in node['input']:
+            return not deps
         return all(parents[d]['capability_id']
                    in ('task.research','task.account','task.file','task.verify') for d in deps)
     if kind == 'task.publish':
         return (not node['input'].get('source_task')
                 and (not deps or (len(deps)==1
                                   and parents[deps[0]]['capability_id']=='task.writer'
+                                  and 'source_path' not in parents[deps[0]]['input']
                                   and node['input'].get('text_from_task')==deps[0])))
     return False
 

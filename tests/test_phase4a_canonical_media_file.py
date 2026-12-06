@@ -86,6 +86,54 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 task_results.verify(record['outputs']['read'],owner=self.owner)
         self.assertEqual(canonical_scheduler_dispatch.discover(self.owner),())
 
+    def test_document_conversion_uses_existing_approved_writer_without_model(self):
+        from modules import conversion, goal_tools, task_tools
+        from docx import Document
+        source = self.root / 'original.txt'
+        source.write_text('This is the original document.', encoding='utf-8')
+        data = {'instruction': 'Word biçimine dönüştür', 'source_path': str(source),
+                'format': 'docx'}
+        ident = self.create({'id': 'convert', 'agent': 'writer', 'input': data},
+                            'Convert this document to Word.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]), \
+             patch.object(conversion, 'convert', wraps=conversion.convert) as convert, \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('Conversion needs no model')):
+            self.assertFalse(self.run_offer(ident))
+            convert.assert_not_called()
+            _Harness.approve(self, ident)
+            self.assertTrue(self.run_offer(ident))
+            convert.assert_called_once()
+            state, record = self.snapshots(ident)
+            output = record['outputs']['convert']
+            self.assertEqual(state['evidence'][0]['capability_id'], 'task.writer')
+            self.assertEqual(output['operation'], 'convert')
+            self.assertEqual(output['format'], 'docx')
+            self.assertTrue(task_results.verify(output, owner=self.owner, expected_kind='writer'))
+            self.assertIn('This is the original document.',
+                          '\n'.join(p.text for p in Document(output['file']).paragraphs))
+            self.assertEqual(source.read_text(encoding='utf-8'), 'This is the original document.')
+            with self.assertRaises(PermissionError):
+                task_results.verify(output, owner='bob')
+            with self.assertRaises(ValueError):
+                task_workers.resolve_publish_payload(self.owner, {'text_from_task': 'convert'},
+                                                     {'convert': output})
+            source.write_text('Changed.', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                task_results.verify(output, owner=self.owner)
+        with self.assertRaises(ValueError):
+            goal_tools.validate('document', {'operation': 'convert', 'path': str(source), 'format': 'docx'})
+        for invalid in ({**data, 'filename': 'report.md'}, {**data, 'format': 'exe'},
+                        {'instruction': 'convert', 'source_path': str(source)}):
+            with self.assertRaises(ValueError):
+                task_tools.validate_input('writer', invalid)
+        with self.assertRaises(ValueError):
+            canonical_goal_flow._canonical_plan([
+                {'id': 'convert', 'agent': 'writer', 'input': data},
+                {'id': 'send', 'agent': 'publish', 'depends': ['convert'],
+                 'input': {'service': 'gmail', 'destination': 'a@example.org',
+                           'subject': 'report', 'text_from_task': 'convert'}},
+            ], allow_effects=True)
+
     def test_document_text_operations_use_the_same_canonical_file_worker(self):
         from modules import docs, translate, goal_tools, task_tools
         source = self.root / 'document.txt'

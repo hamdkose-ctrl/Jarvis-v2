@@ -14,7 +14,6 @@ class NotStarted(PermissionError):
 
 LOCAL = {
     'action': 'Jarvis iç işlemleri: action ve params; gerçek app_actions kataloğunu kullan.',
-    'document': 'Belge biçimi dönüşümü: operation=convert,path,format (pdf/docx/xlsx). Okuma/özet/analiz/çeviri için file kullan.',
     'observe': 'Güncel ekran/kamera inceleme: kind=screen|camera, question. Kamera önceden açık olmalı; uzak kamera için target cihaz kimliği olabilir.',
     'application': 'Gerçek kurulu uygulamaları keşfet/aç: operation=list|open, name isteğe bağlı. open yalnız uygulamayı açmanın kendisi kullanıcı hedefiyse başarıdır; uygulama içi fiziksel işlem kullanıcı hedefi olarak "PC görevi" ile canonical hedefe gider.',
     'diagnose': 'Gerçek yerel önkoşulları oku: kind=system|accounts|media|narration; kurulum yapmaz.',
@@ -54,7 +53,6 @@ def validate(kind, data):
         return task_tools.validate_input(kind,data)
     if kind not in LOCAL or not isinstance(data,dict): raise ValueError('Araç girdisi geçersiz.')
     schemas={'action':({'action','params'},{'action','params'}),
-             'document':({'operation','path','format'},{'operation','path','format'}),
              'observe':({'kind','question'},{'kind','question','target'}),
              'application':({'operation'},{'operation','name'}), 'diagnose':({'kind'},{'kind'}),
              'sharing':({'mode'},{'mode'}),'schedule':({'tasks','request','seconds'},{'tasks','request','seconds','repeat_seconds'}),
@@ -81,8 +79,7 @@ def validate(kind, data):
     else:
         if any(not isinstance(v,str) or not v.strip() or '\x00' in v for v in data.values()):
             raise ValueError('Araç alanları dolu metin olmalı.')
-        enums={'document':('operation',{'convert'}),
-               'observe':('kind',{'screen','camera','window'}),'application':('operation',{'list','open'}),
+        enums={'observe':('kind',{'screen','camera','window'}),'application':('operation',{'list','open'}),
                'diagnose':('kind',{'system','accounts','media','narration'})}
         enums['sharing']=('mode',{'screen','camera','off'})
         if kind in enums:
@@ -456,27 +453,6 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
         if not native.get('history') or not all(h.get('verified') is True for h in native['history']):
             raise ValueError('Masaüstü adımlarının sonuç kanıtı eksik.')
         return _desktop_result(owner,native,str(result))
-    if kind=='document':
-        from modules import nxapi,conversion
-        path=nxapi.allowed(data['path'])
-        if not path or not path.is_file() or Path(data['path']).is_symlink() or any(p.is_symlink() for p in Path(data['path']).parents):raise ValueError('Dosya izinli kullanıcı alanında bulunamadı.')
-        if any(word in path.name.casefold() for word in ('secret','credential','token','.env')):
-            raise NotStarted('Kimlik bilgisi dosyası belge işleme kapsamına girmez.')
-        digest=task_results.file_digest(path);op=data['operation']
-        if op=='convert':
-            fmt=data.get('format')
-            if fmt not in {'pdf','docx','xlsx'}:raise ValueError('Hedef biçimi pdf, docx veya xlsx olmalı.')
-            import uuid
-            root=Path(nxapi.FILES_DIR)/'Jarvis Görevler'/owner
-            if any(p.is_symlink() for p in (root,*root.parents)):raise NotStarted('Çıktı klasörü sembolik bağ olamaz.')
-            root.mkdir(parents=True,exist_ok=True)
-            converted=conversion.convert(path,root/(uuid.uuid4().hex+'-donusturulmus.'+fmt))
-            if not converted:raise ValueError('Belge dönüşümü çıktı dosyası üretmedi.')
-            target=converted.get('path') if isinstance(converted,dict) else converted
-            if not target:raise ValueError('Belge dönüşümü çıktı yolu üretmedi.')
-            return local_result(owner,kind,'Belgeyi dönüştürdüm.'+(' '+str(converted.get('note','')) if isinstance(converted,dict) else ''),
-                                file=str(target),sha256=task_results.file_digest(target),source_file=str(path),source_sha256=digest)
-        raise ValueError('Belge işlemi geçersiz.')
     if kind=='observe':
         _pc_owner(runtime,owner)
         if blocked:=privacy.blocked('screen' if data['kind']=='window' else data['kind']):raise NotStarted(blocked)

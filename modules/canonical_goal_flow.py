@@ -62,6 +62,8 @@ def _canonical_plan(tasks, *, allow_effects=False):
         if kind == 'desktop' and deps:
             raise ValueError('Canonical desktop requires a standalone root task.')
 
+        if kind == 'writer' and 'source_path' in task['input'] and deps:
+            raise ValueError('Document conversion requires a standalone source.')
         if kind == 'writer' and (not deps or any(
                 next((p for p in tasks if p['id'] == dep), {}).get('agent')
                 not in ('research', 'account', 'file', 'verify') for dep in deps)):
@@ -72,7 +74,8 @@ def _canonical_plan(tasks, *, allow_effects=False):
         if kind == 'publish' and (
                 len(deps) > 1
                 or (deps and (task['input'].get('text_from_task') != deps[0]
-                             or next((p for p in tasks if p['id'] == deps[0]), {}).get('agent') != 'writer'))
+                             or next((p for p in tasks if p['id'] == deps[0]), {}).get('agent') != 'writer'
+                             or 'source_path' in next((p for p in tasks if p['id'] == deps[0]), {}).get('input', {})))
                 or task['input'].get('source_task')):
             raise ValueError('Publish accepts only a verified writer draft or a direct payload.')
         if deps and kind not in ('research', 'verify', 'writer', 'publish', 'account'):

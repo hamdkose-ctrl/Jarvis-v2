@@ -22,11 +22,11 @@ ROOT = DATA_DIR / 'teams'
 _LOCK = threading.RLock()
 DEFAULTS = [
     {'id':'research','name':'Araştırma ve gündem','tags':['haber','gündem','araştır','kaynak'], 'tools':['research','browser','writer','data','monitor','capability','verify']},
-    {'id':'finance','name':'Finans ve raporlama','tags':['finans','fatura','bütçe','maliyet','gelir'], 'tools':['research','document','writer','data','capability','verify']},
+    {'id':'finance','name':'Finans ve raporlama','tags':['finans','fatura','bütçe','maliyet','gelir'], 'tools':['research','file','writer','data','capability','verify']},
     {'id':'social','name':'Sosyal medya','tags':['sosyal medya','instagram','youtube','telegram','yorum'], 'tools':['account','research','writer','media','publish','data','monitor','capability','verify']},
-    {'id':'store','name':'Mağaza ve müşteri işleri','tags':['mağaza','stok','sipariş','müşteri','satış'], 'tools':['research','document','account','writer','data','capability','verify']},
+    {'id':'store','name':'Mağaza ve müşteri işleri','tags':['mağaza','stok','sipariş','müşteri','satış'], 'tools':['research','file','account','writer','data','capability','verify']},
 
-    {'id':'production','name':'Belge ve medya üretimi','tags':['belge','rapor','video','görsel','ses'], 'tools':['document','writer','media','verify']},
+    {'id':'production','name':'Belge ve medya üretimi','tags':['belge','rapor','video','görsel','ses'], 'tools':['file','writer','media','verify']},
     {'id':'operations','name':'Bilgisayar ve operasyon','tags':['bilgisayar','uygulama','ekran','kamera','sistem'], 'tools':['action','application','desktop','observe','sharing','system','diagnose','schedule','verify']},
 ]
 

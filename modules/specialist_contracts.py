@@ -6,13 +6,13 @@ from modules import service_store,privacy
 
 CONTRACTS={
  'research':('Kaynak URL, okuma kanıtı ve kaynakla sınırlı cevap','Genel web okuması; sayfa içeriğinin doğruluğu ayrıca değerlendirilir.'),
- 'writer':('Gerçek kullanıcı dosyası ve SHA-256 özeti','Kaynaklara dayalı metin; olgu doğruluğu dosya varlığından çıkarılmaz.'),
+ 'writer':('Gerçek kullanıcı dosyası ve SHA-256 özeti; dönüşümde kaynak özeti de doğrulanır','Kaynaklara dayalı metin; olgu doğruluğu dosya varlığından çıkarılmaz.'),
  'media':('Gerçek video, boyut/süre/ses ve dosya özeti','Görsel içerik ve kaynak lisansı ayrıca kontrol edilir.'),
 
  'account':('Kullanıcıya ait servis anlık görüntüsü ve doğrulama kaydı','Bağlı ve yetkili mevcut hesabın izin verilen okuma işlemleri.'),
  'publish':('Somut hedef, mevcut izin/onay ve gönderim makbuzu','Uzman atanması dış gönderim izni vermez.'),
  'browser':('Gerçek sayfa durumu ve adım kanıtı','Etkili etkileşim mevcut tarayıcı onay kapısından geçer.'),
- 'document':('Kaynak dosyası özeti; dönüşümde yeni çıktı dosyası','Dosya eksik/kesikse eksik bilgi başarı sayılmaz.'),
+ 'file':('Kaynak dosyası kimliği, içerik özeti ve salt-okunur metin sonucu','Dosya eksik/kesikse eksik bilgi başarı sayılmaz.'),
  'data':('Tarihli kaynak JSON veya değişmeyen CSV üzerinden hesap','Finans günlük kur/CSV; mağaza CSV; sosyal mevcut hesap okuması; haber kaynak başlıkları.'),
  'monitor':('Kullanıcıya ait takip kaydı, kalıcı görülen içerik ve kaynak alıntısı','Yalnız verilen kaynaklar; ilk tarama baz çizgisidir; Jarvis açıkken, model çağrısı olmadan çalışır.'),
  'capability':('Kaynak katalog referansı, belge erişim kanıtı veya onaylı sabit GET bağlantısı','API/MCP keşfi yetki/ücretsiz kullanım veya çalışan entegrasyon kanıtı değildir.'),

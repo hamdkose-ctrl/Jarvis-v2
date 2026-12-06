@@ -41,7 +41,6 @@ _TASK_POLICIES = {
 _GOAL_POLICIES = {
     'action': ('local_reversible', 'local_reversible', 'ask_required'),
     'desktop': ('physical', 'physical_effect', 'ask_required'),
-    'document': ('read', 'read_only', 'execute'),
     'observe': ('read', 'read_only', 'execute'),
     'application': ('local_reversible', 'local_reversible', 'ask_required'),
     'diagnose': ('read', 'read_only', 'execute'),

@@ -53,7 +53,7 @@ class SpecialistContractsTests(unittest.TestCase):
 
     def test_describe_every_declared_contract_returns_concrete_delivery_and_scope(self):
         expected_tools = {'research', 'writer', 'media', 'account', 'publish',
-                          'browser', 'document', 'data', 'monitor', 'capability', 'verify'}
+                          'browser', 'file', 'data', 'monitor', 'capability', 'verify'}
         self.assertEqual(set(contracts.CONTRACTS), expected_tools)
         rows, _ = self.describe_tools(sorted(expected_tools))
         for tool in expected_tools:
@@ -97,11 +97,11 @@ class SpecialistContractsTests(unittest.TestCase):
             with self.subTest(blocked=blocked):
                 self.blocked.return_value = blocked
                 self.blocked.reset_mock()
-                rows, _ = self.describe_tools(['research', 'browser', 'writer', 'account', 'document', 'verify'])
+                rows, _ = self.describe_tools(['research', 'browser', 'writer', 'account', 'file', 'verify'])
                 for tool in ('research', 'browser'):
                     self.assertEqual(rows[tool]['readiness'], 'privacy_blocked' if blocked else 'runtime_check_required')
                 self.assertEqual(rows['writer']['readiness'], 'local_adapter_available')
-                for tool in ('account', 'document', 'verify'):
+                for tool in ('account', 'file', 'verify'):
                     self.assertEqual(rows[tool]['readiness'], 'runtime_check_required')
                 self.assertEqual(self.blocked.call_args_list, [unittest.mock.call('web')] * 2)
 

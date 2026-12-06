@@ -21,7 +21,7 @@ CATALOG = {
     'desktop': {'risk': 'physical_effect', 'replay_safe': False,
                 'required': ('target', 'goal'), 'optional': ()},
     'writer': {'risk': 'local_file_create', 'replay_safe': True,
-               'required': ('instruction',), 'optional': ('filename',)},
+               'required': ('instruction',), 'optional': ('filename', 'source_path', 'format')},
     'browser': {'risk': 'external_effect_possible', 'replay_safe': False,
                 'required': ('url', 'instruction', 'mode'), 'optional': ()},
 
@@ -108,6 +108,10 @@ def validate_input(kind, data, *, complete=True):
         _url(data['url'])
     if kind == 'browser' and 'mode' in data and data['mode'] not in ('readonly', 'interactive'):
         raise ValueError('Tarayıcı modu geçersiz.')
+    if kind == 'writer' and ('source_path' in data or 'format' in data):
+        if ('filename' in data or 'format' in data and data['format'] not in ('pdf', 'docx', 'xlsx')
+                or complete and not {'source_path', 'format'}.issubset(data)):
+            raise ValueError('Dönüşüm için kaynak yol ve PDF/DOCX/XLSX biçimi gerekli; rapor adı kullanılamaz.')
     if 'filename' in data and not re.fullmatch(r'[\w-]{1,80}\.md', data['filename']):
         raise ValueError('Rapor adı basit bir .md dosyası olmalı.')
     return copy.deepcopy(data)
