@@ -72,6 +72,50 @@ class QueueTests(OwnerFixture):
         qid = task_queue.rows('alice')[0]['id']
         self.assertIn('öne aldım', task_agents.handle('alice', 'kuyruk çalıştır ' + qid))
 
+    def test_scheduled_chat_commands_share_one_model_proposal_and_persist_timing(self):
+        cases = (
+            ('görev zamanla 600: Mail listesi', '', 0, 600),
+            ('görev tekrarla 300: Mail listesi', '', 300, 300),
+            ('görev cron */10 * * * *: Mail listesi', '*/10 * * * *', 0, None),
+        )
+        for command, cron, repeat, delay in cases:
+            with self.subTest(command=command):
+                before = {row['id'] for row in task_queue.rows('alice')}
+                with patch.object(llm, 'ask', return_value=json.dumps({'tasks': self.PLAN})) as model:
+                    start = time.time()
+                    reply = task_agents.handle('alice', command)
+                model.assert_called_once()
+                self.assertEqual(model.call_args.args, ('Mail listesi',))
+                rows = [row for row in task_queue.rows('alice') if row['id'] not in before]
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertIn(row['id'], reply)
+                self.assertEqual((row['instruction'], row['cron'], row['repeat_seconds'], row['state']),
+                                 ('Mail listesi', cron, repeat, 'queued'))
+                if delay is not None:
+                    self.assertGreaterEqual(row['due'], start + delay)
+                    self.assertLessEqual(row['due'], time.time() + delay)
+
+    def test_invalid_timing_never_spends_a_model_call_or_persists_a_task(self):
+        for command in ('görev zamanla 2592001: Mail listesi',
+                        'görev tekrarla 299: Mail listesi',
+                        'görev tekrarla 0: Mail listesi',
+                        'görev cron 61 * * * *: Mail listesi'):
+            with self.subTest(command=command), patch.object(llm, 'ask') as model:
+                with self.assertRaises(ValueError):
+                    task_agents.handle('alice', command)
+                model.assert_not_called()
+        self.assertEqual(task_queue.rows('alice'), [])
+
+    def test_model_plan_cannot_admit_a_disallowed_scheduled_capability(self):
+        proposal = {'tasks': [{'id': 'send', 'agent': 'publish', 'input': {
+            'service': 'gmail', 'destination': 'a@example.com', 'subject': 'x', 'text': 'x'}}]}
+        with patch.object(llm, 'ask', return_value=json.dumps(proposal)) as model:
+            with self.assertRaises(ValueError):
+                task_agents.handle('alice', 'görev zamanla 600: Mail gönder')
+        model.assert_called_once()
+        self.assertEqual(task_queue.rows('alice'), [])
+
 
 class HookAndGateTests(OwnerFixture):
     def test_task_run_emits_agent_tool_and_kanban_hooks(self):

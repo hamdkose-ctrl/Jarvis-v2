@@ -411,34 +411,32 @@ def handle(owner, command, emit=None, *, summary=False):
                 +'\nPencere: son '+str(kayit['window_days'])+' gün'
                 +'\nİptal: kuyruk iptal '+str(kayit['id']))
     cron_match=re.fullmatch(r'(görev|betik) cron ((?:\S+\s+){4}\S+)\s*:\s*(.+)',command.strip(),re.I|re.S)
-    if cron_match:
-        from modules import task_queue
-        from modules.cron_schedule import CronExpression
-        expression=CronExpression(cron_match[2]).expression
-        token=llm._key_context.set(owner)
-        try:
-            if cron_match[1].casefold()=='betik':
-                # Script schedules take an explicit task list; no planner/model call.
-                tasks=task_plan_contracts.validate(task_workers.json_text(cron_match[3])['tasks'])
-                qid=task_queue.enqueue_script(owner,tasks,'Modelsiz betik görevi',cron=expression)
-                label='Modelsiz betik görevi'
-            else:
-                tasks=task_plan_contracts.validate(task_workers.json_text(llm.ask(cron_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
-                qid=task_queue.enqueue(owner,tasks,cron_match[3],cron=expression)
-                label=cron_match[3]
-        finally:llm._key_context.reset(token)
-        return (f'İşi kaydettim: {label}\nCron: {expression} (Jarvis açıkken çalışır, her çalıştırma ayrı ve temiz bir görevdir.)'
-                '\nDurum: görev kuyruğu\nŞimdi çalıştır: kuyruk çalıştır '+qid+'\nİptal: kuyruk iptal '+qid)
     queue_match=re.fullmatch(r'görev (zamanla|tekrarla) ([0-9]{1,7})\s*:\s*(.+)',command.strip(),re.I|re.S)
-    if queue_match:
+    if cron_match or queue_match:
         from modules import task_queue
+        instruction = (cron_match or queue_match)[3]
+        script = bool(cron_match and cron_match[1].casefold()=='betik')
+        interval = int(queue_match[2]) if queue_match else 0
+        repeat = bool(queue_match and queue_match[1].casefold()=='tekrarla')
+        if repeat and interval == 0:
+            raise ValueError('Tekrar aralığı en az 300 saniye olmalı.')
+        repeat_seconds = interval if repeat else 0
+        schedule = task_queue.validate_timing(interval, repeat_seconds, cron_match[2] if cron_match else '')
+        expression = schedule.expression if schedule else ''
+        label = 'Modelsiz betik görevi' if script else instruction
         token=llm._key_context.set(owner)
         try:
-            tasks=task_plan_contracts.validate(task_workers.json_text(llm.ask(queue_match[3],system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks'])
-            interval=int(queue_match[2]);repeat=queue_match[1].casefold()=='tekrarla'
-            qid=task_queue.enqueue(owner,tasks,queue_match[3],interval,repeat_seconds=interval if repeat else 0)
+            if script:
+                tasks=task_workers.json_text(instruction)['tasks']
+                qid=task_queue.enqueue_script(owner,tasks,label,cron=expression)
+            else:
+                tasks=task_workers.json_text(llm.ask(instruction,system=task_plan_contracts._SYSTEM,max_tokens=2200))['tasks']
+                qid=task_queue.enqueue(owner,tasks,instruction,interval,repeat_seconds=repeat_seconds,cron=expression)
         finally:llm._key_context.reset(token)
-        return f'İşi kaydettim: {queue_match[3]}\n{interval} saniye sonra, Jarvis açıkken başlayacak.'+(f' Her {interval} saniyede tekrar edecek.' if repeat else '')+'\nDurum: görev kuyruğu\nİptal: kuyruk iptal '+qid
+        if schedule:
+            return (f'İşi kaydettim: {label}\nCron: {expression} (Jarvis açıkken çalışır, her çalıştırma ayrı ve temiz bir görevdir.)'
+                    '\nDurum: görev kuyruğu\nŞimdi çalıştır: kuyruk çalıştır '+qid+'\nİptal: kuyruk iptal '+qid)
+        return f'İşi kaydettim: {instruction}\n{interval} saniye sonra, Jarvis açıkken başlayacak.'+(f' Her {interval} saniyede tekrar edecek.' if repeat else '')+'\nDurum: görev kuyruğu\nİptal: kuyruk iptal '+qid
     publish_match=re.fullmatch(r'işlem (onayla|iptal|takip) ([a-f0-9]{16})',c)
     if publish_match:
         from modules import outbox, goal_executor

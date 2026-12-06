@@ -181,17 +181,24 @@ def _validate_queue_tasks(tasks):
         [dict(t, input=t.get('input', {})) for t in tasks], allow_effects=True)
 
 
-def enqueue(owner, tasks, instruction='', delay=0, repeat_seconds=0, cron=''):
-    _validate_queue_tasks(tasks)
+def validate_timing(delay=0, repeat_seconds=0, cron=''):
+    """Validate schedule timing before planning and again before persistence."""
     if type(delay) not in (int,float) or not math.isfinite(delay) or not 0<=delay<=30*86400:
         raise ValueError('Kuyruk gecikmesi geçersiz.')
-    if not isinstance(instruction,str) or len(instruction)>20000:raise ValueError('Kuyruk isteği geçersiz.')
     if type(repeat_seconds) is not int or repeat_seconds!=0 and not 300<=repeat_seconds<=30*86400:
         raise ValueError('Tekrar aralığı en az 300 saniye olmalı.')
     cron = cron.strip() if isinstance(cron, str) else ''
     schedule = CronExpression(cron) if cron else None
     if schedule and (delay or repeat_seconds):
         raise ValueError('Cron görevi gecikme veya saniye tekrarıyla birlikte kullanılamaz.')
+    return schedule
+
+
+def enqueue(owner, tasks, instruction='', delay=0, repeat_seconds=0, cron=''):
+    schedule = validate_timing(delay, repeat_seconds, cron)
+    if not isinstance(instruction,str) or len(instruction)>20000:raise ValueError('Kuyruk isteği geçersiz.')
+    _validate_queue_tasks(tasks)
+    cron = cron.strip() if isinstance(cron, str) else ''
     qid=uuid.uuid4().hex[:16];job_id=uuid.uuid4().hex[:16]
     due = schedule.next_after(datetime.now()).timestamp() if schedule else time.time()+delay
     with service_store.database(owner) as db:
