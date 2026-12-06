@@ -28,7 +28,7 @@ from modules import brain_context, brain_entry, goal_executor, goal_resolver, re
 from modules import brain_model_understanding as envelope
 from modules.brain_contracts import (ActiveContext, Confidence, ContextReference, GoalOperation,
                                      RequestKind, UnderstandingResult)
-from modules.brain_understanding import understand
+from modules.brain_contracts import neutral_observation
 
 OWNER = "hamdi"
 RID = "brain-05-unit"
@@ -182,9 +182,7 @@ class GoalEnvelopeFenceTests(unittest.TestCase):
     `_build` kapılarıdır."""
 
     def current(self, text: str):
-        return understand(owner=OWNER, request_id=RID, text=text,
-                          active_context=ActiveContext(owner=OWNER, request_id=RID),
-                          candidates=(), references=())
+        return neutral_observation(owner=OWNER, request_id=RID, text=text)
 
     def envelope(self, *, operation, targets=(), goal=None, actions=(), confidence="HIGH",
                  relation="NEW_REQUEST"):

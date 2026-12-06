@@ -269,15 +269,5 @@ class DomainOwnerRegressionTests(_Pr3c2Harness):
     def test_a_real_answer_does_not_supersede_an_open_goal_question(self):
         self.assertFalse(self.superseded("izmir"))
 
-    def test_a_pending_photo_continuation_keeps_its_typed_photo_proposal(self):
-        # Açıklama hükmü açık foto bağlamının tipli önerisini silmez: `bunu açıkla`
-        # hâlâ photo.action sahibine gider (taban d03b944 ile aynı sahip).
-        from test_brain_photo_followup_relation import decide as photo_decide
-        semantic = photo_decide("bunu açıkla")
-        self.assertIn(EXPLANATION_REQUEST_CODE, tuple(semantic.reason_codes))
-        self.assertEqual(semantic.capability_hint, "photo.action")
-        self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
-
-
 if __name__ == "__main__":
     unittest.main()

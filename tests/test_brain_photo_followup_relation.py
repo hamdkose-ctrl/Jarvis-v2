@@ -26,7 +26,7 @@ from modules.brain_contracts import (
     UnderstandingResult,
 )
 from modules.brain_gates import GateObservation, exact_state_gate
-from modules.brain_understanding import PHOTO_FOLLOWUP_CODE, understand
+from modules.brain_understanding import PHOTO_FOLLOWUP_CODE
 
 OWNER = "hamdi"
 RID = "req-photo-followup"
@@ -62,19 +62,6 @@ def context(pending=(), artifacts=()) -> ActiveContext:
     )
 
 
-def decide(text: str, *, with_pending_photo: bool = True) -> UnderstandingResult:
-    pending = (photo_state(),) if with_pending_photo else ()
-    artifacts = (photo_artifact(),) if with_pending_photo else ()
-    return understand(
-        owner=OWNER,
-        request_id=RID,
-        text=text,
-        active_context=context(pending=pending, artifacts=artifacts),
-        candidates=pending + artifacts,
-        references=(),
-    )
-
-
 def result(*, relation: ConversationRelation, codes=(), kind: RequestKind = RequestKind.CHAT) -> UnderstandingResult:
     return UnderstandingResult(
         owner=OWNER,
@@ -102,29 +89,6 @@ def entry_for(semantic=_DEFAULT, active=None, state=None, fast=None) -> brain_en
         understanding=(result(relation=ConversationRelation.NEW_REQUEST)
                        if semantic is _DEFAULT else semantic),
     )
-
-
-class PhotoFollowupRelationTests(unittest.TestCase):
-    def test_open_ended_photo_answer_is_a_continuation_decided_by_understanding(self):
-        for text in ("analiz et", "ne yazıyor", "bunu açıkla"):
-            with self.subTest(text=text):
-                decided = decide(text)
-                self.assertIs(decided.conversation_relation, ConversationRelation.CONTINUE_ACTIVE)
-                self.assertIn(PHOTO_FOLLOWUP_CODE, decided.reason_codes)
-
-    def test_unrelated_message_does_not_belong_to_pending_photo(self):
-        decided = decide("yarın toplantım var")
-        self.assertIs(decided.conversation_relation, ConversationRelation.NEW_REQUEST)
-        self.assertNotIn(PHOTO_FOLLOWUP_CODE, decided.reason_codes)
-
-    def test_photo_words_without_pending_photo_do_not_create_photo_relation(self):
-        decided = decide("analiz et", with_pending_photo=False)
-        self.assertIs(decided.conversation_relation, ConversationRelation.NEW_REQUEST)
-        self.assertNotIn(PHOTO_FOLLOWUP_CODE, decided.reason_codes)
-
-    def test_context_control_is_not_a_photo_followup(self):
-        decided = decide("boşver")
-        self.assertNotIn(PHOTO_FOLLOWUP_CODE, decided.reason_codes)
 
 
 class PhotoRelationConsumerTests(unittest.TestCase):

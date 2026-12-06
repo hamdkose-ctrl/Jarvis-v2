@@ -8,44 +8,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
-import test_brain_production_entry as fx
-from modules import brain_core_map, brain_entry, brain_precedence, brain_understanding, engine_intents, engine_runtime, nxapi, requests_state
-from modules.brain_contracts import ContextReference
+from modules import brain_core_map, brain_entry, brain_precedence, engine_intents, engine_runtime, nxapi, requests_state
 
 
 from log_helpers import detach_new_log_handlers  # noqa: F401  (ortak log temizliği)
 
-
-
-def file_ref(path, owner=fx.OWNER):
-    return ContextReference(id=str(path), kind="file", source="nxapi.file_inventory", owner=owner,
-                            provenance={"inventory_scope": "global_pc", "path": str(path), "name": Path(path).name})
-
-
-class UnderstandingTests(unittest.TestCase):
-    def understand(self, text, refs):
-        return brain_understanding.understand(owner=fx.OWNER, request_id=fx.RID, text=text, active_context=fx.context(),
-                                              candidates=tuple(refs), references=tuple(refs))
-
-    def test_single_resolved_file_gives_summarize_operation_and_path(self):
-        result = self.understand("rapor.txt dosyasını özetle", [file_ref("/data/rapor.txt")])
-        self.assertEqual(result.capability_hint, "files.read")
-        self.assertEqual(result.arguments["operation"], "summarize")
-        self.assertEqual(result.arguments["path"], "/data/rapor.txt")
-
-    def test_no_reference_proposes_no_target(self):
-        result = self.understand("dosyay\u0131 \u00f6zetle", [])
-        self.assertNotIn("operation", result.arguments)
-        self.assertNotIn("path", result.arguments)
-
-    def test_show_single_resolved_file_is_locate(self):
-        result = self.understand("dosyay\u0131 g\u00f6ster", [file_ref("/data/a.pdf")])
-        self.assertEqual(result.arguments.get("operation"), "locate")
-        self.assertEqual(result.arguments.get("path"), "/data/a.pdf")
-
-    def test_path_never_comes_from_raw_text(self):
-        result = self.understand("C:/Windows/system.ini dosyasını özetle", [])
-        self.assertNotIn("path", result.arguments)
 
 
 class CoreValidationTests(unittest.TestCase):

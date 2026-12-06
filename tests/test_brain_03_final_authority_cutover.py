@@ -260,16 +260,6 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
         self.ctx._weather.assert_not_called()
         self.ctx.system_control.open_application.assert_not_called()
 
-    def test_note_mutation_grammar_requires_whole_imperative_not_negative(self):
-        from modules.brain_understanding import _note_write_request
-        for utterance in ("market notunu silme", "market notunu kaldırma",
-                          "market notunu sil demedim", "market notunu siler misin",
-                          '"market notunu sil" ne demek?', "market notunu silmeli miyim?"):
-            with self.subTest(utterance=utterance):
-                self.assertIsNone(_note_write_request(utterance))
-        self.assertEqual(_note_write_request("market notunu sil"), ("delete", "market"))
-        self.assertEqual(_note_write_request("market notunu düzelt: süt al"), ("update", "market"))
-
     def test_single_typed_core_failure_is_never_reported_as_handled(self):
         from modules.engine_intents import ActionOutcome
         with patch.object(brain_entry, "apply_model_understanding",
