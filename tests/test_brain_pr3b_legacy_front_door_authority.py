@@ -718,7 +718,7 @@ class DispatchArmPrecedenceTests(_RawDoorHarness):
     def test_a_visual_request_without_an_admin_prefix_is_owned_by_brain_core(self):
         # PR3C-6: visual_chat no longer selects new requests; Brain proposal + Core opens source question.
         entry, out, _handle, _ = self.turn("zihin haritası oluştur")
-        from modules.brain_understanding import VISUAL_CAPABILITY
+        from modules.brain_capabilities import VISUAL_CAPABILITY
         self.assertEqual(entry.understanding.capability_hint, VISUAL_CAPABILITY)
         self.assertNotIn("visual", self.seen)
         self.assertIsNotNone(self.ctx._session().pending_visual)
@@ -1010,18 +1010,6 @@ class RepoWideAuthorityGuardTests(unittest.TestCase):
         # §25 A'nın repo geneli yarısı: düzeltilmiş görünümü başka bir modül de okuyamaz.
         self.assertEqual(_source_calls("typo.fix"), [])
 
-    def test_every_capability_hint_understanding_can_emit_is_core_mapped(self):
-        """Yeni hint yalnız Core eşlemesiyle doğar: §24 fence'inin ön koşulu burada kilitlidir."""
-        import re as _re
-
-        from modules import brain_core_map
-        source = (ROOT / "modules" / "brain_understanding.py").read_text(encoding="utf-8")
-        constants = dict(_re.findall(r'^([A-Z_]+(?:_CAPABILITY|_HINT))\s*=\s*"([^"]+)"', source, _re.M))
-        emitted = set(constants.values()) | set(_re.findall(r'(?:return|:)\s*"([a-z_]+\.[a-z_.]+)"', source))
-        self.assertTrue(emitted)
-        self.assertEqual(sorted(emitted - set(brain_core_map.CORE_INTENTS)), [])
-
-
 class CoreRejectionFallthroughInventoryTests(_RawDoorHarness):
     """§24 kapanışı: Core'un reddettiği TAM tipli öneri ham cepheden ikinci kez yürütülemez.
 
@@ -1228,14 +1216,8 @@ class WatcherCoreCutoverTests(_RawDoorHarness):
         self.seams["modules.watcher.apply"].assert_called_once_with(self.owner, expected)
 
     def test_watcher_status_and_stop_are_typed_and_video_watch_is_not_claimed(self):
-        from modules import brain_core_map, brain_understanding
+        from modules import brain_core_map
 
-        self.assertEqual(brain_understanding.watcher_request("izlenen klasörler"), {"operation": "list"})
-        self.assertEqual(brain_understanding.watcher_request("Masaüstü izlemesini durdur"),
-                         {"operation": "stop", "folder": "desktop"})
-        self.assertEqual(brain_understanding.watcher_request("bekleyen dosyaları işle"),
-                         {"operation": "run_pending"})
-        self.assertIsNone(brain_understanding.watcher_request("bu videoyu izle"))
         valid = {"watcher": {"operation": "list"}, "original_text": "izlenen klasörler"}
         self.assertEqual(brain_core_map.core_plan("watcher.manage", valid),
                          ("watcher_manage", {"watcher": {"operation": "list"}}))

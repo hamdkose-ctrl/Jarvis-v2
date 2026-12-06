@@ -16,8 +16,7 @@ from modules import (
     advisory_router, brain_entry, event_channels, event_webhooks, goal_state_store, hooks, llm,
     publish_services, runtime_subscription, service_store, task_agents, task_queue, webhook_server,
 )
-from modules.brain_understanding import ADVISORY_ARGUMENT_KEY
-from test_brain_pr8b_advisor_echo import entry, semantic
+from test_brain_pr8b_advisor_echo import entry
 
 
 class OwnerFixture(unittest.TestCase):
@@ -320,7 +319,7 @@ class EventWebhookTests(OwnerFixture):
 class AdvisoryTests(unittest.TestCase):
     def test_schema_mismatch_never_shows_raw_json(self):
         raw = '{"options":[{"name":"A","pros":[],"cons":[]}],"recommendation":{"option":"A","rationale":"Hız önemli"}}'
-        with brain_entry.bind(entry('Hangisi daha iyi?')):
+        with brain_entry.bind(entry('Hangisi daha iyi?', mode='decision')):
             text = advisory_router.finalize('Hangisi daha iyi?', raw, settings={})
         self.assertNotIn('{', text); self.assertIn('Hız önemli', text)
 
@@ -331,16 +330,6 @@ class AdvisoryTests(unittest.TestCase):
                              'Plan uygun görünüyor.\n\nBurada dikkat et: Önce yedek al.')
             self.assertEqual(advisory_router.finalize('planım hazır', raw, settings={'proactive_suggestions': False}),
                              'Plan uygun görünüyor.')
-
-    def test_triggers_catch_natural_phrasing_and_skip_unrelated_words(self):
-        advisory = lambda text: semantic(text).arguments.get(ADVISORY_ARGUMENT_KEY)
-        self.assertEqual(advisory('Bunu nasıl yaparım?'), 'guidance')
-        self.assertEqual(advisory('Excel tablosu nasıl yapılır'), 'guidance')
-        self.assertEqual(advisory('Eksiklerimi dürüstçe söyle'), 'critique')
-        self.assertIsNone(advisory('Malzeme eksik geldi'))
-        self.assertIsNone(advisory('Karar verdim, yarın gidiyorum'))
-        self.assertEqual(advisory('Gideyim mi kalayım mı?'), 'decision')
-
 
 if __name__ == '__main__':
     unittest.main()

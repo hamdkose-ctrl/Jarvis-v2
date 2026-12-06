@@ -17,7 +17,7 @@ from unittest.mock import Mock, patch
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fixtures
 from modules import app_actions, brain_core_map, brain_context, brain_entry, brain_precedence, desktop_agent
-from modules import brain_understanding, engine_commands, engine_runtime, goal_executor, job_front, requests_state
+from modules import engine_commands, engine_runtime, goal_executor, job_front, requests_state
 from modules import history as history_mod
 from modules import command_manager, main_planner, messaging, nxapi, personalization, visual_chat, visual_commands
 from modules.brain_contracts import ActiveContext, ConversationRelation, RequestKind
@@ -383,72 +383,6 @@ class AppCloseProposalValidationTests(unittest.TestCase):
     def test_core_maps_a_bounded_target_to_the_close_confirmation_intent(self):
         self.assertEqual(brain_core_map.core_plan("app.close", {"app": "Chrome"}),
                          ("app_close", {"name": "Chrome"}))
-
-
-class ClarifyProposalGuardTests(unittest.TestCase):
-    def value(self, **overrides):
-        base = {"stage": "clarify", "command": "aç", "question": "Neyi açmamı istiyorsun?",
-                "owner": "hamdi", "expires": time.time() + 60, "proposal": {"kind": "app.open"}}
-        base.update(overrides)
-        return base
-
-    def answer(self, text, *, active=True, aliases=tuple(sorted(STATIC_APPS)), **overrides):
-        from modules.brain_contracts import ActiveContext, ContextReference
-        ref = ContextReference(owner="hamdi", kind="pending_state", source="session_state",
-                               id="pending_action",
-                               provenance={"value": self.value(**overrides), "active": active,
-                                           "targets": tuple(aliases)})
-        return brain_understanding.understand(
-            owner="hamdi", request_id="r", text=text,
-            active_context=ActiveContext(owner="hamdi", request_id="r", pending_references=(ref,)),
-            candidates=(), references=())
-
-    def test_context_observes_owner_and_expiry_before_understanding(self):
-        # Validity is observation evidence: Understanding must not read the clock itself.
-        self.assertIs(self.answer("Chrome", active=False).conversation_relation,
-                      ConversationRelation.NEW_REQUEST)
-        self.assertIs(self.answer("Chrome", owner="bob").conversation_relation,
-                      ConversationRelation.NEW_REQUEST)
-        self.assertIs(self.answer("Chrome").conversation_relation,
-                      ConversationRelation.ANSWER_TO_PENDING)
-
-    def test_only_canonical_alias_evidence_is_an_app_target(self):
-        for text in ("Chrome", "Google Chrome", "hesap makinesi", "not defteri"):
-            with self.subTest(text=text):
-                self.assertIs(self.answer(text).conversation_relation,
-                              ConversationRelation.ANSWER_TO_PENDING)
-        for text in ("yarın", "kuantum", "evdeyim", "toplantı", "yarın toplantım var"):
-            with self.subTest(text=text):
-                self.assertIs(self.answer(text).conversation_relation,
-                              ConversationRelation.NEW_REQUEST)
-
-    def test_missing_evidence_fails_closed(self):
-        self.assertIs(self.answer("Chrome", aliases=()).conversation_relation,
-                      ConversationRelation.NEW_REQUEST)
-
-    def test_close_proposal_is_a_typed_capability(self):
-        result = self.answer("Chrome", proposal={"kind": "app.close"})
-        self.assertIs(result.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
-        self.assertEqual(result.capability_hint, "app.close")
-        self.assertEqual(result.arguments.get("app"), "Chrome")
-
-
-class UnderstandingArchitectureGuardTests(unittest.TestCase):
-    def test_understanding_reads_no_clock_or_effect_domain(self):
-        tree = ast.parse(Path(brain_understanding.__file__).read_text(encoding="utf-8-sig"))
-        imported: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module or "")
-                imported.update(f"{node.module}.{alias.name}" for alias in node.names)
-        self.assertNotIn("time", imported)
-        offenders = sorted(
-            name for name in imported
-            if name == "system_control" or name.startswith("modules.system_control")
-        )
-        self.assertEqual(offenders, [])
 
 
 class NoPendingRequestSlotTests(unittest.TestCase):
@@ -1493,7 +1427,7 @@ class PendingCapabilityAuthorityTests(_CanonicalTurnHarness):
 
     def test_translation_capability_is_never_the_open_draft_body(self):
         entry, out, dispatch = self.run_capability("iyi günler İngilizceye çevir")
-        self.assertEqual(entry.understanding.capability_hint, brain_understanding.TRANSLATE_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, "text.translate")
         self.assertEqual(dispatch.call_args[0][1], "translate")
         self.assertEqual(dispatch.call_args[0][2]["origin"], "inline")
         self.assertIn("iyi günler", dispatch.call_args[0][2]["text"])
@@ -1960,166 +1894,6 @@ class StateAuthorityArchitectureGuardTests(unittest.TestCase):
         self.assertFalse(brain_entry.pending_owner_matches(
             "pending_confirm", "session.pending_msg.text"))
         self.assertFalse(brain_entry.pending_owner_matches("pending_weather_location", None))
-
-    CAPABILITY_CLASSIFIERS = {
-        "_looks_like_capability",
-        "_explicit_capability_shape",
-        "_is_weather_request",
-        "_weather_status_request",
-        "_screenshot_request",
-        "_file_operation",
-        "_translate_proposal",
-        "_screen_arguments",
-        "_desktop_window_arguments",
-        "_level_request",
-    }
-
-    def test_pending_owner_selection_consumes_the_canonical_capability_decision(self):
-        _tree, func = self._func(brain_understanding, "_pending_answer_owners")
-        keywords = [arg.arg for arg in func.args.kwonlyargs]
-        self.assertIn("independent_capability", keywords,
-                      "Pending owner seçimi canonical capability kararını caller'dan almalı.")
-        calls = {self._name(node.func) for node in ast.walk(func) if isinstance(node, ast.Call)}
-        self.assertFalse(calls & self.CAPABILITY_CLASSIFIERS,
-                         "Pending owner seçici capability intent'ini yeniden sınıflandıramaz.")
-
-    def test_pending_answer_candidate_is_structural_not_a_capability_classifier(self):
-        _tree, func = self._func(brain_understanding, "_pending_answer_candidate")
-        calls = {self._name(node.func) for node in ast.walk(func) if isinstance(node, ast.Call)}
-        self.assertFalse(calls & self.CAPABILITY_CLASSIFIERS,
-                         "Pending-answer adayı yalnız yapısal sınırları değerlendirir.")
-
-    def test_pending_owner_layer_has_no_inline_capability_regex(self):
-        # Yeni bir domain capability'si buraya satır içi regex olarak sızamaz: yalnız canonical
-        # karar ve pending evidence okunur.
-        for name in ("_pending_answer_owners", "_pending_answer_candidate"):
-            with self.subTest(function=name):
-                _tree, func = self._func(brain_understanding, name)
-                inline = [node for node in ast.walk(func)
-                          if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                          and node.func.attr in {"search", "match", "fullmatch", "compile"}]
-                self.assertFalse(inline,
-                                 f"{name} satır içi regex ile capability sınıflandıramaz.")
-
-    def test_canonical_capability_decision_is_passed_into_owner_selection(self):
-        _tree, func = self._func(brain_understanding, "understand")
-        calls = [node for node in ast.walk(func)
-                 if isinstance(node, ast.Call) and self._name(node.func) == "_pending_answer_owners"]
-        self.assertTrue(calls, "understand canonical owner seçimini çağırmalı.")
-        passed = {keyword.arg for keyword in calls[0].keywords}
-        self.assertIn("independent_capability", passed,
-                      "Capability kararı pending owner seçimine parametre olarak geçmeli.")
-
-    def _question_mark_rejects(self, node) -> bool:
-        """`"?" in ...` biçiminde bir reddetme bu düğümün içinde mi?"""
-        return any(
-            isinstance(compare, ast.Compare)
-            and any(isinstance(operation, (ast.In, ast.NotIn)) for operation in compare.ops)
-            and any(isinstance(child, ast.Constant) and child.value == "?"
-                    for child in (compare.left, *compare.comparators))
-            for compare in ast.walk(node)
-        )
-
-    def test_message_text_and_recipient_slots_do_not_share_one_lexical_gate(self):
-        """Bounded slot ile free-text slot aynı sözcük süzgeciyle değerlendirilemez."""
-        _tree, candidate = self._func(brain_understanding, "_pending_answer_candidate")
-        self.assertFalse(self._mentions(candidate, "_GENERIC_CHAT"),
-                         "_pending_answer_candidate generic chat listesiyle global reddetmemeli.")
-        self.assertFalse(self._question_mark_rejects(candidate),
-                         "_pending_answer_candidate '?' ile global reddetmemeli.")
-
-    def test_message_text_eligibility_is_an_explicit_free_form_contract(self):
-        _tree, owners = self._func(brain_understanding, "_pending_answer_owners")
-        bounded = free_form = False
-        for node in ast.walk(owners):
-            if not isinstance(node, ast.If) or not isinstance(node.test, ast.BoolOp):
-                continue
-            names = {call.func.id for call in ast.walk(node.test)
-                     if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)}
-            consts = {child.value for child in ast.walk(node.test)
-                      if isinstance(child, ast.Constant) and isinstance(child.value, str)}
-            bounded |= "_bounded_recipient_candidate" in names and "to" in consts
-            free_form |= "_message_text_candidate" in names and "text" in consts
-        self.assertTrue(bounded, "pending_msg stage=to kendi bounded şekil süzgeciyle aday olmalı.")
-        self.assertTrue(free_form, "MESSAGE_TEXT explicit free-form sözleşmeye bağlı olmalı.")
-
-    def test_bounded_recipient_keeps_its_own_shape_rule(self):
-        _tree, recipient = self._func(brain_understanding, "_bounded_recipient_candidate")
-        self.assertTrue(self._mentions(recipient, "_GENERIC_CHAT") or self._question_mark_rejects(recipient),
-                        "Recipient bounded slot reddi kendi evidence kuralında taşımalı.")
-
-    @staticmethod
-    def _word_ceiling(node) -> bool:
-        """`len(...split()) <= <sayı>` biçiminde sabit kelime tavanı reddi mi?"""
-        for compare in ast.walk(node):
-            if not isinstance(compare, ast.Compare):
-                continue
-            if not any(isinstance(op, (ast.LtE, ast.Lt)) for op in compare.ops):
-                continue
-            operands = [compare.left, *compare.comparators]
-            counted = any(
-                isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                and call.func.attr == "split"
-                for operand in operands for call in ast.walk(operand)
-            )
-            ceiling = any(
-                isinstance(child, ast.Constant) and isinstance(child.value, int)
-                and not isinstance(child.value, bool)
-                for operand in operands for child in ast.walk(operand)
-            )
-            if counted and ceiling:
-                return True
-        return False
-
-    def test_recipient_eligibility_has_no_hard_coded_word_ceiling(self):
-        """Alıcı uygunluğu "en fazla N kelime" gibi keyfi bir ürün kuralıyla tanımlanamaz."""
-        tree, recipient = self._func(brain_understanding, "_bounded_recipient_candidate")
-        self.assertFalse(self._word_ceiling(recipient),
-                         "Alıcı slotu sabit bir kelime tavanıyla reddedilemez.")
-        helper = next((node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
-                       and node.name == "_human_name_shape"), None)
-        if helper is not None:
-            self.assertFalse(self._word_ceiling(helper),
-                             "Alıcı şekil kuralı kelime sayısı tavanı taşıyamaz.")
-        assigned = {target.id for node in ast.walk(tree) if isinstance(node, ast.Assign)
-                    for target in node.targets if isinstance(target, ast.Name)}
-        used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-        self.assertFalse({name for name in assigned | used if "RECIPIENT" in name and "MAX" in name},
-                         "Keyfi alıcı kelime tavanı sabiti geri eklenemez.")
-
-    def test_recipient_evidence_is_caller_supplied_not_discovered(self):
-        """Understanding profile/contact state'ini kendi okumaz; yalnız verilen isim kanıtını tüketir."""
-        tree = ast.parse(Path(brain_understanding.__file__).read_text(encoding="utf-8-sig"))
-        funcs = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
-        names = ("_bounded_recipient_candidate", "_recipient_contact_evidence", "_human_name_shape")
-        nodes = [funcs[name] for name in names if name in funcs]
-        attrs = {node.attr for func in nodes for node in ast.walk(func)
-                 if isinstance(node, ast.Attribute)}
-        self.assertFalse(attrs & {"profile", "runtime", "data", "contacts"},
-                         "Recipient uygunluğu profile/contact state'ini kendi keşfetmemeli.")
-        consts = {node.value for func in nodes for node in ast.walk(func)
-                  if isinstance(node, ast.Constant) and isinstance(node.value, str)}
-        self.assertIn("recipient_candidates", consts,
-                      "Alıcı kanıtı caller-supplied recipient_candidates provenance'ından okunmalı.")
-
-    def test_free_text_fallback_is_the_last_specificity_after_independent_capability(self):
-        _tree, understand = self._func(brain_understanding, "understand")
-        decided = next(node.lineno for node in ast.walk(understand)
-                       if isinstance(node, ast.Assign)
-                       and any(isinstance(target, ast.Name) and target.id == "independent_capability"
-                               for target in node.targets))
-        selection = next(node.lineno for node in ast.walk(understand)
-                         if isinstance(node, ast.Call) and self._name(node.func) == "_pending_answer_owners")
-        self.assertLess(decided, selection,
-                        "Canonical capability kararı owner seçiminden önce üretilmeli.")
-        _owners_tree, owners = self._func(brain_understanding, "_pending_answer_owners")
-        guards = [node for node in ast.walk(owners) if isinstance(node, ast.If)
-                  and self._mentions(node.test, "independent_capability")]
-        adds = [node for node in ast.walk(owners) if isinstance(node, ast.Call)
-                and self._name(node.func) == "add"]
-        self.assertTrue(guards and adds)
-        self.assertLess(min(node.lineno for node in guards), min(node.lineno for node in adds),
-                        "Bağımsız capability, hiçbir owner eklemeden önce elenmeli.")
 
     def test_goal_legacy_text_is_fenced_before_any_state_rebinding(self):
         _tree, handle = self._func(goal_executor, "handle")

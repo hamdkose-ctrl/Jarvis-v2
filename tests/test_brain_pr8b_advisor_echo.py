@@ -11,9 +11,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from modules import advisory_router, brain_echo, brain_entry, brain_understanding, critique_advisor, decision_advisor, guidance_advisor
+from modules import advisory_router, brain_echo, brain_entry, brain_model_understanding, critique_advisor, decision_advisor, guidance_advisor
 from modules import engine_live_brain, engine_loop
-from modules.brain_contracts import ActiveContext, ContextReference
+from dataclasses import replace
+from modules.brain_contracts import ActiveContext, ContextReference, RequestKind, neutral_observation
 from modules.brain_gates import GateObservation
 
 OWNER = "hamdi"
@@ -30,22 +31,23 @@ GUIDANCE_JSON = '{"objective":"Yer imlerini dışa aktarmak.","steps":[{"action"
                 '"risks":[],"watchouts":[]}]}'
 
 
-def semantic(text: str, references: tuple[ContextReference, ...] = ()):
-    return brain_understanding.understand(
-        owner=OWNER, request_id=RID, text=text,
-        active_context=ActiveContext(owner=OWNER, request_id=RID),
-        candidates=references, references=references,
-    )
-
-
-def entry(text: str, references: tuple[ContextReference, ...] = ()) -> brain_entry.EntryResult:
+def entry(text: str, references: tuple[ContextReference, ...] = (), *, mode=None, capability=None, arguments=None) -> brain_entry.EntryResult:
+    # Explicit typed presentation input; never classify the sentence in a fixture.
+    result = neutral_observation(owner=OWNER, request_id=RID, text=text, references=references)
+    if mode is not None:
+        result = replace(result, arguments={**result.arguments, "advisory": mode})
+    if capability is not None:
+        args = dict(arguments or {})
+        result = replace(result, request_kind=RequestKind.CAPABILITY,
+                         capability_hint=capability, arguments=args,
+                         preview=brain_model_understanding._preview_text(capability, args, references))
     return brain_entry.EntryResult(
         owner=OWNER, request_id=RID, source="yazı", text=text,
         active_context=ActiveContext(owner=OWNER, request_id=RID),
         state_gate=GateObservation(OWNER, RID, "state", False, "NO_BOUNDED_STATE_MATCH"),
         fast_gate=GateObservation(OWNER, RID, "fast", False, "NO_EXACT_FAST_MATCH"),
         candidates=references, references=references,
-        understanding=semantic(text, references),
+        understanding=result,
     )
 
 
@@ -58,25 +60,19 @@ def file_reference(name: str) -> ContextReference:
 
 
 class AdvisorCanonicalSelectionTests(unittest.TestCase):
-    def test_advisory_mode_is_a_canonical_understanding_argument(self):
-        self.assertEqual(semantic("Evden mi ofisten mi çalışayım?").arguments.get("advisory"), "decision")
-        self.assertEqual(semantic("Bu planı dürüstçe eleştir.").arguments.get("advisory"), "critique")
-        self.assertEqual(semantic("Bu işi adım adım anlat.").arguments.get("advisory"), "guidance")
-        self.assertIsNone(semantic("Bugün hava nasıl?").arguments.get("advisory"))
-
     def test_decision_output_is_reached_through_canonical_understanding(self):
-        with brain_entry.bind(entry("Evden mi ofisten mi çalışayım?")):
+        with brain_entry.bind(entry("Evden mi ofisten mi çalışayım?", mode="decision")):
             self.assertIn("decision_analysis.v1",
                           advisory_router.prompt_for("Evden mi ofisten mi çalışayım?", {"proactive_suggestions": False}))
             self.assertIn("Karar analizi:",
                           advisory_router.finalize("Evden mi ofisten mi çalışayım?", DECISION_JSON, settings={}))
 
     def test_critique_and_guidance_output_reach_through_canonical_understanding(self):
-        for text, payload, marker in (
-            ("Bu planı dürüstçe eleştir.", CRITIQUE_JSON, "Kapsam çok geniş."),
-            ("Bu işi adım adım anlat.", GUIDANCE_JSON, "Uygulama rehberi:"),
+        for text, mode, payload, marker in (
+            ("Bu planı dürüstçe eleştir.", "critique", CRITIQUE_JSON, "Kapsam çok geniş."),
+            ("Bu işi adım adım anlat.", "guidance", GUIDANCE_JSON, "Uygulama rehberi:"),
         ):
-            with self.subTest(text=text), brain_entry.bind(entry(text)):
+            with self.subTest(text=text), brain_entry.bind(entry(text, mode=mode)):
                 self.assertIn("Şema adı", advisory_router.prompt_for(text, {"proactive_suggestions": False}))
                 self.assertIn(marker, advisory_router.finalize(text, payload, settings={}))
 
@@ -103,8 +99,8 @@ class AdvisorCanonicalSelectionTests(unittest.TestCase):
 
 class AdvisorKeepsCanonicalContextTests(unittest.TestCase):
     def test_advisor_uses_the_bound_entry_without_running_understanding_again(self):
-        with brain_entry.bind(entry("Evden mi ofisten mi çalışayım?")), patch.object(
-                brain_understanding, "understand", side_effect=AssertionError("İkinci understanding çağrılamaz")):
+        with brain_entry.bind(entry("Evden mi ofisten mi çalışayım?", mode="decision")), patch.object(
+                brain_model_understanding, "propose", side_effect=AssertionError("İkinci model çağrılamaz")):
             self.assertIn("decision_analysis.v1",
                           advisory_router.prompt_for("Evden mi ofisten mi çalışayım?", {"proactive_suggestions": False}))
 
@@ -118,7 +114,7 @@ class AdvisorKeepsCanonicalContextTests(unittest.TestCase):
 class EchoPreviewCanonicalSourceTests(unittest.TestCase):
     def test_preview_comes_from_bounded_semantic_arguments_and_resolved_reference(self):
         references = (file_reference("2024-finans-raporu.pdf"),)
-        result = semantic("2024-finans-raporu.pdf dosyasını Excel'e dönüştür", references)
+        result = entry("2024-finans-raporu.pdf dosyasını Excel'e dönüştür", references, capability="files.read", arguments={"operation": "convert", "format": "xlsx", "path": references[0].provenance["path"]}).understanding
         self.assertIsNotNone(result.preview)
         self.assertIn("2024-finans-raporu.pdf", result.preview.text)
         self.assertIn("Excel", result.preview.text)
@@ -130,7 +126,8 @@ class EchoPreviewCanonicalSourceTests(unittest.TestCase):
             self.assertNotIn(legacy, source, f"Echo kendi başına metin yorumlayamaz: {legacy}.")
 
     def test_preview_is_not_permission_approval_effect_execution_or_completion(self):
-        result = semantic("2024-finans-raporu.pdf dosyasını Excel'e dönüştür", (file_reference("2024-finans-raporu.pdf"),))
+        ref = file_reference("2024-finans-raporu.pdf")
+        result = entry("2024-finans-raporu.pdf dosyasını Excel'e dönüştür", (ref,), capability="files.read", arguments={"operation": "convert", "format": "xlsx", "path": ref.provenance["path"]}).understanding
         payload = result.preview.to_dict()
         self.assertEqual(set(payload) - {"reason_code"}, {"text"})
         for authority in ("permission", "approved", "authorized", "execute", "completed", "done", "effect_allowed"):
@@ -142,7 +139,8 @@ class EchoPreviewCanonicalSourceTests(unittest.TestCase):
             handle=Mock(side_effect=AssertionError("Echo Core'u çalıştıramaz")),
             _session=Mock(side_effect=AssertionError("Echo state yazamaz")),
         )
-        result = entry("2024-finans-raporu.pdf dosyasını Excel'e dönüştür", (file_reference("2024-finans-raporu.pdf"),))
+        ref = file_reference("2024-finans-raporu.pdf")
+        result = entry("2024-finans-raporu.pdf dosyasını Excel'e dönüştür", (ref,), capability="files.read", arguments={"operation": "convert", "format": "xlsx", "path": ref.provenance["path"]})
         with patch("modules.engine_intents.dispatch", side_effect=AssertionError("Echo dispatch edemez")):
             brain_echo.present(runtime, result)
         runtime.emit.assert_called_once()
@@ -155,7 +153,7 @@ class OrdinaryChatUnchangedTests(unittest.TestCase):
         runtime = SimpleNamespace(emit=Mock())
         for text in ("Merhaba", "2+2 kaç eder?", "Nasılsın?"):
             with self.subTest(text=text):
-                result = semantic(text)
+                result = entry(text).understanding
                 self.assertIsNone(result.preview)
                 self.assertIsNone(result.arguments.get("advisory"))
                 brain_echo.present(runtime, entry(text))

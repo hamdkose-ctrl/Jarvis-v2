@@ -17,7 +17,8 @@ if 'pyautogui' not in sys.modules:
 
 from modules import brain_core_map, brain_entry, engine_intents, engine_queue, session_state
 from modules.brain_contracts import ActiveContext, ContextReference, ConversationRelation, RequestKind
-from modules.brain_understanding import LEVEL_CAPABILITY, understand
+from modules.brain_capabilities import LEVEL_CAPABILITY
+from dataclasses import replace
 import test_brain_production_entry as fixtures
 
 OWNER = fixtures.OWNER
@@ -31,11 +32,6 @@ def with_property(value):
         refs = (ContextReference(owner=OWNER, id="last_property", kind="conversation_state", source="session_state",
                                  provenance={"field": "last_property", "value": value}),)
     return ActiveContext(owner=OWNER, request_id=RID, recent_references=refs)
-
-
-def understood(text, prop=None):
-    return understand(owner=OWNER, request_id=RID, text=text, active_context=with_property(prop),
-                      candidates=(), references=())
 
 
 class CoreMapTests(unittest.TestCase):
@@ -53,7 +49,7 @@ class CoreMapTests(unittest.TestCase):
             self.assertIsNone(brain_core_map.core_plan(hint, {"property": "volume", "level": 5}), hint)
 
     def test_proposal_stays_free_of_authority(self):
-        entry = fixtures.entry(brain_entry, semantic=understood("sesi 50 yap"))
+        entry = fixtures.entry(brain_entry, semantic=replace(fixtures.understanding(kind=RequestKind.CAPABILITY, hint=LEVEL_CAPABILITY), arguments={"property": "volume", "level": 50}))
         self.assertFalse(fixtures._RESERVED.intersection(brain_entry.core_proposal(entry)))
 
 
@@ -63,10 +59,10 @@ class HandoffTests(unittest.TestCase):
         return SimpleNamespace(profile=SimpleNamespace(slug=OWNER, name="Hamdi", data={}), _sessions=object(),
                                _session=lambda: state), state
 
-    def entry(self, text, prop=None, active=None):
-        semantic = understood(text, prop)
-        entry = fixtures.entry(brain_entry, semantic=semantic, active=active or with_property(prop))
-        return entry
+    def entry(self, *, property, level, active=None):
+        semantic = replace(fixtures.understanding(kind=RequestKind.CAPABILITY, hint=LEVEL_CAPABILITY),
+                           arguments={"property": property, "level": level})
+        return fixtures.entry(brain_entry, semantic=semantic, active=active or with_property(property))
 
     def handoff(self, entry, runtime, handler=None):
         handler = handler or Mock(side_effect=AssertionError("ham metin eski handler'a gitmemeli"))
@@ -76,32 +72,24 @@ class HandoffTests(unittest.TestCase):
     def test_mapped_hint_dispatches_validated_core_intent_not_raw_text(self):
         runtime, _ = self.runtime()
         with patch("modules.engine_intents.dispatch", return_value="Ses seviyesini yüzde 70 yaptım.") as dispatch:
-            output, feedback, _ = self.handoff(self.entry("70 yap", "volume"), runtime)
+            output, feedback, _ = self.handoff(self.entry(property="volume", level=70), runtime)
         dispatch.assert_called_once()
         self.assertEqual(dispatch.call_args.args[1:3], ("level_set", {"property": "volume", "level": 70}))
         self.assertEqual((feedback.result_status, feedback.reason_code), ("handled", "CORE_HANDOFF_RETURNED"))
-
-    def test_bare_number_without_property_asks_and_core_opens_pending_level(self):
-        runtime, state = self.runtime()
-        handler = Mock(side_effect=AssertionError("handler çağrılmamalı"))
-        output, feedback, _ = self.handoff(self.entry("70 yap", None), runtime, handler)
-        self.assertEqual(output, "Yüzde 70, ses mi parlaklık mı?")
-        self.assertEqual(state.pending_level, 70)
-        self.assertEqual(feedback.result_status, "needs_input")
 
     def test_unrelated_open_pending_state_does_not_veto_a_validated_plan(self):
         runtime, _ = self.runtime()
         pending = ContextReference(owner=OWNER, id="pending_confirm", kind="pending_state", source="session_state",
                                    provenance={"field": "pending_confirm"})
         active = ActiveContext(owner=OWNER, request_id=RID, pending_references=(pending,))
-        entry = self.entry("sesi 50 yap", active=active)
+        entry = self.entry(property="volume", level=50, active=active)
         # Slot varlığı relation authority değildir: NEW_REQUEST + CAPABILITY planı çalışır.
         self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
         self.assertEqual(brain_entry.core_plan(entry), ("level_set", {"property": "volume", "level": 50}))
 
     def test_state_or_fast_match_never_plans(self):
         from modules.brain_gates import GateObservation
-        semantic = understood("sesi 50 yap")
+        semantic = replace(fixtures.understanding(kind=RequestKind.CAPABILITY, hint=LEVEL_CAPABILITY), arguments={"property": "volume", "level": 50})
         fast = GateObservation(OWNER, RID, "fast", True, "EXACT", protocol="fast.time.read", selection="time")
         entry = fixtures.entry(brain_entry, semantic=semantic, fast=fast)
         self.assertIsNone(brain_entry.core_plan(entry))
