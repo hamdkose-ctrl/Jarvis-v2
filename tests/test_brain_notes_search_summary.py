@@ -20,7 +20,7 @@ from unittest.mock import Mock, patch
 from log_helpers import detach_new_log_handlers
 
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
-from modules import brain_core_map, brain_entry, brain_understanding, engine_runtime, requests_state
+from modules import brain_core_map, brain_entry, brain_capabilities, engine_runtime, requests_state
 from modules.brain_contracts import RequestKind
 
 class CoreValidationTests(unittest.TestCase):
@@ -129,9 +129,9 @@ class _BrainCase(unittest.TestCase):
             capability = "notes.write"
         elif text in ("notlarımda ara", "toplantı notunu özetle", "bu notu özetle"):
             reason = {
-                "notlarımda ara": brain_understanding.NOTE_SEARCH_QUERY_MISSING,
-                "toplantı notunu özetle": brain_understanding.NOTE_TARGET_AMBIGUOUS,
-                "bu notu özetle": brain_understanding.NOTE_TARGET_UNRESOLVED,
+                "notlarımda ara": brain_capabilities.NOTE_SEARCH_QUERY_MISSING,
+                "toplantı notunu özetle": brain_capabilities.NOTE_TARGET_AMBIGUOUS,
+                "bu notu özetle": brain_capabilities.NOTE_TARGET_UNRESOLVED,
             }[text]
             return replace(semantic, request_kind=RequestKind.CLARIFY,
                            capability_hint=None, arguments={"original_text": text},

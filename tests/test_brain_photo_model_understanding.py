@@ -28,7 +28,7 @@ from modules.brain_contracts import (
     UnderstandingResult,
 )
 from modules.brain_model_understanding import SCHEMA_VERSION
-from modules.brain_understanding import PHOTO_CAPABILITY
+from modules.brain_capabilities import PHOTO_CAPABILITY
 
 REPO = Path(__file__).resolve().parents[1]
 

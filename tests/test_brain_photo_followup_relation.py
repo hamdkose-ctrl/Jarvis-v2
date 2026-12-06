@@ -26,7 +26,7 @@ from modules.brain_contracts import (
     UnderstandingResult,
 )
 from modules.brain_gates import GateObservation, exact_state_gate
-from modules.brain_understanding import PHOTO_FOLLOWUP_CODE
+from modules.brain_capabilities import PHOTO_FOLLOWUP_CODE
 
 OWNER = "hamdi"
 RID = "req-photo-followup"

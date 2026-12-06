@@ -24,7 +24,7 @@ import test_brain_pr3b_legacy_front_door_authority as pr3b
 import test_brain_production_entry as fx
 from modules import brain_entry, app_identities, nxapi
 from modules.brain_contracts import ContextReference, RequestKind
-from modules.brain_understanding import (APP_CLOSE_CAPABILITY, APP_OPEN_CAPABILITY, APP_TARGET_MISSING,
+from modules.brain_capabilities import (APP_CLOSE_CAPABILITY, APP_OPEN_CAPABILITY, APP_TARGET_MISSING,
                                          FILE_CONVERT, FILE_TARGET_UNRESOLVED)
 
 

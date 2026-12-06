@@ -31,7 +31,7 @@ if str(ROOT) not in sys.path:
 
 import test_brain_pr3_raw_text_authority as pr3a  # noqa: E402  (kanonical harness'ın tek sahibi)
 from modules import brain_core_map, brain_entry  # noqa: E402
-from modules import brain_understanding as understanding  # noqa: E402
+from modules import brain_capabilities as capabilities  # noqa: E402
 
 ENGINE_COMMANDS = ROOT / "modules" / "engine_commands.py"
 
@@ -72,15 +72,15 @@ class WeatherCityPlanContractTests(unittest.TestCase):
     """Kanonical sözleşme: hint → Core intent → doğrulanmış argüman, tek sahibinden."""
 
     def test_the_capabilities_exist_and_are_core_mapped(self):
-        self.assertEqual(understanding.WEATHER_CITY_SET_CAPABILITY, "weather.city.set")
-        self.assertEqual(understanding.WEATHER_CITY_RESET_CAPABILITY, "weather.city.reset")
+        self.assertEqual(capabilities.WEATHER_CITY_SET_CAPABILITY, "weather.city.set")
+        self.assertEqual(capabilities.WEATHER_CITY_RESET_CAPABILITY, "weather.city.reset")
         self.assertIn("weather.city.set", brain_core_map.CORE_INTENTS)
         self.assertIn("weather.city.reset", brain_core_map.CORE_INTENTS)
         self.assertEqual(brain_core_map.CORE_INTENTS["weather.city.set"][0], "city_set")
         self.assertEqual(brain_core_map.CORE_INTENTS["weather.city.reset"][0], "city_reset")
 
     def test_the_set_proposal_carries_only_a_validated_city_token(self):
-        validate = brain_core_map.CORE_INTENTS[understanding.WEATHER_CITY_SET_CAPABILITY][1]
+        validate = brain_core_map.CORE_INTENTS[capabilities.WEATHER_CITY_SET_CAPABILITY][1]
         # Kanonikal girdi Brain'in normalize ettiği küçük harfli token'lardır; hüküm `_weather_args`
         # ile aynı `_CITY` sözleşmesidir, yoksa hava ve şehir iki farklı kural görür.
         self.assertEqual(validate({"location": "izmir"}), {"location": "İzmir"})
@@ -97,25 +97,25 @@ class WeatherCityPlanContractTests(unittest.TestCase):
     def test_the_location_value_uses_the_same_core_rule_as_the_weather_location(self):
         # Şehir ve hava aynı `_CITY`+büyük harf sözleşmesini paylaşır; iki ayrı hüküm doğamaz.
         weather = brain_core_map.CORE_INTENTS["weather.read"][1]
-        validate = brain_core_map.CORE_INTENTS[understanding.WEATHER_CITY_SET_CAPABILITY][1]
+        validate = brain_core_map.CORE_INTENTS[capabilities.WEATHER_CITY_SET_CAPABILITY][1]
         for token in ("izmir", "ankara", "muğla", "iğdır", "malatya"):
             with self.subTest(token=token):
                 self.assertEqual(validate({"location": token}), weather({"location": token}))
 
     def test_the_set_proposal_is_rejected_without_a_location_slot(self):
-        validate = brain_core_map.CORE_INTENTS[understanding.WEATHER_CITY_SET_CAPABILITY][1]
+        validate = brain_core_map.CORE_INTENTS[capabilities.WEATHER_CITY_SET_CAPABILITY][1]
         self.assertIsNone(validate({}))
 
     def test_the_clear_proposal_takes_no_argument(self):
-        validate = brain_core_map.CORE_INTENTS[understanding.WEATHER_CITY_RESET_CAPABILITY][1]
+        validate = brain_core_map.CORE_INTENTS[capabilities.WEATHER_CITY_RESET_CAPABILITY][1]
         self.assertEqual(validate({}), {})
         # Silme isteği bir şehir adı taşıyorsa bu ikinci bir hedef seçimidir: Core reddeder.
         self.assertIsNone(validate({"location": "İzmir"}))
 
     def test_a_rejected_location_proposal_produces_no_core_plan(self):
-        self.assertIsNone(brain_core_map.core_plan(understanding.WEATHER_CITY_SET_CAPABILITY, {}))
+        self.assertIsNone(brain_core_map.core_plan(capabilities.WEATHER_CITY_SET_CAPABILITY, {}))
         self.assertIsNone(
-            brain_core_map.core_plan(understanding.WEATHER_CITY_SET_CAPABILITY, {"location": "izmir 12"}))
+            brain_core_map.core_plan(capabilities.WEATHER_CITY_SET_CAPABILITY, {"location": "izmir 12"}))
 
 
     def test_core_judges_city_form_only_and_never_the_model_path_effect(self):
@@ -126,23 +126,23 @@ class WeatherCityPlanContractTests(unittest.TestCase):
         # doğru katmanda: tercih YAZMASI/SİLMESİ modelin önerebileceği bir yetenek değildir
         # (`WeatherCityModelEnvelopeTests`), Core'un biçim hükmü ise aynen kalır.
         from modules import brain_model_understanding
-        self.assertIn(understanding.WEATHER_CITY_SET_CAPABILITY, brain_core_map.CORE_INTENTS)
+        self.assertIn(capabilities.WEATHER_CITY_SET_CAPABILITY, brain_core_map.CORE_INTENTS)
         self.assertEqual(
-            brain_core_map.core_plan(understanding.WEATHER_CITY_SET_CAPABILITY, {"location": "izmir"}),
+            brain_core_map.core_plan(capabilities.WEATHER_CITY_SET_CAPABILITY, {"location": "izmir"}),
             ("city_set", {"location": "İzmir"}))
         # Biçim hükmü reddettikleri (rakam/boş/apostroflü biçimler):
         for malformed in ("İzmir 12", "", "İz'mir", "12"):
             with self.subTest(location=malformed):
                 self.assertIsNone(
-                    brain_core_map.core_plan(understanding.WEATHER_CITY_SET_CAPABILITY,
+                    brain_core_map.core_plan(capabilities.WEATHER_CITY_SET_CAPABILITY,
                                              {"location": malformed}))
         # Biçim hükmü KABUL ettikleri: Core'un reddetme yetkisi anlamda değildir.
         self.assertEqual(
-            brain_core_map.core_plan(understanding.WEATHER_CITY_SET_CAPABILITY,
+            brain_core_map.core_plan(capabilities.WEATHER_CITY_SET_CAPABILITY,
                                      {"location": "çok sıcak"}),
             ("city_set", {"location": "Çok Sıcak"}))
         self.assertTrue(brain_model_understanding._supplied_schema(
-            understanding.WEATHER_CITY_SET_CAPABILITY))
+            capabilities.WEATHER_CITY_SET_CAPABILITY))
 
 
 class WeatherCityAuthorityHarnessTests(pr3a._CanonicalAuthorityHarness):
@@ -152,7 +152,7 @@ class WeatherCityAuthorityHarnessTests(pr3a._CanonicalAuthorityHarness):
         for text in ("şehrim İzmir", "konumum Ankara olsun"):
             with self.subTest(text=text):
                 entry, out, handle, feedback = self.turn(text)
-                self.assertEqual(entry.understanding.capability_hint, understanding.WEATHER_CITY_SET_CAPABILITY)
+                self.assertEqual(entry.understanding.capability_hint, capabilities.WEATHER_CITY_SET_CAPABILITY)
                 self.assertIsNotNone(brain_entry.core_plan(entry))
                 handle.assert_not_called()
                 self.assertEqual(feedback.result_status, "handled")
@@ -170,7 +170,7 @@ class WeatherCityAuthorityHarnessTests(pr3a._CanonicalAuthorityHarness):
         # Gerileme kullanıcı görünüründe ölçülür: taban bu iki biçimde tercihi YAZIYORDU/SİLİYORDU;
         # kanonical zincir de aynı etkiyi üretmeli, yoksa kapı daralmış olur.
         entry, out, handle, _feedback = self.turn("şehrim İzmir de")
-        self.assertEqual(entry.understanding.capability_hint, understanding.WEATHER_CITY_SET_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, capabilities.WEATHER_CITY_SET_CAPABILITY)
         handle.assert_not_called()
         self.assertEqual(self.turn_real("şehrim İzmir de")[1], SET_REPLY.format(city="İzmir"))
         self.assertEqual(self.ctx.profile.data["prefs"].get("city"), "İzmir")
@@ -215,7 +215,7 @@ class WeatherCityAuthorityHarnessTests(pr3a._CanonicalAuthorityHarness):
 
     def test_clearing_the_city_is_a_canonical_plan_and_never_the_legacy_handler(self):
         entry, out, handle, feedback = self.turn("şehrimi sıfırla")
-        self.assertEqual(entry.understanding.capability_hint, understanding.WEATHER_CITY_RESET_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, capabilities.WEATHER_CITY_RESET_CAPABILITY)
         self.assertIsNotNone(brain_entry.core_plan(entry))
         handle.assert_not_called()
         self.assertEqual(feedback.result_status, "handled")
@@ -232,7 +232,7 @@ class WeatherCityAuthorityHarnessTests(pr3a._CanonicalAuthorityHarness):
         legacy_captured = re.match(LEGACY_SET_PATTERN, "şehrim izmir").group(1).title()
         self.assertEqual(legacy_captured, "Izmir")
         self.assertEqual(
-            brain_core_map.core_plan(understanding.WEATHER_CITY_SET_CAPABILITY,
+            brain_core_map.core_plan(capabilities.WEATHER_CITY_SET_CAPABILITY,
                                      {"location": legacy_captured.lower()}),
             ("city_set", {"location": "İzmir"}))
 
@@ -290,8 +290,8 @@ class WeatherCityAuthorityHarnessTests(pr3a._CanonicalAuthorityHarness):
                 self.ctx.profile.set_pref("city", "İzmir")
                 entry, _out, _handle, _feedback = self.turn(text)
                 self.assertNotIn(entry.understanding.capability_hint,
-                                 (understanding.WEATHER_CITY_SET_CAPABILITY,
-                                  understanding.WEATHER_CITY_RESET_CAPABILITY))
+                                 (capabilities.WEATHER_CITY_SET_CAPABILITY,
+                                  capabilities.WEATHER_CITY_RESET_CAPABILITY))
                 plan = brain_entry.core_plan(entry)
                 self.assertTrue(plan is None or plan[0] not in {"city_set", "city_reset"},
                                 f"{text!r} şehir planına dönüştü: {plan}")
@@ -314,11 +314,8 @@ class WeatherCityDoorRetirementGuardTests(unittest.TestCase):
         self.assertEqual(_raw_city_door_in_handle(), [])
 
     def test_the_retired_patterns_are_not_relocated_into_another_legacy_surface(self):
-        # §33: kalıp başka bir legacy yüzeye taşınarak "emekli" ilan edilmez. Tek serbest sahip
-        # kanonical tanıyıcıdır (`brain_understanding`); yüzeyler ham cümleye bakamaz.
-        legacy_surfaces = sorted(
-            path for path in (ROOT / "modules").glob("*.py")
-            if path.name != "brain_understanding.py")
+        # Retired city grammar must not be relocated into any production module.
+        legacy_surfaces = sorted((ROOT / "modules").glob("*.py"))
         for path in legacy_surfaces:
             text = path.read_text(encoding="utf-8", errors="replace")
             with self.subTest(module=path.name):

@@ -40,7 +40,7 @@ if str(ROOT) not in sys.path:
 import test_brain_pr3_raw_text_authority as pr3a  # noqa: E402  (kanonical harness'ın tek sahibi)
 from modules import brain_core_map, engine_intents, messaging, whatsapp_ui  # noqa: E402
 from modules.brain_model_understanding import apply_model_understanding
-from modules import brain_understanding as understanding  # noqa: E402
+from modules import brain_capabilities as capabilities  # noqa: E402
 from modules.brain_contracts import RequestKind  # noqa: E402
 
 ENGINE_COMMANDS = ROOT / "modules" / "engine_commands.py"
@@ -65,8 +65,8 @@ def _handle_body() -> ast.FunctionDef:
 # semantik kabul ayrıca gerçek sağlayıcıyla ölçülür (`scripts/brain_semantic_holdout.py`).
 # Tablo bir gramer değildir: her satır testin kendi cümlesine karşılık gelir ve dayanak
 # alıntıları cümlenin kendisinden birebir alıntılandığı için dayanak denetiminden geçer.
-_MESSAGE = understanding.MESSAGE_SEND_CAPABILITY
-_CONTACTS = understanding.CONTACTS_MANAGE_CAPABILITY
+_MESSAGE = capabilities.MESSAGE_SEND_CAPABILITY
+_CONTACTS = capabilities.CONTACTS_MANAGE_CAPABILITY
 
 MODEL_STUB_REPLIES: dict[str, tuple[str, dict, dict]] = {
     "whatsapp'tan ahmet'e yarın geleceğim diye mesaj at": (
@@ -157,8 +157,8 @@ class MessageCapabilityContractTests(unittest.TestCase):
     """Kanonical sözleşme: hint → Core intent → doğrulanmış argüman, tek sahibinden."""
 
     def test_the_capabilities_exist_and_are_core_mapped(self):
-        self.assertEqual(understanding.MESSAGE_SEND_CAPABILITY, "message.send")
-        self.assertEqual(understanding.CONTACTS_MANAGE_CAPABILITY, "contacts.manage")
+        self.assertEqual(capabilities.MESSAGE_SEND_CAPABILITY, "message.send")
+        self.assertEqual(capabilities.CONTACTS_MANAGE_CAPABILITY, "contacts.manage")
         self.assertEqual(brain_core_map.CORE_INTENTS["message.send"][0], "message_send")
         self.assertEqual(brain_core_map.CORE_INTENTS["contacts.manage"][0], "contacts_manage")
 
@@ -463,29 +463,6 @@ class MessageModelFailureTests(_ZarfHarness):
                 self.assertIsNone(adopted.capability_hint)
 
 
-class RetiredMessageGrammarTests(unittest.TestCase):
-    def test_the_message_and_contact_grammars_are_retired_not_renamed(self):
-        tree = ast.parse(Path(understanding.__file__).read_text(encoding="utf-8"),
-                         filename=str(understanding.__file__))
-        functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-        for retired in ("_message_request", "_message_arguments", "_message_fields",
-                        "_message_body", "_message_remainder", "_contacts_request",
-                        "_contacts_arguments"):
-            with self.subTest(function=retired):
-                self.assertNotIn(retired, functions)
-                self.assertFalse(hasattr(understanding, retired))
-        constants = set()
-        for node in tree.body:
-            if isinstance(node, ast.Assign):
-                constants |= {target.id for target in node.targets if isinstance(target, ast.Name)}
-        for retired in ("_WA_WORD", "_WA_CUE", "_WA_LEAD", "_MESSAGE_TAILS", "_MESSAGE_ADDRESS",
-                        "_MESSAGE_ADDRESS_FUNCTION", "_MESSAGE_BODY_FILLERS",
-                        "_NON_PERSON_RECIPIENTS", "_RECIPIENT_FOLD", "_CONTACT_NAME",
-                        "_CONTACT_PHONE", "_CONTACTS_ADD_SHAPES", "_CONTACTS_LIST_REQUEST"):
-            with self.subTest(constant=retired):
-                self.assertNotIn(retired, constants)
-
-
 class RetiredMessageDoorsTests(unittest.TestCase):
     """Yüzey kapıları fiziksel olarak kalkar: ham cümleyi okuyan ikinci bir otorite kalmaz."""
 
@@ -551,7 +528,7 @@ class MessageTurnTests(_MessageTurnHarness):
         # §2: yetenek kararının sahibi modeldir — karar yüzeyde değil, zarfta doğar.
         self.assertIn(text, self.model_calls)
         self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
-        self.assertEqual(entry.understanding.capability_hint, understanding.MESSAGE_SEND_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, capabilities.MESSAGE_SEND_CAPABILITY)
         session = self.ctx._session()
         self.assertEqual(session.pending_msg["to"], "Ahmet")
         self.assertEqual(session.pending_msg["text"], "yarın geleceğim")
@@ -810,7 +787,7 @@ class MessageTurnTests(_MessageTurnHarness):
         self.assertIn(text, self.model_calls)
         self.assertIsNone(self.ctx._session().pending_msg)
         self.assertEqual(self.send.call_count, 0)
-        self.assertNotEqual(entry.understanding.capability_hint, understanding.MESSAGE_SEND_CAPABILITY)
+        self.assertNotEqual(entry.understanding.capability_hint, capabilities.MESSAGE_SEND_CAPABILITY)
 
 
 def _reply(capability, arguments, sources=None):

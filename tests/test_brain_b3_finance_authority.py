@@ -32,7 +32,7 @@ if str(ROOT) not in sys.path:
 
 import test_brain_pr3_raw_text_authority as pr3a  # noqa: E402  (kanonical harness'ın tek sahibi)
 from modules import brain_core_map, engine_intents, finance  # noqa: E402
-from modules import brain_understanding as understanding  # noqa: E402
+from modules import brain_capabilities as capabilities  # noqa: E402
 from modules.brain_contracts import RequestKind  # noqa: E402
 
 ENGINE_COMMANDS = ROOT / "modules" / "engine_commands.py"
@@ -56,7 +56,7 @@ class FinanceCapabilityContractTests(unittest.TestCase):
     """Kanonical sözleşme: hint → Core intent → doğrulanmış tipli argüman."""
 
     def test_the_capability_exists_and_is_core_mapped(self):
-        self.assertEqual(understanding.FINANCE_READ_CAPABILITY, "finance.read")
+        self.assertEqual(capabilities.FINANCE_READ_CAPABILITY, "finance.read")
         self.assertEqual(brain_core_map.CORE_INTENTS["finance.read"][0], "finance_read")
 
     def test_the_rate_slots_are_form_checked_against_closed_currency_sets(self):
@@ -140,9 +140,6 @@ class FinanceRetirementTests(unittest.TestCase):
         for retired in ("def parse(", "def is_conversion(", "def answer(", "_GOLD_CUE",
                         "_GOLD_OTHER", "_NUMBER_WORDS", "def _mentions("):
             self.assertNotIn(retired, source)
-        brain = (ROOT / "modules" / "brain_understanding.py").read_text(encoding="utf-8")
-        self.assertNotIn("finance_request", brain)
-        self.assertNotIn("_finance_arguments", brain)
 
 
 class FinanceTurnTests(pr3a._CanonicalAuthorityHarness):
@@ -168,20 +165,20 @@ class FinanceTurnTests(pr3a._CanonicalAuthorityHarness):
 
     def _propose(self, arguments):
         self.model.return_value = _model_envelope(
-            "direct_action", arguments, capability=understanding.FINANCE_READ_CAPABILITY)
+            "direct_action", arguments, capability=capabilities.FINANCE_READ_CAPABILITY)
 
     def test_a_rate_question_reaches_the_domain_through_the_typed_plan(self):
         self._propose({"kind": "rate", "source": "USD", "target": "TRY"})
         entry, out, _handle, _ = self.turn_real("dolar kaç lira", model_understanding=True)
         self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
-        self.assertEqual(entry.understanding.capability_hint, understanding.FINANCE_READ_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.assertIn("KUR TEST", str(out))
         self.model.assert_called_once()
 
     def test_currency_conversion_is_model_owned_not_text_translation(self):
         self._propose({"kind": "rate", "amount": "50", "source": "EUR", "target": "USD"})
         entry, _out, _handle, _ = self.turn_real("50 euroyu dolara çevir", model_understanding=True)
-        self.assertEqual(entry.understanding.capability_hint, understanding.FINANCE_READ_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.assertEqual(self.answer.call_args.args[0]["source"], "EUR")
         self.assertEqual(self.answer.call_args.args[0]["target"], "USD")
 
@@ -203,12 +200,12 @@ class FinanceTurnTests(pr3a._CanonicalAuthorityHarness):
     def test_a_capitalised_ticker_reaches_the_domain_as_a_closed_enum(self):
         self._propose({"kind": "stock", "stock": "THYAO"})
         entry, _out, _handle, _ = self.turn_real("THYAO kaç lira", model_understanding=True)
-        self.assertEqual(entry.understanding.capability_hint, understanding.FINANCE_READ_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.assertEqual(self.answer.call_args.args[0].get("stock"), "THYAO")
 
     def test_a_definition_question_never_reaches_the_domain(self):
         entry, _out, _handle, _ = self.turn_real("dolar nedir", model_understanding=True)
-        self.assertNotEqual(entry.understanding.capability_hint, understanding.FINANCE_READ_CAPABILITY)
+        self.assertNotEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.answer.assert_not_called()
         self.model.assert_called_once()
 

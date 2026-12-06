@@ -23,7 +23,7 @@ from unittest.mock import Mock, patch
 import test_brain_pr3b_legacy_front_door_authority as b3b
 from modules import brain_core_map, brain_entry, requests_state
 from modules.brain_contracts import RequestKind
-from modules.brain_understanding import EXPLANATION_REQUEST_CODE
+from modules.brain_capabilities import EXPLANATION_REQUEST_CODE
 
 REJECTED_MESSAGE = "güvenli biçimde doğrulayamadım"
 

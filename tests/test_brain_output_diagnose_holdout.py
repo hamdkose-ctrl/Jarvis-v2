@@ -205,9 +205,7 @@ class LiveHoldoutRunnerTests(unittest.TestCase):
         self.assertEqual(result['provider_requests'],0)
 
     def test_expected_answers_are_not_sent_to_the_model_or_used_as_a_fallback(self):
-        from modules.brain_contracts import ConversationRelation
-        current=SimpleNamespace(arguments={},pending_owner=None,conversation_relation=ConversationRelation.NEW_REQUEST)
-        with patch('modules.brain_understanding.understand',return_value=current), patch('modules.brain_model_understanding.propose',return_value=None) as model:
+        with patch('modules.brain_model_understanding.propose',return_value=None) as model:
             self.assertIsNone(runner.ask('owner',self.case(['SECRET_EXPECTATION']),0))
         self.assertNotIn('SECRET_EXPECTATION',repr(model.call_args))
         self.assertEqual(model.call_args.kwargs['text'],'synthetic')
