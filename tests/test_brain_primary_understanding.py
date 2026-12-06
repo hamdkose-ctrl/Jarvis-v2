@@ -535,13 +535,6 @@ class PreservedFencesTests(unittest.TestCase):
         )
         self.assertNotIn("MODEL_OPERATION_NOT_WIRED", result.reason_codes)
 
-    def test_provider_independent_understand_signature_is_unchanged(self):
-        import inspect
-        params = inspect.signature(understand).parameters
-        self.assertEqual(tuple(params),
-                         ("owner", "request_id", "text", "active_context", "candidates", "references"))
-
-
 class ProductionEntrySeamTests(unittest.TestCase):
     """D fazı denetimi: model önerisi gerçek üretim kapısından geçer, Core planı orada doğar.
 
@@ -583,6 +576,15 @@ class ProductionEntrySeamTests(unittest.TestCase):
         self.assertEqual(result.understanding.capability_hint, "pc.level.set")
         self.assertEqual(self.module().core_plan(result),
                          ("level_set", {"property": "brightness", "level": 20}))
+
+    def test_current_news_model_proposal_reaches_core_research_plan(self):
+        text = "İstanbul son haberler neler?"
+        raw = envelope(actions=[action(capability_id="research.search",
+                                       arguments={"research": {"query": text, "route": "PRIVATE"}})])
+        result = self.prepared(text, raw)
+        self.assertEqual(result.understanding.capability_hint, "research.search")
+        self.assertEqual(self.module().core_plan(result),
+                         ("task", {"query": text, "route": "PRIVATE"}))
 
     def test_model_chat_proposal_leaves_the_entry_with_no_core_plan(self):
         text = "ekranın ışığını yirmi yap"

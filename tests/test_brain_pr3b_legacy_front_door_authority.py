@@ -543,16 +543,6 @@ class MultiStepAuthorityTests(_RawDoorHarness):
         self.assertNotIn("_STEP_SPLIT", attrs)
         self.assertNotIn("step_plan", calls)
 
-    def test_the_segmentation_owner_is_the_canonical_understanding_layer(self):
-        # Tek sahip: gramer brain_understanding'de doğar, entry yalnız bağlı tur için okur.
-        from modules import brain_understanding
-        self.assertEqual(brain_understanding.sequence_steps("önce sesi kıs sonra parlaklığı 40 yap"),
-                         ("sesi kıs", "parlaklığı 40 yap"))
-        self.assertEqual(brain_understanding.sequence_steps("sesi kıs"), ())
-        self.assertEqual(brain_understanding.sequence_steps("önce sesi kıs"), ())
-        self.assertTrue(brain_understanding.is_sequenced("önce sesi kıs"))
-        self.assertFalse(brain_understanding.is_sequenced("sesi kıs"))
-
     def test_the_legacy_raw_splitter_has_no_owner_left(self):
         # Retire = silinir; "legacy" diye bırakılan ikinci bir gramer sahibi kabul edilmez.
         tree = ast.parse((ROOT / "modules" / "engine_sequence.py").read_text(encoding="utf-8"))

@@ -7,7 +7,7 @@ dosyalarda kalır; release kapısı bu manifestodan isimleri toplar.
 CONTRACT_MANIFEST = {
     'NEWS-001': {
         'description': 'Güncel haber isteği sohbet yerine araştırma görevine gider.',
-        'tests': ('tests.test_fresh_research_routing.FreshResearchRoutingTests',),
+        'tests': ('tests.test_brain_primary_understanding.ProductionEntrySeamTests.test_current_news_model_proposal_reaches_core_research_plan',),
     },
     'NEWS-002': {
         'description': 'Model kotası bitse de doğrulanmış haber modelsiz teslim edilebilir.',

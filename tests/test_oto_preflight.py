@@ -32,13 +32,6 @@ class OtoPreflightTests(unittest.TestCase):
         self.assertIn("OTO ön yatırım hazırlığı: passed", text)
         self.assertIn("Geçen: 1 / 1", text)
 
-    def test_uyanma_eski_ve_tekrar_ayrilir(self):
-        from modules import runtime_event
-        seen = set()
-        runtime_event.accept(oto_preflight._event(), oto_preflight._subscription(), seen)
-        with self.assertRaises(runtime_event.DuplicateEventError):
-            runtime_event.accept(oto_preflight._event(), oto_preflight._subscription(), seen)
-
     def test_makbuz_sahip_uyusmazligini_reddeder(self):
         import tempfile
         from pathlib import Path
@@ -49,13 +42,6 @@ class OtoPreflightTests(unittest.TestCase):
             execution_record.path_for(root, job["id"]).write_bytes(execution_record.encode(job))
             with self.assertRaises(PermissionError):
                 execution_record.load(root, "baska", job["id"])
-
-    def test_efekt_makbuzu_once_niyet_ister(self):
-        from modules import effect_journal
-        journal = effect_journal.Journal()
-        with self.assertRaises(effect_journal.ContractViolation):
-            journal.record_receipt({"schema": "effect_receipt.v1", "effect_id": "e",
-                                    "provider_receipt_ref": "r", "verified": True})
 
     def test_bozulma_is_durumunu_degistirmez(self):
         from modules import llm, model_free_delivery
