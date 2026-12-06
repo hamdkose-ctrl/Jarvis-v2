@@ -86,6 +86,36 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 task_results.verify(record['outputs']['read'],owner=self.owner)
         self.assertEqual(canonical_scheduler_dispatch.discover(self.owner),())
 
+    def test_document_read_to_writer_uses_source_text_without_legacy_document_tool(self):
+        source = self.root / 'source.txt'
+        original = 'The equipment was inspected. The blue valve requires maintenance.'
+        source.write_text(original, encoding='utf-8')
+        ident = self.create_plan([
+            {'id': 'read', 'agent': 'file', 'depends': [],
+             'input': {'path': str(source), 'operation': 'read'}},
+            {'id': 'report', 'agent': 'writer', 'depends': ['read'],
+             'input': {'instruction': 'Belgeyi özetle ve kaydet', 'filename': 'summary.md'}},
+        ], 'Read this document and save a summary.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]):
+            with patch.object(model_wait, 'ask', side_effect=AssertionError('No model during native read')):
+                self.assertTrue(self.run_offer(ident))
+            state, record = self.snapshots(ident)
+            read = record['outputs']['read']
+            self.assertEqual(read['operation'], 'read')
+            self.assertIn(original, read['text'])
+            self.assertTrue(task_results.verify(read, owner=self.owner, expected_kind='file'))
+            with patch.object(model_wait, 'ask') as model:
+                self.assertFalse(self.run_offer(ident))
+                model.assert_not_called()
+            _Harness.approve(self, ident)
+            with patch.object(model_wait, 'ask', return_value='# Özet\nMavi vana bakım gerektiriyor.') as model:
+                self.assertTrue(self.run_offer(ident))
+                self.assertIn(original, model.call_args.args[0])
+            state, record = self.snapshots(ident)
+            self.assertEqual([row['capability_id'] for row in state['evidence']], ['task.file', 'task.writer'])
+            self.assertTrue(task_results.verify(record['outputs']['report'], owner=self.owner, expected_kind='writer'))
+            self.assertEqual(source.read_text(encoding='utf-8'), original)
+
     def test_file_to_verify_uses_real_accepted_source_bytes(self):
         source = self.root / 'obligations.txt'
         source.write_text('The report must be filed by 2027-01-01.', encoding='utf-8')

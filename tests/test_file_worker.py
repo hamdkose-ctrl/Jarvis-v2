@@ -165,6 +165,28 @@ class TruncationAndContinuationTests(FileWorkerTestCase):
         obs = fw.extract(str(p))
         self.assertEqual(len(obs.locations[0].text), 1200)
         self.assertFalse(obs.truncated)
+        self.assertTrue(obs.locations[0].clipped)
+        self.assertTrue(any('tamamı okunmuş sayılmaz' in w for w in obs.warnings))
+
+    def test_file_read_uses_same_bounded_source_and_rejects_write_and_invalid_offset(self):
+        from modules import task_worker_adapter, task_tools, task_results
+        p = self.write('read.txt', 'Birinci bölüm.\n\n' + 'z' * 5000)
+        output = task_worker_adapter.worker('alice',
+            {'agent': 'file', 'input': {'path': str(p), 'operation': 'read'}}, {})
+        self.assertTrue(task_results.verify(output, expected_kind='file'))
+        self.assertIn('Birinci bölüm.', output['text'])
+        self.assertIn('tamamı okunmuş sayılmaz', output['text'])
+        self.assertNotIn('z' * 1201, output['text'])
+        self.assertEqual(output['file_evidence']['identity'], str(p.resolve()))
+        self.assertEqual(p.read_text(encoding='utf-8'), 'Birinci bölüm.\n\n' + 'z' * 5000)
+        self.assertEqual(task_tools.validate_input('file', {
+            'path': str(p), 'operation': 'read', 'offset': 1})['offset'], 1)
+        for operation, offset in (('patch_text', 0), ('read', True), ('read', '1'), ('read', -1)):
+            with self.subTest(operation=operation, offset=offset), self.assertRaises(ValueError):
+                task_tools.validate_input('file', {'path': str(p), 'operation': operation, 'offset': offset})
+        secret = self.write('credentials.txt', 'private content')
+        with self.assertRaises(fw.FileWorkerError):
+            fw.extract(str(secret))
 
     def test_invalid_offset_is_rejected(self):
         p = self.write('a.txt', 'metin')

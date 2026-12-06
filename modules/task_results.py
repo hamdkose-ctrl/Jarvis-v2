@@ -260,7 +260,9 @@ def check(kind, output):
                 or not isinstance(output.get('obligations'), list)):
             raise ValueError('Dosya okuma kimlik/içerik kanıtı eksik.')
         source = Path(evidence['path'])
-        if (source.is_symlink() or not source.is_file()
+        if (any(part.is_symlink() for part in (source, *source.parents))
+                or any(word in source.name.casefold() for word in ('secret', 'credential', 'token', '.env'))
+                or not source.is_file()
                 or source.suffix.lower() not in file_worker.docs.SUPPORTED
                 or not file_worker._is_within_allowed(source)
                 or str(source.resolve()) != evidence['identity']
@@ -274,6 +276,12 @@ def check(kind, output):
                        for row in evidence['locations'])
                 or any(not isinstance(item, str) for item in evidence['warnings'])):
             raise ValueError('Dosya okuma konum kanıtı geçersiz.')
+        if output.get('operation') == 'read':
+            if (not evidence['locations'] or output['obligations']
+                    or not isinstance(output.get('text'), str)
+                    or not output['text'].startswith('Dosyanın sınırlı metin çıkarımı (kaynak verisi):')
+                    or len(output['text']) > file_worker.EVIDENCE_BUDGET + 100_000):
+                raise ValueError('Sınırlı belge okuma sonucu geçersiz.')
     elif kind == 'media':
         from modules import media_tools
         if file_digest(output.get('file',''))!=output.get('sha256'):raise ValueError('Video dosyası değişmiş.')

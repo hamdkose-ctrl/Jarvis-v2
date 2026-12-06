@@ -379,7 +379,7 @@ def browser_task(owner, data):
 
 
 def file_task(data):
-    """Yerel dosya okur: yükümlülük çıkarır veya klasörde arar; asla yazmaz."""
+    """Read/extract from the shared FileWorker; explicit extension operations remain separate."""
     if data.get('operation') == 'search_files':
         from modules import file_worker_extensions
         query = data.get('query')
@@ -407,7 +407,8 @@ def file_task(data):
         return {'state': 'done',
                 'text': 'Metin yaması uygulandı: ' + str(kayit['chars']) + ' karakter.',
                 'operation': 'patch_text', **kayit}
-    if data.get('operation') != 'extract_obligations':
+    operation = data.get('operation')
+    if operation not in ('read', 'extract_obligations'):
         raise ValueError('Dosya worker işlemi geçersiz.')
     from modules import file_worker, file_worker_extensions
     offset = data.get('offset', 0)
@@ -418,12 +419,13 @@ def file_task(data):
         raise ValueError('Dosya okunamadı: ' + observation.reason_code)
     # Her bulgu kendi konumundan çıkar: sayfa/satır/sayfa adı bilgisi kaybolmaz.
     obligations = []
-    for location in observation.locations:
-        if not location.text:
-            continue
-        for row in file_worker_extensions.extract_obligations(location.text, source=observation.path):
-            obligations.append({**row, 'page': location.page, 'line': location.line,
-                                'sheet': location.sheet})
+    if operation == 'extract_obligations':
+        for location in observation.locations:
+            if not location.text:
+                continue
+            for row in file_worker_extensions.extract_obligations(location.text, source=observation.path):
+                obligations.append({**row, 'page': location.page, 'line': location.line,
+                                    'sheet': location.sheet})
     evidence = {
         'path': observation.path, 'identity': observation.file_identity,
         'digest': observation.content_digest, 'reason_code': observation.reason_code,
@@ -436,8 +438,25 @@ def file_task(data):
     if observation.truncated:
         text += (f' Kanıt kesildi ({len(observation.locations)} konum); '
                  f'devamı için offset={observation.continuation} ile yeni tur gerekir.')
+    if operation == 'read':
+        # Text is bounded source data, not a model-generated answer. Keep
+        # location ordering and the same source-file digest for downstream
+        # report/verification steps. Never imply whole-document coverage.
+        parts = ['Dosyanın sınırlı metin çıkarımı (kaynak verisi):']
+        for loc in observation.locations:
+            label = ' · '.join(str(value) for value in (
+                f'Sayfa {loc.page}' if loc.page is not None else None,
+                f'Konum {loc.line}' if loc.line is not None else None,
+                loc.sheet, loc.cell_or_range) if value is not None)
+            parts.append((f'[{label}]\n' if label else '') + loc.text)
+        if observation.warnings:
+            parts.append('Okuma sınırları: ' + ' '.join(observation.warnings))
+        if offset:
+            parts.append(f'Okuma başlangıç konumu: {offset}. Önceki konumlar bu çıktıda yok.')
+        text = '\n\n'.join(parts)
     return {'state': 'done', 'text': text, 'obligations': obligations,
-            'file_evidence': evidence}
+            'file_evidence': evidence,
+            **({'operation': 'read'} if operation == 'read' else {})}
 
 
 

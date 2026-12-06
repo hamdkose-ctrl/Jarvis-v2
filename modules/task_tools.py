@@ -73,7 +73,14 @@ def validate_input(kind, data, *, complete=True):
     # worker-side validation below is the execution boundary.
     if complete and kind == 'research' and (bool(data.get('url')) == bool(data.get('query'))):
         raise ValueError('Araştırma için tam olarak bir URL veya sorgu gerekli.')
+    if kind == 'file':
+        if 'operation' in data and data['operation'] not in ('read', 'extract_obligations'):
+            raise ValueError('Salt-okunur dosya worker işlemi geçersiz.')
+        if 'offset' in data and (type(data['offset']) is not int or data['offset'] < 0):
+            raise ValueError('Dosya worker devam offset geçersiz.')
     for key, value in data.items():
+        if kind == 'file' and key == 'offset':
+            continue
         limit = 2048 if key in ('url', 'query') else 120 if key == 'filename' else 20000
         if not isinstance(value, str) or not value.strip() or len(value) > limit or '\x00' in value:
             raise ValueError('Araç girdi alanı geçersiz: ' + key)
