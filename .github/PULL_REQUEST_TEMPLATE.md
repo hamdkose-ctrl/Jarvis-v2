@@ -1,34 +1,23 @@
-## Kategori
+## Amaç ve kapsam
 
-- [ ] Kullanıcı işi (beş senaryodan biri)
-- [ ] Zemin işi (senaryoları mümkün ya da güvenli kılar)
-- [ ] Keşif (her 10 PR'da en çok 1)
+<!-- Kullanıcı işi veya altyapı/temizlik; hangi gerçek davranış veya mimari borç? -->
 
-## Hizmet ettiği senaryo / neyi mümkün kılıyor
+## Değişiklik ve kanıt
 
-<!-- Kullanıcı işi: senaryo numarası (S1–S5). Zemin: hangi bağımlılığı kaldırıyor. -->
-
-## Ne değişti
-
-<!-- 1–3 madde. Dosya adları değil, davranış. -->
-
-## Ölçüm (zorunlu)
-
-| Ölçüm | Değer | Nasıl ölçüldü |
-| --- | --- | --- |
-| | | |
+<!-- Üretim bağlantısı, kaldırılan eski kod/yama/test varsa ne ve neden; gerekli kullanıcı özellikleri nasıl korundu? -->
 
 ## Doğrulama
 
-- [ ] `python -X utf8 -m modules.validation` geçti
-- [ ] Odaklı testler: <!-- dosya + sayı -->
-- [ ] Gerçek PC smoke: <!-- ne yapıldı, hangi makinede -->
+- Head SHA:
+- Gerekli odaklı/tam validation:
+- Windows CI (exact head):
+- PC Watcher (aynı SHA, passed ve validation.exit_code = 0):
+- Canlı kullanıcı/model/UI kabulü (gerekiyorsa):
 
-## Risk ve geri alma
+<!-- Ölçülmeyeni yaz; test sayısı başarı ölçütü değil. Önce kırmızı test zorunlu değil. -->
 
-- Risk:
-- Geri alma: <!-- dal silinir / önceki etikete dönülür -->
+## Risk, engel ve yol haritası
 
-## Yol haritası
-
-- [ ] `docs/Jarvis_Yol_Haritasi.md` aynı PR'da güncellendi
+- Kalan risk/çakışma:
+- Geri alma:
+- Yol haritası/alan sözleşmesi (yalnız gerçekten değiştiyse güncelle):

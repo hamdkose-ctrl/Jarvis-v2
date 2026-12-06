@@ -1,5 +1,13 @@
 # Finans takibi (AGENTS.md alan notları)
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Finans uzmanının alan içi analizi genel Brain kararı değildir. Veri, tarih, kaynak, hesap ve profil doğrulanır; salt okuma ile finansal yan etki ayrılır. Core izin, risk ve gerçek işlem kanıtını yönetir; otomatik işlem yetkisi varsayılmaz.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 ## BRAIN-03 alarm giriş noktası — #613, 13 Kasım 2026
 
 `finance_domain.BRANCHES.alarm.entrypoints` gerçek typed `finance_alert_commands.execute_typed` girişini gösterir. Emekli `handle` simgesi FIN-004 denetimini atlatmak için tutulmaz; FIN-001..004 sınırları aynı kalır. Alarm seçimi model/Core sözleşmesindedir; para hareketi veya yeni finans authority'si eklenmez.

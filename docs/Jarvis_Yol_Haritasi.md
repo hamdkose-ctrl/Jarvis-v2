@@ -1,3 +1,11 @@
+# Güncel yol haritası notu — 6 Aralık 2026
+
+Geliştirme usulü [AGENTS.md](../AGENTS.md); güncel iş sırası [Program Ledger](architecture/JARVIS_PROGRAM_LEDGER_V1.md) ile birlikte okunur. Öncelik mevcut mimari ve OTO-SER'in tamamlanması, legacy/mükerrer kod, yama ve geçersiz test temizliğidir. Dosya Masası ve Çalışma mevcut arayüzle korunur, düzeltmeleri temiz mimariye göre yeniden değerlendirilir. Tek Brain, Core, Canonical Scheduler, alan içi uzmanlar, kısa yetenek farkındalığı ve ihtiyaçta ayrıntı hedefi sabittir. Faz 6 geliştirici kontrollü araçlar ve kullanıcı işi için güvenli kod çalıştırma olarak sonraki aşamadır; şifreli geliştirme ve JARVIS'in kendini değiştirmesi geri gelmez.
+
+Aşağıdaki tarihli kayıtlar geçmiş uygulama/kanıt durumudur; eski test sayısı, uygulama ayrıntısı ve PR kararları güncel geliştirme emri değildir. T12'nin beş senaryo ve yüzde kontenjan kuralı yürürlükte değildir. [Kullanıcı senaryoları](Kullanici_Senaryolari.md) kabul örnekleridir. Bu not hiçbir fazı tamamlanmış ilan etmez.
+
+---
+
 ### 2026-12-04 — T170: Otonomi durdurmayı adım ortasına taşı (Faz 3 · OTO-1)
 
 - **Sorun:** Durdurma yalnız adım sınırlarında okunuyordu. Bir adımın içindeki
@@ -1362,8 +1370,8 @@ canlı mikrofonlu M-2 ve WhatsApp GUI kabulü hâlâ ayrı ve ölçülmedi.
 
 ### 2026-11-28 — T12: kapsam filtresi — beş kullanıcı senaryosu + PR şablonu
 
-- **Ne:** İş seçimi kişisel tercihe kalınca kapsam dağılıyordu. Artık her PR, Jarvis'in çözdüğü **beş kullanıcı senaryosundan** birine hizmet etmek ya da onları mümkün kılan gerçek bir bağımlılığı kaldırmak zorunda. Hizmet etmeyen iş yapılmıyor; silinmiyor, kenara yazılıyor.
-- **Yapılan:** `docs/Kullanici_Senaryolari.md` (S1 sabah brifingi, S2 yazışma, S3 dosya, S4 araştırma, S5 bilgisayarda iş; her biri için ölçülebilir kabul ve dürüst bugünkü durum) ve `.github/PULL_REQUEST_TEMPLATE.md` (kategori, senaryo, zorunlu ölçüm tablosu, doğrulama, risk/geri alma, roadmap satırı). Kategori kontenjanı: %70 kullanıcı işi, %20 zemin, %10 keşif (her 10 PR'da en çok 1).
+- **Ne:** İş seçimi kişisel tercihe kalınca kapsam dağılıyordu. O tarihte PR kapsamı beş senaryoyla sınırlandı; bu sınırlama 6 Aralık kararıyla kaldırıldı.
+- **Yapılan:** `docs/Kullanici_Senaryolari.md` (S1 sabah brifingi, S2 yazışma, S3 dosya, S4 araştırma, S5 bilgisayarda iş; her biri için ölçülebilir kabul ve dürüst bugünkü durum) ve `.github/PULL_REQUEST_TEMPLATE.md` (kategori, senaryo, zorunlu ölçüm tablosu, doğrulama, risk/geri alma, roadmap satırı). Eski yüzde kontenjanları artık geçerli değildir.
 - **Ölçülen:** Belge PR'ı; çalışma zamanı ölçümü yok. Şablon 6 zorunlu bölüm ve 5 onay kutusu içeriyor; senaryo belgesi 5 senaryo + 6 satırlık dürüst durum tablosu.
 - **Dürüst sınır:** Kategori kuralını CI zorlamıyor; denetim PR incelemesinde yapılıyor. Belgenin söylediği "bugünkü durum" yol haritası kayıtlarına dayanıyor, her senaryo gerçek PC'de yeniden ölçülmedi.
 
@@ -1617,77 +1625,10 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Brain kararı JSON sınırından Core'a geçer. Genel komut işleyicisinden Brain kararına geri giden yürütme yolu ve ona bağlı kelime düzeltme listesi kaldırıldı.
 - Sahibi bir protokolü işleyemezse Core başarısızlık bildirir. Kullanıcı isteği için ikinci bir görev ya da onay başlatılmaz.
 
----
+### 2026-12-06 — #1080: Brain ve yürütme temizliği (açık PR)
 
-### 2026-12-06 — Eski Brain testlerinin ve sıra gramerinin emekliliği (devam ediyor)
-
-- #1080: Üretim çağıranı bulunmayan `brain_understanding.is_sequenced`, `sequence_steps` ve üç sıra regex'i kaldırıldı; canlı modelin tipli action_batch/Core yolu değiştirilmedi.
-- Eski deterministik anlama beklentileri ve mükerrer test koşumları kaldırılıyor. Birincil model testleri üretimdeki `neutral_observation` ile başlıyor. Klasör yürütücüsünün gerçek disk kimliği ve bulunamayan alt klasörde üst köke genişlememe kontrolleri korunuyor.
-- Eski `understand()` ve kalan test çağrıları, Core'un şehir yanıtı bağımlılığı ve canlı `apply_model_understanding` ayrımı henüz tamamen kapatılmadı. Bu kayıt bir tamamlanma veya fiziksel kabul iddiası değildir. Windows CI ve aynı SHA PC Watcher sonucu ayrıca gereklidir.
-
----
-
-### 2026-12-06 — #1080: Tek canlı Brain girişinin zorunlu kılınması (geçiş)
-
-- `brain_entry._semantic_pass` artık yalnız owner/request bağlı gözlem üretir; eski `understand()` çağrısı ve ona ait ikinci dosya keşfi kaldırıldı. Serbest dil her zaman birincil model kararına gider; modelin kapatılması kabul edilmez. Soru içermeyen fotoğraf alımı model kullanmadan mevcut State/Fast sınırlarında kalır.
-- Canlı zarfı sonuç nesnesine uygulayan `apply_model_understanding`, pending-owner gözlemi ve tipli önizleme projeksiyonu mevcut `brain_model_understanding.py` modülüne taşındı; yeni katman veya ikinci karar sahibi yoktur.
-- Eski yorumlayıcının doğrudan test çağrıları ve Core hava-konum bağımlılığı henüz temizlenmedi. Eski deterministik kabul harness'i artık geçerli ürün kabulü değildir; çağıranları ayrıştırılacaktır. Güncel SHA için Windows ve fiziksel kabul henüz ölçülmedi.
-
-### 2026-12-06 — #1080: Eski anlamlandırıcının Core bağlantısı ve model-kapalı kabul aracı
-
-- Core'un ham şehir cevabı tahmini ve model/plan reddinde bu tahmine dönüşü kaldırıldı. Bekleyen hava sorusu yalnız owner-local oturum gözlemi, modelin ANSWER_TO_PENDING kararı ve Core'da doğrulanmış weather konumu ile tamamlanır. Model yoksa okuma başlatılmaz, açık soru korunur. Kesin iptal State Gate'te kalır.
-- Model-kapalı `scripts/brain_acceptance.py` ve yalnız bu emekli aracı ölçen dört test dosyası silindi. Canlı `scripts/brain_semantic_holdout.py`, Windows CI, PC Watcher ve kullanıcı örnekleri korunur; eski baseline verileri ayrıca denetlenecektir.
-- Bu adım eski yorumlayıcıya üretimden doğrudan import bırakmamak içindir. Modülün test bağımlılıkları ve eski çağıranlar henüz tamamen temizlenmedi. Fiziksel ve canlı kabul yeni SHA için doğrulanmadı.
-
-### 2026-12-06 — #1080: Eski yorumlayıcı fiziksel sökümü
-
-- `modules/brain_understanding.py` dosyası kaldırıldı. Model zarfının uygulanması ve tipli önizleme mevcut `brain_model_understanding.py` içinde; Core'da ham şehir kurtarması yok. Ortak sabitler kendi sahibi `brain_capabilities.py` üzerinden kullanılır.
-- Eski `dispatch_for` test yardımcı yolu, deterministik corpus regresyon testi ve eski grameri doğrudan isteyen test bölümleri kaldırıldı. Gerçek Core/worker/izin testleri ve canlı model ölçümü korunur. Yalnız eski şehir tanıyıcısının kullandığı `WEATHER_STOP` kümesi kaldırıldı.
-- Bu geçişin CI/fiziksel kabulü yapılmadı; eski model-kapalı test harness çağrıları ayrıca güncel üretim sözleşmesine geçirilmeli veya geçersizse kaldırılmalıdır. Kullanıcı cümleleri corpus verisi olarak tutulmuştur.
-
-### 2026-12-06 — #1080: Tek zorunlu Brain giriş API'si
-
-- `prepare` ve `prepare_json` üzerindeki model açma/kapatma parametresi kaldırıldı. Metin, ses, fotoğraf sorusu, kabul ölçümü ve iç adım aynı giriş sözleşmesini kullanır. Kesin State/Fast turları ve soru içermeyen fotoğraf alımı model çağrısı yapmaz.
-- Bilinen çağıranların eski anahtar kelime argümanları kaldırıldı. Fotoğraf alımı için model çağrısı yapılmadığını gerçek girişte sınayan kontrol eklendi. Bu API değişikliği eski doğal dil testlerinin model kararını otomatik olarak kanıtlamaz; kalan harness senaryolarının bağımsız model/worker sınırına geçirilmesi ve güncel SHA kabulü gerekir.
-
-### 2026-12-06 — #1080: Hatırlatma grameri ve bekleyen hedef testi
-
-- Eski anlamlandırıcının tek üretim çağıranı olduğu hatırlatma oluşturma grameri (`reminder_parse.is_creation_request/parse`) kaldırıldı. Core'un `valid_args` sözleşmesi ve mevcut tarih/tekrar yürütücüsü korunur; modelin verdiği başlığın kalıcı kayıtta değişmeden saklandığı kontrol edilir.
-- Bekleyen hedef testi doğrudan Brain karar nesnesi uydurmak yerine sağlayıcı yanıtı sınırında örnek zarf verir. Gerçek hedef gözlemi, model doğrulaması, Core hedef kimliği/yanıt bağı ve bağımsız sohbetin açık hedefi değiştirmemesi sınanır.
-- #1079 ile ortak görev yürütücüsü ve Scheduler dosyaları değiştirilmedi. Güncel SHA'nın CI, fiziksel ve canlı model kabulü doğrulanmadı.
-
-### 2026-12-06 — #1080: Emekli kabul kayıtları ve kalan import temizliği
-
-- Model-kapalı kabul aracının baseline, accepted changes, fingerprint ve kabul geçmişi dosyaları kaldırıldı; eski karar eşitliği artık kabul kriteri değildir. Geçmiş Git revizyonunda durur. Senaryo matrisleri, Türkçe tek/çok turlu kullanıcı örnekleri ve canlı holdout verileri aynen korunur.
-- Üretim çağıranı bulunmayan `EXECUTION_REQUEST_CODE` sabiti kaldırıldı. Fotoğraf Core testinin emekli modül importu gerçek sabit/kontrat sahiplerine geçirildi; silinmiş fotoğraf gramerini zorunlu tutan test kaldırıldı. Diğer fotoğraf güvenlik/owner/path/izin kontrolleri korunur.
-- Açık teknik bulgu: `photo_followup_owned` hâlâ eski `SEMANTIC_PHOTO_FOLLOWUP` reason kodunu arıyor; canlı model projeksiyonu bu kodu üretmiyor. Bu ilişki gerçek model kararına ve owner-bound fotoğraf kanıtına göre ayrıca doğrulanmalı; bu değişiklikte davranış değiştirilmedi.
-- Güncel SHA CI ve PC kabulü henüz doğrulanmadı.
-
-### 2026-12-06 — #1080: Fotoğraf takip kararı ve kayıt bağı
-
-- Eski `SEMANTIC_PHOTO_FOLLOWUP` kodu kaldırıldı. Takip kararı modelce kabul edilmiş tipli photo.action, devam/bekleyen cevap ilişkisi ve aynı owner'a ait tek fotoğraf kaydıyla belirlenir. Yeni yükleme ile eski bekleyen fotoğraf birbirinden ayrılır.
-- Core bekleyen fotoğrafın yol, zaman ve origin_request_id gözlemini mevcut plana ekler. Worker başlamadan aynı kayıt tekrar doğrulanır; işlem sırasında değişen kayıt silinmez. Eski kaydı yeni fotoğrafa bağlayan bir ham metin yolu eklenmedi.
-- Sağlayıcı yanıtı sınırında gerçek Brain/Core takip ve aynı yolda değişen fotoğraf senaryoları eklendi; canlı model/Windows/PC kabulü henüz doğrulanmadı.
-
-### 2026-12-06 — #1080: Son ham hedef cevap sınıflandırıcısı
-
-- Açık hedef sorusuna bağlı olmayan ham cümleyi son fiil/plan/mail regex'iyle sınıflandıran `goal_executor.handle` dalı kaldırıldı. Modelin seçtiği hedef kimliği ve ANSWER_TO_PENDING ilişkisi mevcut `goal_resolver` üzerinden yürür. Kimlikli onay ve açık kesin hedef kontrol komutları korunur.
-- Artık çağıranı olmayan `modules/brain_actions.py` fiziksel olarak silindi; `goal_question_superseded`, `_is_fast_command` ve yalnız eski anlamlandırıcıya ait iki karar sabiti kaldırıldı. Eski grameri bekleyen testler emekli edildi; ilgili gerçek model/worker/izin kontrolleri korunur.
-- #1079 ile `goal_executor.py`, açıklama/goal testleri ve yol haritasında ortak değişiklik vardır. Bu PR ayrı kalır; güncel SHA kabulü ve çakışma uzlaştırması yapılmadı.
-
-### 2026-12-06 — #1080: Canonical görev planı / mail taslağı sözleşmesi
-
-- Ortak planlayıcı sözleşmesinden canonical kapının zaten reddettiği writer sonrası mükerrer verify önerisi kaldırıldı. Writer kendi dosya içeriğini ve SHA-256 kanıtını üretir; Core izin ve kanıt kapıları değiştirilmedi. Gmail liste → seçilen mesaj → writer plan kabulü için gerçek plan doğrulayıcısını kullanan test eklendi.
-- Aynı modüldeki mükerrer _WORKERS tanımı kaldırıldı. Bu değişiklik task_agents yürütücüsünü kaldırmaz; zamanlanmış görevler, açık ön plan devri ve eski kayıt yönetimi ayrı göç gerektirir. Canlı model ve aynı SHA Windows/PC kabulü henüz doğrulanmadı.
-
-### 2026-12-06 — #1080: Zamanlanmış plan kabulünün ayrıştırılması
-
-- Kuyruk girişinde ve kayıtlı planın çalıştırılmasında tek kabul politikası kullanılır; DAG doğrulaması task_agents üzerinden değil ortak task_plan_contracts üzerinden yapılır. Görev akışı, goal schedule doğrulaması ve eski plan ayrıştırıcısının gereksiz doğrulama bağımlılığı da kaldırıldı.
-- Cron ve wake testleri gerçek plan sözleşmesini kullanır. Kayıtlı planın izinli kuyruk yetenekleri dışına değiştirilmesi worker başlatmadan bloke edilir; bunun için gerçek SQLite testi eklendi.
-- Bu adım yürütücüyü taşımaz: SQLite lease, tekrar, iptal, outbox ve eski görev günlüğü çağrıları hâlâ task_agents kullanır. Windows/PC kabulü bekleniyor.
-
-### 2026-12-06 — #1080: Zamanlanmış iş kimliği ve tekrar geçişi
-
-- Yeni kuyruk çalıştırmaları Canonical ExecutionRecord ile aynı 16 haneli hex kimliği kullanır. Şimdi çalıştır komutu yalnız mevcut bekleyen çalıştırmanın zamanını öne alır; kimlik ve son gerçekleşen iş kaydı değişmez. Busy nedeniyle geri dönen kayıtlı iş yeni kimlikle yeniden başlatılmaz.
-- Cron ve saniye tekrarı tek terminal başarı geçişinde birleştirildi; yalnız tamamlanan tam job_id bir sonraki kimliği açabilir. Testler bekleyen iş ve mevcut günlükle busy/öne alma davranışını kapsar.
-- Bu değişiklik kimlik/tekrar hazırlığıdır; task_agents yürütme çağrıları henüz taşınmadı. Mevcut kayıtlar yeniden kimliklendirilmedi. Windows ve gerçek PC kabulü bekleniyor.
+- Eski `brain_understanding.py`, test-only `understand/dispatch_for`, model-kapalı kabul aracı ve `brain_actions.py` kaldırıldı. Canlı model projeksiyonu mevcut `brain_model_understanding.py` içindedir. Core'da ham şehir kurtarma ve ham hedef cevabı sınıflandırması yoktur. Bekleyen fotoğraf takibi model ilişkisi ve owner-bound kayıt kimliğine bağlandı.
+- Geçersiz deterministik beklentiler ve emekli kabul baseline'ları kaldırıldı; canlı holdout, kullanıcı cümle örnekleri, gerçek davranış/owner/izin/iptal kontrolleri korunur. Sağlayıcı fixture'ı canlı semantik kabul değildir.
+- Canonical mail taslağında writer kendi dosya kanıtını üretir; mükerrer verify önerisi kaldırıldı. Kuyruk plan doğrulaması ortak sözleşmeye bağlandı, cron/saniye tekrarı birleştirildi ve şimdi çalıştır mevcut occurrence kimliğini korur.
+- Açık: zamanlanmış yürütme hâlâ task_agents kullanır; cron yalnız zamanlama, GoalState tek lifecycle/completion otoritesi olmalıdır. Modelsiz betik ve zamanlanmış rapor işlevi, kullanıcı verisi ve OTO-SER sınırları korunarak göç edilmelidir. #1079'un ön plan/fallback işi tekrarlanmaz; ortak dosyalar kabul öncesi uzlaştırılır. Eski test için eski kod geri getirilmez.
+- Durum: uygulama ve kabul devam ediyor; Windows CI, aynı SHA PC Watcher ve gerçek kullanıcı akışı doğrulanmadan kapanış yoktur.

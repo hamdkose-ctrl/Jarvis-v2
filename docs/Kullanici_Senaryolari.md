@@ -1,68 +1,18 @@
-# Kullanıcı Senaryoları — kapsam filtresi
+# Kullanıcı senaryoları — ürün kabul örnekleri
 
-Bu belge, Jarvis'in **hangi işi** çözdüğünü tanımlar. Her PR bu beş senaryodan birine
-hizmet etmek ya da onları mümkün kılan bir bağımlılığı kaldırmak zorundadır.
-Hizmet etmeyen ve kontenjanı olmayan iş **yapılmaz**; silinmez, kenara yazılır.
+Bu belge JARVIS'in gerçek kullanıcıya sağladığı değeri örnekler. Beş senaryo ile sınırlı bir ürün veya PR kontenjanı değildir. İş kapsamı güncel kullanıcı kararı ve yol haritasından; çalışma ve kabul usulü [AGENTS.md](../AGENTS.md) dosyasından gelir. Gerçek uygulama durumu güncel kod ve kabul kanıtından belirlenir; geçmiş durum tablosu burada tutulmaz.
 
-## Kategori kontenjanı
+## Temel örnekler
 
-| Kategori | Pay | Anlamı | Kanıt |
-| --- | --- | --- | --- |
-| **Kullanıcı işi** | %70 | Beş senaryodan birine doğrudan hizmet eder | Senaryo numarası (S1–S5) |
-| **Zemin işi** | %20 | Senaryoları mümkün ya da güvenli kılar (ölçüm, geri dönüş, güvenlik, kasa) | Hangi bağımlılığı kaldırdığı |
-| **Keşif** | %10 | "Belki işe yarar"; sonuç ne olursa ölçümüyle yazılır | Her 10 PR'da en çok 1 |
-
-Kural: bir PR zemin sayılıyorsa **gerçek bir bağımlılık** göstermek zorundadır.
-Gösteremiyorsa keşiftir ve kontenjanından düşer. Kontenjan dolduğunda yeni "belki" işi
-bir sonraki tura atılır; kullanıcının "bu önemli" dediği iş her zaman kullanıcı işi sayılır.
-
-## Beş senaryo
-
-### S1 — Sabah brifingi
-- **Ne:** "Bugün ne var?" → takvim, önemli mail, bekleyen işler, hava/haber başlıkları.
-- **Kabul:** Sabah verilen komuta **10 sn içinde** tek ekranda özet; her satır kaynağıyla.
-- **Bugün:** Takvim ve mail okuma var; birleşik brifing metni ve günlük tetikleme yok.
-
-### S2 — Yazışma (oku, özetle, taslak)
-- **Ne:** "Ali'den bu hafta kaç mail var", "şu maili özetle", "şu cevabı taslak yaz".
-- **Kabul:** Filtreli adet sorusu **tek turda** doğru sayı verir (mesaj bazlı, yerel saat,
-  Türkçe karakter duyarsız isim eşleşmesi); taslak yazılır, **gönderim kullanıcıdadır**.
-- **Bugün (Gmail):** Okuma geniş, gönderim var; **filtreli adet** ve taslak yok.
-- **Bugün (iş Outlook'u):** Bağlantı yok. Karar: aynı makinede Outlook Web'i **salt okuma**
-  (deneysel, kırılgan; oturum düşerse "giriş yap" der, sayı uydurmaz).
-
-### S3 — Dosya işi
-- **Ne:** "Şu belgeyi bul / özetle / düzenle / şuraya taşı".
-- **Kabul:** Bulma tek turda; **yazma kopyada prova**, onaydan sonra gerçek dosyaya;
-  silme çöp kutusuna (kalıcı silme yok).
-- **Bugün:** Dosya okuma/yazma var; kopyada prova ve çöp kutusu kuralı yok.
-
-### S4 — Araştırma
-- **Ne:** "Şunu araştır, kaynaklarıyla anlat" (haber, fiyat, teknik konu).
-- **Kabul:** En az iki bağımsız kaynak, her iddia kaynağıyla; kaynak yoksa "bulamadım".
-- **Bugün:** Anahtarsız haber hattı çalışıyor (2 yayıncı/2 makale kabulü geçti);
-  arama sağlayıcıları anahtar bekliyor (Bağlantılar ekranına taşınacak).
-
-### S5 — Bilgisayarda bir işi yap
-- **Ne:** "Şu programda şunu yap" (Notepad, hesap makinesi, tarayıcı alanı).
-- **Kabul:** Varsayılan `uia_pattern` (odak/imleç çalmaz); `physical_input` yalnız açık
-  onayla; iptal `Esc` + sol-üst köşe, **≤200 ms**; son onaydan önce Enter/click yok.
-- **Bugün:** Yok (Faz 9 "başlanmadı").
-
-## Dürüst durum özeti
-
-| Senaryo | Olur mu | Bugünkü durum |
+| Senaryo | Kullanıcı örneği | Beklenen davranış |
 | --- | --- | --- |
-| S1 Sabah brifingi | Evet | Parçalar var, birleşik akış yok |
-| S2 Yazışma — Gmail | Evet | Okuma var, filtreli adet/taslak yok |
-| S2 Yazışma — Outlook | Kısmen | Bağlantı yok; OWA okuma deneysel |
-| S3 Dosya | Evet | Okuma/yazma var, prova+çöp kutusu kuralı yok |
-| S4 Araştırma | Evet | Anahtarsız hat çalışıyor, sağlayıcı kolları kapalı |
-| S5 Bilgisayar kontrolü | Kısmen | Yok; her uygulamada çalışmaz |
+| S1 Sabah brifingi | Bugün ne var? | İlgili takvim, mail, iş ve haber/hava kaynaklarıyla kısa güncel özet. Önceki 10 sn hedefi ölçüm hedefidir, sahte başarı gerekçesi değildir. |
+| S2 Yazışma | Ali'den bu hafta kaç mail var? Şuna cevap taslağı yaz. | Doğru hesap, mesaj bazlı filtre, yerel tarih ve kişi doğrulaması; taslak ile izinli gönderim ayrılır. Core gerekli izin/onay ve gerçek gönderim kanıtını yönetir. |
+| S3 Dosya | Bu Excel'i incele, karşılaştır ve rapor hazırla. | Seçili gerçek dosya, özgün soru, doğru işlem, kanıtlı çıktı ve sohbetten erişim. Kaynak/veri güvenliği, gerekli onay ve geri alma sınırları korunur. |
+| S4 Araştırma | Şunu araştır, kaynaklarıyla anlat. | İlgili bağımsız kaynaklar ve doğrulanabilir bulgu; eksik kanıt açıkça belirtilir. Gerçek araştırma yerine genel tavsiye verilmez. |
+| S5 PC kontrolü | Şu programda şu işi yap. | Doğru uygulama/hedef, uygun Worker ve Core izni, gerçek sonuç. UIA mümkünse imleç/odak çalmaz; fiziksel giriş ve riskli adımlarda geçerli izin sınırları korunur. |
+| Çalışma/Hoca | Bu sayfayı anlat, sonra sorularla ölç. | Doğru ders/kaynak bağlamı, anlaşılır öğretim, doğru soru/çözüm ve ilerleme; normal sohbet bağlamından ayrım. |
+| Ses ve eşzamanlı iş | Araştırma sürerken sesli başka iş ver. | Tek kişilik ve ses; bağımsız görevler birbirini kaybetmez, gerçek ilerleme ilgili uzman ve Scheduler'dan alınır. |
+| Yetenek farkındalığı | Dosyalarda neler yapabiliyorsun? Şimdi ne yapıyorsun? | Katalog ve ilgili uzman bilgisine dayanır, yetenek veya ilerleme uydurulmaz. |
 
-## Kapsam dışı (bilinçli)
-
-- Gönderim: mail/mesaj gönderme Jarvis'te yok, kullanıcıda.
-- Yönetici izinli pencereler, CAPTCHA, 2FA.
-- Ücretli servisler, anahtar havuzu, çok kullanıcılı yapı.
-- Uzak masaüstü protokolü yazmak (yalnız harici aracı başlatan kart).
+Bu örnekler yeni yetenek uygulama yetkisi değildir. Her geçerli kullanıcı görevi ve yol haritasındaki alan, bu örneklerle sınırlanmadan ele alınır. Çok kullanıcılı profil izolasyonu, ücretsiz sağlayıcı önceliği, veri güvenliği ve mevcut yetki sınırları korunur. Canlı kabul ile mock/CI sonucu ayrı raporlanır.

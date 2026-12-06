@@ -1,5 +1,13 @@
 # Persona ve sunum tercihleri — BRAIN-09
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Tek JARVIS kimliği ve tek ses/sunum sahibi korunur. Uzmanlar ayrı kişiliklerle doğrudan kullanıcıya konuşmaz; gerçek sonuç ve ilerleme mevcut sunum sahibine taşınır. Brain durum sorularında uzman ve canonical görev durumuna başvurur, uydurmaz. Sunum tercihi yürütme/izin/completion yetkisi değildir.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 ## Sunum ve tercih sahipliği
 
 **BRAIN-10:** `result_presentation` mevcut task_results/goal_tools ve canonical accepted WorkerResult kanıtından salt-okunur sonuç görünümü üretir. Lifecycle/permission/effect yazmaz. Goal/task render, summary, progress, team snapshot ve team_verify aynı owner/kind/source/artifact kontrollerini kullanır. Geçersiz kanıt başarı sayılmaz; diğer geçerli çıktılar kısmi sunulur. Bekleme nedeni ve unknown ayrı gösterilir. Görünümün incomplete olması gerçek job'un durumunu değiştirmez; UI control kimliği ve terminal action engeli özgün kayıttan gelir.
