@@ -1,11 +1,11 @@
 # Geliştirme ortamı (Claude Code araçları)
 
-Bu rehber, Jarvis'i başka bir bilgisayarda aynı düzenle geliştirmeye devam etmek içindir. Şifre korumalı geliştirme modu kaldırıldı; Jarvis artık proje dosyası düzenlemez veya kod uygulamaz. Çalışma kuralları [AGENTS.md](../AGENTS.md) dosyasındadır.
+Bu rehber, Jarvis'i başka bir bilgisayarda aynı düzenle geliştirmeye devam etmek içindir. Şifre korumalı geliştirme modu kaldırıldı; JARVIS kendi kaynak kodunu veya yetkilerini değiştirmez. Kullanıcı işi için güvenli kod çalıştırma ileride Faz 6 kapsamında değerlendirilir. Çalışma kuralları [AGENTS.md](../AGENTS.md) dosyasındadır.
 
 ## Git durumu (önemli)
 
-- GitHub bağlantısı kuruldu (`origin` = `hamdkose-ctrl/Jarvis`); geliştirme düzeni değişiklikleri PR #47 ile `main`'e birleşti (`28ec38e`). Yerel `ilk-kurulum` ve `gelistirme-duzeni` dalları uzak geçmişle ortak atası olmayan eski köktür; silinmez, uzak `main`'e birleştirilmez.
-- **Force push yapılmaz, geçmiş değiştirilmez, yeni `main` açılmaz, uzak `main`'e doğrudan yazılmaz.** Dalı GitHub'a göndermek ve PR açmak Hamdi'nin ayrı onayıyla yapılır.
+- Güncel depo hamdkose-ctrl/Jarvis-v2; main SHA ve açık PR'lar GitHub'dan doğrulanır.
+- **Force push yapılmaz, geçmiş değiştirilmez, yeni `main` açılmaz, uzak `main`'e doğrudan yazılmaz.** Kullanıcının verdiği görev yetkisi içinde ayrı dal/PR kullanılır; merge için AGENTS.md kabul kapıları geçerlidir.
 - Satır sonları dosya başınadır: uzak depoda metin dosyaları LF, `.bat` dosyaları CRLF'dir (`.gitattributes`: `*.bat -text`). Yerelde `core.autocrlf=true` olduğu için dosyayı toptan yeniden yazma; yalnız ilgili satırları değiştir ve `git diff --stat` ile gereksiz satır sonu farkı olmadığını doğrula.
 - Her iş ayrı dalda yürür (ör. `codex/<konu>-<tarih>`). `main`'e doğrudan yazılmaz.
 - Bu depodaki `git yükle` (Jarvis'in kendi yayını) ve GitHub güncelleyicisi yalnız tanımlı uzantıları kabul eder; `.ps1` dosyaları o listede yoktur. `tools/claude/kur-ajanlar.ps1` bu yüzden Jarvis üzerinden değil, yalnız Git ile taşınır.
@@ -25,7 +25,7 @@ Bu rehber, Jarvis'i başka bir bilgisayarda aynı düzenle geliştirmeye devam e
 
 - Kullanım: "jarvis-kural-denetcisi ile değişiklikleri denetle" veya `claude -p "değişiklikleri denetle" --agent jarvis-kural-denetcisi` (proje klasöründe).
 - **Yalnız açık istekle veya PR açmadan hemen önce çalışır.** Kendiliğinden çağrılmaz; her çalıştırma model kotası harcar.
-- Kontroller: kullanıcılar arası anahtar yedeği, ücretli sağlayıcı havuzu, yeni Gemini çağrısı/kota, ses ayarları, AGENTS.md güncelleme şartı, genel kurallar.
+- Kontroller: kullanıcılar arası anahtar yedeği, ücretli sağlayıcı havuzu, yeni Gemini çağrısı/kota, ses ayarları, güncel mimari, legacy/yama/test temizliği ve gerçek kabul kanıtı.
 - Araçları `Read, Grep, Glob, Bash`; düzenleme aracı yoktur. Bash yalnız okuma amaçlı `git` komutları için kullanılır (bu bir talimattır, teknik kilit değildir).
 - Dosyayı değiştirirken yalnız `tools/claude/agents/jarvis-kural-denetcisi.md` düzenlenir, sonra kur betiği çalıştırılır.
 
@@ -137,7 +137,7 @@ Genel çalışma tercihleri [AGENTS.md](../AGENTS.md) içindeki "Kota çalışma
 - İş sonunda kısa bir durum kaydı bırak: yapılanlar, doğrulananlar, doğrulanmayanlar (açık işler `docs/BEKLEYEN_ISLER.md`'de).
 - Gerekli testleri ve güvenlik kontrollerini atlama; tasarruf bunların pahasına yapılmaz.
 
-- Geliştirme sırasında **canlı Gemini/Groq çağrısı yapılmaz**; testler taklit kullanır ve gerçek modele gitmez. Yeni Gemini çağrısı eklenecekse önce plan ve onay gerekir.
+- Otomatik birim testler gerçek kullanıcı anahtarını ve modeli kullanmaz. Yetkilendirilmiş canlı kabul ayrı, kontrollü ve ölçümlü yapılır; gereksiz çağrı ve ücretli fallback yoktur.
 - Denetçi ajanı yalnız açık istekle veya PR öncesinde çalışır.
 - Ücretli sağlayıcı, ücretli plan veya yeni API hesabı kendiliğinden eklenmez; ücretli sağlayıcılar otomatik havuza girmez.
 - Kullanıcıların anahtarları ayrıdır; hiçbir test veya araç bir kullanıcının anahtarını başka kullanıcı için kullanmaz.

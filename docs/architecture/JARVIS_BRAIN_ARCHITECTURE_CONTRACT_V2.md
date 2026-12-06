@@ -29,6 +29,7 @@ Bu ilkeler tüm PR'lar, ajanlar, model/provider değişiklikleri ve refactor'lar
 - **Tek Brain:** Genel kullanıcı niyeti ve konuşma-hedef ilişkisi için ikinci bir router/mini-brain kurulamaz.
 - **Model birincil semantik karar sahibidir:** Kesin State/Fast protokolleri dışındaki serbest doğal dilde niyet, hedef ilişkisi ve capability seçimini model yapar. Deterministik regex/keyword sonucu modelin ön kararı veya veto şartı olamaz.
 - **Core tek uygulama otoritesidir:** Brain önerir; Core capability, parametre, hedef, izin, risk, onay, effect, dispatch ve completion kurallarını doğrular/yürütür.
+- **Uzman alan içi yetki:** Brain genel niyet ve uzman seçiminin sahibidir; uzman alan içinde problem çözer, planlar ve onaylı araç seçer. Core izin/yürütme sınırları korunur. Tek mantıksal katalogda Brain kısa yetenek farkındalığını korur; ayrıntılı araç sözleşmeleri yalnız gerektiğinde yüklenir. Yeni router, ikinci katalog veya state otoritesi kurulmaz. Durum ve açıklama soruları ilgili uzman ve gerçek görev durumundan yanıtlanır; tek JARVIS sunumu korunur.
 - **Candidate ≠ permission:** Aday veya referans bulmak, o hedef üzerinde işlem izni vermez.
 - **Bir konuşma, çok sayıda bağımsız hedef:** Konuşma geçmişi ortak olabilir; her hedefin ayrı kimliği, yaşam döngüsü, ilerlemesi, plan sürümü ve sonucu bulunur.
 - **Tek kanonik görev gerçeği:** GoalState mevcut canonical state authority olarak kalır. ExecutionRecord bir denemenin kaydıdır; ikinci GoalState veya bağımsız TaskState truth source oluşturulmaz. Alt görevler canonical GoalState aggregate/ilişki modelinin içinde temsil edilir.
@@ -111,7 +112,7 @@ Bir refleksin geçerli olması için koşulların tamamı aranır:
 5. Geniş, substring veya “kelime içeriyor” eşleşmesiyle tetiklenmemeli.
 6. Hedef ve argüman Core tarafından yine doğrulanmalı.
 
-Yeni refleks eklemek, yeni doğal dil varyantları/fiil kökleri listesi eklemek değildir. Kullanıcı cümlesi bu kesin sözleşmeye uymuyorsa Semantic Brain'e gider. Exact State/Fast katmanının kapsamı genişletilecekse ayrı RED testleri ve false-positive kanıtı gerekir.
+Yeni refleks eklemek, yeni doğal dil varyantları/fiil kökleri listesi eklemek değildir. Kullanıcı cümlesi bu kesin sözleşmeye uymuyorsa Semantic Brain'e gider. Exact State/Fast kapsamı değişiyorsa gerçek kullanıcı davranışı, yanlış tetikleme ve Core sınırları doğrulanır; önce RED test zorunlu değildir.
 
 ## 5. Model birincil anlamlandırma sözleşmesi
 
@@ -209,9 +210,9 @@ Modele bütün DAG, tüm ExecutionRecord geçmişi veya tüm kullanıcı hafıza
 - İlgili aktif hedeflerin kısa kartları: `goal_id`, özet, durum, plan sürümü, ilerleme özeti,
 - Gerekli pending/approval kartları (işlem özeti ve opaque kimlik),
 - Mevcut request'e ilgili owner-bound candidate/reference slotları,
-- İzinli capability kataloğu ve ilgili parametre şemaları.
+- İzinli yetenek/uzmanların kısa tanımları; yalnız ilgili alanın gerekli parametre şemaları. Tüm kataloğun ayrıntılı şemaları her kullanıcı turuna yüklenmez.
 
-Ayrıntı gerekirse Goal Manager/Core kaynağından yüklenir. Modelin prompt'u gerçek verinin veya canonical state'in ikinci kopyası değildir.
+Ayrıntı gerektiğinde mevcut yetenek kaynağından ve ilgili uzmandan, görev durumu Goal Manager/Core kaynağından alınır. Modelin prompt'u gerçek verinin veya canonical state'in ikinci kopyası değildir.
 
 ### 5.4 Kullanıcı-sahibi alanlar ve dayanak (argument_sources)
 
@@ -395,7 +396,7 @@ Aşağıdakiler Brain mimarisine aykırıdır ve PR review'da blocker sayılır:
 7. Birden fazla işi bağımsız kalıcı kayıt olmadan string `pending_steps` listesinde tutmak.
 8. Worker'a permission, approval, global completion veya genel intent authority vermek.
 9. GoalState dışına ikinci kalıcı task truth source koymak.
-10. Kapsamı belirsiz bir refactor ile legacy handler'ları parity/invariant testi olmadan topluca silmek.
+10. Gerekli kullanıcı işlevini, veriyi ve güvenlik sınırlarını doğrulamadan legacy handler silmek. Eski implementasyonun birebir paritesi veya eski testlerin geçmesi zorunlu değildir.
 11. Sadece unit test veya mocked model testiyle gerçek model semantiğini/Windows görev kabulünü tamamlandı saymak.
 12. Örnek kullanıcı cümlelerini regex kurallarına dönüştürmek.
 13. Kullanıcı-sahibi alanı olan bir yeteneği (`message.send`, `contacts.manage`) modelden yasaklayıp kararı ham cümle gramerine bırakmak; ya da tam tersi, yasağı kaldırıp grameri "geçici" olarak başka dosyaya/ada taşımak.
@@ -403,7 +404,7 @@ Aşağıdakiler Brain mimarisine aykırıdır ve PR review'da blocker sayılır:
 
 **Regex nerede kalabilir?** Exact State/Fast protokolleri, kapalı enum/schema parsing, URL/path/JSON doğrulaması, güvenlik invariant'ı, domain'in capability seçildikten sonra kullandığı bounded syntax grammar ve metin normalizasyonu. Bu kullanımlar genel kullanıcı niyeti seçemez.
 
-**Guard:** bu iki madde sözel değildir. `modules/architecture_guard.py` ARCH-008 ile capability **adinin** değil **sahibinin** modül-düzeyi sabit atamasını denetler: `message.send` / `contacts.manage` literalleri ve kanonik sabitleri yalnız sahibi modülde (`brain_understanding`) ve Core'un kapalı sözleşme tablolarında (`CORE_INTENTS`, `_USER_OWNED_ARGUMENT_SLOTS`, guard'ın kendi kümesi) görünebilir. Dosyaya taşıma, yeniden adlandırma veya sabiti import etme denetimi kapatmaz; numara regex'i, kapalı enum ve tip sınırları gibi biçim/güvenlik denetimleri yetenek adı taşımadığı için kapsam dışıdır.
+**Guard:** mevcut ARCH-008 gibi kontroller kullanıcı-sahibi alanların tek yetki sınırını korur. Kontrol güncel gerçek sahibini doğrular; eski modül adı veya fonksiyonun varlığını zorunlu tutmaz. Kod göçünde gerekli guard güncellenir; güvenlik sınırı gevşetilmez.
 
 ## 16. Kabul ve ölçüm standardı
 
@@ -422,7 +423,7 @@ Plan hedefi: semantik niyet + hedef seçiminde en az %95 doğruluk; kritik yanl�
 ### Product / Windows acceptance
 En az 15–20 gerçekçi uçtan uca senaryo: uzun araştırma, dosyadan rapor, araya mail görevi, göreve geri dönüş, aynı anda bağımsız işler, aynı dosyaya çakışma, PC kaynağı kilidi, bir adımda onay, bir adımda hata, kota bekleme, restart, unknown effect, kısmi batch, gerçek artifact teslimi ve persona tercihleri.
 
-Mock test model wiring'i kanıtlar; gerçek ücretsiz sağlayıcı kabulü ayrı raporlanır. Exact-head Windows CI ve aynı SHA gerçek PC watcher PASS olmadan PR kabul edilmiş/Brain CLOSED sayılmaz.
+Mock test model wiring'i kanıtlar; gerçek ücretsiz sağlayıcı kabulü ayrı raporlanır. Exact-head Windows CI SUCCESS ve aynı SHA gerçek PC Watcher passed, validation.exit_code = 0 olmadan PR kabul edilmiş/Brain CLOSED sayılmaz.
 
 ## 17. Ajanlar arası devir ve yol haritasına bağlılık
 
@@ -432,8 +433,8 @@ Her PR/ajan devri şu bilgileri yazılı bırakır:
 - Başlangıç `main` SHA'sı; branch adı; güncel head SHA.
 - Kapsam içi ve açıkça kapsam dışı dosyalar.
 - Değiştirilen modüller ve her modülün yeni sorumluluğu.
-- Önce başarısız olan RED test ve beklenen davranış.
-- Çalıştırılan targeted test, `python -X utf8 -m modules.validation` sonucu, Windows CI run + exact head SHA.
+- Beklenen gerçek kullanıcı davranışı, kök neden ve gerekli doğrulama; önce düşen test zorunlu değildir. Geçersiz/legacy/mükerrer testler kaldırılır; geçerli davranış ve güvenlik korunur.
+- Gerekli odaklı doğrulama, `python -X utf8 -m modules.validation` sonucu ve Windows CI run + exact head SHA; test sayısı ürün başarısı değildir.
 - Aynı head için PC watcher sonucu + exact SHA.
 - Açık blocker, bilinçli ertelenen konu ve bir sonraki izinli work package.
 - Yol haritasındaki durum güncellemesi; merge edilmemiş iş “tamamlandı” işaretlenmez.

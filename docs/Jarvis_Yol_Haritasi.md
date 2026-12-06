@@ -1,3 +1,11 @@
+# Güncel yol haritası notu — 6 Aralık 2026
+
+Geliştirme usulü [AGENTS.md](../AGENTS.md); güncel iş sırası [Program Ledger](architecture/JARVIS_PROGRAM_LEDGER_V1.md) ile birlikte okunur. Öncelik mevcut mimari ve OTO-SER'in tamamlanması, legacy/mükerrer kod, yama ve geçersiz test temizliğidir. Dosya Masası ve Çalışma mevcut arayüzle korunur, düzeltmeleri temiz mimariye göre yeniden değerlendirilir. Tek Brain, Core, Canonical Scheduler, alan içi uzmanlar, kısa yetenek farkındalığı ve ihtiyaçta ayrıntı hedefi sabittir. Faz 6 geliştirici kontrollü araçlar ve kullanıcı işi için güvenli kod çalıştırma olarak sonraki aşamadır; şifreli geliştirme ve JARVIS'in kendini değiştirmesi geri gelmez.
+
+Aşağıdaki tarihli kayıtlar geçmiş uygulama/kanıt durumudur; eski test sayısı, uygulama ayrıntısı ve PR kararları güncel geliştirme emri değildir. T12'nin beş senaryo ve yüzde kontenjan kuralı yürürlükte değildir. [Kullanıcı senaryoları](Kullanici_Senaryolari.md) kabul örnekleridir. Bu not hiçbir fazı tamamlanmış ilan etmez.
+
+---
+
 ### 2026-12-04 — T170: Otonomi durdurmayı adım ortasına taşı (Faz 3 · OTO-1)
 
 - **Sorun:** Durdurma yalnız adım sınırlarında okunuyordu. Bir adımın içindeki
@@ -1362,8 +1370,8 @@ canlı mikrofonlu M-2 ve WhatsApp GUI kabulü hâlâ ayrı ve ölçülmedi.
 
 ### 2026-11-28 — T12: kapsam filtresi — beş kullanıcı senaryosu + PR şablonu
 
-- **Ne:** İş seçimi kişisel tercihe kalınca kapsam dağılıyordu. Artık her PR, Jarvis'in çözdüğü **beş kullanıcı senaryosundan** birine hizmet etmek ya da onları mümkün kılan gerçek bir bağımlılığı kaldırmak zorunda. Hizmet etmeyen iş yapılmıyor; silinmiyor, kenara yazılıyor.
-- **Yapılan:** `docs/Kullanici_Senaryolari.md` (S1 sabah brifingi, S2 yazışma, S3 dosya, S4 araştırma, S5 bilgisayarda iş; her biri için ölçülebilir kabul ve dürüst bugünkü durum) ve `.github/PULL_REQUEST_TEMPLATE.md` (kategori, senaryo, zorunlu ölçüm tablosu, doğrulama, risk/geri alma, roadmap satırı). Kategori kontenjanı: %70 kullanıcı işi, %20 zemin, %10 keşif (her 10 PR'da en çok 1).
+- **Ne:** İş seçimi kişisel tercihe kalınca kapsam dağılıyordu. O tarihte PR kapsamı beş senaryoyla sınırlandı; bu sınırlama 6 Aralık kararıyla kaldırıldı.
+- **Yapılan:** `docs/Kullanici_Senaryolari.md` (S1 sabah brifingi, S2 yazışma, S3 dosya, S4 araştırma, S5 bilgisayarda iş; her biri için ölçülebilir kabul ve dürüst bugünkü durum) ve `.github/PULL_REQUEST_TEMPLATE.md` (kategori, senaryo, zorunlu ölçüm tablosu, doğrulama, risk/geri alma, roadmap satırı). Eski yüzde kontenjanları artık geçerli değildir.
 - **Ölçülen:** Belge PR'ı; çalışma zamanı ölçümü yok. Şablon 6 zorunlu bölüm ve 5 onay kutusu içeriyor; senaryo belgesi 5 senaryo + 6 satırlık dürüst durum tablosu.
 - **Dürüst sınır:** Kategori kuralını CI zorlamıyor; denetim PR incelemesinde yapılıyor. Belgenin söylediği "bugünkü durum" yol haritası kayıtlarına dayanıyor, her senaryo gerçek PC'de yeniden ölçülmedi.
 
