@@ -1,19 +1,10 @@
-"""Tek eylem kuralı (brain_actions) ve öğretilmiş kuralların kapsamı."""
+"""Öğretilmiş kuralların kapsam sözleşmesi."""
 import unittest
 
-from modules import brain_actions, learning
+from modules import learning
 
 
-class ActionRuleTests(unittest.TestCase):
-    def test_answer_or_new_request_while_goal_waits(self):
-        for text in ('devam et', 'raporu dosyaya yaz', 'masaüstünü düzenle', 'kaydet'):
-            with self.subTest(text=text):
-                self.assertTrue(brain_actions.ends_with_action(text))
-        for text in ('evet', 'tübitak kaynaklarını kullan', 'yapay zeka nedir',
-                     'yazın tatile nereye gidelim', 'bunu nasıl yaparım'):
-            with self.subTest(text=text):
-                self.assertFalse(brain_actions.ends_with_action(text))
-
+class LearnedRuleScopeTests(unittest.TestCase):
     def test_rule_scope_needs_explicit_scope_phrase(self):
         cases = {
             'Haber araştırırken gerçek kaynağı doğrula.': 'research',

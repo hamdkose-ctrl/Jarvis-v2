@@ -14,10 +14,8 @@ from typing import Any, Mapping
 
 from modules import brain_context, brain_core_map, brain_precedence, capability_manifest
 from modules.brain_capabilities import (
-    ACTION_REQUEST_CODE,
     APP_CLOSE_CAPABILITY,
     APP_OPEN_CAPABILITY,
-    EXPLANATION_REQUEST_CODE,
     PHOTO_CAPABILITY,
 )
 from modules.brain_candidates import build_candidates
@@ -950,33 +948,6 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
             return "message_continue", {"stages": ("text",)}
     return None
 
-
-
-def goal_question_superseded(runtime: Any = None) -> bool | None:
-    """Brain's decision whether this request replaces a goal's open question instead of answering it.
-
-    None when the request did not come through the canonical entry (Live) or when this call is a
-    nested step (``önce X sonra Y`` / macro action): a step is not a standalone user turn, so the
-    caller keeps its legacy rule until PR9. Otherwise a new capability, a context-control request,
-    a topic change or an utterance ending with an action verb
-    (``ENDS_WITH_ACTION``, rule owned by brain_actions) supersedes the question."""
-    entry = current()
-    if entry is None:
-        return None
-    if runtime is not None:
-        try:
-            state = runtime._session()
-            if getattr(state, "_in_multi", False) or getattr(state, "_in_macro", False):
-                return None
-        except Exception:
-            _record_failure("modules/brain_entry.py:goal_question_nested")
-    semantic = entry.understanding
-    if semantic is None:
-        return False
-    return (semantic.request_kind in {RequestKind.CAPABILITY, RequestKind.CONTEXT_CONTROL}
-            or semantic.conversation_relation is ConversationRelation.TOPIC_CHANGE
-            or EXPLANATION_REQUEST_CODE in semantic.reason_codes
-            or ACTION_REQUEST_CODE in semantic.reason_codes)
 
 
 def matched_protocol(*protocols: str) -> bool:

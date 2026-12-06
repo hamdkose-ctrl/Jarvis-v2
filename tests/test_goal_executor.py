@@ -1014,7 +1014,12 @@ class GoalTests(unittest.TestCase):
         goals.handle(self.runtime,'devam')
         self.assertEqual(goals.latest('alice')['state'],'question')
         self.responses({'action':'ask','question':'Ek kurum kapsamı kaydedildi.'})
-        goals.handle(self.runtime,'Boğaziçi Üniversitesi')
+        question = goals.latest('alice')
+        # The worker receives the explicitly selected goal and current
+        # control key, just as goal_resolver does after model validation.
+        goals.run(self.runtime, 'Boğaziçi Üniversitesi', resume=True,
+                  job_id=question['id'], expected_job_id=question['id'],
+                  expected_control=goals.control_key(question))
         self.assertIn('Boğaziçi Üniversitesi',goals.latest('alice')['answers'])
 
 

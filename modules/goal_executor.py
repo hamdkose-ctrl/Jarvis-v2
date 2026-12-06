@@ -1419,14 +1419,6 @@ def cancel_job(owner,identity,*,expected_snapshot=None):
         return render(job)
 
 
-def _is_fast_command(command):
-    """Modelsiz hızlı yolların (bugünün planı, mail listeleri) açık yeni komutu: bekleyen soruya cevap sayılmaz."""
-    from modules import google_api,main_planner,when
-    low=_low(command);forms={low,when._turkish(low),main_planner._fold(low)}
-    return any(main_planner._PLAN_ASK.search(t) or google_api.is_mail_query(t) for t in forms)
-
-
-
 def _canonical_recovery_status(job):
     """Report only durable canonical DAG evidence in the explicit status route.
 
@@ -1634,11 +1626,7 @@ def handle(runtime,command):
     explicit=re.match(r'^hedef\s+(.+)$',command.strip(),re.I|re.S)
     if explicit and _low(explicit[1]).split(' ',1)[0] not in {'iptal','devam','sürdür','surdur','onayla','yanıtla'}:
         return run(runtime,explicit[1].strip())
-    if job and job['state']=='question' and age(job)<=QUESTION_SECONDS:
-        from modules import brain_entry
-        superseded=brain_entry.goal_question_superseded(runtime)
-        if superseded is None:
-            from modules.brain_actions import ends_with_action  # tek tanım Brain'de; eski router zinciri Production'a giremez
-            superseded=ends_with_action(command)
-        if not superseded and not _is_fast_command(command):return run(runtime,command,resume=True)
+    # Free-language answers belong exclusively to the model-selected goal
+    # operation and its owner/target checks in goal_resolver. An unbound
+    # or unrelated sentence never resumes whichever goal happens to be latest.
     return None

@@ -23,14 +23,14 @@ from unittest.mock import Mock, patch
 
 import test_privacy_voice_and_pending  # noqa: F401  (shared stubs: pyautogui and friends)
 import test_engine_modular as fixtures
-from modules import (app_actions, brain_actions, brain_entry, engine_live_brain, engine_runtime,
+from modules import (app_actions, brain_entry, engine_live_brain, engine_runtime,
                      engine_voice, goal_executor, session_state)
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULES = ROOT / "modules"
 OWNER = "hamdi"
 RID = "req-pr10a-1"
-LEGACY = {"router", "work_modes", "freshness"}
+LEGACY = {"router", "work_modes", "freshness", "brain_actions", "brain_understanding"}
 
 
 def production_files():
@@ -218,23 +218,16 @@ class CallerZeroGuardTests(unittest.TestCase):
     def test_reference_context_has_no_producer_or_caller(self):
         self.assertEqual(referencing(r"reference_context\("), set())
 
-    def test_goal_executor_falls_back_to_the_brain_action_definition(self):
+    def test_unbound_free_language_never_resumes_an_open_goal_question(self):
         job = {"state": "question", "updated": 0}
         state = SimpleNamespace(_in_multi=False, _in_macro=False)
         runtime = SimpleNamespace(profile=SimpleNamespace(slug=OWNER), _session=lambda: state)
         with patch.object(goal_executor, "latest", return_value=job), \
-             patch.object(goal_executor, "age", return_value=1), \
-             patch.object(goal_executor, "_is_fast_command", return_value=False), \
-             patch.object(brain_actions, "ends_with_action", wraps=brain_actions.ends_with_action) as rule, \
              patch.object(goal_executor, "run", return_value="RESUMED") as run:
-            output = goal_executor.handle(runtime, "raporu dosyaya yaz")
-        self.assertIsNone(output)
-        run.assert_not_called()
-        # Bağlı canonical entry yok; yedek kural tek tanımdan (brain_actions) gelir.
-        self.assertTrue(rule.called)
-
-    def test_ends_with_action_has_a_single_definition(self):
-        self.assertEqual(referencing(r"def ends_with_action"), {"brain_actions.py"})
+            for text in ("raporu dosyaya yaz", "Ankara", "dosya taşımak güvenli mi?"):
+                with self.subTest(text=text):
+                    self.assertIsNone(goal_executor.handle(runtime, text))
+            run.assert_not_called()
 
 
 if __name__ == "__main__":
