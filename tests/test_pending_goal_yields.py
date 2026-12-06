@@ -26,7 +26,7 @@ class PendingGoalTests(_CanonicalAuthorityHarness):
                 goal_target_ids=(job['id'],) if answer else (),
                 conversation_relation=ConversationRelation.ANSWER_TO_PENDING if answer else ConversationRelation.NEW_REQUEST)
         with patch.object(brain_entry, 'apply_model_understanding', side_effect=model):
-            self.turn_real(text, model_understanding=True)
+            self.turn_real(text)
         return job
 
     def test_new_plan_and_mail_commands_are_not_answers_to_the_pending_question(self):

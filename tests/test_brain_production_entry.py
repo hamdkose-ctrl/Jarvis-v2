@@ -247,7 +247,7 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "apply_model_understanding", side_effect=lambda value, text, **kwargs: (order.append("model") or semantic)) as propose:
             result = module.prepare(
                 self.runtime(), owner=OWNER, request_id=RID, text="şu raporu incele",
-                source="yazı", model_understanding=True,
+                source="yazı",
             )
         self.assertEqual(result.understanding.capability_hint, "files.read")
         self.assertEqual(order, ["candidates", "references", "model"])

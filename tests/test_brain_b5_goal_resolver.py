@@ -586,7 +586,7 @@ class GoalProductionSeamTests(fixtures._CanonicalAuthorityHarness):
         with requests_state.activate(self.owner, rid):
             with routed_response(raw):
                 entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text,
-                                            source="yazı", model_understanding=True)
+                                            source="yazı")
                 out, feedback, job_id = core_brain_adapter.handoff(self.ctx, entry, handler, text)
         return entry, out, handler, feedback, job_id
 

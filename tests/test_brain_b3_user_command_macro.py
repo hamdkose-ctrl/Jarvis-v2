@@ -53,7 +53,7 @@ class UserAndMacroProductionTests(harness._CanonicalAuthorityHarness):
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, patch("modules.llm.current_user", return_value=self.owner), \
                 routed_response(raw):
-            return self.turn_real(text, model_understanding=True)
+            return self.turn_real(text)
 
     def test_model_macro_steps_reach_owner_store(self):
         entry, out, _, feedback = self._model_turn(

@@ -740,11 +740,11 @@ class _CanonicalTurnHarness(unittest.TestCase):
         goal_executor._save(job)
         return job
 
-    def turn(self, text, *, model_understanding=False):
+    def turn(self, text):
         rid = "rel-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid):
-            entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı", model_understanding=model_understanding)
+            entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             out, _, _ = core_brain_adapter.handoff(self.ctx, entry, self.ctx.handle, text)
         return entry, out
 
@@ -1115,7 +1115,7 @@ class PlanEligibilityTests(_CanonicalTurnHarness):
         proposal = batch_model(("notes.read", {"notes": {"which": "all"}}),
                                ("pc.level.set", {"property": "volume", "level": 50}))
         with patch.object(brain_entry, "apply_model_understanding", side_effect=proposal):
-            entry, out = self.turn("önce notlarımı göster sonra sesi 50 yap", model_understanding=True)
+            entry, out = self.turn("önce notlarımı göster sonra sesi 50 yap")
         self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
         # Adım sahibi çiti korunur: cümle sohbete çevrilmez, ama açık alan varken adım zinciri
         # başlamaz ve ham cümle tek bir adımı kısmen çalıştırmaz.
@@ -1307,7 +1307,7 @@ class PendingOwnerSelectionTests(_CanonicalTurnHarness):
                           side_effect=lambda observed, *_args, **_kwargs: replace(observed)):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid, text=text,
-                source="yazı", model_understanding=True,
+                source="yazı",
             )
             self.assertEqual(entry.understanding.request_kind, RequestKind.CHAT)
             self.assertIsNone(entry.understanding.pending_owner)

@@ -133,19 +133,18 @@ class _CanonicalAuthorityHarness(unittest.TestCase):
         dialog_patch.start()
         self.addCleanup(dialog_patch.stop)
 
-    def turn(self, text, handler=None, source="yazı", model_understanding=False):
+    def turn(self, text, handler=None, source="yazı"):
         rid = "pr3a-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text,
-                                        source=source, model_understanding=model_understanding)
+                                        source=source)
             handle = handler or Mock(return_value="HANDLER")
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
         return entry, out, handle, feedback
 
-    def turn_real(self, text, source="yazı", model_understanding=False):
-        return self.turn(text, handler=self.ctx.handle, source=source,
-                         model_understanding=model_understanding)
+    def turn_real(self, text, source="yazı"):
+        return self.turn(text, handler=self.ctx.handle, source=source)
 
 
 class ActionBatchProductionTests(_CanonicalAuthorityHarness):
@@ -172,7 +171,7 @@ class ActionBatchProductionTests(_CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding", side_effect=self._batch):
             entry, _out, _handler, feedback = self.turn(
                 "önce sesi azalt sonra sessize al ve sonraki müzik",
-                handler=self.ctx.handle, model_understanding=True)
+                handler=self.ctx.handle)
         self.assertEqual(len(entry.understanding.actions), 3)
         self.ctx.system_control.set_volume.assert_called_once_with(30)
         self.ctx.system_control.set_mute.assert_called_once_with(True)
@@ -189,8 +188,7 @@ class ActionBatchProductionTests(_CanonicalAuthorityHarness):
         raw = envelope(operation="action_batch", actions=actions)
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, routed_response(raw):
-            entry, _, _, feedback = self.turn_real("önce sesi yüzde 30 yap sonra sessize al ve chrome aç",
-                                                   model_understanding=True)
+            entry, _, _, feedback = self.turn_real("önce sesi yüzde 30 yap sonra sessize al ve chrome aç")
         self.assertEqual(len(entry.understanding.actions), 3)
         self.ctx.system_control.set_volume.assert_called_once_with(30)
         self.ctx.system_control.set_mute.assert_called_once_with(True)
@@ -210,7 +208,7 @@ class ActionBatchProductionTests(_CanonicalAuthorityHarness):
             return replace(semantic, request_kind=RequestKind.CAPABILITY, capability_hint=None,
                            actions=actions)
         with patch.object(brain_entry, "apply_model_understanding", side_effect=adopt):
-            return self.turn("önce sesi ayarla sonra müzik", handler=self.ctx.handle, model_understanding=True)
+            return self.turn("önce sesi ayarla sonra müzik", handler=self.ctx.handle)
 
     @staticmethod
     def _action(ident, capability, arguments, depends=()):
@@ -703,7 +701,7 @@ class MultiStepAuthorityTests(_CanonicalAuthorityHarness):
         with patch.object(brain_entry, 'apply_model_understanding', side_effect=batch_model(
                 ('pc.audio.action', {'audio': {'action': 'lower'}}),
                 ('pc.media.action', {'media': {'action': 'next'}}))):
-            _, out, _, _ = self.turn_real("önce sesi kıs sonra sonraki müzik", model_understanding=True)
+            _, out, _, _ = self.turn_real("önce sesi kıs sonra sonraki müzik")
         self.ctx._volume_step.assert_called_once_with(-10, "kıstım")
         self.ctx.system_control.media_control.assert_called_once_with("next")
         self.assertIn("a1:", out)

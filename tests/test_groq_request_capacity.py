@@ -229,7 +229,7 @@ class BrainRequestCapacityRefusalTests(_CanonicalAuthorityHarness):
                                                             limit=8000, requested=13314)
         with routed_plan(), patch.object(smart_router, 'plan', return_value=plan), \
              patch.object(llm, 'dispatch', side_effect=[quota, oversized]) as dispatch:
-            entry, output, _handler, feedback = self.turn_real('YouTube aç', model_understanding=True)
+            entry, output, _handler, feedback = self.turn_real('YouTube aç')
         self.assertEqual(dispatch.call_count, 2)
         self.assertIn('PROVIDER_QUOTA_AND_REQUEST_TOO_LARGE', entry.understanding.reason_codes)
         self.assertEqual(feedback.reason_code, 'PROVIDER_QUOTA_AND_REQUEST_TOO_LARGE')
@@ -243,7 +243,7 @@ class BrainRequestCapacityRefusalTests(_CanonicalAuthorityHarness):
                 patch.object(llm, 'user_groq_key', return_value='fixture-key'), \
                 patch.object(llm.privacy, 'mode', return_value='normal'), \
                 patch.object(llm.requests, 'post', return_value=too_large()) as post:
-            entry, output, _handler, feedback = self.turn_real('Yeni bir not ekle', model_understanding=True)
+            entry, output, _handler, feedback = self.turn_real('Yeni bir not ekle')
         self.assertIn('MODEL_UNAVAILABLE', entry.understanding.reason_codes)
         self.assertIn('PROVIDER_REQUEST_TOO_LARGE', entry.understanding.reason_codes)
         self.assertEqual(feedback.result_status, 'failed')

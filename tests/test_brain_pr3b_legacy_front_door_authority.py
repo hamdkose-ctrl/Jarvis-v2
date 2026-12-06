@@ -102,7 +102,7 @@ class _RawDoorHarness(pr3a._CanonicalAuthorityHarness):
         return sorted(name for name, mock in self.seams.items()
                       if any(name.startswith(p) for p in prefixes) and mock.called)
 
-    def turn(self, text, handler=None, source="yazı", model_understanding=False):
+    def turn(self, text, handler=None, source="yazı"):
         from modules import requests_state
         rid = "pr3b-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
@@ -110,7 +110,7 @@ class _RawDoorHarness(pr3a._CanonicalAuthorityHarness):
         with requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid, text=text,
-                source=source, model_understanding=model_understanding)
+                source=source)
             handle = handler if handler is not None else self.ctx.handle
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
         self.turn_texts = [call.args[1] for call in self.door.call_args_list]
@@ -269,7 +269,7 @@ class TypedReadAfterTypoTests(_RawDoorHarness):
                 needs_input=False, ambiguities=(), actions=(),
             )
         with patch.object(brain_entry, "apply_model_understanding", side_effect=model):
-            entry, out, _handler, feedback = self.turn(text, model_understanding=True)
+            entry, out, _handler, feedback = self.turn(text)
         self.assertEqual(entry.understanding.capability_hint, capability)
         self.assertEqual(feedback.result_status, "handled")
         self.door.assert_not_called()
@@ -308,7 +308,7 @@ class TypedReadAfterTypoTests(_RawDoorHarness):
                 brain_model_understanding, "propose", return_value=None):
                 self.door.reset_mock()
                 entry, reply, _handler, feedback = self.turn(
-                    command, model_understanding=True)
+                    command)
                 self.assertEqual(feedback.result_status, "failed")
                 self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
                 self.assertIn("model", reply.casefold())
@@ -323,7 +323,7 @@ class TypedReadAfterTypoTests(_RawDoorHarness):
         with patch.object(brain_entry, "apply_model_understanding",
                           side_effect=model_chat):
             entry, _out, _handler, feedback = self.turn(
-                "notlarımı göstr", model_understanding=True)
+                "notlarımı göstr")
         self.assertIs(entry.understanding.request_kind, RequestKind.CHAT)
         self.assertEqual(feedback.result_status, "handled")
         self.door.assert_not_called()
@@ -341,7 +341,7 @@ class TypedReadAfterTypoTests(_RawDoorHarness):
                            ambiguities=(), needs_input=False, actions=())
         with patch.object(brain_entry, "apply_model_understanding", side_effect=forged):
             _entry, _out, _handler, feedback = self.turn(
-                "notlarımı göstr", model_understanding=True)
+                "notlarımı göstr")
         self.assertEqual(feedback.result_status, "failed")
         self.assertEqual(self.ctx.profile.data["items"], before)
         self.door.assert_not_called()
@@ -411,7 +411,7 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
                  patch.object(brain_model_understanding, "propose", return_value=None):
                 self.ctx._study_intent.reset_mock()
                 entry, response, _handler, feedback = self.turn_real(
-                    text, model_understanding=True)
+                    text)
                 self.assertEqual(feedback.result_status, "failed")
                 self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
                 self.ctx._study_intent.assert_not_called()
@@ -518,7 +518,7 @@ class ExplanationFenceOwnershipTests(_RawDoorHarness):
                 with patch.object(brain_entry, "apply_model_understanding",
                                   side_effect=choose):
                     entry, out, _handler, feedback = self.turn(
-                        text, model_understanding=True)
+                        text)
                 self.assertIs(entry.understanding.request_kind, RequestKind.CHAT)
                 self.assertEqual(out, "CHAT")
                 self.assertEqual(feedback.result_status, "handled")
@@ -582,7 +582,7 @@ class MultiStepAuthorityTests(_RawDoorHarness):
         with patch.object(brain_entry, 'apply_model_understanding', side_effect=batch_model(
                 ('pc.audio.action', {'audio': {'action': 'lower'}}),
                 ('pc.media.action', {'media': {'action': 'next'}}))):
-            entry, out, _handle, _ = self.turn("önce sesi kıs sonra sonraki müzik", model_understanding=True)
+            entry, out, _handle, _ = self.turn("önce sesi kıs sonra sonraki müzik")
         self.assertEqual(self.rid, entry.request_id)
         self.ctx._volume_step.assert_called_once_with(-10, "kıstım")
         self.ctx.system_control.media_control.assert_called_once_with("next")
@@ -596,7 +596,7 @@ class MultiStepAuthorityTests(_RawDoorHarness):
         with patch.object(brain_entry, 'apply_model_understanding', side_effect=batch_model(
                 ('pc.audio.action', {'audio': {'action': 'lower'}}),
                 ('pc.media.action', {'media': {'action': 'next'}}))):
-            _entry, out, _handle, _ = self.turn("önce sesi kıs sonra sonraki müzik", model_understanding=True)
+            _entry, out, _handle, _ = self.turn("önce sesi kıs sonra sonraki müzik")
         self.assertIn("Açık bir mesaj/onay/düzenleme akışı varken", str(out))
         self.ctx._volume_step.assert_not_called()
         self.ctx.system_control.media_control.assert_not_called()
@@ -637,7 +637,7 @@ class DispatchArmFenceTests(_RawDoorHarness):
         with patch.object(brain_entry, "apply_model_understanding",
                           side_effect=selected):
             entry, reply, _handler, feedback = self.turn(
-                text, model_understanding=True)
+                text)
         self.assertEqual(reply, "GUIDANCE")
         self.assertEqual(feedback.result_status, "handled")
         self.seams["modules.pc_guide.handle"].assert_called_once_with(
@@ -657,7 +657,7 @@ class DispatchArmFenceTests(_RawDoorHarness):
         with patch.object(brain_entry, "apply_model_understanding", side_effect=create_goal), \
              patch("modules.task_queue.scheduler_active", return_value=True), \
              patch("modules.canonical_planning_queue.enqueue", return_value=("goal-1", "Sıraya alındı")) as enqueue:
-            _, output, _, feedback = self.turn(text, model_understanding=True)
+            _, output, _, feedback = self.turn(text)
         enqueue.assert_called_once_with(self.owner, self.rid, text)
         self.door.assert_not_called()
         self.assertEqual(output, "Sıraya alındı")
@@ -917,7 +917,7 @@ class CascadeRetirementTests(pr3a._CanonicalAuthorityHarness):
                           side_effect=AssertionError("raw shortcut")) as macro, \
              patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
             entry, out, _handler, feedback = self.turn_real(
-                "maillerimi kontrol et", model_understanding=True)
+                "maillerimi kontrol et")
         self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
         self.assertEqual(feedback.result_status, "failed")
         self.assertIn("model", out.casefold())
@@ -1146,7 +1146,7 @@ class MisspelledExecutionFailsClosedTests(_RawDoorHarness):
         for text in ("Araştırıp rapor hazırla", "maillerimi kontrol et"):
             with self.subTest(text=text), \
                  patch.object(brain_entry, "apply_model_understanding", side_effect=lambda current, *a, **k: current):
-                _, out, _, feedback = self.turn(text, model_understanding=True)
+                _, out, _, feedback = self.turn(text)
                 self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
                 self.assertIn("işlem başlatmadım", out)
         self.run_goal.assert_not_called()

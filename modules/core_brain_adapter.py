@@ -678,7 +678,6 @@ def run_step(runtime: Any, text: str) -> tuple[Any, Any]:
     source = str(getattr(runtime, "_cur_source", "") or "") or outer.source
     payload = prepare_json(
         runtime, owner=owner, request_id=request_id, text=step, source=source,
-        model_understanding=True,
     )
     response = brain_core_wire.decode_result(
         handoff_json(

@@ -573,7 +573,6 @@ def main(runtime, ui=None):
                             entry = brain_entry.prepare(
                                 runtime, owner=owner, request_id=rid,
                                 text=question or "", source=source, artifact=artifact,
-                                model_understanding=bool(question),
                             )
                             clarification = brain_entry.clarification(entry)
                             if clarification is not None:
@@ -696,7 +695,7 @@ def main(runtime, ui=None):
                             voice_session,
                             lambda: brain_entry.prepare(
                                 runtime, owner=owner, request_id=runtime._cur_rid,
-                                text=cmd, source=source, model_understanding=True,
+                                text=cmd, source=source,
                             ),
                         )
                         # "Cevap hazırlama 1-27 sn" tek sayıydı; kayıp anlama mı

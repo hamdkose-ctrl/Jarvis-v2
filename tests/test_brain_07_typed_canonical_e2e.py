@@ -95,7 +95,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
         with requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid,
-                text=request, source=source, model_understanding=True,
+                text=request, source=source,
             )
             result, feedback, job_id = core_brain_adapter.handoff(
                 self.ctx, entry, Mock(return_value='LEGACY_HANDLER'), request,

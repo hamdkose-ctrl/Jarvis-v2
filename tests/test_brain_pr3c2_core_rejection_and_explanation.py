@@ -100,7 +100,7 @@ class CoreRejectionFenceTests(_Pr3c2Harness):
                  patch.object(brain_model_understanding, "propose", return_value=None):
                 self.reset()
                 entry, out, _handler, feedback = self.turn_real(
-                    text, model_understanding=True)
+                    text)
                 self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
                 self.assertEqual(feedback.result_status, "failed")
                 self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
@@ -172,7 +172,7 @@ class ExplanationRequestAuthorityTests(_Pr3c2Harness):
         for text in ("bu dosyayı taşı", "mail taslağı hazırla"):
             with self.subTest(text=text), \
                  patch.object(brain_entry, "apply_model_understanding", side_effect=lambda current, *a, **k: current):
-                _, out, _, feedback = self.turn(text, model_understanding=True)
+                _, out, _, feedback = self.turn(text)
                 self.assertIn("işlem başlatmadım", out)
                 self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
         self.run_goal.assert_not_called()
@@ -236,7 +236,7 @@ class DomainOwnerRegressionTests(_Pr3c2Harness):
         self.reset()
         with patch.object(brain_model_understanding, "propose", return_value=None):
             entry, out, _handle, feedback = self.turn_real(
-                "dolar 45 tl üstüne çıkarsa haber ver", model_understanding=True)
+                "dolar 45 tl üstüne çıkarsa haber ver")
         self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
         self.assertIn("model", str(out).casefold())
         self.ctx._extra_commands.assert_not_called()

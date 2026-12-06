@@ -35,7 +35,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding",
                           side_effect=self.adopt(capability, arguments)):
             entry, output, _handler, feedback = self.turn_real(
-                utterance, model_understanding=True)
+                utterance)
         return entry, output, feedback
 
     def test_calendar_week_plan_is_model_selected_core_read_only(self):
@@ -194,7 +194,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
             ):
                 with self.subTest(utterance=utterance):
                     _entry, _output, _handler, feedback = self.turn_real(
-                        utterance, model_understanding=True)
+                        utterance)
                     self.assertEqual(feedback.result_status, "handled")
         worker.assert_not_called()
 
@@ -362,7 +362,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         with patch.object(self.ctx.files, "undo_organize", return_value=3) as undo, \
              patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
             entry, output, _handler, feedback = self.turn_real(
-                "düzenlemeyi geri al", model_understanding=False)
+                "düzenlemeyi geri al")
         self.assertEqual(entry.fast_gate.protocol, "fast.file.organize.undo")
         self.assertEqual(output, "3 dosyayı eski yerine taşıdım.")
         self.assertEqual(feedback.result_status, "handled")
@@ -493,7 +493,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         with patch("config.load_settings",return_value={"hoca_enabled":True,"hoca_voice_full":True}), \
              patch.object(brain_entry,"apply_model_understanding",side_effect=self.adopt("hoca.lesson.start",args)), \
              patch.object(hoca.llm,"ask",side_effect=[plan,teach]) as ask:
-            entry,output,_,feedback=self.turn_real(command,source="ses",model_understanding=True)
+            entry,output,_,feedback=self.turn_real(command,source="ses")
         self.assertEqual(brain_entry.core_plan(entry),("hoca_start",{"course_name":"BİYOLOJİ","topic":"Hücre"}))
         self.assertEqual(feedback.result_status,"handled")
         lesson=hoca.active(self.ctx.profile)
@@ -559,7 +559,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
              patch.object(hoca,"_evaluate",return_value={"correct":True,"feedback":"Doğru"}) as evaluate, \
              patch.object(hoca.llm,"ask",return_value=second), \
              patch.object(self.ctx,"handle",wraps=self.ctx.handle) as raw_handler:
-            entry,output,_,feedback=self.turn_real("Cevabım ATP",source="ses",model_understanding=False)
+            entry,output,_,feedback=self.turn_real("Cevabım ATP",source="ses")
         self.assertEqual(entry.state_gate.protocol,"hoca.lesson.control")
         self.assertEqual(entry.state_gate.selection,"answer:ATP")
         evaluate.assert_called_once_with("Enerji molekülü?","ATP","ATP")
@@ -648,7 +648,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
              patch("config.load_settings", return_value={"hoca_enabled": True}), \
              patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
             entry, output, handler, feedback = self.turn_real(
-                "cevap: test", model_understanding=False)
+                "cevap: test")
         self.assertTrue(entry.state_gate.matched)
         self.assertEqual(entry.state_gate.protocol, "hoca.lesson.control")
         self.assertEqual(entry.state_gate.selection, "answer:test")
@@ -725,7 +725,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
              patch("config.load_settings", return_value={"hoca_enabled": True}), \
              patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
             entry, output, _handler, feedback = self.turn_real(
-                "sonraki adım", model_understanding=False)
+                "sonraki adım")
         self.assertEqual(entry.state_gate.protocol, "hoca.lesson.control")
         self.assertEqual(output, "İKİNCİ")
         self.assertEqual(feedback.result_status, "handled")
@@ -809,7 +809,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
             self.assertIn("hangisini", reply)
             self.assertEqual(feedback.result_status, "needs_input")
             resume, result, handler, resume_feedback = self.turn_real(
-                "2", model_understanding=False)
+                "2")
         self.assertEqual(resume.state_gate.protocol, "filesend.pending.select")
         self.assertEqual(result, "TRANSFER_OK")
         self.assertEqual(resume_feedback.result_status, "handled")
@@ -829,7 +829,7 @@ class TypedDomainWiringTests(baseline._CanonicalAuthorityHarness):
         self.assertEqual(feedback.result_status, "needs_input")
         self.assertEqual(self.ctx.profile.data["items"][0]["id"], old["id"])
         clear.assert_not_called()
-        approved, result, handler, status = self.turn_real("evet", model_understanding=False)
+        approved, result, handler, status = self.turn_real("evet")
         self.assertEqual(approved.state_gate.protocol, "session.pending_confirm.confirm")
         self.assertEqual(status.result_status, "handled")
         self.assertIn("Tüm notlarını sildim", result)

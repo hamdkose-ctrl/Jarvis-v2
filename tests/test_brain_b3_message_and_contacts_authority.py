@@ -508,7 +508,7 @@ class _MessageTurnHarness(pr3a._CanonicalAuthorityHarness, _ModelStubMixin):
     def _threaded_turn(self, text):
         thread = Mock()
         self.ctx.threading = Mock(Thread=thread)
-        entry, out, handle, feedback = self.turn_real(text, model_understanding=True)
+        entry, out, handle, feedback = self.turn_real(text)
         if thread.called:
             thread.call_args.kwargs["target"]()
         return entry, out, handle, feedback
@@ -783,7 +783,7 @@ class MessageTurnTests(_MessageTurnHarness):
 
     def test_a_question_about_whatsapp_opens_no_session(self):
         text = "whatsapp nasıl çalışır?"
-        entry, _out, _handle, _ = self.turn_real(text, model_understanding=True)
+        entry, _out, _handle, _ = self.turn_real(text)
         self.assertIn(text, self.model_calls)
         self.assertIsNone(self.ctx._session().pending_msg)
         self.assertEqual(self.send.call_count, 0)

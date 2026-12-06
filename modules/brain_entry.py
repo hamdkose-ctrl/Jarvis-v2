@@ -419,7 +419,7 @@ def _semantic_pass(
 
 
 def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str,
-            artifact: ContextReference | None = None, model_understanding: bool = True) -> EntryResult:
+            artifact: ContextReference | None = None) -> EntryResult:
     """Build one canonical Brain observation/proposal for the already-active request."""
     owner = _required("owner", owner)
     request_id = _required("request_id", request_id)
@@ -458,9 +458,6 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
         # Upload intake only: the owner-bound artifact already lives in ActiveContext.
         return EntryResult(owner, request_id, source, text, active, state, fast,
                            state_references=state_refs)
-
-    if model_understanding is not True:
-        raise ValueError("Free-language Brain turns require the primary model.")
 
     # Native questions are owner-bound observations, not selectable targets.
     # Include their text in model context even after the session flag was lost
@@ -507,17 +504,10 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
 
 
 def prepare_json(runtime: Any, *, owner: str, request_id: str, text: str,
-                 source: str, model_understanding: bool = True) -> str:
-    """Only JSON leaves this nested Brain entry; never skip its primary model.
-
-    The caller cannot silently disable the semantic decision. The fixed True
-    here is also audited by the production prepare-site AST regression.
-    """
-    if model_understanding is not True:
-        raise ValueError("Nested canonical Brain understanding zorunlu.")
+                 source: str) -> str:
+    """Only JSON leaves this nested entry; free language always uses the primary model."""
     return prepare(
         runtime, owner=owner, request_id=request_id, text=text, source=source,
-        model_understanding=True,
     ).to_handoff_json()
 
 

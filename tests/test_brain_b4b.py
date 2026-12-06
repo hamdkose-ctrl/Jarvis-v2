@@ -83,8 +83,7 @@ class EndToEndTests(unittest.TestCase):
                 with patch.object(brain_entry, "apply_model_understanding",
                                   side_effect=model_proposal):
                     entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid,
-                                                text=command, source="yazı",
-                                                model_understanding=True)
+                                                text=command, source="yazı")
             plan = brain_entry.core_plan(entry)
             self.assertIsNotNone(plan, command)
             self.assertEqual(plan[0], "translate", command)

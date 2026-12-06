@@ -132,7 +132,7 @@ class _OrganizeHarness(pr3b._RawDoorHarness):
                           side_effect=self._model_fixture):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid,
-                text=text, source=source, model_understanding=True)
+                text=text, source=source)
             handle = handler if handler is not None else self.ctx.handle
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
         self.turn_texts = [call.args[1] for call in self.door.call_args_list]

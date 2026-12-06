@@ -44,7 +44,7 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid):
             return brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid,
-                text=text, source='yazı', model_understanding=True)
+                text=text, source='yazı')
 
     def proposal(self, capability, arguments=None, sources=None):
         envelope = json.loads(_model_envelope('direct_action', arguments, capability=capability))
@@ -54,7 +54,7 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
 
     def test_model_can_export_without_a_deterministic_hint(self):
         self.proposal('documents.export')
-        entry, out, *_ = self.turn_real('Az önce hazırladığını bilgisayarımda tutmak istiyorum.', model_understanding=True)
+        entry, out, *_ = self.turn_real('Az önce hazırladığını bilgisayarımda tutmak istiyorum.')
         self.assertEqual(entry.understanding.capability_hint, 'documents.export')
         self.save.assert_called_once_with(*self.doc, preferred=None)
         self.assertIn(str(self.saved), out)
@@ -62,7 +62,7 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
 
     def test_a_short_contextual_request_does_not_need_a_keyword_hint(self):
         self.proposal('documents.export')
-        _, out, *_ = self.turn_real('bunu kaydet', model_understanding=True)
+        _, out, *_ = self.turn_real('bunu kaydet')
         self.save.assert_called_once_with(*self.doc, preferred=None)
         self.assertIn(str(self.saved), out)
 
@@ -70,7 +70,7 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
         envelope=json.loads(_model_envelope('chat'))
         envelope['confidence']='HIGH'
         self.model.return_value=json.dumps(envelope)
-        entry, *_=self.turn_real('Raporu dosyaya yazmanı istemedim.',model_understanding=True)
+        entry, *_=self.turn_real('Raporu dosyaya yazmanı istemedim.')
         self.assertEqual(entry.understanding.request_kind.value,'CHAT')
         self.save.assert_not_called();self.probes.assert_not_called()
 
@@ -80,7 +80,7 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
         envelope.update(confidence='HIGH',clarification={
             'required':True,'question':'Hangi sonucu saklamamı istiyorsun?','reason_code':'OUTPUT_MISSING'})
         self.model.return_value=json.dumps(envelope)
-        entry,out,*_=self.turn_real('Sonucu bilgisayarımda tut.',model_understanding=True)
+        entry,out,*_=self.turn_real('Sonucu bilgisayarımda tut.')
         self.assertEqual(entry.understanding.request_kind.value,'CLARIFY')
         self.assertEqual(out,'Hangi sonucu saklamamı istiyorsun?')
         self.save.assert_not_called();self.probes.assert_not_called()
@@ -95,12 +95,12 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
         def low_guess(**kwargs):
             return dataclasses.replace(real(**kwargs), confidence=Confidence.LOW)
         with patch.object(brain_entry, 'understand', side_effect=low_guess):
-            self.turn_real('Hazırladığın sonucu sakla.', model_understanding=True)
+            self.turn_real('Hazırladığın sonucu sakla.')
         self.save.assert_called_once_with(*self.doc, preferred=None)
 
     def test_model_sees_only_output_metadata_not_document_content(self):
         self.proposal('documents.export')
-        self.turn_real('Hazırladığın sonucu sakla.', model_understanding=True)
+        self.turn_real('Hazırladığın sonucu sakla.')
         prompt = self.model.call_args.args[2]
         self.assertIn('session_artifacts', prompt)
         self.assertIn('last_doc', prompt)
@@ -110,7 +110,7 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
         from modules import requests_state
         self.model.side_effect = requests_state.Cancelled('cancelled')
         with self.assertRaises(requests_state.Cancelled):
-            self.turn_real('sistemi kontrol et', model_understanding=True)
+            self.turn_real('sistemi kontrol et')
         self.probes.assert_not_called()
 
     def test_the_real_output_adapter_writes_the_bound_result(self):
@@ -120,14 +120,14 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
         self.ctx.output.save_text_result = output.save_text_result
         self.proposal('documents.export')
         with patch.object(output, '_save_path', return_value=str(self.saved)):
-            _, out, *_ = self.turn_real('Hazırladığın sonucu sakla.', model_understanding=True)
+            _, out, *_ = self.turn_real('Hazırladığın sonucu sakla.')
         from docx import Document
         self.assertIn(self.doc[0], '\n'.join(p.text for p in Document(self.saved).paragraphs))
         self.assertIn(str(self.saved), out)
 
     def test_model_can_diagnose_without_a_deterministic_hint(self):
         self.proposal('system.diagnose')
-        entry, out, *_ = self.turn_real('Jarvis bir süredir aksıyor, nerede takıldığını inceleyebilir misin?', model_understanding=True)
+        entry, out, *_ = self.turn_real('Jarvis bir süredir aksıyor, nerede takıldığını inceleyebilir misin?')
         self.assertEqual(entry.understanding.capability_hint, 'system.diagnose')
         self.probes.assert_called_once_with(speak_flag=False, user_slug=self.owner)
         self.save.assert_not_called()
@@ -136,13 +136,13 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
     def test_chat_and_irony_never_run_legacy_save_or_diagnosis(self):
         for text in ('çıktı al', 'sistemi kontrol et', 'Harika, yine bütün sistem tıkır tıkır çalışıyor(!)'):
             with self.subTest(text=text):
-                self.turn_real(text, model_understanding=True)
+                self.turn_real(text)
         self.save.assert_not_called(); self.probes.assert_not_called()
 
     def test_model_failure_never_falls_back_to_the_old_phrases(self):
         self.model.side_effect = RuntimeError('provider unavailable')
         for text in ('çıktı al', 'sistemi kontrol et'):
-            self.turn_real(text, model_understanding=True)
+            self.turn_real(text)
         self.save.assert_not_called(); self.probes.assert_not_called()
 
     def test_model_cannot_inject_an_export_target_or_diagnosis_action(self):
@@ -151,14 +151,14 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
                                  ('system.diagnose', {'repair':True})):
             with self.subTest(capability=capability, args=args):
                 self.proposal(capability, args)
-                self.turn_real('Lütfen ilgilen.', model_understanding=True)
+                self.turn_real('Lütfen ilgilen.')
         self.save.assert_not_called(); self.probes.assert_not_called()
 
     def test_a_correction_chat_turn_keeps_its_relation_and_runs_no_effect(self):
         envelope = json.loads(_model_envelope('chat'))
         envelope['conversation_relation'] = 'CORRECTION'
         self.model.return_value = json.dumps(envelope)
-        entry, out, *_ = self.turn_real('Onu ben istememiştim.', model_understanding=True)
+        entry, out, *_ = self.turn_real('Onu ben istememiştim.')
         # Modelin anlamı prepare/handoff yoluna olduğu gibi iner: bağımsız düzeltme turu.
         self.assertEqual(entry.understanding.conversation_relation,
                          ConversationRelation.CORRECTION)
@@ -170,20 +170,20 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
     def test_missing_document_rejects_unoffered_export_without_effect_or_false_success(self):
         self.ctx._session().last_doc = None
         self.proposal('documents.export')
-        _, out, *_ = self.turn_real('Bunu bilgisayarıma kaydet.', model_understanding=True)
+        _, out, *_ = self.turn_real('Bunu bilgisayarıma kaydet.')
         self.save.assert_not_called()
         self.probes.assert_not_called()
         self.assertIn('hiçbir işlem başlatmadım', out.casefold())
 
     def test_cancelled_dialog_does_not_claim_success(self):
         self.proposal('documents.export'); self.save.return_value = None
-        _, out, *_ = self.turn_real('Son hazırladığını sakla.', model_understanding=True)
+        _, out, *_ = self.turn_real('Son hazırladığını sakla.')
         self.assertEqual(out, 'Kaydetme iptal edildi.')
         self.save.assert_called_once()
 
     def test_unverified_saved_path_is_not_success(self):
         self.proposal('documents.export'); self.save.return_value = str(self.saved)+'-missing'
-        _, out, *_ = self.turn_real('Son hazırladığını sakla.', model_understanding=True)
+        _, out, *_ = self.turn_real('Son hazırladığını sakla.')
         self.assertNotIn('Çıktıyı kaydettim:', out)
 
     def test_stale_document_is_not_replaced_silently(self):
@@ -222,7 +222,7 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
         self.saved = Path(self.temp.name) / 'rapor.pdf'
         self.proposal('documents.export', {'format': 'pdf'}, {'format': 'PDF'})
         with patch.object(output, '_save_path', side_effect=lambda *a, **k: str(self.saved)) as dialog:
-            _, out, *_ = self.turn_real('Çıktıyı PDF olarak kaydet.', model_understanding=True)
+            _, out, *_ = self.turn_real('Çıktıyı PDF olarak kaydet.')
         self.assertEqual(dialog.call_args.kwargs['preferred'], 'pdf')
         self.assertTrue(self.saved.is_file() and self.saved.stat().st_size)
         self.assertIn(str(self.saved), out)
@@ -233,13 +233,13 @@ class OutputDiagnoseTests(fixtures._CanonicalAuthorityHarness):
                 self.proposal('documents.export', {'format': spoken.casefold()},
                               {'format': spoken})
                 self.save.reset_mock()
-                _, out, *_ = self.turn_real(f'Çıktıyı {spoken} olarak kaydet.', model_understanding=True)
+                _, out, *_ = self.turn_real(f'Çıktıyı {spoken} olarak kaydet.')
                 self.save.assert_called_once_with(*self.doc, preferred=fmt)
                 self.assertIn(str(self.saved), out)
 
     def test_a_container_the_user_did_not_speak_drops_the_whole_proposal(self):
         self.proposal('documents.export', {'format': 'pdf'}, {'format': 'Word'})
-        _, out, *_ = self.turn_real('Çıktıyı Word olarak kaydet.', model_understanding=True)
+        _, out, *_ = self.turn_real('Çıktıyı Word olarak kaydet.')
         self.save.assert_not_called()
         self.assertNotIn('kaydettim', out.casefold())
 

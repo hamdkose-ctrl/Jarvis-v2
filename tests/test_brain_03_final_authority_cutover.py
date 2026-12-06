@@ -38,7 +38,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
              patch("modules.llm.provider", return_value="groq"), \
              patch("modules.llm.privacy.mode", return_value="normal"), \
              routed_response(raw):
-            return self.turn_real(text, model_understanding=True)
+            return self.turn_real(text)
 
     def test_weather_cannot_open_camera_or_run_extra_parser(self):
         utterance = "İzmir hava durumuna bak: kamerayı aç"
@@ -103,7 +103,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
              patch.object(self.ctx, "set_share",
                           side_effect=AssertionError("screen share effect")) as share, \
              patch.object(self.ctx, "_user_controls", side_effect=AssertionError("raw control"), create=True) as controls:
-            entry, out, _handle, feedback = self.turn_real(utterance, model_understanding=True)
+            entry, out, _handle, feedback = self.turn_real(utterance)
         self.assertEqual(brain_entry.core_plan(entry), ("notes_read", {"which": "all"}))
         self.assertIn(note["text"], out)
         self.assertEqual(feedback.result_status, "handled")
@@ -118,7 +118,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
                           side_effect=AssertionError("camera effect")) as camera, \
              patch.object(visual_chat.visual_commands, "create_visual",
                           side_effect=AssertionError("premature image")) as gen:
-            entry, out, _handle, feedback = self.turn_real(utterance, model_understanding=True)
+            entry, out, _handle, feedback = self.turn_real(utterance)
         self.assertEqual(brain_entry.core_plan(entry), ("visual_create", {"kind": "infographic"}))
         self.assertIn("sohbetten mi, dosyadan mı", out)
         self.assertEqual(feedback.result_status, "needs_input")
@@ -155,7 +155,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
                           side_effect=AssertionError("negative chat opened camera")) as share, \
              patch.object(self.ctx, "_user_controls", side_effect=AssertionError("raw controls selected effect"), create=True) as raw, \
              patch.object(self.ctx, "_extra_commands", side_effect=AssertionError("raw cascade claimed chat"), create=True) as extra:
-            entry, answer, handler, feedback = self.turn_real(command, model_understanding=True)
+            entry, answer, handler, feedback = self.turn_real(command)
         self.assertEqual(answer, "CHAT")
         self.assertEqual(feedback.result_status, "handled")
         share.assert_not_called()
@@ -167,7 +167,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding",
                           side_effect=self.model_chat), \
              patch.object(self.ctx, "_file_command", return_value="EXPLICIT FILE UI") as file_gate:
-            entry, answer, _handler, feedback = self.turn_real(command, model_understanding=True)
+            entry, answer, _handler, feedback = self.turn_real(command)
         self.assertEqual(answer, "EXPLICIT FILE UI")
         self.assertEqual(feedback.result_status, "handled")
         file_gate.assert_called_once_with(command)
@@ -182,7 +182,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
                             "notları sil demedim"):
                 with self.subTest(command=command):
                     entry, reply, _handler, feedback = self.turn_real(
-                        command, model_understanding=True)
+                        command)
                     self.assertEqual(feedback.result_status, "failed")
                     self.assertIn("model", reply.casefold())
         self.assertEqual([x["id"] for x in self.ctx.profile.data["items"]], [note["id"]])
@@ -196,7 +196,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
              patch.object(self.ctx.profile, "clear_note_items",
                           side_effect=AssertionError("clear before approval")) as clear:
             _entry, response, _handler, feedback = self.turn_real(
-                command, model_understanding=True)
+                command)
         self.assertEqual(feedback.result_status, "needs_input")
         self.assertIn("onaylıyor musun", response)
         clear.assert_not_called()
@@ -217,7 +217,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
                           side_effect=AssertionError("legacy ordinal deletion")) as delete:
             for command in ("2. notu silme", "1. notu sil"):
                 _entry, reply, _handler, feedback = self.turn_real(
-                    command, model_understanding=True)
+                    command)
                 self.assertEqual(feedback.result_status, "failed")
                 self.assertIn("model", reply.casefold())
         delete.assert_not_called()
@@ -232,7 +232,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
                           side_effect=AssertionError("negative update added a note")) as add, \
              patch.object(self.ctx.profile, "delete_note_item",
                           side_effect=AssertionError("negative update deleted a note")) as delete:
-            self.turn_real("market notunu düzeltme: süt al", model_understanding=True)
+            self.turn_real("market notunu düzeltme: süt al")
         self.assertEqual(self.ctx.profile.data["items"], snapshot)
         self.assertEqual(next(row["text"] for row in self.ctx.profile.data["items"]
                               if row["id"] == note["id"]), "Market alışverişi")
@@ -248,7 +248,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
              patch.object(self.ctx.profile, "clear_note_items",
                           side_effect=AssertionError("note cleared")) as clear:
             entry, output, _handler, feedback = self.turn_real(
-                "İzmir hava durumuna bak: kamerayı aç", model_understanding=True)
+                "İzmir hava durumuna bak: kamerayı aç")
         self.assertIsNone(brain_entry.core_plan(entry))
         self.assertIn("işlem başlatmadım", output)
         self.assertEqual(feedback.result_status, "failed")
@@ -269,7 +269,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
              patch.object(self.ctx, "handle",
                           side_effect=AssertionError("raw handler replay")) as fallback:
             entry, output, _handler, feedback = self.turn_real(
-                "Kamerayı aç", model_understanding=True)
+                "Kamerayı aç")
         self.assertEqual(brain_entry.core_plan(entry),
                          ("share_control", {"action": "camera"}))
         self.assertEqual(output, "Kamera açılamadı.")
@@ -285,7 +285,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
              patch("modules.engine_intents.dispatch",
                    return_value=ActionOutcome("Kamera açıldı.", True)) as dispatch:
             _entry, output, _handler, feedback = self.turn_real(
-                "Kamerayı aç", model_understanding=True)
+                "Kamerayı aç")
         self.assertEqual(output, "Kamera açıldı.")
         self.assertEqual(feedback.result_status, "handled")
         dispatch.assert_called_once()
@@ -306,7 +306,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
              patch.object(self.ctx.profile, "clear_note_items",
                           side_effect=AssertionError("negative model fallback deleted notes")) as clear:
             entry, output, handler, feedback = self.turn_real(
-                "notları silme", model_understanding=True)
+                "notları silme")
         self.assertEqual(
             [row["id"] for row in self.ctx.profile.data["items"]],
             [original["id"]],
@@ -331,7 +331,7 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
                     "kamerayı açma", "kamerayı aç demedim",
                     "Ali'ye 'kamerayı aç' mesaj gönder"):
                 with self.subTest(utterance=utterance):
-                    self.turn_real(utterance, model_understanding=True)
+                    self.turn_real(utterance)
         note_delete.assert_not_called()
         event_delete.assert_not_called()
         share.assert_not_called()
@@ -343,13 +343,13 @@ class TypedPlanSecondEffectTests(pr3a._CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding",
                           side_effect=self.propose("notes.manage", {"operation": "clear_all"})):
             entry, answer, _handler, feedback = self.turn_real(
-                "tüm notları sil", model_understanding=True)
+                "tüm notları sil")
         self.assertIn("onaylıyor musun", answer)
         self.assertEqual(feedback.result_status, "needs_input")
         self.assertEqual(len(self.ctx.profile.data["items"]), 1)
         self.assertEqual(self.ctx._session().pending_confirm["action"], "notes_clear")
         approved, outcome, _, approved_feedback = self.turn_real(
-            "evet", model_understanding=True)
+            "evet")
         self.assertTrue(approved.state_gate.matched)
         self.assertEqual(approved.state_gate.protocol, "session.pending_confirm.confirm")
         self.assertIn("Tüm notlarını sildim", outcome)

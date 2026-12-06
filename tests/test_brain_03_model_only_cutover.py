@@ -24,7 +24,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
              patch.object(self.ctx, "set_share",
                           side_effect=AssertionError("camera effect was called")) as share:
             entry, output, handler, feedback = self.turn_real(
-                utterance, model_understanding=True)
+                utterance)
         self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
         self.assertEqual(feedback.result_status, "failed")
         self.assertIn("model", str(output).casefold())
@@ -50,7 +50,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
                 with self.subTest(command=command):
                     bounded = Mock(return_value="BOUNDED RESULT")
                     entry, out, handler, result = self.turn(
-                        command, handler=bounded, model_understanding=True)
+                        command, handler=bounded)
                     self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
                     self.assertEqual(out, "BOUNDED RESULT")
                     self.assertEqual(result.reason_code, "EXACT_PROTOCOL_HANDLED")
@@ -59,7 +59,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
                 with self.subTest(command=command):
                     forbidden = Mock(side_effect=AssertionError("raw fallback must not run"))
                     entry, out, handler, result = self.turn(
-                        command, handler=forbidden, model_understanding=True)
+                        command, handler=forbidden)
                     self.assertEqual(result.reason_code, "BRAIN_MODEL_UNAVAILABLE")
                     forbidden.assert_not_called()
 
@@ -69,7 +69,6 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
             _, _, _, result = self.turn(
                 "Yapay zeka makaleleri araştır",
                 handler=Mock(side_effect=AssertionError("raw handler called")),
-                model_understanding=True,
             )
         self.assertEqual(result.reason_code, "BRAIN_MODEL_UNAVAILABLE")
         search.assert_not_called()
@@ -81,7 +80,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
             return None
         with patch.object(brain_model_understanding, "propose", side_effect=inspect):
             self.turn_real(
-                "İzmir hava durumuna bak: kamerayı aç", model_understanding=True)
+                "İzmir hava durumuna bak: kamerayı aç")
         self.assertEqual(len(seen), 1)
         owner, text, candidate = seen[0]
         self.assertEqual(owner, self.owner)
@@ -119,7 +118,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
              patch.object(brain_model_understanding, "propose",
                           side_effect=AssertionError("Fast Gate queried the model")):
             entry, output, _handler, feedback = self.turn_real(
-                "düzenlemeyi geri al", model_understanding=True)
+                "düzenlemeyi geri al")
         self.assertEqual(entry.stage, "fast")
         self.assertEqual(output, "2 dosyayı eski yerine taşıdım.")
         self.assertEqual(feedback.result_status, "handled")
@@ -154,7 +153,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding", side_effect=decide_chat), \
              patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
             entry, output, handler, feedback = self.turn_real(
-                "market notunu düzeltme: süt al", model_understanding=True)
+                "market notunu düzeltme: süt al")
         self.assertIn("MODEL_DECIDED", entry.understanding.reason_codes)
         self.assertEqual(self.ctx.profile.data["items"], original)
         raw_handler.assert_not_called()
@@ -179,7 +178,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
             # the real handler available but spy on it so tests can assert the
             # accepted Core note path did not re-enter raw NLP.
             raw_handler = Mock(wraps=self.ctx.handle)
-            return self.turn(utterance, handler=raw_handler, model_understanding=True)
+            return self.turn(utterance, handler=raw_handler)
 
     def test_primary_model_updates_one_observed_note_via_core_not_raw_lookup(self):
         original = self.ctx.profile.add_note_item("market listesi süt")
@@ -273,7 +272,7 @@ class ModelOnlyCutoverTests(baseline._CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding", side_effect=choose_voice), \
              patch.object(self.ctx, "_set_voice", return_value="Defne sesi seçildi") as voice:
             entry, output, _handler, feedback = self.turn_real(
-                "Defne sesine geç", model_understanding=True)
+                "Defne sesine geç")
         self.assertIn("MODEL_DECIDED", entry.understanding.reason_codes)
         self.assertEqual(output, "Defne sesi seçildi")
         self.assertEqual(feedback.result_status, "handled")

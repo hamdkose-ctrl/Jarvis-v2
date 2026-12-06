@@ -27,7 +27,7 @@ def turn(runtime, text, capability=None, arguments=None, *, references=(), relat
         requests_state.register(owner, rid)
         with requests_state.activate(owner, rid):
             entry = brain_entry.prepare(runtime, owner=owner, request_id=rid, text=text,
-                                        source='yazı', model_understanding=True)
+                                        source='yazı')
             result, feedback, _ = core_brain_adapter.handoff(runtime, entry, runtime.handle, text)
     return result
 

@@ -542,7 +542,7 @@ class ProductionEntrySeamTests(unittest.TestCase):
                 patch.object(module, "exact_state_gate", return_value=miss_state), \
                 patch.object(module, "deterministic_fast_gate", return_value=miss_fast):
             return module.prepare(self.runtime(), owner=OWNER, request_id=RID, text=text,
-                                  source="yazı", model_understanding=True)
+                                  source="yazı")
 
     def test_model_picked_capability_reaches_core_plan_through_the_real_entry(self):
         text = "ekranın ışığını yirmi yap"

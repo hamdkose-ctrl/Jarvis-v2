@@ -1644,3 +1644,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - `modules/brain_understanding.py` dosyası kaldırıldı. Model zarfının uygulanması ve tipli önizleme mevcut `brain_model_understanding.py` içinde; Core'da ham şehir kurtarması yok. Ortak sabitler kendi sahibi `brain_capabilities.py` üzerinden kullanılır.
 - Eski `dispatch_for` test yardımcı yolu, deterministik corpus regresyon testi ve eski grameri doğrudan isteyen test bölümleri kaldırıldı. Gerçek Core/worker/izin testleri ve canlı model ölçümü korunur. Yalnız eski şehir tanıyıcısının kullandığı `WEATHER_STOP` kümesi kaldırıldı.
 - Bu geçişin CI/fiziksel kabulü yapılmadı; eski model-kapalı test harness çağrıları ayrıca güncel üretim sözleşmesine geçirilmeli veya geçersizse kaldırılmalıdır. Kullanıcı cümleleri corpus verisi olarak tutulmuştur.
+
+### 2026-12-06 — #1080: Tek zorunlu Brain giriş API'si
+
+- `prepare` ve `prepare_json` üzerindeki model açma/kapatma parametresi kaldırıldı. Metin, ses, fotoğraf sorusu, kabul ölçümü ve iç adım aynı giriş sözleşmesini kullanır. Kesin State/Fast turları ve soru içermeyen fotoğraf alımı model çağrısı yapmaz.
+- Bilinen çağıranların eski anahtar kelime argümanları kaldırıldı. Fotoğraf alımı için model çağrısı yapılmadığını gerçek girişte sınayan kontrol eklendi. Bu API değişikliği eski doğal dil testlerinin model kararını otomatik olarak kanıtlamaz; kalan harness senaryolarının bağımsız model/worker sınırına geçirilmesi ve güncel SHA kabulü gerekir.

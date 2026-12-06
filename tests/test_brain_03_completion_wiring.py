@@ -19,7 +19,7 @@ class CompletionWiringTests(fixtures._CanonicalAuthorityHarness):
                            capability_hint=capability, arguments=arguments,
                            conversation_relation=relation, ambiguities=(), needs_input=False)
         with patch.object(brain_entry, 'apply_model_understanding', side_effect=model):
-            return self.turn_real(text, model_understanding=True)
+            return self.turn_real(text)
 
     def clock(self):
         now = datetime(2026, 10, 17, 10)
@@ -55,7 +55,7 @@ class CompletionWiringTests(fixtures._CanonicalAuthorityHarness):
              patch('modules.smart_router.selection', return_value={'candidates': ['groq']}), \
              routed_response(raw), \
              patch.object(self.ctx, '_add_note', side_effect=AssertionError('correction wrote note')) as note:
-            _, _, _, feedback = self.turn_real('hayır, yeni metin', model_understanding=True)
+            _, _, _, feedback = self.turn_real('hayır, yeni metin')
         self.assertEqual(feedback.result_status, 'failed')
         self.assertEqual(brain_model_understanding.proposal_diagnostic()['reason_code'], 'PROTECTED_CORRECTION_ACTION')
         self.assertEqual(self.ctx._session().pending_msg, {'stage': 'text', 'to': 'Ayşe'})
@@ -74,7 +74,7 @@ class CompletionWiringTests(fixtures._CanonicalAuthorityHarness):
              patch.object(desktop_agent, 'answer_typed', return_value='PC ANSWER') as worker, \
              patch.object(desktop_agent, 'awaiting', return_value=True), \
              patch.object(desktop_agent, 'spoken', return_value='Bekliyor'):
-            _, output, _, _ = self.turn_real('açık pencereyi kullan', model_understanding=True)
+            _, output, _, _ = self.turn_real('açık pencereyi kullan')
         self.assertEqual(output, 'PC ANSWER')
         self.assertEqual(worker.call_args.args[:2], (self.owner, 'açık pencereyi kullan'))
         self.assertEqual(worker.call_args.kwargs['expected_job_id'], 'pc1')

@@ -5,7 +5,7 @@ dili gerçekten anladığı AYRICA ölçülür. Buradaki cümleler tutulmuş (ho
 verisidir — prompta, regex'e veya kelime listesine dönüşmez.
 
 Ölçüm tek şeyi çağırır: production'daki bounded model zarfı (`brain_model_understanding
-.propose`, yani `brain_entry.prepare(model_understanding=True)` seams'inin anlam mercii).
+.propose`, yani `brain_entry.prepare()` seams'inin anlam mercii).
 Handoff, dispatch, Worker, onay ve WhatsApp gönderimi hiç çalıştırılmaz; gönderim ve intent
 dağıtım seams'ine sayar takılır ki "kritik yanlış etki = 0" iddiası ölçülmüş olsun.
 

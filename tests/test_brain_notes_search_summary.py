@@ -145,20 +145,19 @@ class _BrainCase(unittest.TestCase):
             ambiguities=(), needs_input=False, actions=(),
         )
 
-    def through_brain(self, text, *, forbid_legacy_search=True, ask=None, owner=None):
+    def through_brain(self, text, *, ask=None, owner=None):
         owner = owner or self.owner
         rid = "notes-ss-" + uuid.uuid4().hex[:8]
         requests_state.register(owner, rid)
         handler = Mock(wraps=self.ctx.handle)
         with ExitStack() as stack:
-            if forbid_legacy_search:
-                from modules import main_planner
-                self.assertFalse(hasattr(main_planner, "_note_lookup"),
-                                 "Retired raw note lookup must remain physically absent.")
-                stack.enter_context(patch.object(
-                    brain_entry, "apply_model_understanding",
-                    side_effect=self._model_fixture,
-                ))
+            from modules import main_planner
+            self.assertFalse(hasattr(main_planner, "_note_lookup"),
+                             "Retired raw note lookup must remain physically absent.")
+            stack.enter_context(patch.object(
+                brain_entry, "apply_model_understanding",
+                side_effect=self._model_fixture,
+            ))
             if ask is not None:
                 stack.enter_context(patch.object(self.ctx, "ask", ask))
             stack.enter_context(patch.object(
@@ -166,7 +165,7 @@ class _BrainCase(unittest.TestCase):
             ))
             stack.enter_context(requests_state.activate(owner, rid))
             entry = brain_entry.prepare(self.ctx, owner=owner, request_id=rid, text=text,
-                                        source="yazı", model_understanding=forbid_legacy_search)
+                                        source="yazı")
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handler, text)
         return entry, out, feedback, handler
 
@@ -314,13 +313,13 @@ class RegressionThroughBrainTests(_BrainCase):
 
     def test_named_delete_and_update_keep_canonical_ownership(self):
         self.ctx.profile.add_note_item("kitap: Sefiller")
-        entry, out, _feedback, handler = self.through_brain("kitap notunu sil", forbid_legacy_search=True)
+        entry, out, _feedback, handler = self.through_brain("kitap notunu sil")
         self.assertEqual(entry.understanding.capability_hint, "notes.write")
         self.assertIn("Notu sildim", out)
         self.assertFalse(handler.called)
         self.ctx.profile.add_note_item("kitap: Sefiller")
         entry, out, _feedback, handler = self.through_brain(
-            "kitap notunu düzelt: kitap: Suç ve Ceza", forbid_legacy_search=True,
+            "kitap notunu düzelt: kitap: Suç ve Ceza",
         )
         self.assertEqual(entry.understanding.capability_hint, "notes.write")
         self.assertIn("Düzelttim", out)

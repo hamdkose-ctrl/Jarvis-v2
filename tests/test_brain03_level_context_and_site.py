@@ -89,8 +89,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
                            arguments={"original_text": text, **fields},
                            needs_input=False, ambiguities=(), actions=())
         with patch.object(brain_entry, "apply_model_understanding", side_effect=selected):
-            return self.turn(text, handler=self.ctx.handle,
-                             model_understanding=True)
+            return self.turn(text, handler=self.ctx.handle)
 
     def test_verified_80_50_20_sequence_reuses_level_context(self):
         self.ctx.system_control.set_volume.return_value = True
@@ -136,7 +135,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
                            arguments={"original_text": text},
                            needs_input=False, ambiguities=(), actions=())
         with patch.object(brain_entry, "apply_model_understanding", side_effect=chat):
-            self.turn("hava nasıl", handler=self.ctx.handle, model_understanding=True)
+            self.turn("hava nasıl", handler=self.ctx.handle)
         self.assertIsNone(session_state.fresh_property(self.ctx._session()))
 
     def test_youtube_site_prefers_existing_web_worker_not_windows_app(self):

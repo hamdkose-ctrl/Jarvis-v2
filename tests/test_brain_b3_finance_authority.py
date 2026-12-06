@@ -169,7 +169,7 @@ class FinanceTurnTests(pr3a._CanonicalAuthorityHarness):
 
     def test_a_rate_question_reaches_the_domain_through_the_typed_plan(self):
         self._propose({"kind": "rate", "source": "USD", "target": "TRY"})
-        entry, out, _handle, _ = self.turn_real("dolar kaç lira", model_understanding=True)
+        entry, out, _handle, _ = self.turn_real("dolar kaç lira")
         self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
         self.assertEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.assertIn("KUR TEST", str(out))
@@ -177,14 +177,14 @@ class FinanceTurnTests(pr3a._CanonicalAuthorityHarness):
 
     def test_currency_conversion_is_model_owned_not_text_translation(self):
         self._propose({"kind": "rate", "amount": "50", "source": "EUR", "target": "USD"})
-        entry, _out, _handle, _ = self.turn_real("50 euroyu dolara çevir", model_understanding=True)
+        entry, _out, _handle, _ = self.turn_real("50 euroyu dolara çevir")
         self.assertEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.assertEqual(self.answer.call_args.args[0]["source"], "EUR")
         self.assertEqual(self.answer.call_args.args[0]["target"], "USD")
 
     def test_the_executor_receives_validated_slots_not_the_sentence(self):
         self._propose({"kind": "rate", "amount": "100", "source": "USD", "target": "TRY"})
-        self.turn_real("100 dolar kaç TL", model_understanding=True)
+        self.turn_real("100 dolar kaç TL")
         self.assertEqual(self.answer.call_count, 1)
         request = self.answer.call_args.args[0]
         self.assertEqual(request.get("source"), "USD")
@@ -194,17 +194,17 @@ class FinanceTurnTests(pr3a._CanonicalAuthorityHarness):
 
     def test_the_asset_path_is_typed_the_same_way(self):
         self._propose({"kind": "asset", "asset": "GOLD", "gold_kind": "gram", "target": "TRY"})
-        self.turn_real("gram altın ne kadar", model_understanding=True)
+        self.turn_real("gram altın ne kadar")
         self.assertEqual(self.answer.call_args.args[0].get("asset"), "GOLD")
 
     def test_a_capitalised_ticker_reaches_the_domain_as_a_closed_enum(self):
         self._propose({"kind": "stock", "stock": "THYAO"})
-        entry, _out, _handle, _ = self.turn_real("THYAO kaç lira", model_understanding=True)
+        entry, _out, _handle, _ = self.turn_real("THYAO kaç lira")
         self.assertEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.assertEqual(self.answer.call_args.args[0].get("stock"), "THYAO")
 
     def test_a_definition_question_never_reaches_the_domain(self):
-        entry, _out, _handle, _ = self.turn_real("dolar nedir", model_understanding=True)
+        entry, _out, _handle, _ = self.turn_real("dolar nedir")
         self.assertNotEqual(entry.understanding.capability_hint, capabilities.FINANCE_READ_CAPABILITY)
         self.answer.assert_not_called()
         self.model.assert_called_once()

@@ -142,7 +142,7 @@ class CanonicalRequestTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             self.guards(stack)
             dispatch = stack.enter_context(patch("modules.engine_intents.dispatch", return_value="<<core>>"))
-            entry = brain_entry.prepare(self.runtime, owner=OWNER, request_id=RID, text=text, source="yazı", model_understanding=True)
+            entry = brain_entry.prepare(self.runtime, owner=OWNER, request_id=RID, text=text, source="yazı")
             output, _feedback, _job = core_brain_adapter.handoff(self.runtime, entry, handler, text)
         return entry, output, dispatch
 

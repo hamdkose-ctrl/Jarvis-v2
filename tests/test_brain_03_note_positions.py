@@ -40,7 +40,7 @@ class NotePositionProductionTests(_CanonicalAuthorityHarness):
              routed_plan(count=1), patch("modules.llm.dispatch", side_effect=transport), \
              patch.object(self.ctx, "_extra_commands", create=True,
                           side_effect=AssertionError("raw note fallback")):
-            entry, result, _, _ = self.turn_real(text, model_understanding=True)
+            entry, result, _, _ = self.turn_real(text)
         return entry, result, offered
 
     def test_second_and_last_note_delete_uses_displayed_position_despite_id_collision(self):
