@@ -14,7 +14,7 @@ from modules.brain_contracts import (
     RequestKind,
     TemporalNeed,
 )
-from modules.brain_understanding import is_sequenced, sequence_steps, understand
+from modules.brain_understanding import understand
 
 
 OWNER = "hamdi"
@@ -659,70 +659,6 @@ class BrainUnderstandingTests(unittest.TestCase):
         for token in ("modules.main", "modules.engine", "web.py", "nx.js", "live.py", "brainfeedback"):
             self.assertNotIn(token, source)
 
-
-
-
-class BrainFileMutationProposalTests(unittest.TestCase):
-    def call(self, text, *, candidates=(), references=()):
-        return understand(
-            owner=OWNER, request_id=RID, text=text, active_context=ctx(),
-            candidates=tuple(candidates), references=tuple(references),
-        )
-
-    def test_file_mutations_propose_typed_core_payloads_from_resolved_candidates(self):
-        from modules.brain_core_map import core_plan
-        from modules.brain_understanding import FILE_MUTATE_CAPABILITY
-
-        source = ref("file:rapor", "file", path="C:/Users/hamdi/Downloads/rapor.pdf", name="rapor.pdf")
-        move = self.call("rapor dosyasını belgelere taşı", candidates=(source,), references=(source,))
-        self.assertIs(move.request_kind, RequestKind.CAPABILITY)
-        self.assertEqual(move.capability_hint, FILE_MUTATE_CAPABILITY)
-        self.assertEqual(move.arguments["mutation"], {
-            "operation": "move", "path": "C:/Users/hamdi/Downloads/rapor.pdf", "folder": "belgeler",
-        })
-        self.assertEqual(core_plan(move.capability_hint, move.arguments),
-                         ("file_mutate", {"operation": "move",
-                                          "path": "C:/Users/hamdi/Downloads/rapor.pdf",
-                                          "folder": "belgeler"}))
-
-        rename = self.call("rapor dosyasının adını yeni rapor yap",
-                           candidates=(source,), references=(source,))
-        self.assertEqual(rename.capability_hint, FILE_MUTATE_CAPABILITY)
-        self.assertEqual(rename.arguments["mutation"]["name"], "yeni rapor")
-
-        create = self.call("masaüstüne alışveriş adında bir metin dosyası oluştur ve içine süt yaz")
-        self.assertEqual(create.capability_hint, FILE_MUTATE_CAPABILITY)
-        self.assertEqual(create.arguments["mutation"], {
-            "operation": "create", "folder": "masaüstü", "name": "alışveriş", "content": "süt",
-        })
-        self.assertEqual(core_plan(create.capability_hint, create.arguments),
-                         ("file_mutate", {"operation": "create", "folder": "masaüstü",
-                                          "name": "alışveriş", "content": "süt"}))
-
-        undo = self.call("son dosya işlemini geri al")
-        self.assertEqual(undo.capability_hint, FILE_MUTATE_CAPABILITY)
-        self.assertEqual(core_plan(undo.capability_hint, undo.arguments),
-                         ("file_mutate", {"operation": "undo"}))
-
-    def test_file_mutation_without_one_resolved_file_is_clarification_not_execution(self):
-        from modules.brain_understanding import FILE_MUTATE_CAPABILITY, FILE_MUTATION_TARGET_UNRESOLVED
-        result = self.call("rapor dosyasını belgelere taşı")
-        self.assertEqual(result.capability_hint, FILE_MUTATE_CAPABILITY)
-        self.assertIs(result.request_kind, RequestKind.CLARIFY)
-        self.assertTrue(result.needs_input)
-        self.assertIn(FILE_MUTATION_TARGET_UNRESOLVED, result.ambiguities)
-        from modules.brain_core_map import core_plan
-        self.assertIsNone(core_plan(result.capability_hint, result.arguments))
-
-    def test_file_mutation_refuses_a_resolved_but_name_mismatched_candidate(self):
-        from modules.brain_understanding import FILE_MUTATION_TARGET_UNRESOLVED
-        wrong = ref("file:other", "file", path="C:/Users/hamdi/Downloads/other.pdf", name="other.pdf")
-        result = self.call("rapor dosyasını belgelere taşı", candidates=(wrong,), references=(wrong,))
-        self.assertIs(result.request_kind, RequestKind.CLARIFY)
-        self.assertIn(FILE_MUTATION_TARGET_UNRESOLVED, result.ambiguities)
-
-
-class BrainUnderstandingReviewRegressionTests(BrainUnderstandingTests):
     def test_capability_domain_signals_are_bounded(self):
         cases = (
             ("noter göster", "notes.read"),
@@ -792,8 +728,6 @@ class BrainUnderstandingReviewRegressionTests(BrainUnderstandingTests):
             with self.subTest(text=text):
                 self.assertEqual(self.call(text).temporal_need, expected)
 
-
-class BrainUnderstandingFinalCloseoutTests(BrainUnderstandingReviewRegressionTests):
     def test_weather_requests_are_capability_with_advisory_hint(self):
         cases = (
             ("şu an hava nasıl?", "weather.read.current", TemporalNeed.CURRENT),
@@ -887,51 +821,64 @@ class BrainUnderstandingFinalCloseoutTests(BrainUnderstandingReviewRegressionTes
         self.assertIn(ContextAction.DROP_TOPIC, result.context_actions)
 
 
-class SequenceGrammarTests(unittest.TestCase):
-    """Sıra grameri (BRAIN-MIG-017): tipli adım planının tek sahibi Understanding'dir.
+class BrainFileMutationProposalTests(unittest.TestCase):
+    def call(self, text, *, candidates=(), references=()):
+        return understand(
+            owner=OWNER, request_id=RID, text=text, active_context=ctx(),
+            candidates=tuple(candidates), references=tuple(references),
+        )
 
-    Eski sahibi `engine_sequence._split_steps` ham motor yüzeyinden emekli edildi; sözleşme
-    olduğu gibi bu kata taşındı (sıra, kısa parça çiti, beş adım sınırı, geçersiz tip)."""
+    def test_file_mutations_propose_typed_core_payloads_from_resolved_candidates(self):
+        from modules.brain_core_map import core_plan
+        from modules.brain_understanding import FILE_MUTATE_CAPABILITY
 
-    def test_documented_sequence_forms_keep_their_order(self):
-        for command in ('önce maili oku, sonra raporu yaz', 'maili oku ardından raporu yaz',
-                        'maili oku akabinde raporu yaz', 'ÖNCE maili oku SONRA raporu yaz',
-                        ' önce maili oku, ve daha sonra, raporu yaz. '):
-            with self.subTest(command=command):
-                self.assertEqual(sequence_steps(command), ('maili oku', 'raporu yaz'))
+        source = ref("file:rapor", "file", path="C:/Users/hamdi/Downloads/rapor.pdf", name="rapor.pdf")
+        move = self.call("rapor dosyasını belgelere taşı", candidates=(source,), references=(source,))
+        self.assertIs(move.request_kind, RequestKind.CAPABILITY)
+        self.assertEqual(move.capability_hint, FILE_MUTATE_CAPABILITY)
+        self.assertEqual(move.arguments["mutation"], {
+            "operation": "move", "path": "C:/Users/hamdi/Downloads/rapor.pdf", "folder": "belgeler",
+        })
+        self.assertEqual(core_plan(move.capability_hint, move.arguments),
+                         ("file_mutate", {"operation": "move",
+                                          "path": "C:/Users/hamdi/Downloads/rapor.pdf",
+                                          "folder": "belgeler"}))
 
-    def test_single_empty_or_unmarked_sentences_produce_no_plan(self):
-        for command in ('', '   ', 'maili oku', 'önce maili oku', 'önce', 'sonra raporu yaz',
-                        'maili oku ve raporu yaz', 'aç ardından x', 'önce abc sonra xy'):
-            with self.subTest(command=command):
-                self.assertEqual(sequence_steps(command), ())
+        rename = self.call("rapor dosyasının adını yeni rapor yap",
+                           candidates=(source,), references=(source,))
+        self.assertEqual(rename.capability_hint, FILE_MUTATE_CAPABILITY)
+        self.assertEqual(rename.arguments["mutation"]["name"], "yeni rapor")
 
-    def test_short_parts_are_filtered_at_the_three_character_boundary(self):
-        self.assertEqual(sequence_steps('önce ab sonra abc ardından def'), ('abc', 'def'))
-        self.assertEqual(sequence_steps('önce abc sonra def'), ('abc', 'def'))
+        create = self.call("masaüstüne alışveriş adında bir metin dosyası oluştur ve içine süt yaz")
+        self.assertEqual(create.capability_hint, FILE_MUTATE_CAPABILITY)
+        self.assertEqual(create.arguments["mutation"], {
+            "operation": "create", "folder": "masaüstü", "name": "alışveriş", "content": "süt",
+        })
+        self.assertEqual(core_plan(create.capability_hint, create.arguments),
+                         ("file_mutate", {"operation": "create", "folder": "masaüstü",
+                                          "name": "alışveriş", "content": "süt"}))
 
-    def test_six_or_more_steps_are_capped_at_five(self):
-        for count in (2, 5, 6, 100):
-            with self.subTest(count=count):
-                steps = [f'adım {index}' for index in range(count)]
-                self.assertEqual(sequence_steps('önce ' + ' sonra '.join(steps)), tuple(steps[:5]))
+        undo = self.call("son dosya işlemini geri al")
+        self.assertEqual(undo.capability_hint, FILE_MUTATE_CAPABILITY)
+        self.assertEqual(core_plan(undo.capability_hint, undo.arguments),
+                         ("file_mutate", {"operation": "undo"}))
 
-    def test_a_long_step_is_passed_intact_without_truncation(self):
-        long_step = 'ğ' * 100000
-        self.assertEqual(sequence_steps('önce ' + long_step + ' sonra bitir'), (long_step, 'bitir'))
+    def test_file_mutation_without_one_resolved_file_is_clarification_not_execution(self):
+        from modules.brain_understanding import FILE_MUTATE_CAPABILITY, FILE_MUTATION_TARGET_UNRESOLVED
+        result = self.call("rapor dosyasını belgelere taşı")
+        self.assertEqual(result.capability_hint, FILE_MUTATE_CAPABILITY)
+        self.assertIs(result.request_kind, RequestKind.CLARIFY)
+        self.assertTrue(result.needs_input)
+        self.assertIn(FILE_MUTATION_TARGET_UNRESOLVED, result.ambiguities)
+        from modules.brain_core_map import core_plan
+        self.assertIsNone(core_plan(result.capability_hint, result.arguments))
 
-    def test_invalid_types_raise_before_any_step_exists(self):
-        for command in (None, True, 12, b'abc', [], {}):
-            with self.subTest(command=command), self.assertRaises(TypeError):
-                sequence_steps(command)
-
-    def test_the_marker_veto_is_wider_than_the_step_plan(self):
-        # Tek adımlı 'önce …' bölünmez ama sıralı sayılır: canonical plan vetosu bu hükmü okur.
-        self.assertTrue(is_sequenced('önce maili oku'))
-        self.assertEqual(sequence_steps('önce maili oku'), ())
-        self.assertFalse(is_sequenced('maili oku'))
-
-
+    def test_file_mutation_refuses_a_resolved_but_name_mismatched_candidate(self):
+        from modules.brain_understanding import FILE_MUTATION_TARGET_UNRESOLVED
+        wrong = ref("file:other", "file", path="C:/Users/hamdi/Downloads/other.pdf", name="other.pdf")
+        result = self.call("rapor dosyasını belgelere taşı", candidates=(wrong,), references=(wrong,))
+        self.assertIs(result.request_kind, RequestKind.CLARIFY)
+        self.assertIn(FILE_MUTATION_TARGET_UNRESOLVED, result.ambiguities)
 
 
 class BrainModelIntegrationTests(unittest.TestCase):

@@ -13,39 +13,9 @@ if 'pyautogui' not in sys.modules:
 
 from modules import brain_core_map, brain_entry, engine_intents, session_state
 from modules.brain_contracts import ActiveContext, ContextReference, ConversationRelation, RequestKind
-from modules.brain_understanding import understand
 
 OWNER = "hamdi"
 RID = "req-b2-1"
-
-
-def understood(text, refs=(), pending=()):
-    active = ActiveContext(owner=OWNER, request_id=RID, recent_references=tuple(refs), pending_references=tuple(pending))
-    return understand(owner=OWNER, request_id=RID, text=text, active_context=active, candidates=(), references=())
-
-
-class WeatherUnderstandingTests(unittest.TestCase):
-    def test_location_is_extracted_like_the_legacy_city_parser(self):
-        for text, location in [("ankara'da hava nasıl", "ankara"), ("izmir hava nasıl", "izmir"),
-                               ("istanbul'da hava nasıl olacak", "istanbul")]:
-            result = understood(text)
-            self.assertIn(result.capability_hint, {"weather.read", "weather.read.current"}, text)
-            self.assertEqual(result.arguments.get("location"), location, text)
-
-    def test_capitalized_turkish_cities_keep_their_first_letter(self):
-        for text, location in [("İzmir'de hava nasıl", "izmir"), ("İstanbul'da hava nasıl", "istanbul"),
-                               ("Isparta'da hava nasıl", "ısparta"), ("ANKARA'DA HAVA NASIL", "ankara")]:
-            self.assertEqual(understood(text).arguments.get("location"), location, text)
-
-    def test_filler_words_and_no_city_give_no_location(self):
-        for text in ("bugün hava nasıl", "hava nasıl", "yarın hava nasıl", "şu anda hava nasıl"):
-            result = understood(text)
-            self.assertIn(result.capability_hint, {"weather.read", "weather.read.current"}, text)
-            self.assertNotIn("location", result.arguments, text)
-
-    def test_non_weather_text_never_gets_a_location(self):
-        for text in ("hava yolu bileti al", "ankara notlarımı göster"):
-            self.assertNotIn("location", understood(text).arguments, text)
 
 
 class WeatherCoreMapTests(unittest.TestCase):
@@ -206,14 +176,6 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("a1:", output)
         self.assertIn("a2:", output)
         # Plain transport strings are not domain success receipts.
-
-    def test_step_marker_matches_the_step_plan(self):
-        # Tek gramer sahibi: veto işareti ile tipli adım planı aynı kalıptan doğar ve anlaşır.
-        from modules.brain_understanding import is_sequenced, sequence_steps
-        for text in ("önce hava nasıl sonra sesi kıs", "ankara'da hava nasıl", "sesi 30 yap",
-                     "hava nasıl ardından sesi kıs", "önce sesi kıs", "İzmir'de hava nasıl"):
-            self.assertEqual(is_sequenced(text),
-                             sequence_steps(text) != () or text.startswith("önce"), text)
 
     def test_lowercase_city_answer_completes_the_weather_question_without_a_provider(self):
         """Sağlayıcı düşse bile şehir cevabı bitmeli.

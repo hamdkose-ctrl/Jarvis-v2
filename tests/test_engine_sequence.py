@@ -1,8 +1,7 @@
 """Direct tests for the two EngineContext-bound sequence handlers; no real timer or device.
 
-Adım bölme grameri artık burada değildir: tipli adım planının tek sahibi Understanding'dir
-(`brain_understanding.sequence_steps`, sözleşmesi `tests/test_brain_understanding.py`
-SequenceGrammarTests içinde). Buradaki yüzey yalnız typed adım çalıştırma adaptörüdür."""
+Bu dosya yalnız typed adım çalıştırma adaptörünü doğrular; eski deterministik
+metin bölme grameri kullanıcı kabulü değildir."""
 from modules import core_brain_adapter
 from types import SimpleNamespace
 import unittest

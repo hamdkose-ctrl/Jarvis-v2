@@ -39,6 +39,10 @@ Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod 
 - Haber zamanı: “son dakika” varsayılanı son 1 saattir; açık saat aralığı üstündür. Saat hassasiyetli istekte yalnız yayın günü yeterli değildir. Olayın geçerlilik tarihi yayın tarihinden ayrı, özgün istek zamanı ve kapsamına bağlı kanıtla doğrulanır.
 - Not arama/özetleme sahibi: `docs/agents/mail-takvim.md`.
 
+## Test geliştirme ilkesi
+
+- Kullanıcı ihtiyacı ve güncel üretim mimarisi test beklentilerinden önce gelir. Legacy, mükerrer, test-only ve geçersiz yama testleri silinir; eski kodu yaşatmak için üretim katmanı, özel koşul veya fallback eklenmez. Kritik gerçek davranışlar, yetki, owner izolasyonu, iptal, veri bütünlüğü ve yan etkiler korunur. Tüm test alanları aynı denetim kapsamındadır; Windows CI ve exact-SHA PC Watcher kabulü korunur. Otomatik test geçişi fiziksel kullanıcı kabulü değildir.
+
 ## Alan notları
 
 Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştirirken önce ilgili dosyayı oku, değişince aynı PR'da orayı güncelle:
