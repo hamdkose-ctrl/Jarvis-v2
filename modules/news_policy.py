@@ -58,7 +58,7 @@ def check_completion(job,goal,evidence,*,final=False):
     event_check=news_temporal.request_scope(request)['intent']=='event_verification'
     event_verified=False
     pending=list(evidence or []);seen=set()
-    discovery=False;article=False;verified=[]
+    discovery=False;article=False;verified=[];reports=[]
     while pending:
         ident=pending.pop()
         if ident in seen:continue
@@ -74,6 +74,8 @@ def check_completion(job,goal,evidence,*,final=False):
             source=research_evidence.news_receipt(output)
             research_evidence.news_date(source,request);article=True
             verified.append({'news_article':source})
+        if step.get('tool') == 'writer' and output.get('news_report_evidence'):
+            reports.append((step, output))
         if step.get('tool')=='data' and isinstance(step.get('input'),dict) and step['input'].get('operation') in {'sources','headlines','news_search'}:discovery=True
         depends=step.get('depends',[])
         if isinstance(depends,list):pending.extend(depends)
@@ -94,6 +96,28 @@ def check_completion(job,goal,evidence,*,final=False):
     if (not discovery_goal and research_goal and research_evidence.news_requested(text)
             and not news_pipeline.enough_evidence(verified,request)):
         raise ValueError('Araştırma kısmi: İstenen kapsam için en az iki bağımsız yayıncıdan tarihli haber kanıtı gerekli; açık tek haber/kaynak isteği kendi kapsamıyla değerlendirilir.')
+    # A canonical single-goal file deliverable must prove the actual report,
+    # not merely its research inputs. The final Core gate is also used for
+    # concrete scheduled plans where no semantic completion model runs.
+    if (final and len(job.get('goals', [])) == 1
+            and not discovery_goal and research_goal
+            and research_evidence.news_requested(text)
+            and research_evidence.file_requested(text)):
+        from modules import task_results
+        for step, output in reports:
+            bound = output['news_report_evidence'].get('sources')
+            if not isinstance(bound, dict) or not bound:
+                continue
+            deps = step.get('depends', [])
+            if set(bound) != set(deps) or any(outputs.get(key) != value for key, value in bound.items()):
+                continue
+            rows = [{'news_article': research_evidence.news_receipt(value)}
+                    for value in bound.values() if value.get('news_article')]
+            if not news_pipeline.enough_evidence(rows, request):
+                continue
+            task_results.verify(output, owner=job.get('owner'), expected_kind='writer')
+            return
+        raise ValueError('Haber raporu dosyası ve kabul edilmiş kaynaklarına bağlı Writer kanıtı gerekli.')
 
 
 def resume_recovery(runtime,job,started_steps,save):

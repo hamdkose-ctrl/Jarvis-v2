@@ -107,6 +107,55 @@ class NewsPolicyEdgeTests(unittest.TestCase):
         self.assertFalse(second)
 
 
+class NewsFileCompletionTests(unittest.TestCase):
+    def test_discovery_telemetry_without_steps_is_not_delivered(self):
+        from modules import news_pipeline
+        current = {'goals': [], 'news_pipeline': {'report': 'UNACCEPTED REPORT',
+                   'news_status': 'complete', 'articles_verified': 2}}
+        lines = news_pipeline.render_lines(current)
+        self.assertNotIn('UNACCEPTED REPORT', ' '.join(lines))
+        self.assertNotIn('complete', ' '.join(lines))
+        self.assertIn('teslim edilmiş sayılmadı', ' '.join(lines))
+
+    def test_final_file_request_needs_bound_writer_not_just_articles(self):
+        from modules import model_free_news, task_results
+        from datetime import datetime, timezone, timedelta
+        from pathlib import Path
+        import tempfile
+        import hashlib
+        request = 'Güncel haberleri araştır ve raporu dosyaya kaydet'
+        day = datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+        article = {'url': 'https://a.example/story', 'title': 'Yeni çalışma',
+                   'published': day, 'text': 'Araştırmacılar yeni bilimsel çalışmanın bulgularını kamuoyuna açıkladı. Çalışmanın yöntemi ve sonuçları ayrıntılarıyla yayımlandı.'}
+        with patch('modules.privacy.blocked', return_value=None):
+            sources = {'a': model_free_news.receipt(article, request),
+                       'b': model_free_news.receipt(dict(article, url='https://b.example/story'), request)}
+        target = {'text': request}
+        current = {'owner': 'alice', 'request': request, 'state': 'running',
+                   'goals': [target], 'steps': [{'id': key, 'tool': 'research', 'depends': []}
+                                               for key in sources], 'outputs': dict(sources)}
+        with self.assertRaisesRegex(ValueError, 'Writer kanıtı'):
+            news_policy.check_completion(current, target, ['a', 'b'], final=True)
+        from modules import research_evidence
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'rapor.md'
+            report = research_evidence.news_report(sources)
+            path.write_text(report, encoding='utf-8')
+            output = task_results.seal('writer', {'state': 'done', 'text': report,
+                'file': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                'verified': True, 'news_report_evidence': {'sources': sources, 'unavailable': []}})
+            current['steps'].append({'id': 'r', 'tool': 'writer', 'depends': ['a', 'b']})
+            current['outputs']['r'] = output
+            news_policy.check_completion(current, target, ['r'], final=True)
+            current['steps'][-1]['depends'] = ['a']
+            with self.assertRaisesRegex(ValueError, 'Writer kanıtı'):
+                news_policy.check_completion(current, target, ['a', 'b', 'r'], final=True)
+            current['steps'][-1]['depends'] = ['a', 'b']
+            path.write_text('değiştirilmiş', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                news_policy.check_completion(current, target, ['r'], final=True)
+
+
 class MixedGoalTests(unittest.TestCase):
     """Gerçek news_requested: haber istenen işte haber olmayan hedef (mail, hava) kaynak aramamalı."""
 

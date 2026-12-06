@@ -1075,13 +1075,6 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
             if isinstance(exc,RuntimeError):
                 if planner_pending:
                     _turn_check(runtime,job)
-                    from modules import news_pipeline,research_evidence
-                    if not resume and not job['goals'] and research_evidence.publication_news_requested(job['request']) and not research_evidence.file_requested(job['request']):
-                        # Plan hiç yapılamadı: haber keşif/doğrulama/teslimini model istemeden kendi yapar.
-                        try:news_pipeline.deliver_job(job,model_status='unavailable')
-                        except (requests_state.Cancelled,PermissionError):raise
-                        except Exception:
-                            _record_failure('modules/goal_executor.py:news_pipeline_delivery')
                     from modules import news_recovery
                     try:news_recovery.deliver(runtime,job,max_new_steps=max(0,24-(len(job['steps'])-started_steps)))
                     except (requests_state.Cancelled,PermissionError):raise

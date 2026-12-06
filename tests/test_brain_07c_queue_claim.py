@@ -617,6 +617,31 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         task_queue.tick(self.owner)
         self.assertEqual(self.row(qid)['state'], 'done')
 
+    def test_scheduled_news_file_request_cannot_complete_on_read_only_dag(self):
+        from modules import news_pipeline
+        day = news_pipeline._today().isoformat()
+        article = {'url': 'https://a.example/story', 'title': 'Yeni bilimsel çalışma',
+                   'published': day, 'text': 'Araştırmacılar yeni çalışmanın bulgularını kamuoyuna açıkladı. Çalışmanın yöntemi ve sonuçları ayrıntılarıyla yayımlandı.'}
+        request = 'https://a.example/story haberini araştır ve raporu dosyaya kaydet'
+        qid = task_queue.enqueue(self.owner, [
+            {'id': 'read', 'agent': 'research', 'input': {'query': request}},
+        ], request)
+        ident = self.due(qid)
+        with patch.object(news_pipeline, 'run', return_value={'verified': [
+                {'verification': 'verified', 'news_article': article}]}), \
+             patch('modules.privacy.blocked', return_value=None), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('No model for scheduled DAG')):
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(ident)[0]))
+            notify = Mock()
+            self.assertFalse(canonical_goal_flow.complete_and_deliver(self.owner, ident, notify))
+            notify.assert_not_called()
+        state, record = self.pair(ident)
+        self.assertNotEqual(state['state'], 'done')
+        self.assertNotEqual(record['state'], 'done')
+        task_queue.tick(self.owner)
+        self.assertNotEqual(self.row(qid)['state'], 'done')
+
     def test_media_verify_rechecks_real_file_digest_without_second_render(self):
         from modules import media_tools, nxapi
         image = self.root / 'source.png'
