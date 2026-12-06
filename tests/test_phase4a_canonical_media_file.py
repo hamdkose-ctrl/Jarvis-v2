@@ -86,6 +86,82 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 task_results.verify(record['outputs']['read'],owner=self.owner)
         self.assertEqual(canonical_scheduler_dispatch.discover(self.owner),())
 
+    def test_file_to_verify_uses_real_accepted_source_bytes(self):
+        source = self.root / 'obligations.txt'
+        source.write_text('The report must be filed by 2027-01-01.', encoding='utf-8')
+        tasks = [
+            {'id': 'read', 'agent': 'file', 'depends': [],
+             'input': {'path': str(source), 'operation': 'extract_obligations'}},
+            {'id': 'check', 'agent': 'verify', 'depends': ['read'], 'input': {}},
+        ]
+        ident = self.create_plan(tasks, 'Read and verify this document.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('No model for file verification')):
+            self.assertEqual(self.offer(ident).selection.node_id, 'read')
+            self.assertTrue(self.run_offer(ident))
+            self.assertEqual(self.offer(ident).selection.node_id, 'check')
+            self.assertTrue(self.run_offer(ident))
+            state, record = self.snapshots(ident)
+            self.assertEqual(record['outputs']['check']['checks'], {'read': True})
+            self.assertEqual([(e['capability_id'], e['status']) for e in state['evidence']],
+                             [('task.file', 'succeeded'), ('task.verify', 'succeeded')])
+            self.assertTrue(task_results.verify(record['outputs']['check'], owner=self.owner))
+            self.assertEqual(canonical_scheduler_dispatch.discover(self.owner), ())
+
+    def test_file_to_writer_requires_core_consent_and_exact_source(self):
+        source = self.root / 'obligations.txt'
+        source.write_text('The report must be filed by 2027-01-01.', encoding='utf-8')
+        tasks = [
+            {'id': 'read', 'agent': 'file', 'depends': [],
+             'input': {'path': str(source), 'operation': 'extract_obligations'}},
+            {'id': 'report', 'agent': 'writer', 'depends': ['read'],
+             'input': {'instruction': 'Dosyanın yükümlülüklerini raporla',
+                       'filename': 'obligations.md'}},
+        ]
+        ident = self.create_plan(tasks, 'Dosyayı oku ve raporu kaydet.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]):
+            self.assertTrue(self.run_offer(ident))
+            self.assertEqual(self.offer(ident).selection.node_id, 'report')
+            with patch.object(model_wait, 'ask', side_effect=AssertionError('No writer before consent')) as model:
+                self.assertFalse(self.run_offer(ident))
+                model.assert_not_called()
+            state, record = self.snapshots(ident)
+            self.assertEqual(record['steps'][1]['state'], 'approval')
+            self.assertEqual(len(state['evidence']), 1)
+            _Harness.approve(self, ident)
+            with patch.object(model_wait, 'ask', return_value='# Yükümlülükler\n2027-01-01') as model:
+                self.assertTrue(self.run_offer(ident))
+                self.assertIn('2027-01-01', model.call_args.args[0])
+            state, record = self.snapshots(ident)
+            self.assertEqual(len(state['evidence']), 2)
+            output = record['outputs']['report']
+            self.assertTrue(task_results.verify(output, owner=self.owner, expected_kind='writer'))
+            self.assertIn('2027-01-01', Path(output['file']).read_text(encoding='utf-8'))
+
+    def test_file_source_mutation_blocks_both_verify_and_writer(self):
+        for kind, data in (
+                ('verify', {}),
+                ('writer', {'instruction': 'Raporla', 'filename': 'report.md'})):
+            with self.subTest(kind=kind):
+                source = self.root / (kind + '.txt')
+                source.write_text('The report must be filed by 2027-01-01.', encoding='utf-8')
+                ident = self.create_plan([
+                    {'id': 'read', 'agent': 'file', 'depends': [],
+                     'input': {'path': str(source), 'operation': 'extract_obligations'}},
+                    {'id': 'child', 'agent': kind, 'depends': ['read'], 'input': data},
+                ], 'Read this document and complete the requested follow-up.')
+                with patch.object(file_worker, 'allowed_roots', return_value=[self.root]):
+                    self.assertTrue(self.run_offer(ident))
+                    source.write_text('Changed after reading.', encoding='utf-8')
+                    with patch.object(task_worker_adapter, 'worker') as worker:
+                        options = canonical_scheduler_dispatch.discover(self.owner, max_offers=5)
+                        self.assertFalse(any(o.selection.job_id == ident for o in options))
+                        worker.assert_not_called()
+                    state, record = self.snapshots(ident)
+                    self.assertEqual(len(state['evidence']), 1)
+                    self.assertEqual(record['steps'][1]['attempts'], 0)
+                    self.assertNotIn('child', record['outputs'])
+
     def test_file_requires_real_digest_and_allowed_location(self):
         source=self.root/'read.txt'
         source.write_text('Must review document.',encoding='utf-8')
