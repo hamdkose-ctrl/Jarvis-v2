@@ -93,7 +93,7 @@ class Slice5ProductionSeamTests(unittest.TestCase):
         requests_state.register(self.owner, rid)
         with patch("modules.brain_model_understanding.propose", return_value=proposal) as model:
             with requests_state.activate(self.owner, rid):
-                entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı", model_understanding=True)
+                entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
                 legacy = Mock(side_effect=AssertionError("raw legacy handler must not run"))
                 out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, legacy, text)
         model.assert_called_once()

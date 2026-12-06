@@ -11,41 +11,13 @@ if 'pyautogui' not in sys.modules:
     _keyboard.__getattr__ = lambda name: Mock()
     sys.modules['pyautogui'] = _keyboard
 
-from modules import brain_core_map, brain_entry, engine_intents, session_state
+from modules import brain_core_map, brain_entry, brain_model_understanding, engine_intents, session_state
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
 from modules.brain_contracts import ActiveContext, ContextReference, ConversationRelation, RequestKind
-from modules.brain_understanding import understand
 
 OWNER = "hamdi"
 RID = "req-b2-1"
-
-
-def understood(text, refs=(), pending=()):
-    active = ActiveContext(owner=OWNER, request_id=RID, recent_references=tuple(refs), pending_references=tuple(pending))
-    return understand(owner=OWNER, request_id=RID, text=text, active_context=active, candidates=(), references=())
-
-
-class WeatherUnderstandingTests(unittest.TestCase):
-    def test_location_is_extracted_like_the_legacy_city_parser(self):
-        for text, location in [("ankara'da hava nasıl", "ankara"), ("izmir hava nasıl", "izmir"),
-                               ("istanbul'da hava nasıl olacak", "istanbul")]:
-            result = understood(text)
-            self.assertIn(result.capability_hint, {"weather.read", "weather.read.current"}, text)
-            self.assertEqual(result.arguments.get("location"), location, text)
-
-    def test_capitalized_turkish_cities_keep_their_first_letter(self):
-        for text, location in [("İzmir'de hava nasıl", "izmir"), ("İstanbul'da hava nasıl", "istanbul"),
-                               ("Isparta'da hava nasıl", "ısparta"), ("ANKARA'DA HAVA NASIL", "ankara")]:
-            self.assertEqual(understood(text).arguments.get("location"), location, text)
-
-    def test_filler_words_and_no_city_give_no_location(self):
-        for text in ("bugün hava nasıl", "hava nasıl", "yarın hava nasıl", "şu anda hava nasıl"):
-            result = understood(text)
-            self.assertIn(result.capability_hint, {"weather.read", "weather.read.current"}, text)
-            self.assertNotIn("location", result.arguments, text)
-
-    def test_non_weather_text_never_gets_a_location(self):
-        for text in ("hava yolu bileti al", "ankara notlarımı göster"):
-            self.assertNotIn("location", understood(text).arguments, text)
 
 
 class WeatherCoreMapTests(unittest.TestCase):
@@ -116,7 +88,7 @@ class EndToEndTests(unittest.TestCase):
             flags={"sleep": False}, _pending_photo={},
         )
 
-    def run_turn(self, text, *, model_understanding=False):
+    def run_turn(self, text, *, raw=None, real_dispatch=False):
         history = lambda owner, *, limit: []
         original = brain_entry.brain_context.build_active_context
 
@@ -128,18 +100,22 @@ class EndToEndTests(unittest.TestCase):
             return original(**kwargs)
 
         handler = Mock(return_value="<<handler>>")
-        with patch.object(brain_entry.brain_context, "build_active_context", context), \
-             patch("modules.job_front.observe", lambda owner: None), \
+        transport = (routed_response(raw) if raw is not None
+                     else patch.object(brain_model_understanding, "propose", return_value=None))
+        dispatch_options = {"wraps": engine_intents.dispatch} if real_dispatch else {"return_value": "<<dispatch>>"}
+        p1, p2, p3, p4 = eligible()
+        with p1, p2, p3, p4, transport, patch("modules.requests_state.check"), \
+             patch.object(brain_entry.brain_context, "build_active_context", context), \
              patch("modules.desktop_agent._load", lambda owner: None), \
              patch.object(core_brain_adapter, "_correlated_job_id", return_value=None), \
-             patch("modules.engine_intents.dispatch", return_value="<<dispatch>>") as dispatch:
-            entry = brain_entry.prepare(self.runtime, owner=OWNER, request_id=RID, text=text, source="yazı", model_understanding=model_understanding)
+             patch("modules.engine_intents.dispatch", **dispatch_options) as dispatch:
+            entry = brain_entry.prepare(self.runtime, owner=OWNER, request_id=RID, text=text, source="yazı")
             output, feedback, _ = core_brain_adapter.handoff(self.runtime, entry, handler, text)
         return entry, output, feedback, handler, dispatch
 
     def test_open_pending_level_is_superseded_by_an_explicit_level_request(self):
         self.state.pending_level = 70
-        entry, output, feedback, handler, dispatch = self.run_turn("sesi 30 yap")
+        entry, output, feedback, handler, dispatch = self.run_turn("sesi 30 yap", raw=envelope(actions=[action(capability_id="pc.level.set", arguments={"property": "volume", "level": 30})]))
         handler.assert_not_called()   # eski handler pending'deki 70'i uygulamamalı
         dispatch.assert_called_once()
         self.assertEqual(dispatch.call_args.args[1:3], ("level_set", {"property": "volume", "level": 30}))
@@ -163,32 +139,14 @@ class EndToEndTests(unittest.TestCase):
 
     def test_unrelated_pending_state_does_not_veto_the_level_plan(self):
         self.state.pending_confirm = "shutdown"
-        entry, output, feedback, handler, dispatch = self.run_turn("sesi 30 yap")
+        entry, output, feedback, handler, dispatch = self.run_turn("sesi 30 yap", raw=envelope(actions=[action(capability_id="pc.level.set", arguments={"property": "volume", "level": 30})]))
         # NEW_REQUEST + CAPABILITY bağımsız istektir: açık onay yalnız kendi cevabını sahiplenir.
         self.assertEqual(brain_entry.core_plan(entry), ("level_set", {"property": "volume", "level": 30}))
         self.assertEqual(dispatch.call_args.args[1:3], ("level_set", {"property": "volume", "level": 30}))
         self.assertEqual(self.state.pending_confirm, "shutdown")
 
-    def test_bare_number_with_fresh_last_property_end_to_end(self):
-        session_state.remember_property(self.state, "brightness")
-        entry, output, feedback, handler, dispatch = self.run_turn("70 yap")
-        handler.assert_not_called()
-        self.assertEqual(dispatch.call_args.args[1:3], ("level_set", {"property": "brightness", "level": 70}))
-
-    def test_bare_number_without_property_asks_and_opens_pending_level_end_to_end(self):
-        entry, output, feedback, handler, dispatch = self.run_turn("70 yap")
-        self.assertEqual(output, "Yüzde 70, ses mi parlaklık mı?")
-        self.assertEqual(self.state.pending_level, 70)
-        handler.assert_not_called()
-        dispatch.assert_not_called()
-
-    def test_other_owner_property_is_not_used_end_to_end(self):
-        session_state.remember_property(self.store.for_owner("hasan"), "volume")
-        entry, output, feedback, handler, dispatch = self.run_turn("70 yap")
-        self.assertEqual(output, "Yüzde 70, ses mi parlaklık mı?")
-
     def test_weather_with_city_dispatches_core_intent_end_to_end(self):
-        entry, output, feedback, handler, dispatch = self.run_turn("ankara'da hava nasıl")
+        entry, output, feedback, handler, dispatch = self.run_turn("ankara'da hava nasıl", raw=envelope(actions=[action(capability_id="weather.read", arguments={"location": "ankara"})]))
         handler.assert_not_called()
         self.assertEqual(dispatch.call_args.args[1:3], ("weather", {"location": "Ankara"}))
 
@@ -198,7 +156,7 @@ class EndToEndTests(unittest.TestCase):
                                ("pc.level.set", {"property": "volume", "level": 30}))
         with patch.object(brain_entry, "apply_model_understanding", side_effect=proposal):
             entry, output, feedback, handler, dispatch = self.run_turn(
-                "ankara'da hava nasıl ardından sesi 30 yap", model_understanding=True)
+                "ankara'da hava nasıl ardından sesi 30 yap")
         handler.assert_not_called()
         self.assertEqual(dispatch.call_count, 2)
         self.assertEqual([call.args[1] for call in dispatch.call_args_list], ["weather", "level_set"])
@@ -207,38 +165,49 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("a2:", output)
         # Plain transport strings are not domain success receipts.
 
-    def test_step_marker_matches_the_step_plan(self):
-        # Tek gramer sahibi: veto işareti ile tipli adım planı aynı kalıptan doğar ve anlaşır.
-        from modules.brain_understanding import is_sequenced, sequence_steps
-        for text in ("önce hava nasıl sonra sesi kıs", "ankara'da hava nasıl", "sesi 30 yap",
-                     "hava nasıl ardından sesi kıs", "önce sesi kıs", "İzmir'de hava nasıl"):
-            self.assertEqual(is_sequenced(text),
-                             sequence_steps(text) != () or text.startswith("önce"), text)
-
-    def test_lowercase_city_answer_completes_the_weather_question_without_a_provider(self):
-        """Sağlayıcı düşse bile şehir cevabı bitmeli.
-
-        Canlı kanıt (21 Kasım 09:48): Gemini sözleşmeden, Groq 413'ten döndü; tur
-        'güvenli biçimde doğrulayamadım' ile bitti. Oysa slot kapalı sözlükle
-        ayrılabiliyor: 'istanbul' konumdur, 'hava nasıl'/'merhaba' değildir.
-        """
+    def test_model_selected_city_answer_consumes_only_the_open_weather_question(self):
         self.state.pending_weather_location = True
         self.runtime._weather = Mock(return_value="İstanbul: parçalı bulutlu")
-        with patch("modules.requests_state.check"):
-            answered = core_brain_adapter._pending_weather_answer(self.runtime, "istanbul")
-        self.assertEqual(answered, "İstanbul: parçalı bulutlu")
+        raw = envelope(relation="ANSWER_TO_PENDING", actions=[
+            action(capability_id="weather.read", arguments={"location": "istanbul"})])
+        entry, output, feedback, handler, _ = self.run_turn("istanbul", raw=raw, real_dispatch=True)
+        self.assertEqual(brain_entry.core_plan(entry),
+                         ("weather", {"location": "İstanbul", "pending_location": "answer"}))
         self.runtime._weather.assert_called_once_with("İstanbul")
+        handler.assert_not_called()
+        self.assertEqual(output, "İstanbul: parçalı bulutlu")
         self.assertFalse(self.state.pending_weather_location)
-        # Şehir olmayan cevap bu yolu kullanmaz: açık soru açık kalır.
+
+    def test_model_outage_keeps_weather_question_without_raw_city_guess(self):
         self.state.pending_weather_location = True
-        with patch("modules.engine_intents.dispatch") as dispatch2:
-            self.assertIsNone(core_brain_adapter._pending_weather_answer(self.runtime, "hava nasıl"))
-        dispatch2.assert_not_called()
-        self.assertIs(self.state.pending_weather_location, True)
+        self.runtime._weather = Mock()
+        entry, _, feedback, handler, dispatch = self.run_turn("istanbul")
+        self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
+        self.assertEqual(feedback.result_status, "failed")
+        self.assertTrue(self.state.pending_weather_location)
+        self.runtime._weather.assert_not_called()
+        handler.assert_not_called()
+        dispatch.assert_not_called()
+
+    def test_pending_weather_answer_without_valid_typed_city_does_not_execute(self):
+        self.state.pending_weather_location = True
+        for raw in (
+                envelope(operation="chat", relation="ANSWER_TO_PENDING"),
+                envelope(relation="ANSWER_TO_PENDING", actions=[
+                    action(capability_id="weather.read", arguments={})]),
+                envelope(relation="ANSWER_TO_PENDING", actions=[
+                    action(capability_id="weather.read", arguments={"location": "izmir hava"})])):
+            with self.subTest(raw=raw):
+                entry, _, feedback, handler, dispatch = self.run_turn("istanbul", raw=raw)
+                self.assertIsNone(brain_entry.core_plan(entry))
+                self.assertIn(feedback.result_status, {"needs_input", "failed"})
+                self.assertTrue(self.state.pending_weather_location)
+                handler.assert_not_called()
+                dispatch.assert_not_called()
 
     def test_weather_request_is_not_captured_by_an_open_location_question(self):
         self.state.pending_weather_location = True
-        entry, output, feedback, handler, dispatch = self.run_turn("hava nasıl")
+        entry, output, feedback, handler, dispatch = self.run_turn("hava nasıl", raw=envelope(actions=[action(capability_id="weather.read", arguments={})]))
         # "hava nasıl" yeni bir hava isteğidir; açık şehir sorusunun cevabı sayılmaz.
         self.assertEqual(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
         self.assertEqual(brain_entry.core_plan(entry), ("weather", {}))

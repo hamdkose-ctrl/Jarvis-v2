@@ -8,7 +8,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
-from modules import llm,model_wait,nxapi,task_agents,research_evidence,requests_state
+from modules import llm,model_wait,nxapi,task_agents,research_evidence,requests_state, task_worker_adapter
 from writer_consent_fixture import native_writer_after_consent
 
 class ModelWaitTests(unittest.TestCase):
@@ -41,7 +41,7 @@ class ModelWaitTests(unittest.TestCase):
                 with patch.object(model_wait,'DEFAULT_SECONDS',.03),patch.object(llm,'ask',side_effect=model),patch.object(nxapi,'FILES_DIR',Path(tmp)),patch('modules.browser.page_text',return_value='Actual fetched source evidence. '*20),native_writer_after_consent():
                     try:
                         with self.assertRaisesRegex(RuntimeError,'Geç yanıt'):
-                            task_agents.worker('wait-tests',{'agent':kind,'input':data},{})
+                            task_worker_adapter.worker('wait-tests',{'agent':kind,'input':data},{})
                         with self.assertRaisesRegex(RuntimeError,'henüz kapanmadı'):model_wait.ask('second',seconds=.1)
                     finally:
                         release.set();self.assertTrue(exited.wait(1))
@@ -54,8 +54,8 @@ class ModelWaitTests(unittest.TestCase):
         source=quote*4
         answer=json.dumps({'supported':True,'answer':'Kaynakla sınırlı yanıt','quotes':[quote]})
         with tempfile.TemporaryDirectory() as tmp,patch.object(nxapi,'FILES_DIR',Path(tmp)),patch('modules.browser.page_text',return_value=source),patch.object(llm,'ask',side_effect=[answer,'Rapor']) as model,native_writer_after_consent():
-            task_agents.worker('wait-tests',{'agent':'research','input':{'url':'https://example.org/'}},{})
-            task_agents.worker('wait-tests',{'agent':'writer','input':{'instruction':'Rapor yaz','filename':'rapor.md'}},{})
+            task_worker_adapter.worker('wait-tests',{'agent':'research','input':{'url':'https://example.org/'}},{})
+            task_worker_adapter.worker('wait-tests',{'agent':'writer','input':{'instruction':'Rapor yaz','filename':'rapor.md'}},{})
         today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
         for call in model.call_args_list:self.assertIn(today,call.args[0])
 

@@ -95,7 +95,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
         with requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid,
-                text=request, source=source, model_understanding=True,
+                text=request, source=source,
             )
             result, feedback, job_id = core_brain_adapter.handoff(
                 self.ctx, entry, Mock(return_value='LEGACY_HANDLER'), request,
@@ -2009,6 +2009,26 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
                              'No second provider call or synthetic verify worker')
             self.assertEqual(len(sink_calls), 1)
             self.assertEqual(errors, [])
+
+    def test_mail_draft_plan_uses_canonical_writer_without_redundant_verify(self):
+        from modules import task_plan_contracts
+        tasks = [
+            {'id': 'unread', 'agent': 'account', 'depends': [],
+             'input': {'service': 'gmail', 'operation': 'list_unread', 'limit': 5}},
+            {'id': 'mail', 'agent': 'account', 'depends': ['unread'],
+             'input': {'service': 'gmail', 'operation': 'read_message', 'index': 1}},
+            {'id': 'reply', 'agent': 'writer', 'depends': ['mail'],
+             'input': {'filename': 'mail-cevap.md', 'instruction': 'Yanıt taslağı hazırla'}},
+        ]
+        plan = canonical_goal_flow._canonical_plan(
+            task_plan_contracts.validate(tasks), allow_effects=True)
+        self.assertEqual([node['capability_id'] for node in plan['nodes']],
+                         ['task.account', 'task.account', 'task.writer'])
+        self.assertEqual(plan['nodes'][-1]['depends_on'], ['mail'])
+        with self.assertRaises(ValueError):
+            canonical_goal_flow._canonical_plan(
+                tasks + [{'id': 'check', 'agent': 'verify',
+                          'depends': ['reply'], 'input': {}}], allow_effects=True)
 
     def test_verify_only_joins_read_only_parents_and_never_grants_writer(self):
         base = {'id': 'source', 'agent': 'research', 'depends': [],

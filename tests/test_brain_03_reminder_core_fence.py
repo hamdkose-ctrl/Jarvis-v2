@@ -38,7 +38,7 @@ class ReminderNoteMutationFenceTests(pr3a._CanonicalAuthorityHarness):
              patch.object(main_planner, "_reminder_or_confirm",
                           return_value="HATIRLATMA OLUSTURULDU") as create:
             entry, result, _handler, feedback = self.turn_real(
-                command, model_understanding=True,
+                command,
             )
             self.assertEqual(entry.understanding.capability_hint, "reminder.propose")
             self.assertEqual(result, "HATIRLATMA OLUSTURULDU")
@@ -133,7 +133,7 @@ class ReminderNoteMutationFenceTests(pr3a._CanonicalAuthorityHarness):
              patch.object(main_planner, "_reminder_or_confirm",
                           side_effect=RuntimeError("storage failed")):
             with self.assertRaisesRegex(RuntimeError, "storage failed"):
-                self.turn_real(command, model_understanding=True)
+                self.turn_real(command)
             clear.assert_not_called()
         self.assertEqual(len(self.ctx.profile.data["items"]), 1)
 
@@ -213,7 +213,7 @@ class ReminderNoteMutationFenceTests(pr3a._CanonicalAuthorityHarness):
         before = [dict(row) for row in self.ctx.profile.data["events"]]
         with patch.object(brain_model_understanding, "propose", return_value=None):
             _entry, reply, _handler, feedback = self.turn_real(
-                "ilaç hatırlatmasını sil", model_understanding=True)
+                "ilaç hatırlatmasını sil")
         self.assertEqual(feedback.result_status, "failed")
         self.assertIn("model", reply.casefold())
         self.assertEqual(self.ctx.profile.data["events"], before)
@@ -240,7 +240,7 @@ class ReminderNoteMutationFenceTests(pr3a._CanonicalAuthorityHarness):
                            ambiguities=(), needs_input=False)
         with patch.object(brain_entry, "apply_model_understanding", side_effect=choose_clear):
             _entry, reply, _handler, feedback = self.turn_real(
-                "notları sil", model_understanding=True)
+                "notları sil")
         self.assertIn("onaylıyor musun", reply)
         self.assertEqual(feedback.result_status, "needs_input")
         self.assertEqual(len(self.ctx.profile.data["items"]), 1)
@@ -261,7 +261,7 @@ class ReminderNoteMutationFenceTests(pr3a._CanonicalAuthorityHarness):
              patch.object(main_planner, "_reminder_or_confirm",
                           side_effect=AssertionError("second reminder write")) as remind:
             entry, reply, _handler, feedback = self.turn_real(
-                "not al: yarın 9'da ilaç hatırlat", model_understanding=True)
+                "not al: yarın 9'da ilaç hatırlat")
         self.assertEqual(entry.understanding.capability_hint, "notes.add")
         self.assertEqual(reply, "Not aldım: yarın 9'da ilaç hatırlat")
         self.assertEqual(feedback.result_status, "handled")

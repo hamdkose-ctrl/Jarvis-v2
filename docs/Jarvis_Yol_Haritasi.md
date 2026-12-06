@@ -1624,3 +1624,58 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Brain kararı JSON sınırından Core'a geçer. Genel komut işleyicisinden Brain kararına geri giden yürütme yolu ve ona bağlı kelime düzeltme listesi kaldırıldı.
 - Sahibi bir protokolü işleyemezse Core başarısızlık bildirir. Kullanıcı isteği için ikinci bir görev ya da onay başlatılmaz.
+
+### 2026-12-06 — #1080: Brain ve yürütme temizliği (açık PR)
+
+- Eski `brain_understanding.py`, test-only `understand/dispatch_for`, model-kapalı kabul aracı ve `brain_actions.py` kaldırıldı. Canlı model projeksiyonu mevcut `brain_model_understanding.py` içindedir. Core'da ham şehir kurtarma ve ham hedef cevabı sınıflandırması yoktur. Bekleyen fotoğraf takibi model ilişkisi ve owner-bound kayıt kimliğine bağlandı.
+- Geçersiz deterministik beklentiler ve emekli kabul baseline'ları kaldırıldı; canlı holdout, kullanıcı cümle örnekleri, gerçek davranış/owner/izin/iptal kontrolleri korunur. Sağlayıcı fixture'ı canlı semantik kabul değildir.
+- Canonical mail taslağında writer kendi dosya kanıtını üretir; mükerrer verify önerisi kaldırıldı. Kuyruk plan doğrulaması ortak sözleşmeye bağlandı, cron/saniye tekrarı birleştirildi ve şimdi çalıştır mevcut occurrence kimliğini korur.
+- Zamanlanmış görev göçü: timer artık vadesi gelen doğrulanmış DAG'ı doğrudan aynı Core GoalState/ExecutionRecord çiftine yayınlar; Worker'ı mevcut Canonical Scheduler çalıştırır. Eski queue execute/resume, claim ve heartbeat kaldırıldı. SQL yalnız zamanlama/occurrence geçmişi ve Core sonucunun projeksiyonudur; tekrar ancak Core done sonrası, iptal aynı hedef kimliği üzerinden uygulanır. Değişmemiş somut kayıtlı DAG'ın bütün node kanıtları kabul edilince model çağrısı olmadan mevcut completion kapısı çalışır; revize hedef semantic completion'a döner.
+- Eski zamanlama tanımları ve geçmiş veriler korunur; başlamış veya belirsiz eski occurrence yeniden yürütülmez. Canonical kapsamı aşan eski planlar incelemede durur. Writer gerçek Core onayı bekler; izinsiz otomatik yazma açılmaz. Canlı medya→verify ve özel indexed account zincirlerinin tam paritesi ayrıca denetlenmelidir; bu durum göçün nihai kabulünü engeller.
+- #1079'un ön plan/fallback işi tekrarlanmaz; ortak dosyalar kabul öncesi uzlaştırılır. Outbox'un eski görev günlüğü resume bağlantısı ve doğrudan task_agents çağıranları hâlâ ayrıştırılmalıdır. Eski test için eski kod geri getirilmez.
+- Durum: uygulama ve kabul devam ediyor; Windows CI, aynı SHA PC Watcher ve gerçek kullanıcı akışı doğrulanmadan kapanış yoktur.
+
+### 2026-12-06 — #1080: Canonical zamanlanmış hesap ve medya zinciri
+
+- Aynı Core yapısal bağımlılık denetimi ilk plan kabulü ve WorkerResult/CAS aşamalarında kullanılır. Gmail list_unread → read_message/list_attachments/read_attachment, yalnız tek kabul edilmiş Gmail listesi ve kesin sıralarla yürür; kökte sıralı Gmail okuma yoktur. Yeni hesap aracı veya yürütücü yoktur.
+- Açıkça istenen media → verify zinciri, aynı accepted WorkerResult ve dosya SHA-256/FFprobe yeniden doğrulama kapısından geçer. Verify salt okumadır; ikinci video render veya yazma izni vermez. Writer'ın gereksiz verify adımı eklenmez.
+- Zamanlanmış betik testleri gerçek Core/Scheduler ve Gmail adapter'ı (sahte transport), medya domain kanıtı (sahte FFmpeg/FFprobe) ile sınırları kapsar. Gerçek Gmail/FFmpeg ve PC kabulü henüz doğrulanmadı; task_agents'ın doğrudan Gmail komutları ve diğer çağıranları ayrı açık iştir.
+
+### 2026-12-06 — #1080: Hazır rapor/mail akışlarının tek Scheduler kabulü
+
+- Açık `görev akışı rapor/mail:` protokolleri artık task_agents.execute çağırmaz; owner/RID ve çalışan Scheduler doğrulamasından sonra aynı canonical_goal_flow.try_create/publish_planned_goal yoluna girer. Core tam planın kullanıcının seçtiği sabit akışla birebir aynı olduğunu doğrular. Yeni regex NL fallback, yeni worker ya da ayrı yürütücü yoktur.
+- Writer'ın kendi domain dosya/SHA-256 kanıtından sonra eklenen gereksiz verify kaldırıldı; gönderim eklenmez, Writer Core onayı zorunludur. Eski komut yöneticisinin kabul anında sonucu hazır diye söyleyen speech_override kaldırıldı. Gerçek çalışma ve sonuç yalnız Scheduler tarafından bildirilir.
+- Sabit video/tarayıcı ve hazır rapor/mail komutları üç ayrı owner/RID/Scheduler kontrolü yerine aynı doğrudan kabul çağrısını kullanır. E2E senaryoları gerçek Core planı, kaynak hata kapısı, Gmail okuma fixture'ı, Writer onay ve dosya doğrulamasını kapsar. Sıradaki doğrudan Gmail mesaj/ek komutları için gösterilmiş mesajın kesin kimliği, owner ve accepted evidence bağı korunmalıdır; bu commit yalnız sabit rapor/mail akışlarını taşır. CI/PC kabulü eksiktir.
+
+### 2026-12-06 — #1080: Gmail doğrudan okuma ve ek takibi
+
+- Kullanıcının açık görev mail/ek protokolleri ve modelden Core'a gelen mail.read first_attachments/first_attachment_read aynı fixed Gmail DAG ve canonical_goal_flow.admit_direct üzerinden kabul edilir. task_agents.mail_attachments_typed ve doğrudan execute dalları kaldırıldı. Doğal dil ek alias yorumlayıcısı kaldırıldı; Brain modelinin kapalı source slotu otoritedir. Gmail/Outlook diğer salt-okuma özet yetenekleri değiştirilmedi.
+- Takip, mevcut ExecutionRecord ve terminal Core kanıtından, UI tarafından kabul edilen son etkileşimli Gmail okuma kimliğini alır; background cron sonuçları bağlam olmaz. Eski görev journal'ı yeni bağlam otoritesi yapılmaz. Bitmemiş veya doğrulanamayan seçimde başka maile sessiz geçilmez. Geçmiş kayıtlar silinmez.
+- Değişmemiş kesin Gmail okuma DAG'ı tüm WorkerResult kanıtlarıyla tamamlanır; model yeniden çağrılmaz. Aynı RID önce mevcut kabul kaydını okur, ardından gerekiyorsa bağlam seçer. Batch, kabul mesajını tamamlanmış mail verisi saymaz. Taslak writer mevcut gerçek Core onayı ve semantik completion kapısını korur. Eski eşzamanlı executor testleri yerine gerçek Core/Scheduler ve sahte Gmail transport ile mail değişimi, boş ek, bitmemiş seçim, aynı RID ve boş gelen kutusunda taslak engeli senaryoları yazıldı. Windows/PC kabulü eksik.
+
+### 2026-12-06 — #1080: Genel görev girişi ve Outbox tek yürütme otoritesi
+
+- Açık görev:/görev yap:/görev paralel: protokollerindeki senkron task_agents planlama ve execute dalı kaldırıldı. Aynı RID ile canonical_planning_queue.enqueue çağrılır; bağımsız adım paralelliği Scheduler kararına aittir. Scheduler yoksa eski yürütme başlamaz. #1079'un genel foreground/fallback göçü ayrı kalır.
+- Scheduler ana döngüsünün outbox.poll → task_agents.continue_job zinciri kaldırıldı; outbox.has_pending/poll silindi. Eski işlem onayla protokolü artık göndermez; kesin kayıt sorgusu ve iptal korunur, canonical onay Core kartına aittir.
+- Instagram hazırlık takibi yalnız aynı canlı, onaylı publish Worker içinde, exact work_key/container, lease, Core revocation, süre ve mevcut Outbox içerik/hesap/izin kontrolleriyle sürer. En çok sekiz 30 saniyelik takip; bilinmeyen gönderim asla tekrar uygulanmaz. Süre veya süreç kesintisinden sonra otomatik yayın yoktur; kayıt inceleme için korunur. Gerçek Instagram hazırlık süreleri/Windows kabulü henüz doğrulanmadı.
+- Test senaryoları genel plan kabulü, eski onayın etki üretmemesi, gerçek Core onaylı hazırlık zinciri ve aynı immutable container'ın yeniden kullanılmasını kapsar. CI/PC kabulü eksiktir.
+- Eski görev kartının onay düğmesine ait submit dalı da kaldırıldı; tarihî kayıt sorgulanabilir, iptal edilebilir ancak yeni dış etki yetkisi oluşturamaz. Görev durum sorgusu yeni canonical hedefleri görür; genel geçmiş/devam/iptal kontrol yüzeyinin tamamı sonraki temizliğe kalır. Instagram hazırlık sırasında iptal için ek test ve son sağlayıcı çağrısı öncesi iptal kontrolü eklendi.
+
+### 2026-12-06 — #1080: Görev durum ve kontrol yüzeyinin tek Core otoritesi
+
+- Açık görev devam/sürdür/iptal/durumu kimlikli canonical hedeflerde mevcut Core kontrolü ve snapshot fence üzerinden çalışır; birden fazla açık hedefte kimlik istenir, eski yürütme kaydı örtük seçilmez. Görev geçmişi mevcut doğrulanmış team_center.jobs_snapshot görünümünden okunur. Eski kayıtlar ve dosyalar korunur; açık kimlikli iptal ve kanıtlı görüntüleme dışında yürütme yetkileri yoktur.
+- job_front.py, Brain task_job gözlemi ve job.resume/job.cancel State Gate dalları kaldırıldı. Eski continue_job ve kullanılmayan memory_context fiziksel olarak silindi. Boş iptal kontrolü canonical hedef adayını da dikkate alır; hiçbir eski görev yeniden başlamaz. Genel hedef seçim/fallback kapsamı #1079 ile uzlaştırılmalıdır.
+- Eski görev kartındaki sürdür/onay düğmeleri ve Core dışı submit kaldırıldı; canonical kartların mevcut kontrol ve dosya teslimi korunur. Tarihî kayıtlar salt-okunur görünümde kalır. Windows CI ve PC kabulü henüz doğrulanmadı.
+- Eski goal kayıtları da görev durumu üzerinden salt okunabilir. Cihazlar arası continuity ve günlük brifingin eski görev görünümü sonraki adımda tek Core görünümüne alınmalıdır; bu değişiklik yalnız görev kontrolü ve ekip kartı yüzeyini kapsar.
+
+### 2026-12-06 — #1080: Ortak canlı Core görünümü ve Worker bağlantıları
+
+- Cihazlar arası continuity ve günlük brifing, mevcut team_center.jobs_snapshot canonical-only görünümünü kullanır. Eski latest/task ayrımı ve task_agents.recent bağı kaldırıldı. Kimliği doğrulanmış profil bağlamı web girişinde kurulur; cihaz/oturum metadatası yetki vermez. En fazla 25 güncel canonical kart ve okuma uyarıları, gerçek doğrulanmış durumlarıyla sunulur. Eski kullanıcı kayıtları yalnız geçmiş görünümünde kalır; brifing doğrulanmamış sonucu tamamlandı veya eski onayı açık işlem olarak sunmaz.
+- Salt-okunur sosyal analiz ve açık public-data kabulü doğrudan mevcut task_worker_adapter sınırını kullanır. goal_tools katalog kaynağı doğrudan task_plan_contracts oldu; task_agents katalog/istem alias'ları ve kullanılmayan _artifact kaldırıldı. Eski goal_tools noncanonical yürütme kolu #1079 ile ortak son temizlikte kaldırılmalıdır; bu değişiklik onun yetkisini genişletmez.
+- Cihazlar arası aynı Core kayıtları, owner izolasyonu, günlük brifing doğrulanmamış sonuç/engel ayrımı ve salt-okunur kabul testleri güncellendi. Windows CI ve PC kabulü henüz doğrulanmadı.
+
+### 2026-12-06 — #1080: Eski paralel yürütücünün tasfiyesi
+
+- `task_agents._run_parallel`, ayrı ThreadPoolExecutor/ContextVars dalı, `parallel` yürütme parametresi ve yalnız bu dalın kullandığı _REPLAY_SAFE kaldırıldı. Açık görev paralel komutu mevcut Canonical planlama kuyruğuna gider; paralellik kararı Core/Scheduler ve ResourceLease sınırlarına aittir.
+- Yalnız emekli paralel motoru çağıran test_parallel_roles.py kaldırıldı. Bağımsız köklerin gerçek eşzamanlı dispatch'i, birleşim adımı, owner/profile, hata izolasyonu ve tekrar etmeme kanıtları test_brain_07_canonical_scheduler_lane.py içindeki mevcut testlerde korunur. Kaldırılmış Outbox has_pending fonksiyonunu mock'layan iki Scheduler fixture'ı güncellendi; gerçek Scheduler testleri silinmedi.
+- Seri task_agents.execute henüz kaldırılmadı: goal_executor legacy_plan dalı #1080 ve #1079'da mevcut; canlı fallback kesilmeden silinmesi kullanıcı işlevini kırabilir. #1079 ayrı kalır, ortak geçiş uzlaştırılmadan tam tasfiye iddiası yoktur. Önceki c623e2b Windows doğrulaması exit 1 (compileall geçti); CI logu bireysel hata çıktısı içermiyor ve artifact yok. Yeni SHA Windows/PC kabulü beklenir.

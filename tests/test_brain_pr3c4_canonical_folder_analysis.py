@@ -25,7 +25,7 @@ from unittest.mock import Mock, patch
 import test_brain_pr3b_legacy_front_door_authority as pr3b
 from modules import brain_precedence, engine_intents, engine_tools, folder_analysis, kb, nxapi
 from modules.brain_contracts import RequestKind
-from modules.brain_understanding import FOLDER_ANALYSIS_CAPABILITY, FOLDER_ANALYSIS_OPERATION
+from modules.brain_capabilities import FOLDER_ANALYSIS_CAPABILITY, FOLDER_ANALYSIS_OPERATION
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE_TOOLS_SOURCE = (ROOT / "modules" / "engine_tools.py").read_text(encoding="utf-8")
@@ -438,11 +438,6 @@ class CoreValidationTests(_FolderHarness):
         self.assertEqual(plan, ("folder_analyze", {"operation": FOLDER_ANALYSIS_OPERATION,
                                                    "folder": "downloads", "named": "", "name": ""}))
         self.assertNotIn("path", str(plan))
-
-    def test_the_understanding_key_set_equals_the_domain_closed_set(self):
-        from modules import brain_understanding
-        self.assertEqual(tuple(key for key, _pattern in brain_understanding._FOLDER_ANALYSIS_WORDS),
-                         tuple(folder_analysis.FOLDER_KEYS))
 
     def test_the_plan_dispatches_once_through_the_canonical_intent(self):
         self.seed(self.downloads, "kira.txt")

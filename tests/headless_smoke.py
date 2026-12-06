@@ -37,7 +37,7 @@ def canonical(command, rid, capability=None, arguments=None, **kwargs):
     runtime.requests_state.register(owner, rid)
     with model_decision(capability, arguments, **kwargs), runtime.requests_state.activate(owner, rid):
         entry = brain_entry.prepare(runtime, owner=owner, request_id=rid, text=command,
-                                    source='yazı', model_understanding=True)
+                                    source='yazı')
         return core_brain_adapter.handoff(runtime, entry, runtime.handle, command)[0]
 
 

@@ -37,8 +37,7 @@ class PCGuideCanonicalTests(_CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding", side_effect=model), \
              patch.object(pc_guide, "handle", return_value="Rehber başladı") as worker:
             entry, output, _handler, feedback = self.turn(
-                text, handler=Mock(side_effect=AssertionError("raw fallback used")),
-                model_understanding=True)
+                text, handler=Mock(side_effect=AssertionError("raw fallback used")))
         self.assertEqual(entry.understanding.capability_hint, "pc.guide.start")
         self.assertEqual(output, "Rehber başladı")
         self.assertEqual(feedback.result_status, "handled")
@@ -54,8 +53,7 @@ class PCGuideCanonicalTests(_CanonicalAuthorityHarness):
              patch.object(pc_guide, "handle",
                           side_effect=AssertionError("CHAT invoked desktop worker")) as worker:
             entry, _output, _handler, feedback = self.turn(
-                "adım adım wifi nasıl açılır",
-                model_understanding=True)
+                "adım adım wifi nasıl açılır")
         self.assertEqual(entry.understanding.request_kind, RequestKind.CHAT)
         self.assertEqual(feedback.result_status, "handled")
         worker.assert_not_called()

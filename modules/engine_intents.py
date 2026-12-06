@@ -658,7 +658,7 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 return ActionOutcome(
                     "Ses ayarı gönderildi ancak gerçek seviyeyi doğrulayamadım; "
                     "işlemi başarılı saymıyorum.", False)
-            if runtime.system_control.set_brightness_verified(level):
+            if runtime.system_control.set_brightness(level):
                 _remember(runtime, "brightness")
                 return ActionOutcome(f"Ekran parlaklığını yüzde {level} olarak ayarladım.", True)
             from modules import session_state
@@ -695,7 +695,8 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             action = str(a.get("action") or "")
             if action not in {"next", "prev", "play_pause"}:
                 return "Medya isteği Core tarafından doğrulanmadı."
-            runtime.system_control.media_control(action)
+            if not runtime.system_control.media_control(action):
+                return ActionOutcome("Medya komutu işletim sistemine gönderilemedi.", False)
             if action == "next":
                 return "Sonraki şarkıya geçiliyor."
             if action == "prev":
@@ -725,30 +726,23 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             runtime.voice.stop_speaking()
             return "Konuşmayı durdurdum."
         case "screen_analyze":
-            if (msg := runtime.privacy.blocked("screen")):
-                return msg
-            image_path = runtime.os.path.join(runtime.tempfile.gettempdir(), "jarvis_screen.png")
+            from modules import vision
             try:
-                if runtime.vision.mode() == "camera":
-                    image_path = runtime.vision.snapshot_path() or image_path
-                else:
-                    runtime.desktop.screenshot(image_path)
                 question = str(a.get("question") or "").strip() or (
                     "Ekran görüntüsünü gerçekten görsel olarak analiz et. Önce aktif/öne çıkan pencere veya uygulamanın ne olduğunu, "
                     "sonra görünen ana içerikleri, okunabilen önemli metinleri, uyarı/hata varsa onu anlat. Jarvis'in kendi "
                     "panelindeki CPU, RAM, servis veya sistem durumu kutularını kullanıcı özellikle sistem durumunu sormadıysa "
                     "cevabın ana konusu yapma. Görüntüde ne olduğunu kısa ve somut Türkçe anlat; görüntüde olmayan bilgi uydurma."
                 )
-                return runtime.ask_image(image_path, question, runtime.profile.system_prompt(channel=runtime._cur_source or 'yazı'))
+                result = vision.analyze_frame(runtime, "screen", question,
+                    system=runtime.profile.system_prompt(channel=runtime._cur_source or 'yazı'))
+                return result["text"]
+            except (requests_state.Cancelled, requests_state.LocalDeadline):
+                raise
             except Exception as e:
-                runtime._record_failure('main.py:handle')
+                runtime._record_failure('modules/engine_intents.py:screen_analyze')
                 from modules import failure_policy
-                return "Ekran resmi işlenemedi: " + failure_policy.user_message(e)
-            finally:
-                try:
-                    runtime.os.remove(image_path)
-                except OSError:
-                    pass
+                return ActionOutcome("Ekran resmi işlenemedi: " + failure_policy.user_message(e), False)
         case "reminder":
             from modules import main_planner
             return main_planner.reminder_core(runtime, a, command, cmd_lower)
@@ -894,33 +888,42 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             # Operation and path are Core-validated; the domain executor only applies them.
             from modules import main_documents
             path = str(a.get("photo") or "")
+            owner = runtime.profile.slug
+            photos = getattr(runtime, "_pending_photo", {})
+            snapshot = a.get("pending_photo_snapshot")
+            if snapshot is not None:
+                from modules.brain_entry import _pending_photo_row
+                current = _pending_photo_row(runtime, owner)
+                if (not isinstance(snapshot, dict) or current is None
+                        or snapshot.get("path") != path
+                        or any(current.get(key) != snapshot.get(key)
+                               for key in ("path", "t", "origin_request_id"))):
+                    return ActionOutcome("Bekleyen fotoğraf değişti veya artık açık değil.", False)
             result = main_documents._photo_action(
                 runtime, path, str(a.get("operation") or ""),
                 question=str(a.get("question") or ""),
                 target=str(a.get("target") or ""),
                 note_text=str(a.get("note_text") or ""),
             )
-            pending = getattr(runtime, "_pending_photo", {}).get(runtime.profile.slug)
-            if isinstance(pending, dict) and str(pending.get("path") or "") == path:
-                runtime._pending_photo.pop(runtime.profile.slug, None)
+            pending = photos.get(owner)
+            if (snapshot is not None and isinstance(pending, dict)
+                    and all(pending.get(key) == snapshot.get(key)
+                            for key in ("path", "t", "origin_request_id"))):
+                photos.pop(owner, None)
             return result
         case _:
-            if runtime.vision.mode():
-                shot = None
+            if (shared_kind := runtime.vision.mode()):
+                from modules import vision
                 try:
-                    shot = runtime.vision.snapshot_path()
-                    if shot:
-                        return runtime.ask_image(shot, command, runtime.profile.system_prompt(channel=runtime._cur_source or 'yazı'))
+                    result = vision.analyze_frame(runtime, shared_kind, command, shared=True,
+                        system=runtime.profile.system_prompt(channel=runtime._cur_source or 'yazı'))
+                    return result["text"]
+                except (requests_state.Cancelled, requests_state.LocalDeadline):
+                    raise
                 except Exception as e:
-                    runtime._record_failure('main.py:handle')
+                    runtime._record_failure('modules/engine_intents.py:shared_vision')
                     from modules import failure_policy
-                    return "Görüntüyü işleyemedim: " + failure_policy.user_message(e)
-                finally:
-                    if shot:
-                        try:
-                            runtime.os.remove(shot)
-                        except OSError:
-                            pass
+                    return ActionOutcome("Görüntüyü işleyemedim: " + failure_policy.user_message(e), False)
             raw = runtime.chat(command, runtime._sys_prompt(command), user=runtime.profile.slug)
             from config import load_settings
             from modules import advisory_router, tone_guard

@@ -154,7 +154,7 @@ class PersonaTests(unittest.TestCase):
         with p1,p2,p3,p4,routed_response(raw) as semantic_call, \
                 runtime.requests_state.activate('hamdi','native-b09'):
             entry=brain_entry.prepare(runtime,owner='hamdi',request_id='native-b09',text=text,
-                                      source='yazı',model_understanding=True)
+                                      source='yazı')
             out,feedback,_=core_brain_adapter.handoff(runtime,entry,runtime.handle,text)
         self.assertEqual(semantic_call.call_count,1)
         # Karar 3: benimsenen tercih modele sahibinin cümlesiyle gider; ham anahtar=değer

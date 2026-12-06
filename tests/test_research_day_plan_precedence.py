@@ -47,7 +47,7 @@ class ResearchDayPlanPrecedenceTests(ProfileCase):
         with requests_state.activate(owner, rid), \
              patch.object(brain_entry, "apply_model_understanding", side_effect=model):
             entry = brain_entry.prepare(runtime, owner=owner, request_id=rid,
-                                        text=text, source="yazı", model_understanding=True)
+                                        text=text, source="yazı")
             out, feedback, _ = core_brain_adapter.handoff(
                 runtime, entry,
                 Mock(side_effect=AssertionError("typed research entered old NL")), text)

@@ -136,6 +136,45 @@ class NewsContractClosureTests(unittest.TestCase):
             result=model_free_news.receipt(source,'güncel haberler')
         self.assertEqual(result['news_article'],source)
 
+    def test_news_query_consumes_one_discovery_without_reopening_network(self):
+        from modules import task_results
+        request = 'Güncel haberler'
+        day = news_pipeline._today().isoformat()
+        articles = [self.article('https://'+host+'/story', day)
+                    for host in ('a.example', 'b.example', 'c.example')]
+        result = {'verified': [{'verification': 'verified', 'news_article': article}
+                               for article in articles]}
+        with patch.object(news_pipeline, 'run', return_value=result) as discover, \
+             patch('modules.privacy.blocked', return_value=None), \
+             patch('modules.public_sources.fetch', side_effect=AssertionError('Duplicate article read')), \
+             patch('modules.model_wait.ask', side_effect=AssertionError('Unexpected model')):
+            outputs = []
+            for article in articles:
+                prior = {'previous': outputs[-1]} if outputs else {}
+                output = model_free_news.run('alice', {'query': request}, request,
+                                             dependencies=prior)
+                self.assertEqual(output['source'], article['url'])
+                self.assertTrue(task_results.verify(output, owner='alice'))
+                outputs.append(output)
+            with self.assertRaisesRegex(ValueError, 'haber kalmadı'):
+                model_free_news.run('alice', {'query': request}, request,
+                                    dependencies={'previous': outputs[-1]})
+            with self.assertRaisesRegex(ValueError, 'kapsamı değişti'):
+                model_free_news.run('alice', {'query': 'Son 3 gün haberleri'}, 'Son 3 gün haberleri',
+                                    dependencies={'previous': outputs[0]})
+            discover.assert_called_once_with(request, owner='alice')
+
+    def test_duplicate_discovery_article_is_not_valid_evidence(self):
+        from modules import task_results
+        request = 'Güncel haberler'
+        article = self.article(published=news_pipeline._today().isoformat())
+        with patch('modules.privacy.blocked', return_value=None):
+            output = model_free_news.receipt(article, request)
+        output['news_discovery'] = {'request': request, 'used': [article['url']],
+                                    'remaining': [article]}
+        with self.assertRaises(ValueError):
+            task_results.verify(output, owner='alice')
+
     def test_changed_topic_does_not_reuse_old_news(self):
         source=self.article()
         rows=[{'news_article':source,'verification':'verified','published_at':source['published'],'date_status':'present'}]

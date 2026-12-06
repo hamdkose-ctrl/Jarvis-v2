@@ -25,7 +25,7 @@ _LOCAL_IDS = {
     'desktop': 'OUTCOME-PC-DESKTOP-VERIFIED',
     'document': 'OUTCOME-DOCUMENT-VERIFIED',
     'observe': 'OUTCOME-OBSERVATION-VERIFIED',
-    'application': 'OUTCOME-APPLICATION-OPENED',
+    'application': 'OUTCOME-APPLICATION-INVENTORY',
     'diagnose': 'OUTCOME-DIAGNOSIS-COMPLETED',
     'sharing': 'OUTCOME-SHARING-STATE-VERIFIED',
     'schedule': 'OUTCOME-SCHEDULE-PERSISTED',
@@ -34,29 +34,6 @@ _LOCAL_IDS = {
     'capability': 'OUTCOME-CAPABILITY-VERIFIED',
     'monitor': 'OUTCOME-MONITOR-VERIFIED',
 }
-
-
-def _fold(text: str) -> str:
-    return ' '.join(str(text or '').casefold().replace('ı', 'i').split()).strip(' .!?')
-
-
-def open_only_request(text: str) -> bool:
-    """True only when opening the application is itself the complete user outcome."""
-    low = _fold(text)
-    if re.search(r'\b(?:ve|sonra|ardindan|ardından|sonrasinda|sonrasında|acip|açıp|actiktan|açtıktan)\b', low):
-        return False
-    action_verbs = re.findall(
-        r'\b(?:ac|aç|baslat|başlat|calistir|çalıştır|kapat|degistir|değiştir|ayarla|yaz|gir|sec|seç|tikla|tıkla|uygula|kaydet|sil|gonder|gönder)\w*',
-        low,
-    )
-    if len(action_verbs) != 1 or not re.match(r'^(?:ac|aç|baslat|başlat|calistir|çalıştır)', action_verbs[0]):
-        return False
-    return bool(re.fullmatch(
-        r'(?:lutfen\s+|lütfen\s+)?(?:ac|aç|baslat|başlat|calistir|çalıştır)\s+.+|'
-        r'(?:lutfen\s+|lütfen\s+)?.+?\s+(?:uygulamasini\s+|uygulamasını\s+)?'
-        r'(?:ac|aç|baslat|başlat|calistir|çalıştır)(?:ar misin|ar mısın|ir misin|ır mısın)?',
-        low,
-    ))
 
 
 def contract_id(kind: str, output: dict | None = None, *, local: bool = False) -> str:

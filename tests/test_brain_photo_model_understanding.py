@@ -28,7 +28,7 @@ from modules.brain_contracts import (
     UnderstandingResult,
 )
 from modules.brain_model_understanding import SCHEMA_VERSION
-from modules.brain_understanding import PHOTO_CAPABILITY
+from modules.brain_capabilities import PHOTO_CAPABILITY
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -91,62 +91,15 @@ def _prepare_calls(tree: ast.AST, *, bare_names_in: str | None = None) -> list[a
     return rows
 
 
-def _enabled(call: ast.Call) -> bool:
-    """Bayrak ya sabit True ya da photo turundaki tek meşru koşulu: kullanıcı sorusu var mı."""
-    for keyword in call.keywords:
-        if keyword.arg != "model_understanding":
-            continue
-        value = keyword.value
-        if isinstance(value, ast.Constant):
-            return value.value is True
-        if (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
-                and value.func.id == "bool" and len(value.args) == 1
-                and isinstance(value.args[0], ast.Name) and value.args[0].id == "question"):
-            return True
-    return False
-
-
 class ProductionPrepareSiteTests(unittest.TestCase):
-    """Yüzey boşluğu burada doğar: bir üretim çağrısı bayrağı pas geçerse zarf hiç çalışmaz."""
-
-    def test_photo_turn_in_the_production_loop_enables_the_envelope(self):
-        tree = ast.parse(inspect.getsource(engine_loop.main))
-        calls = _prepare_calls(tree)
-        self.assertEqual(len(calls), 2, "düz metin turu + photo turu bekleniyordu")
-        self.assertTrue(all(_enabled(call) for call in calls),
-                        "engine_loop.main içinde birincil zarfı çalıştırmayan bir prepare çağrısı var")
-
-    def test_questionless_photo_placeholder_turn_spends_no_model_call(self):
-        """Soru olmayan photo turunda yüzey zaten 'ne yapayım?' sorusunu yazıyor: uydurma
-        'Fotoğraf' metnini modele göndermek kota harcamasıdır, semantik karar değildir."""
-        tree = ast.parse(inspect.getsource(engine_loop.main))
-        photo_call = next(call for call in _prepare_calls(tree)
-                          if any(keyword.arg == "artifact" for keyword in call.keywords))
-        value = next(keyword.value for keyword in photo_call.keywords
-                     if keyword.arg == "model_understanding")
-        self.assertIsInstance(value, ast.Call)
-        self.assertEqual(getattr(value.func, "id", ""), "bool")
-        self.assertEqual(getattr(value.args[0], "id", ""), "question")
-
-    def test_live_and_nested_step_sites_stay_wired(self):
-        live = _prepare_calls(ast.parse(inspect.getsource(engine_live_brain._live_command)))
-        step = _prepare_calls(ast.parse(inspect.getsource(core_brain_adapter.run_step)),
-                              bare_names_in="core_brain_adapter.py")
-        self.assertTrue(live and all(_enabled(call) for call in live))
-        self.assertTrue(step and all(_enabled(call) for call in step))
-
-    def test_only_the_documented_acceptance_harness_keeps_the_envelope_off(self):
-        unwired = []
-        sources = (sorted((REPO / "modules").rglob("*.py")) + sorted(REPO.glob("*.py"))
-                   + [REPO / "scripts" / "brain_acceptance.py"])
-        for path in sources:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            bare = "brain_entry.py" if path.name == "brain_entry.py" else None
-            for call in _prepare_calls(tree, bare_names_in=bare):
-                if not _enabled(call):
-                    unwired.append(str(path.relative_to(REPO)).replace("\\", "/"))
-        self.assertEqual(unwired, ["scripts/brain_acceptance.py"],
-                         "production dışında bilinçli kapalı tek yüzey kalmalı: çok turlu kabul harness'i")
+    def test_all_production_entry_surfaces_share_the_same_unconditional_api(self):
+        self.assertNotIn("model_understanding", inspect.signature(brain_entry.prepare).parameters)
+        self.assertNotIn("model_understanding", inspect.signature(brain_entry.prepare_json).parameters)
+        for function in (engine_loop.main, engine_live_brain._live_command, core_brain_adapter.run_step):
+            calls = _prepare_calls(ast.parse(inspect.getsource(function)), bare_names_in="core")
+            self.assertTrue(calls, function.__name__)
+            for call in calls:
+                self.assertNotIn("model_understanding", {kw.arg for kw in call.keywords})
 
 
 class PhotoTurnEnvelopeTests(_PhotoHarness):
@@ -170,9 +123,21 @@ class PhotoTurnEnvelopeTests(_PhotoHarness):
                 requests_state.activate(self.owner, rid, complete=False):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid, text=text,
-                source="telefon", artifact=artifact, model_understanding=True,
+                source="telefon", artifact=artifact,
             )
         return entry, rid
+
+    def test_questionless_photo_intake_never_calls_the_primary_model(self):
+        rid = self._rid("intake")
+        self.assertTrue(requests_state.register(self.owner, rid))
+        artifact = brain_entry.photo_artifact(owner=self.owner, request_id=rid, path=PHOTO)
+        with patch.object(brain_entry, "apply_model_understanding", side_effect=AssertionError("no question")) as model, \
+                requests_state.activate(self.owner, rid, complete=False):
+            entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid,
+                                        text="", source="telefon", artifact=artifact)
+        model.assert_not_called()
+        self.assertIsNone(entry.understanding)
+        self.executor.assert_not_called()
 
     def test_model_chat_does_not_launch_a_photo_effect(self):
         entry, _rid = self.prepare_photo("Bunu analiz et", transport=photo_envelope())
@@ -194,6 +159,36 @@ class PhotoTurnEnvelopeTests(_PhotoHarness):
         self.executor.assert_called_once()
         self.assertEqual(self.executor.call_args.args[1:3], (PHOTO, "analyze"))
         self.assertEqual(result.result_status, "handled")
+
+    def test_pending_photo_model_continuation_executes_only_the_observed_photo(self):
+        raw = photo_envelope("direct_action", confidence="HIGH",
+                             actions=[photo_action({"operation": "analyze"})])
+        p1, p2, p3, p4 = self.free_route()
+        with p1, p2, p3, p4, routed_response(raw):
+            entry, _ = self.prepare_pending("analiz et")
+        self.assertTrue(brain_entry.photo_followup_owned(entry))
+        plan = brain_entry.core_plan(entry)
+        self.assertEqual(plan[1]["pending_photo_snapshot"]["origin_request_id"], "old-photo")
+        output, feedback, _ = self.run_core(entry)
+        self.assertEqual(output, "PHOTO OK")
+        self.assertEqual(feedback.result_status, "handled")
+        self.executor.assert_called_once()
+        self.assertNotIn(self.owner, self.ctx._pending_photo)
+
+    def test_replaced_pending_photo_at_same_path_cannot_be_executed_or_cleared(self):
+        raw = photo_envelope("direct_action", confidence="HIGH",
+                             actions=[photo_action({"operation": "analyze"})])
+        p1, p2, p3, p4 = self.free_route()
+        with p1, p2, p3, p4, routed_response(raw):
+            entry, _ = self.prepare_pending("analiz et")
+        self.assertTrue(brain_entry.photo_followup_owned(entry))
+        replacement = {**self.ctx._pending_photo[self.owner], "origin_request_id": "replacement"}
+        self.ctx._pending_photo[self.owner] = replacement
+        output, feedback, _ = self.run_core(entry)
+        self.assertIn("fotoğraf değişti", output)
+        self.assertEqual(feedback.result_status, "failed")
+        self.executor.assert_not_called()
+        self.assertEqual(self.ctx._pending_photo[self.owner], replacement)
 
     def test_model_cannot_point_a_photo_operation_at_another_file(self):
         raw = photo_envelope(
@@ -236,7 +231,7 @@ class PhotoTurnEnvelopeTests(_PhotoHarness):
                 requests_state.activate(self.owner, rid, complete=False):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid, text="Bunu analiz et",
-                source="telefon", artifact=artifact, model_understanding=True,
+                source="telefon", artifact=artifact,
             )
         run.assert_not_called()
         self.assertIsNone(brain_entry.core_plan(entry))

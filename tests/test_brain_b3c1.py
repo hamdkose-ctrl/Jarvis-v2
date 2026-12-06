@@ -7,45 +7,15 @@ import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
+
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
-import test_brain_production_entry as fx
-from modules import brain_core_map, brain_entry, brain_precedence, brain_understanding, engine_intents, engine_runtime, nxapi, requests_state
-from modules.brain_contracts import ContextReference
+from modules import brain_core_map, brain_entry, brain_precedence, engine_intents, engine_runtime, nxapi, requests_state
 
 
 from log_helpers import detach_new_log_handlers  # noqa: F401  (ortak log temizliği)
 
-
-
-def file_ref(path, owner=fx.OWNER):
-    return ContextReference(id=str(path), kind="file", source="nxapi.file_inventory", owner=owner,
-                            provenance={"inventory_scope": "global_pc", "path": str(path), "name": Path(path).name})
-
-
-class UnderstandingTests(unittest.TestCase):
-    def understand(self, text, refs):
-        return brain_understanding.understand(owner=fx.OWNER, request_id=fx.RID, text=text, active_context=fx.context(),
-                                              candidates=tuple(refs), references=tuple(refs))
-
-    def test_single_resolved_file_gives_summarize_operation_and_path(self):
-        result = self.understand("rapor.txt dosyasını özetle", [file_ref("/data/rapor.txt")])
-        self.assertEqual(result.capability_hint, "files.read")
-        self.assertEqual(result.arguments["operation"], "summarize")
-        self.assertEqual(result.arguments["path"], "/data/rapor.txt")
-
-    def test_no_reference_proposes_no_target(self):
-        result = self.understand("dosyay\u0131 \u00f6zetle", [])
-        self.assertNotIn("operation", result.arguments)
-        self.assertNotIn("path", result.arguments)
-
-    def test_show_single_resolved_file_is_locate(self):
-        result = self.understand("dosyay\u0131 g\u00f6ster", [file_ref("/data/a.pdf")])
-        self.assertEqual(result.arguments.get("operation"), "locate")
-        self.assertEqual(result.arguments.get("path"), "/data/a.pdf")
-
-    def test_path_never_comes_from_raw_text(self):
-        result = self.understand("C:/Windows/system.ini dosyasını özetle", [])
-        self.assertNotIn("path", result.arguments)
 
 
 class CoreValidationTests(unittest.TestCase):
@@ -87,10 +57,11 @@ class EndToEndTests(unittest.TestCase):
         roots.start()
         self.addCleanup(roots.stop)
 
-    def through_brain(self, text, handler=None):
+    def through_brain(self, text, raw, handler=None):
         rid = "b3c1-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = handler or Mock(wraps=self.ctx.handle)
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
@@ -99,7 +70,7 @@ class EndToEndTests(unittest.TestCase):
     def test_summarize_resolved_file_runs_doc_summary_with_that_exact_path(self):
         with patch("modules.engine_intents.dispatch", return_value="ÖZET") as dispatch, \
              patch.object(brain_precedence, "claim", return_value=None):
-            entry, out, handle = self.through_brain("rapor.txt dosyasını özetle")
+            entry, out, handle = self.through_brain("rapor.txt dosyasını özetle", envelope(actions=[action(capability_id="files.read", arguments={"operation": "summarize"}, reference_slots=["file_0"])]))
         self.assertEqual(out, "ÖZET")
         self.assertEqual(entry.understanding.arguments.get("path"), str(self.file))
         self.assertEqual(dispatch.call_args[0][1], "file_action")
@@ -124,7 +95,7 @@ class EndToEndTests(unittest.TestCase):
         self.ctx.docs = Mock(summarize=Mock(return_value="\u00d6ZET"))
         with patch.object(self.ctx, "_resolve_doc", side_effect=AssertionError("canonical file target cannot be reselected"), create=True), \
              patch.object(brain_precedence, "claim", return_value=None):
-            entry, out, handle = self.through_brain("rapor.txt dosyas\u0131n\u0131 \u00f6zetle")
+            entry, out, handle = self.through_brain("rapor.txt dosyasını özetle", envelope(actions=[action(capability_id="files.read", arguments={"operation": "summarize"}, reference_slots=["file_0"])]))
         self.assertEqual(out, "\u00d6ZET\n\nDosya olarak almak istersen \u00e7\u0131kt\u0131 al de.")
         self.ctx.docs.summarize.assert_called_once()
         actual = Path(self.ctx.docs.summarize.call_args.args[0]).resolve()
@@ -139,7 +110,7 @@ class EndToEndTests(unittest.TestCase):
         with patch("modules.engine_intents.dispatch", return_value="ÖZET") as dispatch, \
              patch.object(self.ctx, "_file_command",
                           side_effect=AssertionError("raw file gate ran"), create=True) as raw:
-            entry, out, handle = self.through_brain("rapor.txt dosyasını özetle")
+            entry, out, handle = self.through_brain("rapor.txt dosyasını özetle", envelope(actions=[action(capability_id="files.read", arguments={"operation": "summarize"}, reference_slots=["file_0"])]))
         self.assertEqual(out, "ÖZET")
         self.assertEqual(brain_entry.core_plan(entry), (
             "file_action", {"operation": "summarize", "path": str(self.file)},
@@ -152,7 +123,7 @@ class EndToEndTests(unittest.TestCase):
         self.rows = []
         with patch("modules.engine_intents.dispatch", side_effect=AssertionError("dispatch yok")), \
              patch.object(self.ctx, "_resolve_doc", side_effect=AssertionError("_resolve_doc tahmin etmemeli"), create=True):
-            entry, out, handle = self.through_brain("dosyayı özetle")
+            entry, out, handle = self.through_brain("dosyayı özetle", envelope(operation="clarify", clarification={"required": True, "question": "Hangi dosyayı özetleyeyim?", "reason_code": "FILE_TARGET_REQUIRED"}))
         self.assertIn("Hangi dosyayı", out)
         self.assertFalse(handle.called)
         self.assertTrue(entry.understanding.needs_input)
@@ -162,7 +133,7 @@ class EndToEndTests(unittest.TestCase):
         other.write_text("y")
         self.rows = [{"path": str(self.file), "name": "rapor.txt"}, {"path": str(other), "name": "rapor.md"}]
         with patch("modules.engine_intents.dispatch", side_effect=AssertionError("dispatch yok")):
-            entry, out, handle = self.through_brain("rapor dosyasını özetle")
+            entry, out, handle = self.through_brain("rapor dosyasını özetle", envelope(operation="clarify", clarification={"required": True, "question": "Hangi raporu özetleyeyim?", "reason_code": "FILE_TARGET_AMBIGUOUS"}))
         self.assertTrue(entry.understanding.needs_input)
         self.assertFalse(handle.called)
 
@@ -174,12 +145,13 @@ class EndToEndTests(unittest.TestCase):
             with patch("modules.engine_intents.dispatch", side_effect=AssertionError("dispatch yok")):
                 rid = "b3c1-" + uuid.uuid4().hex[:8]
                 requests_state.register(self.owner, rid)
-                with requests_state.activate(self.owner, rid):
+                p1, p2, p3, p4 = eligible(self.owner)
+                with p1, p2, p3, p4, routed_response(envelope(actions=[action(capability_id="files.read", arguments={"operation": "summarize"}, reference_slots=["file_0"])])), requests_state.activate(self.owner, rid):
                     entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text="gizli.txt dosyasını özetle", source="yazı")
                     handle = Mock()
                     out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, "gizli.txt dosyasını özetle")
-        self.assertIn("erişemiyorum", out)
-        self.assertEqual((feedback.result_status, feedback.reason_code), ("failed", "FILE_TARGET_NOT_ACCESSIBLE"))
+        self.assertIsNone(brain_entry.core_plan(entry))
+        self.assertEqual((feedback.result_status, feedback.reason_code), ("failed", "BRAIN_MODEL_PROPOSAL_REJECTED"))
         handle.assert_not_called()
 
     def test_symlink_escape_is_refused(self):
@@ -195,11 +167,12 @@ class EndToEndTests(unittest.TestCase):
             rid = "b3c1-" + uuid.uuid4().hex[:8]
             requests_state.register(self.owner, rid)
             with patch("modules.engine_intents.dispatch", side_effect=AssertionError("dispatch yok")):
-                with requests_state.activate(self.owner, rid):
+                p1, p2, p3, p4 = eligible(self.owner)
+                with p1, p2, p3, p4, routed_response(envelope(actions=[action(capability_id="files.read", arguments={"operation": "summarize"}, reference_slots=["file_0"])])), requests_state.activate(self.owner, rid):
                     entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text="kisayol.txt dosyasını özetle", source="yazı")
                     handle = Mock()
                     out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, "kisayol.txt dosyasını özetle")
-        self.assertIn("erişemiyorum", out)
+        self.assertIsNone(brain_entry.core_plan(entry))
         self.assertEqual(feedback.result_status, "failed")
         handle.assert_not_called()
 
@@ -207,7 +180,7 @@ class EndToEndTests(unittest.TestCase):
         for text in ("rapor.txt dosyasını özetle ve çevir", "rapor.txt dosyasını özetle ve kaydet"):
             with self.subTest(text=text), patch("modules.engine_intents.dispatch", return_value="X") as dispatch, \
                     patch.object(brain_precedence, "claim", return_value=None):
-                entry, out, handle = self.through_brain(text, handler=Mock())
+                entry, out, handle = self.through_brain(text, envelope(operation="clarify", clarification={"required": True, "question": "Hangi hedef biçimi?", "reason_code": "FILE_TARGET_REQUIRED"}), handler=Mock())
             self.assertNotIn("operation", entry.understanding.arguments)
             handle.assert_not_called()
             dispatch.assert_not_called()

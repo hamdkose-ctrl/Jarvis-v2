@@ -43,7 +43,7 @@ class TaildropCanonicalStateTests(baseline._CanonicalAuthorityHarness):
     def test_numbered_selection_is_a_state_core_effect_once(self):
         self.open_choice()
         with patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
-            entry, result, _handler, feedback = self.turn_real("2", model_understanding=False)
+            entry, result, _handler, feedback = self.turn_real("2")
         self.assertTrue(entry.state_gate.matched)
         self.assertEqual(entry.state_gate.protocol, "filesend.pending.select")
         self.assertEqual(entry.state_gate.selection, 2)
@@ -60,7 +60,7 @@ class TaildropCanonicalStateTests(baseline._CanonicalAuthorityHarness):
     def test_cancel_is_bounded_and_never_calls_raw_selector(self):
         self.open_choice()
         with patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
-            entry, result, _handler, feedback = self.turn_real("vazgeç", model_understanding=False)
+            entry, result, _handler, feedback = self.turn_real("vazgeç")
         self.assertTrue(entry.state_gate.matched)
         self.assertEqual(entry.state_gate.protocol, "filesend.pending.cancel")
         self.assertIn("göndermiyorum", result)
@@ -78,7 +78,7 @@ class TaildropCanonicalStateTests(baseline._CanonicalAuthorityHarness):
     def test_stale_file_mtime_or_contents_blocks_transfer(self):
         self.open_choice()
         self.files[0].write_text("tampered after preview", encoding="utf-8")
-        entry, result, handler, feedback = self.turn_real("1", model_understanding=False)
+        entry, result, handler, feedback = self.turn_real("1")
         self.assertEqual(entry.state_gate.protocol, "filesend.pending.select")
         self.assertIn("Dosya değişmiş", result)
         self.sent.assert_not_called()
@@ -146,7 +146,7 @@ class TaildropCanonicalStateTests(baseline._CanonicalAuthorityHarness):
 
     def test_non_offered_substring_does_not_transfer_any_file(self):
         self.open_choice()
-        entry, result, handler, feedback = self.turn_real("report-a", model_understanding=False)
+        entry, result, handler, feedback = self.turn_real("report-a")
         self.assertFalse(entry.state_gate.matched)
         self.sent.assert_not_called()
 

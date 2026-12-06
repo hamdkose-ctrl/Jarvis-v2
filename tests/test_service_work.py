@@ -71,142 +71,14 @@ class WorkTests(unittest.TestCase):
         with store.database('alice') as db:db.execute('INSERT INTO grants VALUES(?,?,?)',('gmail','friend@example.com',1))
         self.assertEqual(outbox.dispatch('alice',oid)['state'],'approval')
 
-    def test_task_approval_is_bound_to_exact_job_and_receipt_is_rechecked(self):
-        task={'id':'send','agent':'publish','input':self.payload}
-        job=agents.execute('alice',[task]);self.assertEqual(job['state'],'approval')
-        oid=job['outputs']['send']['id']
-        with patch.object(services,'send',return_value=self.receipt) as send:
-            with self.assertRaises(ValueError):agents.handle('alice','işlem onayla '+'0'*16)
-            self.assertIn('done',agents.handle('alice','işlem onayla '+oid));send.assert_called_once()
-        saved=agents.recent('alice');self.assertTrue(task_results.verify(saved['outputs']['send'],owner='alice'))
-        saved['outputs']['send']['receipt']['remote_id']='forged'
-        with self.assertRaises(ValueError):task_results.verify(saved['outputs']['send'],owner='alice')
-
-    def test_queue_runs_once_and_restart_reuses_assigned_job(self):
-        tasks=[{'id':'a','agent':'verify'}]
-        qid=queue.enqueue('alice',tasks)
-        def worker(owner,task,deps):return {'state':'done','text':'mock success'}
-        with patch.object(agents,'worker',side_effect=worker) as work:
-            queue.tick('alice');queue.tick('alice');work.assert_called_once()
-        row=queue.rows('alice')[0];self.assertEqual(row['id'],qid);self.assertEqual(row['state'],'done')
-        with store.database('alice') as db:db.execute("UPDATE queue SET state='running',lease=0 WHERE id=?",(qid,))
-        with patch.object(agents,'worker') as work:
-            queue.tick('alice');work.assert_not_called()
-        self.assertEqual(queue.rows('alice')[0]['state'],'done')
-
-    def test_queue_future_lease_cancel_and_external_effect_rejection(self):
-        qid=queue.enqueue('alice',[{'id':'a','agent':'verify'}],delay=3600)
-        with patch.object(agents,'worker') as work:
-            queue.tick('alice');work.assert_not_called()
-        queue.cancel('alice',qid);self.assertEqual(queue.rows('alice')[0]['state'],'cancelled')
-        with self.assertRaises(ValueError):queue.enqueue('alice',[{'id':'a','agent':'publish','input':self.payload}])
-        qid=queue.enqueue('alice',[{'id':'a','agent':'verify'}])
-        with store.database('alice') as db:db.execute("UPDATE queue SET state='running',lease=? WHERE id=?",(time.time()+90,qid))
-        with patch.object(agents,'worker') as work:
-            queue.tick('alice');work.assert_not_called()
-
-    def test_queue_cancel_race_before_first_worker_is_respected(self):
-        qid=queue.enqueue('alice',[{'id':'a','agent':'verify'}])
-        original=agents.execute
-        def execute(*args,**kwargs):
-            queue.cancel('alice',qid)
-            return original(*args,**kwargs)
-        with patch.object(agents,'execute',side_effect=execute),patch.object(agents,'worker') as work:
-            queue.tick('alice');work.assert_not_called()
-        self.assertEqual(queue.rows('alice')[0]['state'],'cancelled')
-
-    def test_queue_owner_busy_race_waits_and_reuses_assigned_job(self):
-        qid=queue.enqueue('alice',[{'id':'a','agent':'verify'}])
-        assigned=queue.rows('alice')[0]['job_id'];original=agents.execute
-        def execute(*args,**kwargs):
-            with agents._active('alice'):return original(*args,**kwargs)
-        notify=Mock()
-        with patch.object(agents,'execute',side_effect=execute),patch.object(agents,'worker') as work:
-            queue.tick('alice',notify);work.assert_not_called()
-        row=queue.rows('alice')[0]
-        self.assertEqual(row['state'],'queued');self.assertEqual(row['job_id'],assigned)
-        notify.assert_not_called()
-        with store.database('alice') as db:
-            self.assertEqual(db.execute('SELECT COUNT(*) FROM queue_runs').fetchone()[0],0)
-        with patch.object(agents,'worker',return_value={'state':'done','text':'success'}) as work:
-            queue.tick('alice');queue.tick('alice');work.assert_called_once()
-        row=queue.rows('alice')[0]
-        self.assertEqual(row['state'],'done');self.assertEqual(row['job_id'],assigned)
-
-    def test_queue_resume_busy_race_does_not_repeat_completed_work(self):
-        qid=queue.enqueue('alice',[{'id':'a','agent':'verify'}])
-        assigned=queue.rows('alice')[0]['job_id']
-        with patch.object(agents,'worker',return_value={'state':'done','text':'success'}):
-            agents.execute('alice',[{'id':'a','agent':'verify'}],job_id=assigned,queue_id=qid)
-        with store.database('alice') as db:
-            db.execute("UPDATE queue SET state='running',lease=0 WHERE id=?",(qid,))
-        original=agents.continue_job
-        def resume(*args,**kwargs):
-            with agents._active('alice'):return original(*args,**kwargs)
-        with patch.object(agents,'continue_job',side_effect=resume):queue.tick('alice')
-        self.assertEqual(queue.rows('alice')[0]['state'],'queued')
-        with patch.object(agents,'worker') as work:
-            queue.tick('alice');work.assert_not_called()
-        self.assertEqual(queue.rows('alice')[0]['state'],'done')
-
-    def test_queue_busy_retry_does_not_revive_cancelled_work(self):
-        qid=queue.enqueue('alice',[{'id':'a','agent':'verify'}])
-        original=agents.execute
-        def execute(*args,**kwargs):
-            queue.cancel('alice',qid)
-            with agents._active('alice'):return original(*args,**kwargs)
-        notify=Mock()
-        with patch.object(agents,'execute',side_effect=execute),patch.object(agents,'worker') as work:
-            queue.tick('alice',notify);work.assert_not_called()
-        self.assertEqual(queue.rows('alice')[0]['state'],'cancelled');notify.assert_not_called()
-
-    def test_queue_recovery_rejects_changed_plan_before_any_worker(self):
-        qid=queue.enqueue('alice',[{'id':'a','agent':'research','input':{'url':'https://example.com'}}])
-        assigned=queue.rows('alice')[0]['job_id']
-        for task in ({'id':'a','agent':'publish','input':self.payload},
-                     {'id':'a','agent':'research','input':{'url':'https://other.example.com'}},
-                     {'id':'other','agent':'research','input':{'url':'https://example.com'}}):
-            saved={'id':assigned,'state':'interrupted','queue_id':qid,
-                   'tasks':[{**task,'state':'queued'}],'outputs':{}}
-            # Model an external writer which first reads the *current*
-            # journal. A blind stale overwrite is correctly rejected now.
-            path=agents._job_path(agents._root('alice'),assigned)
-            if path.exists():
-                saved[agents._JOURNAL_FENCE]=agents._load('alice',assigned)[agents._JOURNAL_FENCE]
-            agents._save(agents._root('alice'),saved)
-            with store.database('alice') as db:
-                db.execute("UPDATE queue SET state='running',lease=0 WHERE id=?",(qid,))
-            with patch.object(agents,'worker',return_value={'state':'done'}) as work:
-                queue.tick('alice');work.assert_not_called()
-            self.assertEqual(queue.rows('alice')[0]['state'],'blocked')
-
-    def test_queue_recovery_rejects_journal_from_another_queue(self):
-        qid=queue.enqueue('alice',[{'id':'a','agent':'verify'}])
-        other=queue.enqueue('alice',[{'id':'a','agent':'verify'}],delay=3600)
-        assigned=next(r['job_id'] for r in queue.rows('alice') if r['id']==qid)
-        agents._save(agents._root('alice'),{'id':assigned,'state':'interrupted','queue_id':other,
-                       'tasks':[{'id':'a','agent':'verify','state':'queued'}],'outputs':{}})
-        with patch.object(agents,'worker',return_value={'state':'done'}) as work:
-            queue.tick('alice');work.assert_not_called()
-        self.assertEqual(next(r['state'] for r in queue.rows('alice') if r['id']==qid),'blocked')
-
-    def test_queue_recovery_rejects_changed_dependency_before_completed_or_new_steps(self):
-        tasks=[{'id':'a','agent':'research','input':{'url':'https://example.com'}},
-               {'id':'b','agent':'writer','input':{'instruction':'report'},'depends':['a']}]
-        qid=queue.enqueue('alice',tasks);assigned=queue.rows('alice')[0]['job_id']
-        changed=[dict(tasks[0],state='queued'),dict(tasks[1],state='queued',depends=[])]
-        for state in ('interrupted','done'):
-            saved={'id':assigned,'state':state,'queue_id':qid,
-                   'tasks':changed,'outputs':{}}
-            path=agents._job_path(agents._root('alice'),assigned)
-            if path.exists():
-                saved[agents._JOURNAL_FENCE]=agents._load('alice',assigned)[agents._JOURNAL_FENCE]
-            agents._save(agents._root('alice'),saved)
-            with store.database('alice') as db:
-                db.execute("UPDATE queue SET state='running',lease=0 WHERE id=?",(qid,))
-            with patch.object(agents,'worker',return_value={'state':'done'}) as work:
-                queue.tick('alice');work.assert_not_called()
-            self.assertEqual(queue.rows('alice')[0]['state'],'blocked')
+    def test_retired_outbox_approval_protocol_is_observation_only(self):
+        oid=outbox.prepare('alice',self.payload,'retired-job:send')
+        with patch.object(services,'send') as send:
+            self.assertIn('Eski gönderim',agents.handle('alice','işlem onayla '+oid))
+            self.assertIn('Core hedef onay',agents.handle('alice','işlem takip '+oid))
+            self.assertIn('iptal',agents.handle('alice','işlem iptal '+oid))
+            send.assert_not_called()
+        self.assertEqual(outbox.get('alice',oid)['state'],'cancelled')
 
     def test_adapter_gmail_mime_and_telegram_remote_identity(self):
         svc=Mock();svc.users.return_value.messages.return_value.send.return_value.execute.return_value={'id':'mail-id'}
@@ -250,14 +122,15 @@ class WorkTests(unittest.TestCase):
         with patch.object(services,'send') as send:
             self.assertEqual(outbox.dispatch('alice',oid)['state'],'approval');send.assert_not_called()
 
-    def test_accepted_outbox_recovers_task_after_crash_without_resending(self):
+    def test_accepted_outbox_receipt_is_verified_without_resending(self):
         job=agents.execute('alice',[{'id':'send','agent':'publish','input':self.payload}])
         oid=job['outputs']['send']['id']
         with patch.object(services,'send',return_value=self.receipt):outbox.dispatch('alice',oid,approve=True)
         job['state']='interrupted';job['tasks'][0]['state']='interrupted';agents._save(agents._root('alice'),job)
         with patch.object(services,'send') as send:
-            restored=agents.continue_job('alice',job['id']);send.assert_not_called()
+            restored=outbox.recover('alice',outbox.get('alice',oid)['work_key']);send.assert_not_called()
         self.assertEqual(restored['state'],'done')
+        self.assertEqual(agents._load('alice',job['id'])['state'],'interrupted')
 
     def test_youtube_upload_checks_channel_and_local_file_digest(self):
         from modules import nxapi

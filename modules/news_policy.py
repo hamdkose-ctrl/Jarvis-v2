@@ -1,11 +1,5 @@
-"""Haber araştırması tamamlanma ve kayıtlı kurtarma politikası (goal_executor'dan taşındı, davranış aynı).
-
-Yürütücü genel kalır; haber kuralları (tekil makale kanıtı, canonical yayıncı eşiği, modelsiz kurtarma)
-burada durur. goal_executor aynı adlı ince sarmalayıcılarla çağırır.
-"""
+"""News completion evidence and read-only chat presentation; no execution."""
 import re
-from modules import privacy, requests_state
-from modules.diagnostics import record_failure as _record_failure
 
 
 def deliver_chat(job,goal,evidence):
@@ -58,7 +52,7 @@ def check_completion(job,goal,evidence,*,final=False):
     event_check=news_temporal.request_scope(request)['intent']=='event_verification'
     event_verified=False
     pending=list(evidence or []);seen=set()
-    discovery=False;article=False;verified=[]
+    discovery=False;article=False;verified=[];reports=[]
     while pending:
         ident=pending.pop()
         if ident in seen:continue
@@ -74,6 +68,8 @@ def check_completion(job,goal,evidence,*,final=False):
             source=research_evidence.news_receipt(output)
             research_evidence.news_date(source,request);article=True
             verified.append({'news_article':source})
+        if step.get('tool') == 'writer' and output.get('news_report_evidence'):
+            reports.append((step, output))
         if step.get('tool')=='data' and isinstance(step.get('input'),dict) and step['input'].get('operation') in {'sources','headlines','news_search'}:discovery=True
         depends=step.get('depends',[])
         if isinstance(depends,list):pending.extend(depends)
@@ -94,47 +90,25 @@ def check_completion(job,goal,evidence,*,final=False):
     if (not discovery_goal and research_goal and research_evidence.news_requested(text)
             and not news_pipeline.enough_evidence(verified,request)):
         raise ValueError('Araştırma kısmi: İstenen kapsam için en az iki bağımsız yayıncıdan tarihli haber kanıtı gerekli; açık tek haber/kaynak isteği kendi kapsamıyla değerlendirilir.')
-
-
-def resume_recovery(runtime,job,started_steps,save):
-    from modules import research_evidence,news_recovery
-    if not isinstance(job,dict):return False
-    request=job.get('request');steps=job.get('steps');outputs=job.get('outputs')
-    if (not isinstance(request,str) or not request.strip() or not isinstance(steps,list) or not steps
-            or not isinstance(outputs,dict)):
-        return False
-    if any(not isinstance(step,dict) or not step.get('id') for step in steps):return False
-    if not research_evidence.news_requested(request):return False
-    has_article=any(isinstance(o,dict) and o.get('state')=='done' and o.get('news_article') for o in outputs.values())
-    if not has_article and not job.get('partial_report'):return False
-    before=job.get('partial_report');old_ids={s['id'] for s in steps}
-    try:
-        news_recovery.deliver(runtime,job,existing_only=not bool(before),
-            max_new_steps=max(0,24-(len(steps)-started_steps)))
-    except (requests_state.Cancelled,PermissionError):raise
-    except Exception as exc:
-        _record_failure('modules/goal_executor.py:resume_news_delivery')
-        job.setdefault('feedback',[]).append('Kayıtlı haber kurtarması tamamlanamadı: '+privacy.redact(str(exc),force=True)[:600])
-        save(job);return False
-    after=job.get('partial_report')
-    reads=[]
-    for step in job.get('steps',[]):
-        if not isinstance(step,dict) or not step.get('id') or step['id'] in old_ids or step.get('started') is not True or step.get('state') not in {'done','failed'}:
-            continue
-        inp=step.get('input') if isinstance(step.get('input'),dict) else {}
-        if step.get('tool')=='research' or step.get('tool')=='data' and inp.get('operation')=='headlines':
-            reads.append(step)
-    if after and (after!=before or reads):
-        job['state']='paused'
-        job['blocker']=('Kayıtlı hedef modelsiz sürdürüldü; yeni doğrulanmış kaynaklarla kısmi raporun yeni sürümü oluşturuldu. Eksik kapsam açık tutuldu.' if before and after!=before else
-                        'Kayıtlı haberlerden kısmi rapor oluşturuldu ve dosyası doğrulandı; eksik kapsam hedefleri açık tutuldu.' if after!=before else
-                        'Yeni kaynak denemeleri kaydedildi; mevcut kısmi rapor korundu. Eksik hedefler açık tutuldu.')
-        save(job);return True
-    # No progress: return control to the durable planner rather than trapping every resume.
-    if after:
-        job['blocker']='Mevcut kısmi rapor korundu; bu turda yeni kaynak okunmadı. Kalan hedefler için başka yöntem gerekiyor.'
-        feedback=job.setdefault('feedback',[])
-        if not feedback or feedback[-1]!=job['blocker']:feedback.append(job['blocker'])
-        save(job)
-    return False
-
+    # A canonical single-goal file deliverable must prove the actual report,
+    # not merely its research inputs. The final Core gate is also used for
+    # concrete scheduled plans where no semantic completion model runs.
+    if (final and len(job.get('goals', [])) == 1
+            and not discovery_goal and research_goal
+            and research_evidence.news_requested(text)
+            and research_evidence.file_requested(text)):
+        from modules import task_results
+        for step, output in reports:
+            bound = output['news_report_evidence'].get('sources')
+            if not isinstance(bound, dict) or not bound:
+                continue
+            deps = step.get('depends', [])
+            if set(bound) != set(deps) or any(outputs.get(key) != value for key, value in bound.items()):
+                continue
+            rows = [{'news_article': research_evidence.news_receipt(value)}
+                    for value in bound.values() if value.get('news_article')]
+            if not news_pipeline.enough_evidence(rows, request):
+                continue
+            task_results.verify(output, owner=job.get('owner'), expected_kind='writer')
+            return
+        raise ValueError('Haber raporu dosyası ve kabul edilmiş kaynaklarına bağlı Writer kanıtı gerekli.')

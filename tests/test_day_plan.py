@@ -51,7 +51,7 @@ def typed_calendar(rt, text, *, view="day_plan", period="today"):
     with requests_state.activate(owner, rid), \
          patch.object(brain_entry, "apply_model_understanding", side_effect=model):
         entry = brain_entry.prepare(rt, owner=owner, request_id=rid,
-                                    text=text, source="yazı", model_understanding=True)
+                                    text=text, source="yazı")
         forbidden = Mock(side_effect=AssertionError("calendar model action reached old raw handler"))
         reply, feedback, _ = core_brain_adapter.handoff(rt, entry, forbidden, text)
     assert feedback.result_status == "handled", (text, feedback)
@@ -178,7 +178,7 @@ class DayPlanTests(ProfileCase):
                                   side_effect=AssertionError("CHAT ran old day planner")) as planner, \
                      patch.object(rt, "chat", return_value="CHAT"):
                     entry = brain_entry.prepare(rt, owner=owner, request_id=rid, text=text,
-                                                source="yazı", model_understanding=True)
+                                                source="yazı")
                     output, feedback, _ = core_brain_adapter.handoff(
                         rt, entry, Mock(side_effect=AssertionError("CHAT reached raw handler")), text)
                 self.assertEqual(feedback.result_status, "handled")

@@ -20,9 +20,9 @@ from unittest.mock import Mock, patch
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fixtures  # noqa: F401  (import ordering fixtures)
 from modules import brain_context, brain_core_map, brain_entry, brain_precedence, desktop_agent
-from modules import engine_runtime, job_front, main_documents, personalization, requests_state
-from modules import brain_understanding
-from modules.brain_contracts import RequestKind
+from modules import engine_runtime, main_documents, personalization, requests_state
+from modules import brain_capabilities
+from modules.brain_contracts import ConversationRelation, RequestKind
 from modules.brain_gates import GateObservation
 
 PHOTO = "C:/Users/Hamdi/Pictures/photo.jpg"
@@ -72,7 +72,6 @@ class _PhotoHarness(unittest.TestCase):
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         self.owner = self.ctx.profile.slug
         for target, attr, value in ((brain_context, "_default_goal_reader", None),
-                                    (job_front, "observe", None),
                                     (desktop_agent, "_load", None)):
             state_patch = patch.object(target, attr, value)
             state_patch.start()
@@ -130,7 +129,7 @@ class InitialPhotoCoreTests(_PhotoHarness):
     def test_initial_photo_analyze_reaches_core_plan_and_typed_executor(self):
         entry, _rid = self.prepare_initial("Bunu analiz et")
         semantic = entry.understanding
-        self.assertEqual(semantic.capability_hint, brain_understanding.PHOTO_CAPABILITY)
+        self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
         self.assertEqual(semantic.arguments.get("operation"), "analyze")
         plan = brain_entry.core_plan(entry)
         self.assertIsNotNone(plan)
@@ -152,7 +151,7 @@ class InitialPhotoCoreTests(_PhotoHarness):
     def test_initial_photo_translate_uses_typed_target(self):
         entry, _rid = self.prepare_initial("İngilizceye çevir")
         semantic = entry.understanding
-        self.assertEqual(semantic.capability_hint, brain_understanding.PHOTO_CAPABILITY)
+        self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
         self.assertEqual(semantic.arguments.get("operation"), "translate")
         self.assertEqual(semantic.arguments.get("target"), "İngilizce")
         plan = brain_entry.core_plan(entry)
@@ -199,8 +198,7 @@ class InitialPhotoCoreTests(_PhotoHarness):
 
     def test_no_question_photo_has_no_plan_and_reports_needs_input(self):
         forbidden = AssertionError("Photo intake must not interpret a missing question")
-        with patch.object(brain_entry, "understand", side_effect=forbidden), \
-             patch.object(brain_entry, "apply_model_understanding", side_effect=forbidden):
+        with patch.object(brain_entry, "apply_model_understanding", side_effect=forbidden):
             entry, _rid = self.prepare_initial("")
         self.assertIsNone(entry.understanding)
         self.assertIsNone(brain_entry.core_plan(entry))
@@ -215,9 +213,9 @@ class PendingPhotoCoreTests(_PhotoHarness):
     def test_pending_followup_analyze_runs_core_and_consumes_pending(self):
         entry, _rid = self.prepare_pending("analiz et")
         semantic = entry.understanding
-        self.assertIs(semantic.conversation_relation, brain_understanding.ConversationRelation.CONTINUE_ACTIVE)
-        self.assertIn(brain_understanding.PHOTO_FOLLOWUP_CODE, semantic.reason_codes)
-        self.assertEqual(semantic.capability_hint, brain_understanding.PHOTO_CAPABILITY)
+        self.assertIs(semantic.conversation_relation, ConversationRelation.CONTINUE_ACTIVE)
+        self.assertTrue(brain_entry.photo_followup_owned(entry))
+        self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
         self.assertEqual(semantic.arguments.get("operation"), "analyze")
         plan = brain_entry.core_plan(entry)
         self.assertEqual(plan[0], "photo_action")
@@ -241,7 +239,7 @@ class PendingPhotoCoreTests(_PhotoHarness):
                 self.executor.reset_mock()
                 entry, _rid = self.prepare_pending(text)
                 semantic = entry.understanding
-                self.assertEqual(semantic.capability_hint, brain_understanding.PHOTO_CAPABILITY)
+                self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
                 self.assertEqual(semantic.arguments.get("operation"), operation)
                 self.assertEqual(semantic.arguments.get(key), value)
                 plan = brain_entry.core_plan(entry)
@@ -290,7 +288,7 @@ class PendingPhotoCoreTests(_PhotoHarness):
             request_kind=RequestKind.CHAT,
             capability_hint=None,
             arguments={"original_text": entry.text},
-            conversation_relation=brain_understanding.ConversationRelation.NEW_REQUEST,
+            conversation_relation=ConversationRelation.NEW_REQUEST,
             needs_input=False, ambiguities=(),
             reason_codes=("MODEL_DECIDED", "MODEL_CHAT_DECIDED")))
         output, feedback, _ = self.run_core(decided)
@@ -325,7 +323,7 @@ class PhotoFenceAndPrivacyTests(_PhotoHarness):
                     self.ctx._pending_photo.clear()
                     entry, _rid = self.prepare_initial(text)
                     self.assertEqual(entry.understanding.capability_hint,
-                                     brain_understanding.PHOTO_CAPABILITY)
+                                     brain_capabilities.PHOTO_CAPABILITY)
                     self.assertEqual(entry.understanding.arguments.get("operation"), operation)
                     out, feedback, _ = self.run_core(entry)
                     self.assertEqual(out, "Kamera erişimi kapalı.")
@@ -419,7 +417,7 @@ class PhotoTranslationTargetParityTests(_PhotoHarness):
                 self.executor.reset_mock()
                 entry, _rid = self.prepare_initial(text)
                 semantic = entry.understanding
-                self.assertEqual(semantic.capability_hint, brain_understanding.PHOTO_CAPABILITY)
+                self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
                 self.assertEqual(semantic.arguments.get("operation"), "translate")
                 self.assertEqual(semantic.arguments.get("target"), target)
                 plan = brain_entry.core_plan(entry)
@@ -442,9 +440,9 @@ class PhotoTranslationTargetParityTests(_PhotoHarness):
                 entry, _rid = self.prepare_pending(text)
                 semantic = entry.understanding
                 self.assertIs(semantic.conversation_relation,
-                              brain_understanding.ConversationRelation.CONTINUE_ACTIVE)
-                self.assertIn(brain_understanding.PHOTO_FOLLOWUP_CODE, semantic.reason_codes)
-                self.assertEqual(semantic.capability_hint, brain_understanding.PHOTO_CAPABILITY)
+                              ConversationRelation.CONTINUE_ACTIVE)
+                self.assertTrue(brain_entry.photo_followup_owned(entry))
+                self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
                 self.assertEqual(semantic.arguments.get("operation"), "translate")
                 self.assertEqual(semantic.arguments.get("target"), target)
                 plan = brain_entry.core_plan(entry)
@@ -462,7 +460,7 @@ class PhotoTranslationTargetParityTests(_PhotoHarness):
     def test_targetless_photo_translation_keeps_the_turkish_fallback(self):
         entry, _rid = self.prepare_initial("çevir")
         semantic = entry.understanding
-        self.assertEqual(semantic.capability_hint, brain_understanding.PHOTO_CAPABILITY)
+        self.assertEqual(semantic.capability_hint, brain_capabilities.PHOTO_CAPABILITY)
         self.assertEqual(semantic.arguments.get("operation"), "translate")
         self.assertEqual(semantic.arguments.get("target"), "Türkçe")
         plan = brain_entry.core_plan(entry)
@@ -482,7 +480,7 @@ class PhotoTranslationTargetParityTests(_PhotoHarness):
                     entry, _rid = prepare(text)
                     semantic = entry.understanding
                     self.assertIs(semantic.request_kind, RequestKind.CLARIFY)
-                    self.assertIn(brain_understanding.PHOTO_TARGET_UNRESOLVED, semantic.ambiguities)
+                    self.assertIn(brain_capabilities.PHOTO_TARGET_UNRESOLVED, semantic.ambiguities)
                     self.assertNotEqual(semantic.arguments.get("target"), "Türkçe")
                     self.assertIsNone(brain_entry.core_plan(entry))
 
@@ -502,7 +500,7 @@ class CanonicalTranslationTargetValidationTests(unittest.TestCase):
         for target in translation_targets.display_names():
             with self.subTest(target=target):
                 plan = brain_core_map.core_plan(
-                    brain_understanding.PHOTO_CAPABILITY,
+                    brain_capabilities.PHOTO_CAPABILITY,
                     {"operation": "translate", "photo": PHOTO, "target": target},
                 )
                 self.assertIsNotNone(plan)
@@ -510,7 +508,7 @@ class CanonicalTranslationTargetValidationTests(unittest.TestCase):
         for target in ("Klingonca", "japonca", "", None):
             with self.subTest(target=target):
                 self.assertIsNone(brain_core_map.core_plan(
-                    brain_understanding.PHOTO_CAPABILITY,
+                    brain_capabilities.PHOTO_CAPABILITY,
                     {"operation": "translate", "photo": PHOTO, "target": target},
                 ))
 
@@ -555,7 +553,7 @@ class PhotoStructuralGuardTests(unittest.TestCase):
                           if _attr_call(call) in {"search", "match", "fullmatch", "sub", "compile", "_tr_lower"}])
 
     def test_photo_capability_is_in_the_core_allowlist(self):
-        self.assertIn(brain_understanding.PHOTO_CAPABILITY, brain_core_map.CORE_INTENTS)
+        self.assertIn(brain_capabilities.PHOTO_CAPABILITY, brain_core_map.CORE_INTENTS)
 
 
     def test_core_plan_fences_the_photo_path_to_canonical_artifacts(self):
@@ -579,7 +577,7 @@ class PhotoStructuralGuardTests(unittest.TestCase):
 
     def test_no_module_keeps_a_second_language_registry(self):
         banned = {"_PHOTO_LANGUAGES", "_FILE_LANGUAGES", "_TRANSLATE_LANGS"}
-        for name in ("brain_core_map", "brain_understanding", "translation_request"):
+        for name in ("brain_core_map", "brain_model_understanding", "translation_request"):
             tree = ast.parse(_source(name))
             for node in tree.body:
                 if not isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -602,14 +600,6 @@ class PhotoStructuralGuardTests(unittest.TestCase):
                 self.assertIn("is_supported_target", {_attr_call(call) for call in _calls(fn)})
                 literals = {node.value for node in ast.walk(fn) if isinstance(node, ast.Constant)}
                 self.assertFalse(literals & language_names, "validator must not embed its own language list")
-
-    def test_photo_proposal_uses_the_canonical_target_parser(self):
-        tree = ast.parse(_source("brain_understanding"))
-        photo = _function(tree, "_photo_proposal")
-        attrs = {call.func.attr for call in _calls(photo) if isinstance(call.func, ast.Attribute)}
-        self.assertIn("target_from_command", attrs)
-        self.assertIn("explicit_target_unresolved", attrs)
-
 
 if __name__ == "__main__":
     unittest.main()

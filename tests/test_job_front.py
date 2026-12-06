@@ -30,10 +30,6 @@ class JobFrontTests(ProfileCase):
         def goal_save(job):
             calls.append('goal.save:' + job['state'])
 
-        def task_continue(*a, **k):
-            calls.append('task.continue')
-            return {**_task('done'), 'id': 'tt1'}
-
         def task_cancel(*a, **k):
             calls.append('task.cancel')
             return {**_task('cancelled'), 'id': 'tt1'}
@@ -52,11 +48,11 @@ class JobFrontTests(ProfileCase):
         model = Mock(side_effect=RuntimeError('sohbete düştü'))
         with patch.object(brain_context, '_default_goal_reader', return_value=g), \
                 patch.object(goal_executor, 'latest', return_value=g), \
+                patch.object(goal_executor, 'open_jobs', return_value=[g] if g else []), \
                 patch.object(goal_executor, 'run', side_effect=lambda *a, **k: calls.append('goal.run') or 'G'), \
                 patch.object(goal_executor, '_save', side_effect=goal_save), \
                 patch.object(goal_executor, 'render', return_value='G-render'), \
                 patch.object(task_agents, 'recent', return_value=task), \
-                patch.object(task_agents, 'continue_job', side_effect=task_continue), \
                 patch.object(task_agents, 'cancel_job', side_effect=task_cancel), \
                 patch.object(rt, 'ask', model), patch.object(rt, 'chat', model):
             reply = execute()
@@ -64,20 +60,12 @@ class JobFrontTests(ProfileCase):
                 model.assert_not_called()
         return calls, reply
 
-    def test_bare_continue_reaches_open_task_job_when_no_goal_is_open(self):
-        for state in ('interrupted', 'incomplete', 'approval'):
-            for text in ('devam', 'devam et', 'sürdür'):
-                with self.subTest(state=state, text=text):
-                    calls, reply = self._run(text, task=_task(state))
-                    self.assertEqual(calls, ['task.continue'])
-                    self.assertIn('Görev tt1', reply)
-
-    def test_bare_cancel_reaches_open_task_job_instead_of_chat(self):
+    def test_bare_cancel_does_not_acquire_archived_task(self):
         for text in ('iptal', 'vazgeç', 'boşver'):
             with self.subTest(text=text):
                 calls, reply = self._run(text, task=_task('interrupted'))
-                self.assertEqual(calls, ['task.cancel'])
-                self.assertIn('Görev tt1: cancelled', reply)
+                self.assertEqual(calls, [])
+                self.assertEqual(reply, 'İptal edilecek açık görev yok.')
 
     def test_open_goal_keeps_priority_for_bare_words(self):
         calls, _ = self._run('devam', goal='paused', task=_task('interrupted'))
@@ -117,28 +105,14 @@ class JobFrontTests(ProfileCase):
         self.assertEqual(reply, 'Tamam, fotoğrafla bir şey yapmıyorum.')
         self.assertEqual(calls, [])
 
-    def test_card58_continue_and_open_goal_still_fall_through(self):
-        from types import SimpleNamespace
-        from modules import job_front
-        with patch.object(goal_executor, 'active', return_value=False), patch.object(job_front, '_goal_open', return_value=False), patch.object(task_agents, 'recent', return_value=None):
-            self.assertIsNone(job_front.route(self.profile.slug, lambda *a: None, 'devam', SimpleNamespace()))
-            with patch.object(job_front, '_goal_open', return_value=True):
-                self.assertIsNone(job_front.route(self.profile.slug, lambda *a: None, 'iptal', SimpleNamespace()))
-
     def test_pending_questions_keep_their_own_answers(self):
         for field in ('pending_confirm', 'pending_action', 'pending_msg', 'pending_organize', 'pending_desktop', 'pending_app'):
             with self.subTest(field=field):
                 calls, _ = self._run('vazgeç', task=_task('interrupted'), pending={field: object()})
                 self.assertNotIn('task.cancel', calls)
 
-    def test_prefixed_commands_and_confirmation_words_are_unchanged(self):
-        calls, _ = self._run('görev devam', goal='paused', task=_task('interrupted'))
-        self.assertEqual(calls, ['task.continue'])
-        calls, _ = self._run('görev iptal', task=_task('interrupted'))
-        self.assertEqual(calls, ['task.cancel'])
-        calls, _ = self._run('hedef iptal', goal='paused', task=_task('interrupted'))
-        self.assertEqual(calls, ['goal.save:cancelled'])
-        calls, _ = self._run('evet', task=_task('approval'))      # dış gönderim onayı yalnız açık "işlem onayla <kimlik>" ile
+    def test_confirmation_never_approves_archived_job(self):
+        calls, _ = self._run('evet', task=_task('approval'))
         self.assertEqual(calls, [])
 
 

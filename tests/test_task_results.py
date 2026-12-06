@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from modules import task_results as results, task_agents as agents
+from modules import task_results as results, task_agents as agents, task_worker_adapter
 
 
 class ResultTests(unittest.TestCase):
@@ -57,9 +57,9 @@ class ResultTests(unittest.TestCase):
     def test_verifier_rechecks_dependency_file(self):
         output = results.seal('browser', self.browser())
         task = {'agent': 'verify'}
-        self.assertTrue(results.verify(agents.worker('alice', task, {'browser': output})))
+        self.assertTrue(results.verify(task_worker_adapter.worker('alice', task, {'browser': output})))
         self.path.unlink()
-        with self.assertRaises(ValueError): agents.worker('alice', task, {'browser': output})
+        with self.assertRaises(ValueError): task_worker_adapter.worker('alice', task, {'browser': output})
 
     def test_empty_and_symlink_files_cannot_prove_success(self):
         self.path.write_bytes(b'')
@@ -77,17 +77,11 @@ class ResultTests(unittest.TestCase):
             raise
         with self.assertRaises(ValueError):results.seal('browser',self.browser())
 
-    def test_resume_rechecks_completed_browser_without_replaying(self):
-        from modules import browser_agent, task_workers
-        readonly = {'url': 'https://example.com', 'instruction': 'başlıkları oku',
-                    'mode': 'readonly'}
-        with patch.object(agents, 'STORE', self.path.parent / 'tasks'), patch.object(browser_agent, 'STORE', self.path.parent / 'browser'):
-            with patch.object(task_workers, 'browser_task', return_value=self.browser()):
-                job = agents.execute('alice', [{'id': 'a', 'agent': 'browser', 'input': readonly}])
-            self.path.unlink()
-            with patch.object(agents, 'worker') as work:
-                with self.assertRaises(ValueError): agents.continue_job('alice', job['id'])
-                work.assert_not_called()
+    def test_missing_browser_evidence_is_rejected_without_replaying(self):
+        sealed = results.seal('browser', self.browser())
+        self.path.unlink()
+        with self.assertRaises(ValueError):
+            results.verify(sealed)
 
 
 if __name__ == '__main__': unittest.main()

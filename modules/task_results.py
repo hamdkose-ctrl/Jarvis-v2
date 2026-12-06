@@ -97,6 +97,11 @@ def check(kind, output):
         if output.get('news_article'):
             from modules import research_evidence
             research_evidence.news_receipt(output)
+        if 'news_discovery' in output:
+            if not output.get('news_article'):
+                raise ValueError('Haber keşfi tekil makale kanıtına bağlı olmalı.')
+            from modules import model_free_news
+            model_free_news.discovery_evidence(output)
         if output.get('event_evidence'):
             from modules import news_temporal
             news_temporal.event_receipt(output)
@@ -106,6 +111,16 @@ def check(kind, output):
             raise ValueError('Raporun içerik özeti eksik.')
         if file_digest(output.get('file', '')) != digest:
             raise ValueError('Rapor dosyası değişmiş veya eksik.')
+        if output.get('operation') == 'convert':
+            from modules import file_worker
+            source = file_worker.source_observation(output.get('source_file', ''))
+            fmt = output.get('format')
+            target = Path(output['file'])
+            if (fmt not in ('pdf', 'docx', 'xlsx') or target.suffix.lower() != '.' + fmt
+                    or target.resolve() == Path(source.path).resolve()
+                    or not source.content_digest or source.content_digest != output.get('source_sha256')
+                    or 'news_report_evidence' in output):
+                raise ValueError('Belge dönüşümü kaynak/çıktı kanıtı değişmiş.')
         if 'news_report_evidence' in output:
             from modules import research_evidence
             evidence=output['news_report_evidence']
@@ -255,7 +270,9 @@ def check(kind, output):
                 or not isinstance(output.get('obligations'), list)):
             raise ValueError('Dosya okuma kimlik/içerik kanıtı eksik.')
         source = Path(evidence['path'])
-        if (source.is_symlink() or not source.is_file()
+        if (any(part.is_symlink() for part in (source, *source.parents))
+                or any(word in source.name.casefold() for word in ('secret', 'credential', 'token', '.env'))
+                or not source.is_file()
                 or source.suffix.lower() not in file_worker.docs.SUPPORTED
                 or not file_worker._is_within_allowed(source)
                 or str(source.resolve()) != evidence['identity']
@@ -269,6 +286,18 @@ def check(kind, output):
                        for row in evidence['locations'])
                 or any(not isinstance(item, str) for item in evidence['warnings'])):
             raise ValueError('Dosya okuma konum kanıtı geçersiz.')
+        if output.get('operation') == 'read':
+            if (not evidence['locations'] or output['obligations']
+                    or not isinstance(output.get('text'), str)
+                    or not output['text'].startswith('Dosyanın sınırlı metin çıkarımı (kaynak verisi):')
+                    or len(output['text']) > file_worker.EVIDENCE_BUDGET + 100_000):
+                raise ValueError('Sınırlı belge okuma sonucu geçersiz.')
+        elif output.get('operation') in ('summarize', 'insights', 'translate'):
+            if (output['obligations'] or evidence['locations']
+                    or type(output.get('source_chars')) is not int or output['source_chars'] <= 0
+                    or not isinstance(output.get('text'), str) or not output['text'].strip()
+                    or output.get('file') is not None):
+                raise ValueError('Salt-okunur belge işleme kanıtı geçersiz.')
     elif kind == 'media':
         from modules import media_tools
         if file_digest(output.get('file',''))!=output.get('sha256'):raise ValueError('Video dosyası değişmiş.')
@@ -305,6 +334,11 @@ def verify(output, owner=None, *, expected_kind=None):
         if metadata['outcome'] != output['outcome_contract']['id']:
             raise ValueError('Doğrulama kaydı sonuç sözleşmesiyle eşleşmiyor.')
 
+    if owner is not None and metadata.get('agent') == 'writer' and output.get('operation') == 'convert':
+        from modules import nxapi
+        root = (Path(nxapi.FILES_DIR) / 'Jarvis Görevler' / owner).resolve()
+        if root not in Path(output['file']).resolve().parents:
+            raise PermissionError('Dönüşüm çıktısı farklı kullanıcıya ait.')
     if owner is not None and metadata.get('agent') == 'account' and output.get('snapshot', {}).get('owner') != owner:
         raise PermissionError('Hesap sonucu farklı kullanıcıya ait.')
     if owner is not None and metadata.get('agent') == 'publish':

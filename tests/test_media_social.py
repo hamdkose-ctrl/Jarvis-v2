@@ -71,15 +71,4 @@ class MediaSocialTests(unittest.TestCase):
         out['snapshot']['items'][0]['statistics']['followers_count']='999'
         with self.assertRaises(ValueError):task_results.verify(out)
 
-    def test_recurring_job_saves_history_and_does_not_catch_up_all_missed_runs(self):
-        qid=task_queue.enqueue('alice',[{'id':'read','agent':'verify'}],repeat_seconds=300)
-        with patch.object(task_agents,'worker',return_value={'state':'done'}):task_queue.tick('alice')
-        row=task_queue.rows('alice')[0]
-        self.assertEqual(row['state'],'queued');self.assertNotEqual(row['job_id'],row['last_job_id'])
-        with patch.object(task_agents,'worker') as worker:
-            task_queue.tick('alice');worker.assert_not_called()
-        with service_store.database('alice') as db:
-            self.assertEqual(db.execute('SELECT COUNT(*) FROM queue_runs WHERE qid=?',(qid,)).fetchone()[0],1)
-
-
 if __name__=='__main__':unittest.main()

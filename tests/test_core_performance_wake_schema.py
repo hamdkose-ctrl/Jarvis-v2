@@ -243,10 +243,9 @@ class SchedulerWakeTests(unittest.TestCase):
             sequence.append("commit")
 
         with patch.object(task_queue.service_store, "database", side_effect=fake_database), \
-             patch("modules.task_agents.validate", return_value=None), \
              patch.object(task_queue, "wake_scheduler",
                           side_effect=lambda: sequence.append("wake")):
-            task_queue.enqueue("alice", [{"agent": "account"}], "İş")
+            task_queue.enqueue("alice", [{"id": "mail", "agent": "account", "input": {"service": "gmail", "operation": "list_unread", "limit": 5}}], "İş")
         self.assertEqual(sequence, ["write", "commit", "wake"])
 
     def test_failed_enqueue_never_wakes_workers(self):
@@ -256,10 +255,9 @@ class SchedulerWakeTests(unittest.TestCase):
             yield  # pragma: no cover
 
         with patch.object(task_queue.service_store, "database", side_effect=bad_database), \
-             patch("modules.task_agents.validate", return_value=None), \
              patch.object(task_queue, "wake_scheduler") as wake:
             with self.assertRaises(OSError):
-                task_queue.enqueue("alice", [{"agent": "account"}], "İş")
+                task_queue.enqueue("alice", [{"id": "mail", "agent": "account", "input": {"service": "gmail", "operation": "list_unread", "limit": 5}}], "İş")
             wake.assert_not_called()
 
 

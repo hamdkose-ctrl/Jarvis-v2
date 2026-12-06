@@ -195,6 +195,33 @@ class DeferredPlannerTests(TestCase):
             canonical_planning_queue.take_foreground(
                 self.owner, "hedef ön plan " + job_id)
 
+    def test_news_planning_outage_keeps_one_pending_job_without_secondary_worker(self):
+        from modules import canonical_scheduler_dispatch, task_worker_adapter
+        self.text = 'Güncel haberleri araştır ve raporu dosyaya kaydet'
+        job_id, _ = self.claim()
+        self.ask.side_effect = RuntimeError('All model providers unavailable')
+        with patch('modules.public_sources.fetch') as fetch, \
+             patch.object(task_worker_adapter, 'worker') as worker, \
+             patch('modules.goal_executor.run') as foreground:
+            self.assertEqual(canonical_planning_queue.execute(
+                SimpleNamespace(slug=self.owner), job_id), 'review')
+            self.assertFalse(canonical_planning_queue.execute(
+                SimpleNamespace(slug=self.owner), job_id))
+            self.assertEqual(canonical_planning_queue.discover(self.owner), ())
+            self.assertFalse(any(offer.selection.job_id == job_id
+                                 for offer in canonical_scheduler_dispatch.discover(self.owner)))
+            fetch.assert_not_called()
+            worker.assert_not_called()
+            foreground.assert_not_called()
+        state, record = self.persisted(self.owner, job_id)
+        self.assertEqual(state['state'], 'paused')
+        self.assertNotIn('goal_plan', state)
+        self.assertEqual(record['state'], 'review')
+        self.assertEqual(record['steps'], [])
+        self.assertEqual(record['outputs'], {})
+        self.assertEqual(record['request'], self.text)
+        self.assertEqual(self.ask.call_count, 1)
+
     def test_cancelled_queued_job_parks_without_provider_call(self):
         job_id, _ = self.claim()
         self.cancelled.return_value = True

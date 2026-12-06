@@ -94,19 +94,12 @@ class InfrastructureTests(unittest.TestCase):
             report=flows.build('rapor','https://example.com | Türkçe rapor')
             mail=flows.build('mail','M1 | kısa cevap taslağı')
 
-        self.assertEqual([t['agent'] for t in report],['research','writer','verify'])
-        self.assertEqual([t['agent'] for t in mail],['account','writer','verify'])
+        self.assertEqual([t['agent'] for t in report],['research','writer'])
+        self.assertEqual([t['agent'] for t in mail],['account','writer'])
 
         for tasks in (report,mail):self.assertNotIn('publish',[t['agent'] for t in tasks])
         for kind,value in (('rapor','file:///etc/passwd | report'),('mail','person@example.com'),('rapor','missing separator')):
             with self.assertRaises(ValueError):flows.build(kind,value)
-
-    def test_workflow_failure_blocks_writer_and_verifier(self):
-        tasks=flows.build('rapor','https://example.com | report')
-        with patch.object(agents,'worker',side_effect=ValueError('offline')) as worker:
-            job=agents.execute('alice',tasks)
-        worker.assert_called_once();self.assertEqual(job['state'],'incomplete')
-        self.assertEqual([t['state'] for t in job['tasks']],['failed','blocked','blocked'])
 
     def test_acceptance_does_not_contact_accounts_or_hardware_by_default(self):
         from modules import acceptance_checks as acceptance,account_tools,service_health

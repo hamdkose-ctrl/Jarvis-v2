@@ -7,21 +7,24 @@ dosyalarda kalır; release kapısı bu manifestodan isimleri toplar.
 CONTRACT_MANIFEST = {
     'NEWS-001': {
         'description': 'Güncel haber isteği sohbet yerine araştırma görevine gider.',
-        'tests': ('tests.test_fresh_research_routing.FreshResearchRoutingTests',),
+        'tests': ('tests.test_brain_primary_understanding.ProductionEntrySeamTests.test_current_news_model_proposal_reaches_core_research_plan',),
     },
     'NEWS-002': {
-        'description': 'Model kotası bitse de doğrulanmış haber modelsiz teslim edilebilir.',
-        'tests': ('tests.test_model_free_news_fallback.ModelFreeNewsFallbackTests',),
+        'description': 'Kabul edilmiş haber planı yeni model çağrısı olmadan kaynak kanıtı üretebilir; plan yoksa ikinci motor çalışmaz.',
+        'tests': (
+            'tests.test_model_free_news_fallback.ModelFreeNewsFallbackTests',
+            'tests.test_voice_scheduler_planning_handoff.DeferredPlannerTests.test_news_planning_outage_keeps_one_pending_job_without_secondary_worker',
+            'tests.test_brain_07c_queue_claim.ScheduledCoreTests.test_scheduled_news_queries_use_verified_pipeline_and_distinct_publishers',
+        ),
     },
     'NEWS-003': {
-        'description': 'Recovery gerçek kaynakları dener, uydurma URL veya sahte tamamlanma üretmez.',
+        'description': 'Gerçek kaynak kanıtı, iki yayıncı ve istenen dosya doğrulanmadan haber işi tamamlanmaz.',
         'tests': (
-            'tests.test_goal_executor.GoalTests.test_resume_question_delivers_saved_news_without_asking_planner_again',
             'tests.test_goal_executor.GoalTests.test_three_guessed_news_urls_are_rejected_without_fetch_or_unbounded_plans',
-            'tests.test_goal_executor.GoalTests.test_vague_news_question_recovers_without_asking_user_or_another_model',
-            'tests.test_goal_executor.GoalTests.test_vague_question_real_file_recovers_two_publishers_with_no_more_models',
+            'tests.test_goal_executor.GoalTests.test_vague_news_question_stops_without_secondary_execution',
             'tests.test_goal_executor.GoalTests.test_news_preview_never_cuts_a_url_or_marks_old_single_source_complete',
-            'tests.test_news_recovery_catalog.NewsRecoveryCatalogTests.test_broad_recovery_scans_registered_catalog_after_two_publishers',
+            'tests.test_news_policy_edge.NewsFileCompletionTests',
+            'tests.test_brain_07c_queue_claim.ScheduledCoreTests.test_scheduled_news_file_request_cannot_complete_on_read_only_dag',
         ),
     },
     'MAIL-001': {

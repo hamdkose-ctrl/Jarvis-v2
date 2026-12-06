@@ -25,7 +25,7 @@ class GoalCommandPrefixTests(ProfileCase):
                  patch('modules.canonical_goal_flow.try_create', return_value=None), \
                  patch.object(goals, 'run', return_value='Görev başlangıcı') as run:
                 entry = brain_entry.prepare(rt, owner=rt.profile.slug, request_id=rid, text=command,
-                                            source='yazı', model_understanding=True)
+                                            source='yazı')
                 output, _, _ = core_brain_adapter.handoff(rt, entry, rt.handle, command)
             self.assertEqual(output, 'Görev başlangıcı')
             # Only the existing goal worker may normalize its own explicit prefix.

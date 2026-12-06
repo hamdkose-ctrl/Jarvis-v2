@@ -1,12 +1,12 @@
 """Persistent opt-in read/production queue, serviced only while Jarvis runs."""
 import json
 import math
-import secrets
+import re
 import threading
 import time
 import uuid
 from datetime import datetime
-from modules import llm, service_store
+from modules import llm, service_store, task_plan_contracts
 from modules.cron_schedule import CronExpression
 from modules.diagnostics import record_failure as _record_failure
 
@@ -170,22 +170,36 @@ def _dispatch_daily_notify(now):
     return True
 
 
-def enqueue(owner, tasks, instruction='', delay=0, repeat_seconds=0, cron=''):
-    from modules import task_agents
-    task_agents.validate(tasks)
-    # Unattended queue never hides a browser/code/write-account approval step.
-    if any(t['agent'] not in ('research','writer','account','verify','media') for t in tasks):
+def _validate_queue_tasks(tasks):
+    """One admission policy for submitted and persisted scheduled plans."""
+    from modules import canonical_goal_flow
+    task_plan_contracts.validate(tasks)
+    # A schedule is a time expression for a Core plan, never a permission.
+    if any(t['agent'] not in ('research', 'writer', 'account', 'verify', 'media', 'file', 'finance') for t in tasks):
         raise ValueError('Arka plan kuyruğu yalnız okuma/rapor/doğrulama kabul eder; dış gönderim burada çalışmaz.')
+    return canonical_goal_flow._canonical_plan(
+        [dict(t, input=t.get('input', {})) for t in tasks], allow_effects=True)
+
+
+def validate_timing(delay=0, repeat_seconds=0, cron=''):
+    """Validate schedule timing before planning and again before persistence."""
     if type(delay) not in (int,float) or not math.isfinite(delay) or not 0<=delay<=30*86400:
         raise ValueError('Kuyruk gecikmesi geçersiz.')
-    if not isinstance(instruction,str) or len(instruction)>20000:raise ValueError('Kuyruk isteği geçersiz.')
     if type(repeat_seconds) is not int or repeat_seconds!=0 and not 300<=repeat_seconds<=30*86400:
         raise ValueError('Tekrar aralığı en az 300 saniye olmalı.')
     cron = cron.strip() if isinstance(cron, str) else ''
     schedule = CronExpression(cron) if cron else None
     if schedule and (delay or repeat_seconds):
         raise ValueError('Cron görevi gecikme veya saniye tekrarıyla birlikte kullanılamaz.')
-    qid=uuid.uuid4().hex[:16];job_id=uuid.uuid4().hex[:12]
+    return schedule
+
+
+def enqueue(owner, tasks, instruction='', delay=0, repeat_seconds=0, cron=''):
+    schedule = validate_timing(delay, repeat_seconds, cron)
+    if not isinstance(instruction,str) or len(instruction)>20000:raise ValueError('Kuyruk isteği geçersiz.')
+    _validate_queue_tasks(tasks)
+    cron = cron.strip() if isinstance(cron, str) else ''
+    qid=uuid.uuid4().hex[:16];job_id=uuid.uuid4().hex[:16]
     due = schedule.next_after(datetime.now()).timestamp() if schedule else time.time()+delay
     with service_store.database(owner) as db:
         db.execute('INSERT INTO queue(id,tasks,instruction,due,state,job_id,created,error,repeat_seconds,cron) VALUES(?,?,?,?,?,?,?,?,?,?)',
@@ -201,18 +215,19 @@ def rows(owner):
 def render_rows(items):
     from modules import privacy
     if not items:return 'Zamanlanmış görevin yok.'
-    labels={'paused':'Duraklatıldı; yeniden açılana kadar çalışmaz','running':'Çalışıyor','done':'Tamamlandı','cancelled':'İptal edildi','blocked':'Durdu; sonucu incele. Belirsiz yürütme otomatik veya doğrudan tekrar başlatılmaz'}
+    labels={'paused':'Duraklatıldı; yeniden açılana kadar çalışmaz','running':'Core hedefi açıldı; güncel durum için sonucu sorgula','done':'Tamamlandı','cancelled':'İptal edildi','blocked':'Durdu; sonucu incele. Belirsiz yürütme otomatik veya doğrudan tekrar başlatılmaz'}
     lines=[]
     for row in items:
         remaining=max(0,math.ceil(row['due']-time.time()))
         status=(f'{remaining} saniye sonra başlayacak' if remaining else 'Zamanı geldi; çalışma sırasını bekliyor') if row['state']=='queued' else labels.get(row['state'],'Durum bilinmiyor')
         text=privacy.redact(row.get('instruction','')).strip() or 'Zamanlanmış görev'
-        result_id=row.get('last_job_id') if row['state']=='queued' else row['job_id']
+        result_id=row.get('last_job_id') if row['state'] in ('queued','paused') else row['job_id']
+        result_command=('hedef sonucu ' if result_id and len(result_id)==16 else 'görev durumu ')
         cadence = ('\nCron: '+row['cron'] if row.get('cron') else
                    (f"\nHer {row['repeat_seconds']} saniyede tekrar eder." if row['repeat_seconds'] else ''))
         run_now = '\nŞimdi çalıştır: kuyruk çalıştır '+row['id'] if row['state'] in RUN_NOW_STATES else ''
         lines.append(text+'\nDurum: '+status+cadence+
-                     ('\nSonuç: görev durumu '+result_id if result_id else '\nSonuç, iş çalıştıktan sonra oluşacak.')+run_now+'\nİptal: kuyruk iptal '+row['id'])
+                     ('\nSonuç: '+result_command+result_id if result_id else '\nSonuç, iş çalıştıktan sonra oluşacak.')+run_now+'\nİptal: kuyruk iptal '+row['id'])
     return '\n\n'.join(lines)
 
 
@@ -231,10 +246,11 @@ def run_now(owner, qid):
             raise ValueError('Görev zaten çalışıyor; ikinci bir çalışma başlatılmadı.')
         if row['state'] not in RUN_NOW_STATES:
             raise ValueError('İptal, blocked veya bitmiş iş güvenli yeni deneme sayılmaz; önce eski sonucu incele, sonra yeni görev oluştur.')
-        new_job_id = uuid.uuid4().hex[:12]
+        # Pull forward this occurrence, not a new execution generation.
+        # A busy retry may already have a durable journal under job_id.
         db.execute(
-            "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,error='',lease=0,lease_token='' WHERE id=?",
-            (time.time(), new_job_id, row['job_id'], qid),
+            "UPDATE queue SET state='queued',due=?,error='',lease=0,lease_token='' WHERE id=?",
+            (time.time(), qid),
         )
     wake_scheduler()
     return qid
@@ -251,15 +267,57 @@ def enqueue_script(owner, tasks, instruction='', cron=''):
     return enqueue(owner, tasks, instruction or 'Modelsiz betik görevi', cron=cron)
 
 
-def cancel(owner,qid):
-    with service_store.database(owner) as db:
-        row=db.execute('SELECT * FROM queue WHERE id=?',(qid,)).fetchone()
-        if not row:raise ValueError('Bu kullanıcıya ait kuyruk işi yok.')
-        db.execute("UPDATE queue SET state='cancelled',lease=0,lease_token='' WHERE id=? AND state IN ('queued','running','blocked','paused')",(qid,))
-    from modules import task_agents
-    if row['state']=='running':
-        try:task_agents.cancel_job(owner,row['job_id'])
-        except ValueError:pass
+def cancel(owner, qid):
+    """Cancel the schedule and its exact active Core occurrence."""
+    from modules import goal_executor, goal_job_control
+    service_store.identity(owner)
+    while True:
+        with service_store.database(owner) as db:
+            row = db.execute('SELECT * FROM queue WHERE id=?', (qid,)).fetchone()
+            if not row:
+                raise ValueError('Bu kullanıcıya ait kuyruk işi yok.')
+            row = dict(row)
+        if row['state'] in ('done', 'cancelled'):
+            return
+        ident = row['job_id']
+        if not isinstance(ident, str) or not re.fullmatch(r'[a-f0-9]{16}', ident):
+            # Retired, pre-canonical schedule: stop future occurrences without
+            # running or reviving any historic journal.
+            with service_store.database(owner) as db:
+                changed = db.execute(
+                    "UPDATE queue SET state='cancelled',lease=0,lease_token='' "
+                    "WHERE id=? AND job_id IS ? AND state NOT IN ('done','cancelled')",
+                    (qid, ident)).rowcount
+            if changed:
+                return
+            continue
+        root = goal_executor._root(owner)
+        # Preserve the existing Core cancel lock order. Tick and recurrence
+        # take the same per-occurrence lock before touching the SQL row.
+        with goal_executor._LOCK, goal_job_control.locked(root, ident):
+            with service_store.database(owner) as db:
+                current = db.execute('SELECT * FROM queue WHERE id=?', (qid,)).fetchone()
+                if current is None or current['job_id'] != ident:
+                    continue
+                if current['state'] in ('done', 'cancelled'):
+                    return
+            state = goal_job_control.canonical(root, owner, ident)
+            if state is not None and state['state'] not in ('done', 'cancelled'):
+                # An interrupted pair has no executable record; it is safe
+                # to stop future scheduling without replaying its publication.
+                from modules import execution_record
+                path = execution_record.path_for(root, ident)
+                record = goal_executor.read_job(owner, ident) if path.is_file() and not path.is_symlink() else None
+                if record is not None:
+                    if (record.get('schedule_id') != qid
+                            or record.get('request_id') != 'schedule:' + qid + ':' + ident):
+                        raise ValueError('Zamanlanan hedef kimliği doğrulanamadı.')
+                    goal_executor.cancel_job(owner, ident)
+            with service_store.database(owner) as db:
+                db.execute(
+                    "UPDATE queue SET state='cancelled',lease=0,lease_token='' "
+                    "WHERE id=? AND job_id=?", (qid, ident))
+            return
 
 
 def configure(owner,qid,*,operation,repeat_seconds=None):
@@ -277,195 +335,147 @@ def configure(owner,qid,*,operation,repeat_seconds=None):
             if row['state']!='paused':raise ValueError('Takip zaten sırada.')
             db.execute("UPDATE queue SET state='queued',due=?,lease=0,lease_token='' WHERE id=?",(time.time(),qid))
         else:
+            validate_timing(0, repeat_seconds, row['cron'])
             db.execute('UPDATE queue SET repeat_seconds=? WHERE id=?',(repeat_seconds,qid))
     if operation == 'resume':
         wake_scheduler()
     return True
 
 
-def _stop_queue_heartbeat_without_voice_block(stop, pulse, lost):
-    """Bound daemon cleanup; never mark an ambiguously live claim completed."""
-    stop.set()
-    pulse.join(timeout=1.0)
-    if pulse.is_alive():
-        lost.set()
-        _record_failure('modules/task_queue.py:heartbeat_cleanup_busy')
+def _finish_occurrence(db, row, state, error=''):
+    """Project terminal Core evidence (or stop a bad schedule definition)."""
+    changed = db.execute(
+        "UPDATE queue SET state=?,error=?,lease=0,lease_token='' "
+        "WHERE id IS ? AND job_id IS ? AND state IN ('queued','running')",
+        (state, error, row['id'], row['job_id']),
+    ).rowcount
+    if not changed:
         return False
+    db.execute('INSERT OR IGNORE INTO queue_runs VALUES(?,?,?,?)',
+               (row['id'], row['job_id'], state, time.time()))
+    if state == 'done' and (row['cron'] or row['repeat_seconds']):
+        try:
+            schedule = validate_timing(0, row['repeat_seconds'], row['cron'])
+            due = (schedule.next_after(datetime.now()).timestamp()
+                   if schedule else time.time() + row['repeat_seconds'])
+        except (ValueError, TypeError, OverflowError):
+            # Keep this occurrence's verified completion, but never create a
+            # successor from a damaged or contradictory recurrence definition.
+            db.execute("UPDATE queue SET state='blocked',error='INVALID_RECURRENCE' "
+                       "WHERE id=? AND job_id=? AND state='done'",
+                       (row['id'], row['job_id']))
+            return True
+        db.execute(
+            "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,lease=0,lease_token='' "
+            "WHERE id=? AND job_id=? AND state='done'",
+            (due, uuid.uuid4().hex[:16], row['job_id'], row['id'], row['job_id']),
+        )
     return True
 
 
-def tick(owner, notify=None):
-    """One atomic queue claim per run; old wakeups cannot finalize a successor.
-
-    This is the existing Scheduler's durable queue fence, not the separate
-    canonical DAG ResourceLease. A lost claim cannot write a successful queue
-    result. Workers must still obey their existing cancellation/effect gates.
-    """
-    from modules import task_agents
-    service_store.identity(owner)
-    with task_agents._LOCK:
-        if owner in task_agents._ACTIVE:
-            return
-    now = time.time()
-    claim = secrets.token_hex(16)
-    with service_store.database(owner) as db:
-        row = db.execute(
-            "SELECT * FROM queue WHERE (state='queued' AND due<=?) "
-            "OR (state='running' AND lease<=?) ORDER BY due LIMIT 1",
-            (now, now),
-        ).fetchone()
-        if not row:
-            return
-        row = dict(row)
-        # database() holds BEGIN IMMEDIATE from selection through the claim.
-        # Still require the exact job and ready state to prevent replay.
-        changed = db.execute(
-            "UPDATE queue SET state='running',lease=?,lease_token=? "
-            "WHERE id=? AND job_id=? AND "
-            "((state='queued' AND due<=?) OR (state='running' AND lease<=?))",
-            (now + 90, claim, row['id'], row['job_id'], now, now),
-        ).rowcount
-        if changed != 1:
-            return
-
-    heartbeat_stop = threading.Event()
-    lost = threading.Event()
-
-    def heartbeat():
-        token = llm._key_context.set(owner)
-        try:
-            while not heartbeat_stop.wait(20):
-                instant = time.time()
-                with service_store.database(owner) as db:
-                    renewed = db.execute(
-                        "UPDATE queue SET lease=? WHERE id=? AND job_id=? "
-                        "AND state='running' AND lease_token=? AND lease>?",
-                        (instant + 90, row['id'], row['job_id'], claim, instant),
-                    ).rowcount
-                if renewed != 1:
-                    lost.set()
-                    return
-        except Exception:
-            _record_failure('modules/task_queue.py:heartbeat')
-            lost.set()
-        finally:
-            llm._key_context.reset(token)
-
-    pulse = threading.Thread(target=heartbeat, daemon=True, name='task-lease')
-    pulse.start()
-    try:
-        # A cancel/run-now/reclaimed lease that arrives before the worker starts
-        # must not invoke any worker, even if the original SELECT was valid.
+def _scheduled_occurrence(owner, row):
+    """Admit/reconcile one due occurrence; never call a Worker here."""
+    from modules import canonical_goal_flow, execution_record, goal_executor, goal_job_control, goal_state, task_agents
+    qid, ident = row['id'], row['job_id']
+    if not isinstance(qid, str) or not re.fullmatch(r'[a-f0-9]{16}', qid):
         with service_store.database(owner) as db:
-            still_owned = db.execute(
-                "SELECT 1 FROM queue WHERE id=? AND job_id=? "
-                "AND state='running' AND lease_token=? AND lease>?",
-                (row['id'], row['job_id'], claim, time.time()),
-            ).fetchone()
-        if not still_owned or lost.is_set():
-            return
-        tasks = json.loads(row['tasks'])
-        task_agents.validate(tasks)
-        if any(t['agent'] not in ('research', 'writer', 'account', 'verify', 'media') for t in tasks):
-            raise ValueError('Kuyruk planı güvenli araç sınırını aşıyor.')
-        # Preserve the assigned journal identity across restart; never create
-        # a second job from an expired wake if its journal already exists.
-        path = task_agents._job_path(task_agents._root(owner), row['job_id'])
-        marker = task_agents._QUEUE_CLAIM.set(
-            (owner, row['id'], row['job_id'], claim),
-        )
-        from modules import requests_state
-        def check_queue_generation():
-            # Before NEXT external/model/read step, the durable SQLite claim
-            # must still own this exact queue generation. The existing journal
-            # CAS remains the final fence; this is only cooperative cancellation.
-            if lost.is_set():
-                raise requests_state.Cancelled('Queue heartbeat lost its owner.')
-            with service_store.database(owner) as db:
-                valid = db.execute(
-                    "SELECT 1 FROM queue WHERE id=? AND job_id=? AND "
-                    "state='running' AND lease_token=? AND lease>?",
-                    (row['id'], row['job_id'], claim, time.time()),
-                ).fetchone()
-            if valid is None:
-                raise requests_state.Cancelled('Queue claim changed before next action.')
-        try:
-            with requests_state.worker_probe(check_queue_generation):
-                if path.exists():
-                    job = task_agents.continue_job(
-                        owner, row['job_id'], queue_id=row['id'], queue_tasks=tasks,
-                    )
+            return 'blocked' if _finish_occurrence(db, row, 'blocked', 'INVALID_SCHEDULE_ID') else False
+    # Existing historical task journals are user data, not executable
+    # fallback authority. An uncertain old attempt must be reviewed.
+    old = (task_agents.STORE / owner / (ident + '.json')
+           if isinstance(ident, str) and re.fullmatch(r'(?:[a-f0-9]{12}|[a-f0-9]{16})', ident)
+           else None)
+    if old is None or old.exists() or old.is_symlink() or old.parent.is_symlink() or len(ident) != 16:
+        with service_store.database(owner) as db:
+            current = db.execute('SELECT * FROM queue WHERE id=? AND job_id IS ?', (qid, ident)).fetchone()
+            if not current or current['state'] not in ('queued', 'running'):
+                return False
+            if current['state'] == 'queued' and current['due'] > time.time():
+                return False
+            if (old is not None and len(ident) == 12 and not old.exists()
+                    and not old.is_symlink() and not old.parent.is_symlink()
+                    and current['state'] == 'queued'):
+                # Move an unstarted legacy definition to a new canonical ID
+                # BEFORE publishing anything, so a crash cannot orphan it.
+                db.execute("UPDATE queue SET job_id=?,lease=0,lease_token='' WHERE id=? AND job_id=?",
+                           (uuid.uuid4().hex[:16], qid, ident))
+            else:
+                if _finish_occurrence(db, current, 'blocked', 'LEGACY_OCCURRENCE_REVIEW'):
+                    return 'blocked'
+        return False
+    root = goal_executor._root(owner)
+    with goal_job_control.locked(root, ident):
+        with service_store.database(owner) as db:
+            current = db.execute('SELECT * FROM queue WHERE id=? AND job_id=?', (qid, ident)).fetchone()
+            if current is None or current['state'] not in ('queued', 'running'):
+                return False
+            current = dict(current)
+            if current['state'] == 'queued' and current['due'] > time.time():
+                return False
+            try:
+                plan = _validate_queue_tasks(json.loads(current['tasks']))
+                text = current['instruction'].strip() or 'Zamanlanmış görev'
+                rid = 'schedule:' + qid + ':' + ident
+                path = execution_record.path_for(root, ident)
+                state_path = root / (ident + '.goalstate.json')
+                if (path.exists() or path.is_symlink()
+                        or state_path.exists() or state_path.is_symlink()):
+                    if not path.is_file() or path.is_symlink() or not state_path.is_file() or state_path.is_symlink():
+                        raise ValueError('Eksik canonical yayın; otomatik tekrar yok.')
+                    state = goal_job_control.canonical(root, owner, ident)
+                    record = execution_record.load(root, owner, ident)
+                    if (goal_state.authority(state) != 'canonical'
+                            or record.get('schedule_id') != qid
+                            or record.get('request_id') != rid
+                            or record.get('request') != text
+                            or record.get('scheduled_plan_digest') != goal_job_control.fingerprint(plan)):
+                        raise ValueError('Zamanlanan planın kimliği değişti.')
+                    if state['state'] == 'done':
+                        _finish_occurrence(db, current, 'done')
+                        return False
+                    if state['state'] == 'cancelled':
+                        return 'cancelled' if _finish_occurrence(db, current, 'cancelled') else False
+                    if state['state'] == 'failed' or any(s.get('state') == 'failed' for s in record['steps']):
+                        return 'blocked' if _finish_occurrence(db, current, 'blocked', 'CORE_OCCURRENCE_FAILED') else False
                 else:
-                    job = task_agents.execute(
-                        owner, tasks, row['instruction'],
-                        job_id=row['job_id'], queue_id=row['id'],
-                    )
-        finally:
-            task_agents._QUEUE_CLAIM.reset(marker)
-        state = 'done' if job['state'] == 'done' else 'cancelled' if job['state'] == 'cancelled' else 'blocked'
-        error = ''
-    except task_agents.Busy:
-        # Retry only if THIS claim still owns the exact scheduled run.
-        heartbeat_stop.set()
-        with service_store.database(owner) as db:
-            db.execute(
-                "UPDATE queue SET state='queued',lease=0,lease_token='' "
-                "WHERE id=? AND job_id=? AND state='running' AND lease_token=? AND lease>?",
-                (row['id'], row['job_id'], claim, time.time()),
-            )
-        return
-    except Exception as exc:
-        _record_failure('modules/task_queue.py:tick')
-        state = 'blocked'
-        error = type(exc).__name__
-    finally:
-        # Ordinary heartbeat exits before this bound; a hung SQLite/transport
-        # heartbeat must never hold the foreground voice lane forever. Keep
-        # the queue claim unresolved if it has not exited; old claim expires
-        # and the journal is reconciled, never blindly replayed.
-        _stop_queue_heartbeat_without_voice_block(
-            heartbeat_stop, pulse, lost,
-        )
-
-    if lost.is_set():
-        # A timed-out or stolen claim never announces success. Recovery will
-        # recheck the same durable job journal on a later scheduler wake.
-        return
-    with service_store.database(owner) as db:
-        count = db.execute(
-            "UPDATE queue SET state=?,error=?,lease=0,lease_token='' "
-            "WHERE id=? AND job_id=? AND state='running' AND lease_token=? AND lease>?",
-            (state, error, row['id'], row['job_id'], claim, time.time()),
-        ).rowcount
-        if count:
-            db.execute(
-                'INSERT OR IGNORE INTO queue_runs VALUES(?,?,?,?)',
-                (row['id'], row['job_id'], state, time.time()),
-            )
-            # A failed or unknown attempt must not spawn a fresh timed
-            # command merely because its CRON interval advanced.
-            if state == 'done' and row['cron']:
-                next_due = CronExpression(row['cron']).next_after(datetime.now()).timestamp()
+                    if current['state'] != 'queued':
+                        raise ValueError('Başlamış zamanlama için canonical kayıt eksik; tekrar yok.')
+                    schedule = validate_timing(0, current['repeat_seconds'], current['cron'])
+                    if schedule:
+                        schedule.next_after(datetime.now())
+                    canonical_goal_flow.publish_planned_goal(
+                        root, owner, ident, rid, text, plan, schedule_id=qid)
                 db.execute(
-                    "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,lease=0,lease_token='' "
-                    "WHERE id=? AND state IN ('done','blocked')",
-                    (next_due, uuid.uuid4().hex[:12], row['job_id'], row['id']),
-                )
-            elif state == 'done' and row['repeat_seconds']:
-                db.execute(
-                    "UPDATE queue SET state='queued',due=?,job_id=?,last_job_id=?,lease=0,lease_token='' "
-                    "WHERE id=? AND state='done'",
-                    (time.time() + row['repeat_seconds'], uuid.uuid4().hex[:12],
-                     row['job_id'], row['id']),
-                )
-    if notify and count:
-        notify(owner, row['id'], state, row['job_id'])
+                    "UPDATE queue SET state='running',lease=0,lease_token='' "
+                    "WHERE id=? AND job_id=? AND state='queued'", (qid, ident))
+                return 'admitted' if current['state'] == 'queued' else False
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                _record_failure('modules/task_queue.py:canonical_occurrence')
+                return 'blocked' if _finish_occurrence(db, current, 'blocked', type(exc).__name__) else False
 
 
-def is_cancelled(owner,qid):
+def tick(owner, notify=None):
+    """One timer pass: publish due Core goals and project their real state."""
+    service_store.identity(owner)
     with service_store.database(owner) as db:
-        row=db.execute('SELECT state FROM queue WHERE id=?',(qid,)).fetchone()
-        return not row or row['state']=='cancelled'
+        rows = [dict(r) for r in db.execute(
+            "SELECT * FROM queue WHERE state='running' ORDER BY due")]
+        due = db.execute(
+            "SELECT * FROM queue WHERE state='queued' AND due<=? ORDER BY due LIMIT 1",
+            (time.time(),)).fetchone()
+    if due is not None:
+        rows.append(dict(due))
+    for row in rows:
+        try:
+            outcome = _scheduled_occurrence(owner, row)
+            if outcome == 'admitted':
+                wake_scheduler()
+            elif outcome in ('blocked', 'cancelled') and notify is not None:
+                notify(owner, row['id'], outcome, row['job_id'])
+        except (ValueError, TypeError, KeyError, OSError):
+            _record_failure('modules/task_queue.py:invalid_schedule')
+    # Canonical Scheduler owns dispatch and delivery. No legacy queue worker
+    # or second success notification is launched by this timer pass.
 
 
 def scheduler_active():
@@ -481,9 +491,9 @@ def start(stop_event, notify=None, allowed_owners=None, source_notify=None,
           canonical_plan_notify=None):
     """One engine-owned scheduler loop, dispatching bounded owner workers.
 
-    Queue workers use tick() and its existing SQLite claim. Optional canonical
-    workers use the same poll loop, pinned profiles, and the existing Core
-    ResourceLease/WorkerResult fences. Voice is never serialized behind them.
+    Timer ticks publish and reconcile Core goals. Canonical workers use the
+    same poll loop, pinned profiles and existing ResourceLease/WorkerResult
+    fences. Voice is never serialized behind them.
     """
     global _THREAD, _SCHEDULER_STOP_EVENT
     with _START_LOCK:
@@ -506,14 +516,10 @@ def start(stop_event, notify=None, allowed_owners=None, source_notify=None,
                 return False
 
             def work():
-                from modules import task_agents
                 token=llm._key_context.set(owner)
                 try:
                     if not stop_event.is_set():
                         tick(owner, notify)
-                except task_agents.Busy:
-                    # A user-owned synchronous job has the same owner.
-                    pass
                 except Exception:
                     _record_failure('modules/task_queue.py:owner_tick')
                 finally:
@@ -732,20 +738,10 @@ def start(stop_event, notify=None, allowed_owners=None, source_notify=None,
                     if stop_event.is_set():return
                     if allowed_owners is not None and path.stem not in allowed_owners():continue
                     token=llm._key_context.set(path.stem)
-                    from modules import outbox,task_agents,privacy
                     try:
                         admit_owner(path.stem)
                         from modules import source_watch
                         source_watch.poll(path.stem,source_notify)
-                        if not privacy.blocked('web') and outbox.has_pending(path.stem):
-                            with task_agents._active(path.stem):results=outbox.poll(path.stem)
-                            for result in results:
-                                if result['state'] in ('done','failed','blocked'):
-                                    job=task_agents.recent(path.stem)
-                                    if job and any(o.get('id')==result['id'] for o in job['outputs'].values()):
-                                        resumed=task_agents.continue_job(path.stem,job['id'])
-                                        if notify:notify(path.stem,result['id'],resumed['state'],job['id'])
-                    except task_agents.Busy:pass
                     except Exception:
                         _record_failure('modules/task_queue.py:loop')
                         pass # corrupt/foreign journal never runs work

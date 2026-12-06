@@ -44,8 +44,8 @@ class TeamControlTests(unittest.TestCase):
     def test_pause_edit_resume_and_cancel_use_existing_queue_identity(self):
         qid=task_queue.enqueue('alice',self.plan(),'Gündem',0,300)
         task_queue.configure('alice',qid,operation='pause')
-        with patch.object(task_agents,'execute') as work:
-            task_queue.tick('alice');work.assert_not_called()
+        task_queue.tick('alice')
+        self.assertFalse(list((goals.STORE / 'alice').glob('*.execution.json')))
         task_queue.configure('alice',qid,operation='interval',repeat_seconds=3600)
         row=task_queue.rows('alice')[0];original=row['job_id']
         self.assertEqual((row['state'],row['repeat_seconds']),('paused',3600))
@@ -108,14 +108,18 @@ class TeamControlTests(unittest.TestCase):
         with self.assertRaises(PermissionError):self.bridge.team_control('goal',job['id'],'cancel')
         with self.assertRaises(PermissionError):self.bridge.team_queue_edit('a'*16,'pause')
 
-    def test_task_approval_changes_invalidate_the_snapshot_and_exact_receipt_is_queued(self):
+    def test_legacy_task_approval_cannot_queue_provider_effect(self):
         job={'id':'a'*12,'owner':'alice','state':'approval','created':1,'instruction':'Gönder',
              'tasks':[{'id':'s1','agent':'publish','state':'approval','input':{},'depends':[]}],
              'outputs':{'s1':{'state':'approval','id':'b'*16,'text':'İlk işlem'}}}
         task_agents._save(task_agents._root('alice'),job)
         old=goals.control_key(job)
-        self.bridge.team_control('task',job['id'],'approve',old,approval_id='b'*16)
-        self.assertEqual(self.bridge._runtime.engine.submit.call_args.args[0],'işlem onayla '+'b'*16)
+        with self.assertRaises(ValueError):
+            self.bridge.team_control('task',job['id'],'approve',old,approval_id='b'*16)
+        self.bridge._runtime.engine.submit.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.bridge.team_control('task',job['id'],'resume',old)
+        self.bridge._runtime.engine.submit.assert_not_called()
         job['outputs']['s1'].update(id='c'*16,text='Başka işlem');task_agents._save(task_agents._root('alice'),job)
         self.bridge._runtime.engine.submit.reset_mock()
         with self.assertRaises(ValueError):self.bridge.team_control('task',job['id'],'approve',old,approval_id='b'*16)

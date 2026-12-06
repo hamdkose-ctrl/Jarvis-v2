@@ -69,7 +69,6 @@ class GoalHoldoutTests(unittest.TestCase):
 
     def test_goal_candidates_are_synthetic_owner_bound_observations(self):
         case = json.loads(goal.CORPUS.read_text(encoding='utf-8'))['cases'][5]
-        from modules.brain_understanding import understand
         with patch('modules.brain_model_understanding.propose', return_value=None) as propose:
             goal.ask('alice',case,1)
         cards = propose.call_args.kwargs['goal_candidates']

@@ -1153,7 +1153,7 @@ class SchedulerOfferTests(unittest.TestCase):
         only external research transport and the wall-clock tick are synthetic.
         """
         from types import SimpleNamespace
-        from modules import goal_job_control, llm, outbox, privacy, service_store, source_watch, task_queue
+        from modules import goal_job_control, llm, privacy, service_store, source_watch, task_queue
         from modules.voice_core import VoiceCatalog, VoiceCoordinator, VoiceSpec, SpeechRequest
 
         state = goal_state_store.load(self.path)
@@ -1247,7 +1247,6 @@ class SchedulerOfferTests(unittest.TestCase):
                 (task_queue, '_LAST_ADMITTED', {}),
                 (task_queue, '_DAILY_NOTIFY', None),
                 (task_queue, 'tick', lambda *_: None),
-                (outbox, 'has_pending', lambda *_: False),
                 (privacy, 'blocked', lambda *_: None),
                 (source_watch, 'poll', poll),
                 (untrusted_flow, 'observe', lambda *_: None),

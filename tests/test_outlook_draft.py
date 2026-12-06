@@ -52,7 +52,7 @@ def typed_draft(runtime, utterance, *, index=None, sender=None):
     with requests_state.activate(owner, rid), \
          patch.object(brain_entry, "apply_model_understanding", side_effect=proposed):
         entry = brain_entry.prepare(runtime, owner=owner, request_id=rid,
-                                    text=utterance, source="yazı", model_understanding=True)
+                                    text=utterance, source="yazı")
         reply, feedback, _ = core_brain_adapter.handoff(runtime, entry, forbidden, utterance)
     assert feedback.result_status == "handled", (feedback, reply)
     forbidden.assert_not_called()

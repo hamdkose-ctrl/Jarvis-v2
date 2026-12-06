@@ -1,76 +1,9 @@
-"""Basit sorular ağır görev yoluna gitmez; 429 alan model her çağrıda yeniden denenmez.
-
-Model ve ağ taklittir: canlı Gemini/Groq kotası burada ölçülmez.
-PR10c: karar artık canonical sınırdadır (Understanding + tek sınıflandırılmış-istek kapısı) ve
-hiçbir cümle için model sınıfleyicisi çalışmaz; bu yüzden "kotada model yakma" iddiası burada
-doğal olarak sağlanır.
-"""
+"""Provider quota cooldown and per-owner isolation tests; no live network calls."""
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from modules import brain_core_map, brain_understanding, llm,smart_router
-from modules.brain_contracts import RequestKind
-import test_brain_production_entry as fixtures
-
-RID = 'rid-quota'
-
-
-def _door(text):
-    """Cümlenin canonical kapı kararı: plan doğrulanırsa o, yoksa kapının devir biçimi."""
-    return fixtures.dispatch_for(text, request_id=RID)
-
-
-class SimpleQuestionRoutingTests(unittest.TestCase):
-    def test_reported_simple_questions_stay_in_chat(self):
-        # 17 Ekim 2026 raporundaki örnekler: hepsi görev yürütücüsüne gidiyordu.
-        for text in ['yapay zeka nedir', 'yazılım nedir', 'kuralları anlat', 'acaba yarın yağmur yağar mı',
-                     'kurban bayramı ne zaman', 'açıklar mısın fotosentez nedir', 'HTTP nedir?', 'merhaba nasılsın',
-                     'yapay zekanın geleceği hakkında ne düşünüyorsun', 'uygulama geliştirme zor mu', 'ayarlar nerede']:
-            with self.subTest(text=text):
-                semantic, decision = _door(text)
-                self.assertIs(semantic.request_kind, RequestKind.CHAT, text)
-                self.assertEqual(decision, {'intent': 'chat', 'args': {}}, text)
-
-    def test_definition_questions_need_no_model_call(self):
-        for text in ['yapay zeka nedir', 'Yazılım nedir?', 'açıklar mısın fotosentez nedir', 'Atatürk kimdir',
-                     'empati ne demek', 'dolar kuru nedir', 'hava durumu nedir', 'bu dosya nedir']:
-            with self.subTest(text=text), patch.object(llm, 'ask', side_effect=AssertionError('model yakılmamalı')):
-                self.assertEqual(_door(text)[1], {'intent': 'chat', 'args': {}}, text)
-
-    def test_explicit_freshness_beats_definition_phrasing(self):
-        # "son/güncel/bugünkü" gibi açık tazelik işareti, "nedir" tanım kalıbını bastırır:
-        # soru canlı veri yoluna gider, sade sohbete düşmez.
-        for text in ['son haber nedir', 'güncel altın fiyatı nedir']:
-            with self.subTest(text=text):
-                semantic, decision = _door(text)
-                self.assertEqual(semantic.capability_hint, 'research.search', text)
-                self.assertEqual(decision['intent'], 'task', text)
-                self.assertEqual(brain_core_map.core_plan(semantic.capability_hint, semantic.arguments),
-                                 ('task', {'query': text, 'route': 'PRIVATE'}), text)
-        # Finance data is no longer selected by deterministic vocabulary rules. Its production
-        # model-proposal and typed-Core path is covered by test_brain_b3_finance_authority.
-        semantic, decision = _door('bugünkü dolar kuru nedir')
-        self.assertNotEqual(semantic.capability_hint, 'finance.read')
-        self.assertNotEqual(decision['intent'], 'finance_read')
-
-    def test_pure_definition_without_freshness_stays_chat(self):
-        # Tazelik işareti olmayan sade tanım soruları güncel-görev yoluna zorlanmaz.
-        for text in ['dolar nedir', 'kur nedir', 'nvidia nedir']:
-            with self.subTest(text=text):
-                self.assertFalse(brain_understanding._needs_fresh_external_data(brain_understanding._norm(text)), text)
-                self.assertNotEqual(_door(text)[0].capability_hint, 'research.search', text)
-
-    def test_unmapped_action_requests_do_not_dispatch(self):
-        for text in ["Ayarları aç ve Bluetooth'u kapat", "Araştırıp rapor hazırla", "Araştır ve belge üret",
-                     "Toplama dosyasını oluştur ve test et", "raporu kaydet", "dosyayı kaydeder misin",
-                     "bunu Excel'e dönüştürür müsün", "maili gönderebilir misin", "dosyayı taşıyıp adını değiştir",
-                     "Excel'i açıp A1 hücresine Merhaba yaz", "rapor hazırlamanı istiyorum", "kodu düzelt"]:
-            with self.subTest(text=text):
-                semantic, dispatch = _door(text)
-                self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
-                self.assertIsNone(dispatch)
-
+from modules import llm, smart_router
 
 class _Chat:
     body = {'error': {'message': 'Quota exceeded PerMinute', 'status': 'RESOURCE_EXHAUSTED'}}

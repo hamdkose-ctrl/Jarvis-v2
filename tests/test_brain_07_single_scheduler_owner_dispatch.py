@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from modules import llm, outbox, privacy, service_store, source_watch, task_queue
+from modules import llm, privacy, service_store, source_watch, task_queue
 
 
 class _FastStop:
@@ -42,7 +42,6 @@ class ExistingSchedulerOwnerDispatchTests(unittest.TestCase):
             (task_queue, '_DAILY_NOTIFY', None),
             (task_queue, '_OWNER_TICKS', {}),
             (task_queue, '_LAST_ADMITTED', {}),
-            (outbox, 'has_pending', lambda _: False),
             (privacy, 'blocked', lambda _: None),
         ):
             p=patch.object(module, attr, value)

@@ -372,11 +372,18 @@ def main(runtime, ui=None):
     from modules import task_queue
     from modules import event_channels
     def queue_notice(owner,qid,state,job_id):
-        from modules import task_agents
-        try:job=task_agents._load(owner,job_id)
-        except ValueError:job=None
+        from modules import goal_executor
         label={'done':'Zamanlanan görevin tamamlandı.','blocked':'Zamanlanan görev durdu.','cancelled':'Zamanlanan görev iptal edildi.'}.get(state,'Zamanlanan görev güncellendi.')
-        text=label+'\n'+(task_agents.render_summary(job) if job else 'Görev sonuç kaydı oluşmadı; görev kuyruğu ile durumu kontrol edebilirsin.')
+        detail = None
+        if isinstance(job_id, str) and len(job_id) == 16:
+            try:
+                detail = goal_executor.canonical_scheduler_status(owner, job_id)
+            except (ValueError, OSError):
+                pass
+        if detail is None:
+            # A retired or incomplete occurrence is not evidence of a current Core result.
+            detail = 'Bu çalıştırmaya ait doğrulanmış Core sonuç kaydı yok. Görev kuyruğundan durumu inceleyebilirsin; eski kayıtlar görev geçmişinde korunur.'
+        text=label+'\n'+detail
         event_channels.deliver(runtime,owner,{'source':'task_queue','kind':state,'payload':{'text':text,'queue_id':qid,'job_id':job_id}},
                                title='Jarvis zamanlanmış görev')
     def source_notice(owner,event_id,message):
@@ -573,7 +580,6 @@ def main(runtime, ui=None):
                             entry = brain_entry.prepare(
                                 runtime, owner=owner, request_id=rid,
                                 text=question or "", source=source, artifact=artifact,
-                                model_understanding=bool(question),
                             )
                             clarification = brain_entry.clarification(entry)
                             if clarification is not None:
@@ -696,7 +702,7 @@ def main(runtime, ui=None):
                             voice_session,
                             lambda: brain_entry.prepare(
                                 runtime, owner=owner, request_id=runtime._cur_rid,
-                                text=cmd, source=source, model_understanding=True,
+                                text=cmd, source=source,
                             ),
                         )
                         # "Cevap hazırlama 1-27 sn" tek sayıydı; kayıp anlama mı

@@ -56,8 +56,7 @@ class ReminderCanonicalTests(ProfileCase):
         with requests_state.activate(owner, rid), \
              patch.object(brain_entry, "apply_model_understanding", side_effect=model):
             entry = brain_entry.prepare(rt, owner=owner, request_id=rid,
-                                        text=utterance, source="yazı",
-                                        model_understanding=True)
+                                        text=utterance, source="yazı")
             result, feedback, _ = core_brain_adapter.handoff(rt, entry, forbidden, utterance)
         forbidden.assert_not_called()
         self.assertEqual(entry.understanding.capability_hint, "reminders.manage")

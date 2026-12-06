@@ -39,7 +39,8 @@ if str(ROOT) not in sys.path:
 
 import test_brain_pr3_raw_text_authority as pr3a  # noqa: E402  (kanonical harness'ın tek sahibi)
 from modules import brain_core_map, engine_intents, messaging, whatsapp_ui  # noqa: E402
-from modules import brain_understanding as understanding  # noqa: E402
+from modules.brain_model_understanding import apply_model_understanding
+from modules import brain_capabilities as capabilities  # noqa: E402
 from modules.brain_contracts import RequestKind  # noqa: E402
 
 ENGINE_COMMANDS = ROOT / "modules" / "engine_commands.py"
@@ -57,10 +58,6 @@ def _handle_body() -> ast.FunctionDef:
     raise AssertionError("modules/engine_commands.py::handle bulunamadı")
 
 
-def _hint(text: str) -> str | None:
-    return understanding._capability_hint(understanding._norm(text), understanding.TemporalNeed.STATIC)
-
-
 # --------------------------------------------------------------------------- model zarf kızağı
 #
 # Bunlar BAĞLANTI kanıtıdır: sahte bir zarfın üretim zincirinin gerçek `_build` + Core +
@@ -68,8 +65,8 @@ def _hint(text: str) -> str | None:
 # semantik kabul ayrıca gerçek sağlayıcıyla ölçülür (`scripts/brain_semantic_holdout.py`).
 # Tablo bir gramer değildir: her satır testin kendi cümlesine karşılık gelir ve dayanak
 # alıntıları cümlenin kendisinden birebir alıntılandığı için dayanak denetiminden geçer.
-_MESSAGE = understanding.MESSAGE_SEND_CAPABILITY
-_CONTACTS = understanding.CONTACTS_MANAGE_CAPABILITY
+_MESSAGE = capabilities.MESSAGE_SEND_CAPABILITY
+_CONTACTS = capabilities.CONTACTS_MANAGE_CAPABILITY
 
 MODEL_STUB_REPLIES: dict[str, tuple[str, dict, dict]] = {
     "whatsapp'tan ahmet'e yarın geleceğim diye mesaj at": (
@@ -160,8 +157,8 @@ class MessageCapabilityContractTests(unittest.TestCase):
     """Kanonical sözleşme: hint → Core intent → doğrulanmış argüman, tek sahibinden."""
 
     def test_the_capabilities_exist_and_are_core_mapped(self):
-        self.assertEqual(understanding.MESSAGE_SEND_CAPABILITY, "message.send")
-        self.assertEqual(understanding.CONTACTS_MANAGE_CAPABILITY, "contacts.manage")
+        self.assertEqual(capabilities.MESSAGE_SEND_CAPABILITY, "message.send")
+        self.assertEqual(capabilities.CONTACTS_MANAGE_CAPABILITY, "contacts.manage")
         self.assertEqual(brain_core_map.CORE_INTENTS["message.send"][0], "message_send")
         self.assertEqual(brain_core_map.CORE_INTENTS["contacts.manage"][0], "contacts_manage")
 
@@ -228,12 +225,8 @@ class _ZarfHarness(unittest.TestCase):
     OWNER = "u-b3-dilim2"
 
     def _current(self, text):
-        from modules.brain_contracts import ActiveContext
-        request_id = "r-b3-dilim2"
-        return understanding.understand(
-            owner=self.OWNER, request_id=request_id, text=text,
-            active_context=ActiveContext(owner=self.OWNER, request_id=request_id),
-            candidates=(), references=())
+        from modules.brain_contracts import neutral_observation
+        return neutral_observation(owner=self.OWNER, request_id="r-b3-dilim2", text=text)
 
     def _ask(self, text, raw):
         from modules import brain_model_understanding as model
@@ -315,7 +308,7 @@ class MessageModelAuthorityTests(_ZarfHarness):
                 patch("modules.llm.privacy.mode", return_value="normal"), \
                 patch("modules.smart_router.selection", return_value={"candidates": ["groq"]}), \
                 routed_response(raw):
-            adopted = understanding.apply_model_understanding(deterministic, self.SEND)
+            adopted = apply_model_understanding(deterministic, self.SEND)
         self.assertEqual(adopted.request_kind, RequestKind.CAPABILITY)
         self.assertEqual(adopted.capability_hint, _MESSAGE)
         self.assertEqual(adopted.arguments.get("recipient"), "ahmet")
@@ -435,7 +428,7 @@ class MessageModelFailureTests(_ZarfHarness):
                 patch("modules.llm.privacy.mode", return_value="normal"), \
                 patch("modules.smart_router.selection", return_value={"candidates": ["groq"]}), \
                 patch("modules.smart_router.run_request", side_effect=RuntimeError("sağlayıcı yok")):
-            adopted = understanding.apply_model_understanding(current, self.SEND)
+            adopted = apply_model_understanding(current, self.SEND)
         self.assertIsNone(adopted.capability_hint)
         self.assertNotEqual(adopted.request_kind, RequestKind.CAPABILITY)
 
@@ -451,7 +444,7 @@ class MessageModelFailureTests(_ZarfHarness):
                         patch("modules.smart_router.selection",
                               return_value={"candidates": ["groq"]}), \
                         routed_response(raw):
-                    adopted = understanding.apply_model_understanding(current, self.SEND)
+                    adopted = apply_model_understanding(current, self.SEND)
                 self.assertIsNone(adopted.capability_hint)
 
     def test_a_local_or_paid_route_is_not_used_for_the_message_decision(self):
@@ -465,102 +458,9 @@ class MessageModelFailureTests(_ZarfHarness):
                         patch("modules.smart_router.selection",
                               return_value={"candidates": ["groq"]}), \
                         patch("modules.llm.dispatch") as run:
-                    adopted = understanding.apply_model_understanding(current, self.SEND)
+                    adopted = apply_model_understanding(current, self.SEND)
                 run.assert_not_called()
                 self.assertIsNone(adopted.capability_hint)
-
-
-class NoDeterministicMessageCapabilityTests(unittest.TestCase):
-    """§3B: hiçbir ham cümle `message.send`/`contacts.manage` yeteneğini deterministik seçemez.
-
-    Beklenen tek doğru sonuç None'dır. Eski testler bu satırların message.send seçmesini
-    istiyordu; o davranış sözleşme §15/1'in birinci yasak örneğidir ve burada tersine çevrildi.
-    """
-
-    MESSAGE_SENTENCES = (
-        # Eski gramerin tanıdığı biçimler: artık hiçbiri yetenek seçmez.
-        "whatsapp'tan ahmet'e mesaj gönder", "WhatsApp ile Ali'ye yaz",
-        "whatsapptan ayşe'ye yarın geleceğim diye mesaj at", "wathsaap'tan anneme geliyorum yaz",
-        "vatsap üzerinden mehmet'e ilet", "whatsapp'tan mesaj at",
-        "whatsapp'tan yarın geleceğim diye ahmet'e mesaj at",
-        "whatsapp ile toplantı iptal diye mehmet'e yaz",
-        "anneme whatsapp'tan yaz", "whatsapp'tan herkese mesaj at", "whatsapp grubuna yaz",
-        # Eski gramerin tanımadığı, modeli zorlayacak görülmeyen yeniden anlatımlar.
-        "Ahmet'e whatsapptan ulaşır mısın", "numarası kayıtlı Ahmet'e whatsaptan yazıver",
-        "lütfen whatsappdan anneme toplantı iptal ilet",
-        "whatsapp uygulamasından ayşe hanıma selam iletir misin",
-        "whatsapp'tan mehmet'e şu mesajı yolla: görüşürüz",
-        # Soru / geçmiş zaman / olumsuz / alıntı: etki isteği değil.
-        "whatsapp nasıl çalışır?", "whatsapp web telefonsuz çalışıyor mu",
-        "whatsapp'ta sabitlenmiş sohbetleri göster", "whatsapp'tan ahmet'e mesaj attım",
-        "whatsapp'tan ahmet'e mesaj attın mı?", "whatsapp mesajı göndermek ne demek",
-        "telegram'dan ahmet'e mesaj at", "ahmet'e mesaj at",
-        "whatsapp'tan mesaj gönderme", "yarın whatsapp'tan mesaj atmayı unutma",
-        '"whatsapp\'tan mesaj gönder" demek zorunda mısın',
-    )
-
-    CONTACT_SENTENCES = (
-        "kişi ekle ahmet 0532 123 45 67", "rehbere ekle ayşe +90 532 111 22 33",
-        "ahmet'in numarası 0532 123 45 67", "kişileri listele", "kişileri göster",
-        "rehberim", "Rehberim.", "numarasını kaydet mehmet 0532 111 22 33",
-        "rehberimde kaç kişi var", "rehber nedir?", "kişileri listeleme nasıl yapılır",
-        "kişi ekle ahmet 123",
-    )
-
-    def _semantic(self, text):
-        from modules.brain_contracts import ActiveContext
-        owner, request_id = "u-b3-dilim2", "r-b3-dilim2"
-        return understanding.understand(
-            owner=owner, request_id=request_id, text=text,
-            active_context=ActiveContext(owner=owner, request_id=request_id),
-            candidates=(), references=())
-
-    def test_no_message_sentence_selects_the_message_capability(self):
-        for text in self.MESSAGE_SENTENCES:
-            with self.subTest(text=text):
-                self.assertIsNone(_hint(text))
-                self.assertIsNone(self._semantic(text).capability_hint)
-
-    def test_no_message_sentence_carries_slots_invented_by_the_surface(self):
-        for text in self.MESSAGE_SENTENCES:
-            with self.subTest(text=text):
-                arguments = self._semantic(text).arguments
-                for owned in ("recipient", "body"):
-                    self.assertNotIn(owned, arguments)
-
-    def test_no_contact_sentence_selects_the_contacts_capability(self):
-        for text in self.CONTACT_SENTENCES:
-            with self.subTest(text=text):
-                self.assertIsNone(_hint(text))
-                self.assertIsNone(self._semantic(text).capability_hint)
-
-    def test_no_contact_sentence_carries_slots_invented_by_the_surface(self):
-        for text in self.CONTACT_SENTENCES:
-            with self.subTest(text=text):
-                arguments = self._semantic(text).arguments
-                for owned in ("operation", "name", "phone"):
-                    self.assertNotIn(owned, arguments)
-
-    def test_the_message_and_contact_grammars_are_retired_not_renamed(self):
-        tree = ast.parse(Path(understanding.__file__).read_text(encoding="utf-8"),
-                         filename=str(understanding.__file__))
-        functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-        for retired in ("_message_request", "_message_arguments", "_message_fields",
-                        "_message_body", "_message_remainder", "_contacts_request",
-                        "_contacts_arguments"):
-            with self.subTest(function=retired):
-                self.assertNotIn(retired, functions)
-                self.assertFalse(hasattr(understanding, retired))
-        constants = set()
-        for node in tree.body:
-            if isinstance(node, ast.Assign):
-                constants |= {target.id for target in node.targets if isinstance(target, ast.Name)}
-        for retired in ("_WA_WORD", "_WA_CUE", "_WA_LEAD", "_MESSAGE_TAILS", "_MESSAGE_ADDRESS",
-                        "_MESSAGE_ADDRESS_FUNCTION", "_MESSAGE_BODY_FILLERS",
-                        "_NON_PERSON_RECIPIENTS", "_RECIPIENT_FOLD", "_CONTACT_NAME",
-                        "_CONTACT_PHONE", "_CONTACTS_ADD_SHAPES", "_CONTACTS_LIST_REQUEST"):
-            with self.subTest(constant=retired):
-                self.assertNotIn(retired, constants)
 
 
 class RetiredMessageDoorsTests(unittest.TestCase):
@@ -608,7 +508,7 @@ class _MessageTurnHarness(pr3a._CanonicalAuthorityHarness, _ModelStubMixin):
     def _threaded_turn(self, text):
         thread = Mock()
         self.ctx.threading = Mock(Thread=thread)
-        entry, out, handle, feedback = self.turn_real(text, model_understanding=True)
+        entry, out, handle, feedback = self.turn_real(text)
         if thread.called:
             thread.call_args.kwargs["target"]()
         return entry, out, handle, feedback
@@ -628,7 +528,7 @@ class MessageTurnTests(_MessageTurnHarness):
         # §2: yetenek kararının sahibi modeldir — karar yüzeyde değil, zarfta doğar.
         self.assertIn(text, self.model_calls)
         self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
-        self.assertEqual(entry.understanding.capability_hint, understanding.MESSAGE_SEND_CAPABILITY)
+        self.assertEqual(entry.understanding.capability_hint, capabilities.MESSAGE_SEND_CAPABILITY)
         session = self.ctx._session()
         self.assertEqual(session.pending_msg["to"], "Ahmet")
         self.assertEqual(session.pending_msg["text"], "yarın geleceğim")
@@ -883,11 +783,11 @@ class MessageTurnTests(_MessageTurnHarness):
 
     def test_a_question_about_whatsapp_opens_no_session(self):
         text = "whatsapp nasıl çalışır?"
-        entry, _out, _handle, _ = self.turn_real(text, model_understanding=True)
+        entry, _out, _handle, _ = self.turn_real(text)
         self.assertIn(text, self.model_calls)
         self.assertIsNone(self.ctx._session().pending_msg)
         self.assertEqual(self.send.call_count, 0)
-        self.assertNotEqual(entry.understanding.capability_hint, understanding.MESSAGE_SEND_CAPABILITY)
+        self.assertNotEqual(entry.understanding.capability_hint, capabilities.MESSAGE_SEND_CAPABILITY)
 
 
 def _reply(capability, arguments, sources=None):

@@ -34,32 +34,25 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(missing, {})
 
     def test_known_entry_points_are_present(self):
-        for name in ('worker', 'execute', 'continue_job', 'cancel_job', 'handle', 'render', 'render_summary',
-                     'recent', 'history', 'validate', 'Busy', '_root', '_job_path', '_active', 'memory_context'):
+        for name in ('execute', 'cancel_job', 'handle', 'render_summary',
+                     'recent', 'Busy', '_root', '_job_path', '_active'):
             with self.subTest(name):
                 self.assertTrue(hasattr(agents, name))
 
     def test_retired_foreground_surfaces_stay_removed(self):
         # Karar 2 Aşama C: eski görev onay tüketicisi ve işçi yeniden-ihracı
         # kaldırıldı; yüzey test listesi bunları geri isteyemez.
-        for name in ('resume', '_resume', 'browser_task'):
+        for name in ('resume', '_resume', 'browser_task', 'continue_job', 'memory_context', '_run_parallel', '_REPLAY_SAFE', 'validate', '_json', 'worker', '_worker', 'history', 'render', '_ACTIVE_JOBS'):
             with self.subTest(name):
                 self.assertFalse(hasattr(agents, name))
 
     def test_worker_catalog_lists_every_executable_worker(self):
-        from modules import task_tools
-        self.assertEqual(set(agents.WORKER_CATALOG), {'media', 'file', 'publish', 'account', 'research', 'finance', 'computer', 'writer', 'browser', 'verify'})
+        from modules import task_tools, task_plan_contracts
+        self.assertEqual(set(task_plan_contracts.WORKER_CATALOG), {'media', 'file', 'publish', 'account', 'research', 'finance', 'computer', 'writer', 'browser', 'verify'})
         self.assertTrue(set(task_tools.CATALOG) >= {'media', 'publish', 'account', 'research', 'writer', 'verify'})
 
 
 class WorkerMoveTests(unittest.TestCase):
-    def test_workers_live_in_task_workers_and_task_agents_delegates(self):
-        from modules import task_workers
-        self.assertTrue(callable(task_workers.run) and callable(task_workers.browser_task))
-        with patch.object(task_workers, 'run', return_value={'state': 'done'}) as run:
-            self.assertEqual(agents._worker('alice', {'agent': 'verify'}, {}), {'state': 'done'})
-        run.assert_called_once()
-
     def test_unknown_agent_is_still_rejected_by_the_worker(self):
         from modules import task_workers
         with self.assertRaises(ValueError):
@@ -77,34 +70,27 @@ class FixedCommandTests(unittest.TestCase):
         for key in CATALOG:
             self.assertIn(key + ':', text)
 
-    def test_flow_command_builds_the_catalog_plan_and_runs_it(self):
-        seen = {}
-        def fake_execute(owner, tasks, instruction='', emit=None, **kw):
-            seen.update(owner=owner, tasks=tasks, instruction=instruction)
-            return {'id': 'j1', 'state': 'done', 'tasks': [], 'outputs': {}}
-        with patch.object(agents, 'execute', side_effect=fake_execute), patch.object(agents, 'render', return_value='ÖZET'):
-            self.assertEqual(agents.handle('alice', 'görev akışı rapor: https://example.com | kısa rapor'), 'ÖZET')
-        self.assertEqual(seen['owner'], 'alice')
-        self.assertEqual([t['agent'] for t in seen['tasks']], ['research', 'writer', 'verify'])
-        self.assertEqual(seen['tasks'][1]['depends'], ['source'])
+    def test_flow_command_admits_exact_catalog_plan_to_core(self):
+        from modules import canonical_goal_flow, requests_state, task_queue
+        command = 'görev akışı rapor: https://example.com | kısa rapor'
+        token = requests_state._current.set(('alice', 'workflow-rid'))
+        self.addCleanup(requests_state._current.reset, token)
+        with patch.object(agents, 'execute', side_effect=AssertionError('old executor')), \
+             patch.object(task_queue, 'scheduler_active', return_value=True), \
+             patch.object(canonical_goal_flow, 'try_create',
+                          return_value=('a' * 16, 'Core kabulü')) as admit:
+            self.assertEqual(agents.handle('alice', command), 'Core kabulü')
+        owner, rid, request = admit.call_args.args
+        self.assertEqual((owner, rid, request), ('alice', 'workflow-rid', command))
+        tasks = admit.call_args.kwargs['direct_tasks']
+        self.assertEqual([t['agent'] for t in tasks], ['research', 'writer'])
+        self.assertEqual(tasks[1]['depends'], ['source'])
 
     def test_flow_command_with_bad_syntax_raises_instead_of_running(self):
         with patch.object(agents, 'execute') as run:
             with self.assertRaises(ValueError):
                 agents.handle('alice', 'görev akışı rapor: yalnız metin')
         run.assert_not_called()
-
-    def test_first_mail_attachments_without_history_plans_list_then_attachment(self):
-        seen = {}
-        def fake_execute(owner, tasks, instruction='', emit=None, **kw):
-            seen['tasks'] = tasks
-            return {'id': 'j1', 'state': 'done', 'tasks': [], 'outputs': {}}
-        with patch.object(agents, 'recent', return_value=None), patch.object(agents, 'execute', side_effect=fake_execute), \
-             patch.object(agents, 'render_summary', return_value='X'):
-            agents.handle('alice', 'ilk mailin eklerini göster', summary=True)
-        ops = [(t['id'], t['input'].get('operation')) for t in seen['tasks']]
-        self.assertEqual(ops, [('list', 'list_unread'), ('attachment', 'list_attachments')])
-        self.assertEqual(seen['tasks'][1]['depends'], ['list'])
 
     def test_mail_attachment_command_with_angle_brackets_is_explained_not_run(self):
         with patch.object(agents, 'execute') as run:

@@ -14,12 +14,9 @@ from typing import Any, Mapping
 
 from modules import brain_context, brain_core_map, brain_precedence, capability_manifest
 from modules.brain_capabilities import (
-    ACTION_REQUEST_CODE,
     APP_CLOSE_CAPABILITY,
     APP_OPEN_CAPABILITY,
-    EXPLANATION_REQUEST_CODE,
     PHOTO_CAPABILITY,
-    PHOTO_FOLLOWUP_CODE,
 )
 from modules.brain_candidates import build_candidates
 from modules.brain_contracts import (
@@ -34,7 +31,7 @@ from modules.brain_contracts import (
 )
 from modules.brain_gates import PHOTO_CANCEL_PROTOCOL, GateObservation, deterministic_fast_gate, exact_state_gate
 from modules.brain_reference import resolve_references
-from modules.brain_understanding import apply_model_understanding, understand
+from modules.brain_model_understanding import apply_model_understanding
 from modules.diagnostics import record_failure as _record_failure
 from modules import core_brain_adapter as _core_scope
 
@@ -340,22 +337,6 @@ def _state_refs(runtime: Any, owner: str, request_id: str, active: ActiveContext
             id=str(terminal['id']), kind='goal', source='goal_state', owner=owner,
             provenance={'state': terminal['state']},
         ))
-    try:
-        from modules import job_front
-        job = job_front.observe(owner)
-    except Exception:
-        _record_failure("modules/brain_entry.py:job_front_observe")
-        job = None
-    if isinstance(job, dict) and job.get("id"):
-        rows.append(ContextReference(
-            id=str(job["id"]), kind="task_job", source="task_agents", owner=owner,
-            provenance={
-                "state": str(job.get("state") or ""),
-                "updated": job.get("updated"),
-                "stale": bool(job.get("stale")),
-            },
-        ))
-
     profile = getattr(runtime, "profile", None)
     data = getattr(profile, "data", None)
     pending_facts = data.get("pending_facts") if isinstance(data, dict) else None
@@ -395,7 +376,6 @@ def _semantic_pass(
     text: str,
     active: ActiveContext,
     allow_file_scan: bool,
-    model_only: bool = False,
 ):
     candidates = build_candidates(
         owner=owner,
@@ -412,44 +392,15 @@ def _semantic_pass(
         active_context=active,
         candidates=candidates,
     )
-    if model_only:
-        # Candidate and reference observations are not intent judgments.
-        # The primary model receives a neutral proposal: no legacy keyword
-        # capability, argument, relation or ambiguity may become authority.
-        semantic = neutral_observation(owner=owner, request_id=request_id, text=text, references=references)
-    else:
-        # Legacy isolated test fixture path only. Production engine and
-        # nested canonical steps ALWAYS request model_only=True.
-        semantic = understand(
-            owner=owner,
-            request_id=request_id,
-            text=text,
-            active_context=active,
-            candidates=candidates,
-            references=references,
-        )
+    # Candidate/reference observations do not select an intent.
+    semantic = neutral_observation(owner=owner, request_id=request_id, text=text, references=references)
     if semantic.owner != owner or semantic.request_id != request_id:
         raise ValueError("Understanding owner/request fence eşleşmiyor.")
     return candidates, references, semantic
 
 
-def _needs_file_discovery(references: tuple[ContextReference, ...], semantic: Any) -> bool:
-    """Use resolved Understanding evidence to decide whether cold file discovery is needed."""
-    return bool(
-        semantic is not None
-        and (
-            semantic.capability_hint == "files.read"
-            or (
-                semantic.capability_hint == "files.mutate"
-                and "file mutation target unresolved" in semantic.ambiguities
-            )
-        )
-        and not any(reference.kind == "file" for reference in references)
-    )
-
-
 def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str,
-            artifact: ContextReference | None = None, model_understanding: bool = False) -> EntryResult:
+            artifact: ContextReference | None = None) -> EntryResult:
     """Build one canonical Brain observation/proposal for the already-active request."""
     owner = _required("owner", owner)
     request_id = _required("request_id", request_id)
@@ -484,7 +435,7 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
     if fast.matched:
         return EntryResult(owner, request_id, source, text, active, state, fast)
 
-    if artifact is not None and not text.strip() and not model_understanding:
+    if artifact is not None and not text.strip():
         # Upload intake only: the owner-bound artifact already lives in ActiveContext.
         return EntryResult(owner, request_id, source, text, active, state, fast,
                            state_references=state_refs)
@@ -503,59 +454,41 @@ def prepare(runtime: Any, *, owner: str, request_id: str, text: str, source: str
         request_id=request_id,
         text=text,
         active=active,
-        allow_file_scan=model_understanding and file_observation_requested(text),
-        model_only=model_understanding,
+        allow_file_scan=file_observation_requested(text),
     )
-    if not model_understanding and _needs_file_discovery(references, semantic):
-        candidates, references, semantic = _semantic_pass(
-            runtime,
-            owner=owner,
-            request_id=request_id,
-            text=text,
-            active=active,
-            allow_file_scan=True,
-        )
-    if model_understanding:
-        # Identity is the admission fence: apply_model_understanding returns the
-        # ORIGINAL evidence result on invalid, rejected or unavailable model
-        # proposals, and a NEW immutable result only on accepted proposals.
-        # Tests can supply a model adapter without forging authority flags.
-        evidence = semantic
-        from modules.brain_model_understanding import proposal_diagnostic
-        proposal_diagnostic(clear=True)
-        semantic = apply_model_understanding(evidence, text, active_context=active)
-        if semantic is evidence:
-            from modules.brain_failure_synthesis import PROVIDER_RECOVERY
+    # Identity is the admission fence: apply_model_understanding returns the
+    # ORIGINAL evidence result on invalid, rejected or unavailable model
+    # proposals, and a NEW immutable result only on accepted proposals.
+    # Tests can supply a model adapter without forging authority flags.
+    evidence = semantic
+    from modules.brain_model_understanding import proposal_diagnostic
+    proposal_diagnostic(clear=True)
+    semantic = apply_model_understanding(evidence, text, active_context=active)
+    if semantic is evidence:
+        from modules.brain_failure_synthesis import PROVIDER_RECOVERY
 
-            diagnostic = proposal_diagnostic()
-            reason = diagnostic.get("reason_code")
-            unavailable = (not diagnostic or reason in PROVIDER_RECOVERY or reason in {
-                "PROVIDER_UNAVAILABLE", "PROVIDER_ROUTE_DISABLED", "MODEL_CALL_ERROR",
-                "MODEL_CALL_OR_VALIDATION_ERROR", "REQUEST_CANCELLED",
-            })
-            semantic = replace(
-                evidence, reason_codes=evidence.reason_codes + (
-                    "MODEL_UNAVAILABLE" if unavailable else "MODEL_PROPOSAL_REJECTED",)
-                    + ((reason,) if reason in PROVIDER_RECOVERY else ()))
-        elif "MODEL_DECIDED" not in semantic.reason_codes:
-            semantic = replace(
-                semantic, reason_codes=semantic.reason_codes + ("MODEL_DECIDED",))
-        references = semantic.references
+        diagnostic = proposal_diagnostic()
+        reason = diagnostic.get("reason_code")
+        unavailable = (not diagnostic or reason in PROVIDER_RECOVERY or reason in {
+            "PROVIDER_UNAVAILABLE", "PROVIDER_ROUTE_DISABLED", "MODEL_CALL_ERROR",
+            "MODEL_CALL_OR_VALIDATION_ERROR", "REQUEST_CANCELLED",
+        })
+        semantic = replace(
+            evidence, reason_codes=evidence.reason_codes + (
+                "MODEL_UNAVAILABLE" if unavailable else "MODEL_PROPOSAL_REJECTED",)
+                + ((reason,) if reason in PROVIDER_RECOVERY else ()))
+    elif "MODEL_DECIDED" not in semantic.reason_codes:
+        semantic = replace(
+            semantic, reason_codes=semantic.reason_codes + ("MODEL_DECIDED",))
+    references = semantic.references
     return EntryResult(owner, request_id, source, text, active, state, fast, candidates, references, semantic, state_references=state_refs)
 
 
 def prepare_json(runtime: Any, *, owner: str, request_id: str, text: str,
-                 source: str, model_understanding: bool = True) -> str:
-    """Only JSON leaves this nested Brain entry; never skip its primary model.
-
-    The caller cannot silently disable the semantic decision. The fixed True
-    here is also audited by the production prepare-site AST regression.
-    """
-    if model_understanding is not True:
-        raise ValueError("Nested canonical Brain understanding zorunlu.")
+                 source: str) -> str:
+    """Only JSON leaves this nested entry; free language always uses the primary model."""
     return prepare(
         runtime, owner=owner, request_id=request_id, text=text, source=source,
-        model_understanding=True,
     ).to_handoff_json()
 
 
@@ -772,9 +705,24 @@ def photo_followup_owned(entry: EntryResult | None) -> bool:
     semantic = entry.understanding
     if semantic is None:
         return False
-    return (semantic.conversation_relation is ConversationRelation.CONTINUE_ACTIVE
-            and PHOTO_FOLLOWUP_CODE in semantic.reason_codes
-            and _pending_photo_state(entry.active_context) is not None)
+    pending = _pending_photo_state(entry.active_context)
+    if (pending is None or pending.owner != entry.owner
+            or semantic.request_kind is not RequestKind.CAPABILITY
+            or semantic.capability_hint != PHOTO_CAPABILITY
+            or "MODEL_DECIDED" not in semantic.reason_codes
+            or semantic.ambiguities or semantic.needs_input
+            or semantic.conversation_relation not in {
+                ConversationRelation.CONTINUE_ACTIVE, ConversationRelation.ANSWER_TO_PENDING
+            }):
+        return False
+    if any(ref.owner == entry.owner and ref.kind == "photo"
+           and ref.source == "engine_queue.photo"
+           and ref.provenance.get("origin_request_id") == entry.request_id
+           for ref in entry.active_context.active_artifacts):
+        return False
+    path, ambiguous = _canonical_photo_path(entry)
+    return (not ambiguous and path is not None
+            and path == pending.provenance.get("path") == semantic.arguments.get("photo"))
 
 
 def _pending_owns_turn(entry: EntryResult) -> bool:
@@ -829,7 +777,7 @@ def _canonical_photo_path(entry: EntryResult) -> tuple[str | None, bool]:
     More than one candidate is ambiguous and yields no plan."""
     rows = [
         ref for ref in entry.active_context.active_artifacts
-        if ref.kind == "photo" and ref.source == "engine_queue.photo"
+        if ref.owner == entry.owner and ref.kind == "photo" and ref.source == "engine_queue.photo"
         and isinstance(ref.provenance.get("path"), str) and ref.provenance.get("path")
     ]
     current = {
@@ -839,13 +787,14 @@ def _canonical_photo_path(entry: EntryResult) -> tuple[str | None, bool]:
     if current:
         return (next(iter(current)), False) if len(current) == 1 else (None, True)
     pending = _pending_photo_state(entry.active_context)
-    if pending is None:
+    if pending is None or pending.owner != entry.owner:
         return None, False
     pending_path = pending.provenance.get("path")
     if not isinstance(pending_path, str) or not pending_path:
         return None, True
     matching = {str(ref.provenance["path"]) for ref in rows
-                if str(ref.provenance["path"]) == pending_path}
+                if str(ref.provenance["path"]) == pending_path
+                and ref.provenance.get("origin_request_id") == pending.provenance.get("origin_request_id")}
     return (pending_path, False) if len(matching) == 1 else (None, True)
 
 
@@ -981,37 +930,8 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
             return "message_continue", {"stages": ("to",)}
         if semantic.pending_owner is PendingOwner.MESSAGE_TEXT:
             return "message_continue", {"stages": ("text",)}
-        if semantic.pending_owner is PendingOwner.WEATHER_LOCATION:
-            return "weather", {"pending_location": "answer", "location": entry.text}
     return None
 
-
-
-def goal_question_superseded(runtime: Any = None) -> bool | None:
-    """Brain's decision whether this request replaces a goal's open question instead of answering it.
-
-    None when the request did not come through the canonical entry (Live) or when this call is a
-    nested step (``önce X sonra Y`` / macro action): a step is not a standalone user turn, so the
-    caller keeps its legacy rule until PR9. Otherwise a new capability, a context-control request,
-    a topic change or an utterance ending with an action verb
-    (``ENDS_WITH_ACTION``, rule owned by brain_actions) supersedes the question."""
-    entry = current()
-    if entry is None:
-        return None
-    if runtime is not None:
-        try:
-            state = runtime._session()
-            if getattr(state, "_in_multi", False) or getattr(state, "_in_macro", False):
-                return None
-        except Exception:
-            _record_failure("modules/brain_entry.py:goal_question_nested")
-    semantic = entry.understanding
-    if semantic is None:
-        return False
-    return (semantic.request_kind in {RequestKind.CAPABILITY, RequestKind.CONTEXT_CONTROL}
-            or semantic.conversation_relation is ConversationRelation.TOPIC_CHANGE
-            or EXPLANATION_REQUEST_CODE in semantic.reason_codes
-            or ACTION_REQUEST_CODE in semantic.reason_codes)
 
 
 def matched_protocol(*protocols: str) -> bool:

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import config
-from modules import browser_agent as browser, task_agents as agents, docs, study, nxapi
+from modules import browser_agent as browser, task_agents as agents, docs, study, nxapi, task_worker_adapter
 from modules import personalization, smart_router as router, llm, goal_executor, resource_leases
 
 
@@ -38,7 +38,7 @@ class DurableWorkTests(unittest.TestCase):
         # aynı kayıtlı görev yürütücüsü tek çalışmada sınanır.
         tasks=[{'id':'write','agent':'research','input':{'url':'https://example.org/report'}},
                {'id':'verify','agent':'verify','depends':['write']}]
-        original=agents.worker
+        original=task_worker_adapter.worker
         snapshots=[]
         def worker(owner,task,deps):
             saved=json.loads(next(agents._root(owner).glob('*.json')).read_text())
@@ -51,7 +51,7 @@ class DurableWorkTests(unittest.TestCase):
                         'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
             return original(owner,task,deps)
         with patch.object(agents.llm,'ask',side_effect=AssertionError('No model in durability')), \
-             patch.object(agents,'worker',side_effect=worker):
+             patch.object(task_worker_adapter, 'worker',side_effect=worker):
             with self.assertRaises(KeyboardInterrupt):agents.execute('alice',tasks)
         self.assertEqual(snapshots[0]['tasks'][0]['state'],'running')
         self.assertEqual(snapshots[1]['tasks'][1]['state'],'running')

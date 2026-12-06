@@ -22,6 +22,7 @@ if 'pyautogui' not in sys.modules:
     _keyboard.__getattr__ = lambda _: MagicMock()
     sys.modules['pyautogui'] = _keyboard
 
+from modules import task_worker_adapter
 from modules import (
     browser_agent, canonical_desktop_frontdoor, canonical_goal_flow, goal_tools,
     requests_state, task_agents, task_queue, task_tools, team_center,
@@ -163,7 +164,7 @@ class SchedulerOnlyExecutionTests(unittest.TestCase):
 
     def test_interactive_browser_without_offer_is_refused(self):
         identity = {'owner': OWNER, 'job_id': 'g1', 'task_id': 's1'}
-        with patch.object(task_agents, 'worker') as worker:
+        with patch.object(task_worker_adapter, 'worker') as worker:
             with self.assertRaises(goal_tools.NotStarted):
                 goal_tools.execute(self._runtime(), 'browser', dict(BROWSER_INPUT), {}, identity)
         worker.assert_not_called()
@@ -264,25 +265,18 @@ class LegacyTaskControlTests(unittest.TestCase):
         task_agents._save(task_agents._root(OWNER), job)
         return job, approval_id
 
-    def test_only_publish_keeps_a_legacy_task_approval(self):
+    def test_no_legacy_task_card_can_approve_an_effect(self):
         from modules import goal_executor
-        for agent_kind, allowed in (('browser', False), ('desktop', False), ('publish', True)):
+        for agent_kind in ('browser', 'desktop', 'publish'):
             with self.subTest(agent=agent_kind):
                 job, approval_id = self._job(agent_kind)
                 control = goal_executor.control_key(task_agents._load(OWNER, job['id']))
                 submit = mock.Mock(return_value=True)
-                if allowed:
-                    reply = team_control_service.dispatch(
+                with self.assertRaises(ValueError):
+                    team_control_service.dispatch(
                         OWNER, 'Alice', submit, 'task', job['id'], 'approve', control,
                         approval_id=approval_id)
-                    self.assertIn('iletildi', reply)
-                    self.assertEqual(submit.call_args.args[0], 'işlem onayla ' + approval_id)
-                else:
-                    with self.assertRaises(ValueError):
-                        team_control_service.dispatch(
-                            OWNER, 'Alice', submit, 'task', job['id'], 'approve', control,
-                            approval_id=approval_id)
-                    submit.assert_not_called()
+                submit.assert_not_called()
 
 
 class EnginePausePointerTests(unittest.TestCase):

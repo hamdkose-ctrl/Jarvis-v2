@@ -5,7 +5,7 @@ import sys
 import types
 import unittest
 from unittest.mock import patch, Mock
-from modules import task_agents as agents, browser_agent as browser, requests_state, task_workers
+from modules import task_agents as agents, browser_agent as browser, requests_state, task_workers, task_plan_contracts, task_worker_adapter
 
 
 class TaskTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class TaskTests(unittest.TestCase):
 
     def test_plan_rejects_cycles_duplicate_ids_and_unsupported_shell(self):
         for tasks in [[{'id':'a','agent':'shell'}],[{'id':'a','agent':'writer','depends':['a']}],[{'id':'a','agent':'verify'},{'id':'a','agent':'verify'}]]:
-            with self.assertRaises(ValueError):agents.validate(tasks)
+            with self.assertRaises(ValueError):task_plan_contracts.validate(tasks)
 
     def test_legacy_writer_waits_without_creating_report(self):
         from modules import nxapi
@@ -33,12 +33,12 @@ class TaskTests(unittest.TestCase):
         self.assertIsNone(agents.recent('bob'))
         model.assert_not_called()
         with self.assertRaises(PermissionError):
-            agents.worker('alice',tasks[0],{})
+            task_worker_adapter.worker('alice',tasks[0],{})
 
     def test_failures_block_dependent_tasks_but_independent_work_runs(self):
         tasks=[{'id':'a','agent':'research'},{'id':'b','agent':'verify','depends':['a']},{'id':'c','agent':'research'}]
         work=Mock(side_effect=[ValueError('not available'),{'state':'done','text':'ok'}])
-        with patch.object(agents,'worker',work):job=agents.execute('alice',tasks)
+        with patch.object(task_worker_adapter, 'worker',work):job=agents.execute('alice',tasks)
         self.assertEqual(job['state'],'incomplete');self.assertEqual(job['tasks'][1]['state'],'blocked');self.assertEqual(work.call_count,2)
 
     def test_research_specialist_returns_source_evidence_without_writing_an_artifact(self):
@@ -49,7 +49,7 @@ class TaskTests(unittest.TestCase):
              patch('modules.model_wait.ask', return_value=answer), \
              patch.object(task_workers.privacy, 'blocked', return_value=None), \
              patch.object(task_workers.Path, 'write_text', side_effect=AssertionError('research dosya yazmamalı')) as write_text:
-            result = agents.worker('alice', {'agent': 'research', 'input': {
+            result = task_worker_adapter.worker('alice', {'agent': 'research', 'input': {
                 'url': 'https://example.org/source', 'question': 'Enerji verimliliği ne diyor?'
             }}, {})
         self.assertEqual(result['state'], 'done')
@@ -70,14 +70,14 @@ class TaskTests(unittest.TestCase):
         work = Mock(side_effect=AssertionError('No executor before the canonical Core card'))
         for tasks in ([desktop], [interactive], [modeless],
                       [{'id': 'a', 'agent': 'verify'}, desktop]):
-            with patch.object(agents, 'worker', work):
+            with patch.object(task_worker_adapter, 'worker', work):
                 with self.assertRaises(ValueError):agents.execute('alice',tasks)
         work.assert_not_called()
         self.assertIsNone(agents.recent('alice'))
         # Salt-okunur gözlem eski şeritte serbesttir.
         readonly = {'id': 'a', 'agent': 'browser',
                     'input': {'url': 'https://example.org', 'instruction': 'oku', 'mode': 'readonly'}}
-        with patch.object(agents,'worker',return_value={'state':'done','text':'ok'}):
+        with patch.object(task_worker_adapter, 'worker',return_value={'state':'done','text':'ok'}):
             job=agents.execute('alice',[readonly])
         self.assertEqual(job['state'],'done')
 
@@ -91,12 +91,12 @@ class TaskTests(unittest.TestCase):
         pending=browser._root('alice')/'pending.json'
         pending.parent.mkdir(parents=True,exist_ok=True)
         pending.write_text(json.dumps({'id':'123'}))
-        with patch.object(agents,'worker',side_effect=AssertionError('No work while a plan is pending')):
+        with patch.object(task_worker_adapter, 'worker',side_effect=AssertionError('No work while a plan is pending')):
             with self.assertRaises(ValueError):agents.execute('alice',[{'id':'a','agent':'verify'}])
         # Vazgeçme valfi durur: plan silinince aynı şerit yeniden çalışabilir.
         self.assertEqual(agents.handle('alice','tarayıcı iptal'),'Bekleyen tarayıcı işlemi iptal edildi.')
         self.assertFalse(pending.exists())
-        with patch.object(agents,'worker',return_value={'state':'done','text':'ok'}):
+        with patch.object(task_worker_adapter, 'worker',return_value={'state':'done','text':'ok'}):
             self.assertEqual(agents.execute('alice',[{'id':'a','agent':'verify'}])['state'],'done')
 
     def test_foreground_browser_approval_is_pointer_only(self):
@@ -111,16 +111,19 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text())['id'],'123')
 
     def test_cancel_marks_job_and_never_runs_dependencies(self):
-        # Eski iptal cümlesi görev kaydını artık tarayıcı planından ayırıyor:
-        # 'görev iptal' job'u kapatır, bekleyen tarayıcı planı ayrı durur.
-        with patch.object(agents,'worker',return_value={'state':'approval','id':'123'}):
+        # An unqualified command cannot select an archived task for cancellation.
+        # An exact ID may cancel that journal without touching a browser plan.
+        with patch.object(task_worker_adapter, 'worker',return_value={'state':'approval','id':'123'}):
             job=agents.execute('alice',[{'id':'a','agent':'verify'}])
         self.assertEqual(job['state'],'approval')
-        agents.handle('alice','görev iptal')
-        self.assertEqual(agents.recent('alice')['state'],'cancelled')
+        with patch('modules.goal_executor.open_jobs', return_value=[]):
+            self.assertIn('açık Core hedefi yok', agents.handle('alice','görev iptal'))
+        self.assertEqual(agents._load('alice', job['id'])['state'], 'approval')
+        agents.handle('alice','görev iptal '+job['id'])
+        self.assertEqual(agents._load('alice', job['id'])['state'],'cancelled')
 
     def test_cancellation_is_not_recorded_as_success(self):
-        with patch.object(agents,'worker',side_effect=requests_state.Cancelled()):
+        with patch.object(task_worker_adapter, 'worker',side_effect=requests_state.Cancelled()):
             with self.assertRaises(requests_state.Cancelled):agents.execute('alice',[{'id':'a','agent':'verify'}])
         self.assertEqual(agents.recent('alice')['state'],'cancelled')
 
@@ -130,7 +133,7 @@ class TaskTests(unittest.TestCase):
             self.assertEqual(agents.recent(owner)['state'],'running')
             with self.assertRaises(ValueError):agents.execute(owner,[{'id':'other','agent':'verify'}])
             return {'state':'done','text':'ok'}
-        with patch.object(agents,'worker',side_effect=work):
+        with patch.object(task_worker_adapter, 'worker',side_effect=work):
             self.assertEqual(agents.execute('alice',[{'id':'first','agent':'verify'}])['state'],'done')
 
 

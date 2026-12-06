@@ -123,58 +123,6 @@ class AllProvidersUnavailableTests(unittest.TestCase):
         ask.assert_not_called()
         self.assertEqual(result['news_status'], 'partial')
 
-    def test_quota_cooldown_does_not_stop_a_news_request(self):
-        import test_goal_executor as fixture
-        from modules import goal_executor as goals
-        case = fixture.GoalTests()
-        case.setUp()
-        self.addCleanup(case.doCleanups)
-        reader, fetcher = two_source_feeds(day=istanbul_today())
-        case.responses(case.plan('Son 7 gün deprem haberlerini araştır'), RuntimeError('Taklit sağlayıcı kullanılamıyor'))
-        with patch('modules.llm.quota_wait_seconds', return_value=42), \
-             patch('modules.public_sources.fetch', side_effect=fetcher), \
-             patch('modules.domain_tools.headlines', side_effect=lambda owner, url, **kw: {'items': reader(url)}), \
-             patch('modules.privacy.blocked', return_value=None):
-            reply = goals.run(case.runtime, 'son 7 gün deprem haberleri')
-        job = goals.latest('alice')
-        self.assertIsNotNone(job, 'kota dolu diye haber işi hiç açılmadı')
-        case.ask.assert_not_called()
-        self.assertNotIn('kota', reply.casefold())
-        self.assertEqual(job['state'], 'done', reply)
-        self.assertEqual(job['news_pipeline']['model_synthesis_status'], 'unavailable')
-        self.assertEqual(job['news_pipeline']['news_status'], 'complete')
-        self.assertGreaterEqual(job['news_pipeline']['sources_total'], 1)
-        self.assertGreaterEqual(job['news_pipeline']['articles_verified'], 2)
-        self.assertIn('Model tabanlı sentez kullanılamıyor', reply)
-        for row in job['news_pipeline']['evidence']:
-            self.assertTrue(row['url'].startswith('https://'))
-            self.assertTrue(row['published_at'])
-
-
-    def test_total_outage_delivers_news_without_a_plan(self):
-        """21. numara: plan hiç yapılamazsa haber hattı keşif, doğrulama ve teslimi modelsiz kendisi yapar."""
-        import test_goal_executor as fixture
-        from modules import goal_executor as goals
-        case = fixture.GoalTests()
-        case.setUp()
-        self.addCleanup(case.doCleanups)
-        reader, fetcher = two_source_feeds(day=istanbul_today())
-        case.responses(RuntimeError('Gemini kota; Groq kota; Ollama yok'),
-                       case.plan('Son 7 gün deprem haberlerini araştır'))
-        with patch('modules.llm.quota_wait_seconds', return_value=90), \
-             patch('modules.public_sources.fetch', side_effect=fetcher), \
-             patch('modules.domain_tools.headlines', side_effect=lambda owner, url, **kw: {'items': reader(url)}), \
-             patch('modules.privacy.blocked', return_value=None):
-            reply = goals.run(case.runtime, 'son 7 gün deprem haberleri')
-        job = goals.latest('alice')
-        self.assertIsNotNone(job, 'plan yok diye haber işi kaybolmadı')
-        self.assertEqual(job['news_pipeline']['model_synthesis_status'], 'unavailable')
-        self.assertGreaterEqual(job['news_pipeline']['articles_verified'], 1)
-        self.assertIn('Model tabanlı sentez kullanılamıyor', reply)
-        self.assertIn(AA + '/tr/gundem/deprem-1', reply)
-        self.assertIn(istanbul_today().isoformat(), reply)
-
-
 class SourceIsolationTests(unittest.TestCase):
     """B ve C. Bir kaynak düşerse hat sürer; bütün kaynaklar düşerse cache'lenmez."""
 
@@ -869,55 +817,6 @@ class DeepListingReadsTests(unittest.TestCase):
         self.assertGreaterEqual(result['articles_verified'], 2)
         # Hedef iki yayıncıyla doldu: kalan dokuz aday için ağa çıkılmaz.
         self.assertEqual(result['articles_read'], news_pipeline.MAX_WORKERS)
-
-
-class RecoveryPipelineEvidenceTests(unittest.TestCase):
-    """Q. Modelsiz kurtarma, ham dizin satırlarını denemeden önce haber hattının doğruladığı kanıtı mühürler."""
-
-    def setUp(self):
-        news_pipeline.cache_clear()
-        self.addCleanup(news_pipeline.cache_clear)
-
-    def test_verified_articles_become_sealed_research_steps(self):
-        from types import SimpleNamespace
-        from modules import goal_executor as goals, goal_tools, news_recovery, publisher_news
-        today = istanbul_today()
-        reader, fetcher = two_source_feeds(day=today)
-        job = {'id': 'a' * 16, 'owner': 'hamdi', 'state': 'running', 'request': 'güncel haberler',
-               'goals': [{'state': 'pending', 'text': 'güncel haberler'}], 'steps': [], 'outputs': {}}
-        runtime = SimpleNamespace(profile=SimpleNamespace(slug='hamdi'))
-
-        def record(_runtime, current, step):
-            step['state'] = 'done'
-            data = step['input']
-            if step['tool'] == 'research':
-                url = data['url']
-                title = 'AA deprem haberi' if 'aa.com' in url else 'BBC deprem haberi'
-                current['outputs'][step['id']] = {'state': 'done', 'text': BODY[:60], 'source': url,
-                                                  'source_chars': len(BODY), 'source_quotes': [BODY[:60]],
-                                                  'news_article': {'url': url, 'title': title,
-                                                                   'published': today.isoformat(), 'text': BODY}}
-            else:
-                current['outputs'][step['id']] = {'state': 'failed', 'text': 'taklit dizin okunamadı'}
-
-        with (patch('modules.domain_tools.headlines',
-                    side_effect=lambda owner, url, **kw: {'items': reader(url)}),
-              patch('modules.public_sources.fetch', side_effect=fetcher),
-              patch.object(goals, '_record', side_effect=record),
-              patch.object(goals, '_ensure'),
-              patch.object(goals, '_save'),
-              patch.object(goal_tools, 'verify')):
-            from modules import llm
-            with llm.owner_context(job['owner']):
-                news_recovery._chat_deliver(runtime, job, max_new_steps=10)
-
-        reads = [step for step in job['steps'] if step['tool'] == 'research']
-        self.assertEqual(sorted(step['input']['url'] for step in reads), sorted([AA + '/tr/gundem/deprem-1',
-                                                                                 BBC + '/turkce/deprem-2']),
-                         'kurtarma haber hattının doğruladığı adresleri değil ham dizin satırlarını denedi')
-        self.assertTrue(all(step.get('source_only') for step in reads), reads)
-        self.assertEqual(job['goals'][0]['state'], 'done', job['goals'])
-        self.assertEqual(sorted(job['goals'][0]['evidence']), sorted(step['id'] for step in reads))
 
 
 if __name__ == '__main__':

@@ -79,7 +79,6 @@ class BrainCoreJsonWireTests(unittest.TestCase):
             "modules/engine_loop.py",
             "modules/engine_live_brain.py",
             "modules/acceptance_checks.py",
-            "scripts/brain_acceptance.py",
         )
         for relative in files:
             tree = ast.parse((root / relative).read_text(encoding="utf-8"))

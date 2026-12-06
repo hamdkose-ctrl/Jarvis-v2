@@ -163,6 +163,64 @@ class CanonicalEffectfulSchedulerTests(unittest.TestCase):
             sender.assert_called_once()
 
 
+    def test_instagram_preparing_stays_in_one_approved_worker(self):
+        from modules import goal_tools
+        payload={'service':'instagram','destination':'123','text':'Caption',
+                 'media_type':'REELS','video_url':'https://example.com/video.mp4'}
+        ident=self.create({'id':'send','agent':'publish','input':payload},
+                          '123 Instagram hesabına videoyu yayınla.')
+        receipt={'scope':'provider_accepted','service':'instagram',
+                 'destination':'123','remote_id':'published'}
+        calls=[]
+        def provider(owner, data, progress, checkpoint=None):
+            calls.append(checkpoint)
+            if len(calls)==1:
+                progress({'container_id':'456'})
+                raise publish_services.Preparing('preparing')
+            self.assertEqual(checkpoint, {'container_id':'456'})
+            return receipt
+        with patch.object(outbox,'_permission_decision',return_value=('allow','approved')), \
+             patch.object(publish_services,'connection_digest',return_value='test-connection'), \
+             patch.object(publish_services,'send',side_effect=provider), \
+             patch.object(goal_tools.time,'sleep',return_value=None):
+            self.assertFalse(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offer(ident)))
+            self.approve(ident)
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offer(ident)))
+        state, record=self.snapshots(ident)
+        self.assertEqual(record['steps'][0]['attempts'],1)
+        self.assertEqual(len(state['evidence']),1)
+        self.assertTrue(task_results.verify(record['outputs']['send'],owner=self.owner))
+        self.assertEqual(len(calls),2)
+        self.assertFalse(canonical_scheduler_dispatch.discover(self.owner))
+
+    def test_preparing_cancel_stops_before_second_provider_call(self):
+        from modules import goal_tools, requests_state
+        payload={'service':'instagram','destination':'123','text':'Caption',
+                 'media_type':'REELS','video_url':'https://example.com/video.mp4'}
+        ident=self.create({'id':'send','agent':'publish','input':payload},
+                          '123 Instagram hesabına videoyu yayınla.')
+        def provider(owner, data, progress, checkpoint=None):
+            progress({'container_id':'456'})
+            raise publish_services.Preparing('preparing')
+        def stop(_seconds):
+            goal_executor.cancel_job(self.owner,ident)
+        with patch.object(outbox,'_permission_decision',return_value=('allow','approved')), \
+             patch.object(publish_services,'connection_digest',return_value='test-connection'), \
+             patch.object(publish_services,'send',side_effect=provider) as send, \
+             patch.object(goal_tools.time,'sleep',side_effect=stop):
+            self.assertFalse(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offer(ident)))
+            self.approve(ident)
+            with self.assertRaises(Exception):
+                canonical_scheduler_dispatch.execute_offer(
+                    SimpleNamespace(slug=self.owner), self.offer(ident))
+            send.assert_called_once()
+        state,record=self.snapshots(ident)
+        self.assertEqual(state['state'],'cancelled')
+        self.assertFalse(canonical_scheduler_dispatch.discover(self.owner))
+
     def test_publish_never_resends_after_core_acceptance_and_projection_crash(self):
         """Accepted provider result without ExecutionRecord projection is NOT retryable."""
         destination='person@example.com'

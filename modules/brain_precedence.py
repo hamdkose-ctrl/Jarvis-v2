@@ -31,7 +31,19 @@ _EXPLICIT_WORKFLOW_OWNER = re.compile(
 
 
 def explicit_workflow_owner_protocol(text: str) -> bool:
-    return isinstance(text, str) and _EXPLICIT_WORKFLOW_OWNER.match(text.strip()) is not None
+    if not isinstance(text, str):
+        return False
+    if _EXPLICIT_WORKFLOW_OWNER.match(text.strip()) is not None:
+        return True
+    if re.fullmatch(r'görev(?: yap| paralel)?:\s*\S.*', text.strip(), re.I | re.S):
+        return True
+    from modules.task_workflows import fixed_mail_command
+    try:
+        return (fixed_mail_command(text) is not None
+                or text.strip().casefold().startswith('görev mail ek'))
+    except ValueError:
+        # Malformed explicit protocol still belongs to its owner, never NL fallback.
+        return True
 
 
 def explicit_task_control_protocol(text: str) -> bool:

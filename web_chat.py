@@ -14,8 +14,10 @@ class WebChat:
 
     def continuity(self, device_id: str='', session_id: str='') -> dict:
         """Aktif kullanıcının Core-owned iş görünümünü bu istemci için salt-okunur döndürür."""
-        from modules import continuity
-        return continuity.snapshot(self._runtime._p().slug, device_id=device_id, session_id=session_id)
+        from modules import continuity, llm
+        owner = self._runtime._p().slug
+        with llm.owner_context(owner):
+            return continuity.snapshot(owner, device_id=device_id, session_id=session_id)
 
     def camera_local_enable(self, device_id: str) -> dict:
         from modules import camera_bridge

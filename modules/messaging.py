@@ -26,7 +26,7 @@ from urllib.parse import quote
 from modules import requests_state
 
 # BRAIN-03 dilim 2: "bu bir WhatsApp mesajı mı" ve "alıcı/gövde nedir" hükümleri bu modülden
-# kaldırıldı. Anlam kararı `brain_understanding` (`message.send`), biçim hükmü `brain_core_map`,
+# kaldırıldı. Anlam kararı `brain_model_understanding` (`message.send`), biçim hükmü `brain_core_map`,
 # oturum/onay mevcut `pending_msg` protokolüdür. Burada kalanlar yürütücüdür: numara
 # normalleştirme, kayıtlı kişi çözümlemesi ve gerçek gönderim.
 

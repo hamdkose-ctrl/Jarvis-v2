@@ -12,12 +12,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from modules import task_workers
 from modules import (
     advisory_router, brain_entry, event_channels, event_webhooks, goal_state_store, hooks, llm,
     publish_services, runtime_subscription, service_store, task_agents, task_queue, webhook_server,
 )
-from modules.brain_understanding import ADVISORY_ARGUMENT_KEY
-from test_brain_pr8b_advisor_echo import entry, semantic
+from test_brain_pr8b_advisor_echo import entry
 
 
 class OwnerFixture(unittest.TestCase):
@@ -34,20 +34,25 @@ class OwnerFixture(unittest.TestCase):
 
 
 class QueueTests(OwnerFixture):
-    VERIFY = [{'id': 'check', 'agent': 'verify', 'depends': [], 'input': {}}]
+    PLAN = [{'id': 'mail', 'agent': 'account', 'input': {'service': 'gmail', 'operation': 'list_unread', 'limit': 5}}]
 
     def test_queue_list_uses_real_line_breaks_and_offers_run_now(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', cron='0 9 * * *')
+        qid = task_queue.enqueue('alice', self.PLAN, 'kontrol', cron='0 9 * * *')
         text = task_queue.render_rows(task_queue.rows('alice'))
         self.assertNotIn('\\n', text)
         self.assertIn('\nCron: 0 9 * * *', text)
         self.assertIn('Şimdi çalıştır: kuyruk çalıştır ' + qid, text)
 
     def test_run_now_never_revives_cancelled_or_finished_work(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', delay=600)
+        qid = task_queue.enqueue('alice', self.PLAN, 'kontrol', delay=600)
         task_queue.configure('alice', qid, operation='pause')
+        before = task_queue.rows('alice')[0]
+        self.assertRegex(before['job_id'], r'^[a-f0-9]{16}$')
         self.assertEqual(task_queue.run_now('alice', qid), qid)
-        self.assertEqual(task_queue.rows('alice')[0]['state'], 'queued')
+        after = task_queue.rows('alice')[0]
+        self.assertEqual(after['state'], 'queued')
+        self.assertEqual(after['job_id'], before['job_id'])
+        self.assertEqual(after['last_job_id'], before['last_job_id'])
         task_queue.cancel('alice', qid)
         with self.assertRaises(ValueError):
             task_queue.run_now('alice', qid)
@@ -57,38 +62,59 @@ class QueueTests(OwnerFixture):
         with self.assertRaises(ValueError):
             task_queue.enqueue_script('alice', [{'id': 'r', 'agent': 'research', 'depends': [],
                                                  'input': {'url': 'https://example.org'}}], cron='0 9 * * *')
-        qid = task_queue.enqueue_script('alice', self.VERIFY, cron='0 9 * * *')
+        qid = task_queue.enqueue_script('alice', self.PLAN, cron='0 9 * * *')
         self.assertEqual(task_queue.rows('alice')[0]['id'], qid)
-
-    def test_blocked_cron_never_replays_an_uncertain_prior_effect(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', cron='*/5 * * * *')
-        with service_store.database('alice') as db:
-            db.execute('UPDATE queue SET due=0 WHERE id=?', (qid,))
-        with patch.object(task_agents, 'execute', side_effect=RuntimeError('down')):
-            task_queue.tick('alice')
-        row = task_queue.rows('alice')[0]
-        self.assertEqual(row['state'], 'blocked')
-        self.assertEqual(row['error'], 'RuntimeError')
-        self.assertNotIn('Şimdi çalıştır:', task_queue.render_rows([row]))
-        with self.assertRaises(ValueError):
-            task_queue.run_now('alice', qid)
-
-    def test_successful_cron_still_schedules_next_occurrence(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', cron='*/5 * * * *')
-        with service_store.database('alice') as db:
-            db.execute('UPDATE queue SET due=0 WHERE id=?', (qid,))
-        with patch.object(task_agents, 'execute', return_value={'state': 'done'}):
-            task_queue.tick('alice')
-        row = task_queue.rows('alice')[0]
-        self.assertEqual(row['state'], 'queued')
-        self.assertGreater(row['due'], time.time())
 
     def test_chat_commands_run_now_and_script_cron_without_model(self):
         with patch.object(llm, 'ask', side_effect=AssertionError('model çağrılmamalı')):
-            text = task_agents.handle('alice', 'betik cron */10 * * * *: ' + json.dumps({'tasks': self.VERIFY}))
+            text = task_agents.handle('alice', 'betik cron */10 * * * *: ' + json.dumps({'tasks': self.PLAN}))
         self.assertIn('Cron: */10 * * * *', text)
         qid = task_queue.rows('alice')[0]['id']
         self.assertIn('öne aldım', task_agents.handle('alice', 'kuyruk çalıştır ' + qid))
+
+    def test_scheduled_chat_commands_share_one_model_proposal_and_persist_timing(self):
+        cases = (
+            ('görev zamanla 600: Mail listesi', '', 0, 600),
+            ('görev tekrarla 300: Mail listesi', '', 300, 300),
+            ('görev cron */10 * * * *: Mail listesi', '*/10 * * * *', 0, None),
+        )
+        for command, cron, repeat, delay in cases:
+            with self.subTest(command=command):
+                before = {row['id'] for row in task_queue.rows('alice')}
+                with patch.object(llm, 'ask', return_value=json.dumps({'tasks': self.PLAN})) as model:
+                    start = time.time()
+                    reply = task_agents.handle('alice', command)
+                model.assert_called_once()
+                self.assertEqual(model.call_args.args, ('Mail listesi',))
+                rows = [row for row in task_queue.rows('alice') if row['id'] not in before]
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertIn(row['id'], reply)
+                self.assertEqual((row['instruction'], row['cron'], row['repeat_seconds'], row['state']),
+                                 ('Mail listesi', cron, repeat, 'queued'))
+                if delay is not None:
+                    self.assertGreaterEqual(row['due'], start + delay)
+                    self.assertLessEqual(row['due'], time.time() + delay)
+
+    def test_invalid_timing_never_spends_a_model_call_or_persists_a_task(self):
+        for command in ('görev zamanla 2592001: Mail listesi',
+                        'görev tekrarla 299: Mail listesi',
+                        'görev tekrarla 0: Mail listesi',
+                        'görev cron 61 * * * *: Mail listesi'):
+            with self.subTest(command=command), patch.object(llm, 'ask') as model:
+                with self.assertRaises(ValueError):
+                    task_agents.handle('alice', command)
+                model.assert_not_called()
+        self.assertEqual(task_queue.rows('alice'), [])
+
+    def test_model_plan_cannot_admit_a_disallowed_scheduled_capability(self):
+        proposal = {'tasks': [{'id': 'send', 'agent': 'publish', 'input': {
+            'service': 'gmail', 'destination': 'a@example.com', 'subject': 'x', 'text': 'x'}}]}
+        with patch.object(llm, 'ask', return_value=json.dumps(proposal)) as model:
+            with self.assertRaises(ValueError):
+                task_agents.handle('alice', 'görev zamanla 600: Mail gönder')
+        model.assert_called_once()
+        self.assertEqual(task_queue.rows('alice'), [])
 
 
 class HookAndGateTests(OwnerFixture):
@@ -96,7 +122,7 @@ class HookAndGateTests(OwnerFixture):
         seen = []
         for name in ('agent', 'tool', 'kanban'):
             hooks.register(name, lambda event, name=name: seen.append((name, event['payload'])))
-        with patch.object(task_agents, '_worker', return_value={'state': 'done', 'text': 'tamam'}), \
+        with patch.object(task_workers, 'run', return_value={'state': 'done', 'text': 'tamam'}), \
              patch.object(task_agents.task_results, 'seal', side_effect=lambda kind, output: output):
             job = task_agents.execute('alice', [{'id': 'check', 'agent': 'verify', 'depends': [], 'input': {}}], 'kontrol')
         self.assertEqual(job['state'], 'done')
@@ -108,7 +134,7 @@ class HookAndGateTests(OwnerFixture):
 
     def test_broken_observer_never_breaks_the_run(self):
         hooks.register('tool', lambda event: (_ for _ in ()).throw(RuntimeError('gözlemci bozuk')))
-        with patch.object(task_agents, '_worker', return_value={'state': 'done', 'text': 'tamam'}), \
+        with patch.object(task_workers, 'run', return_value={'state': 'done', 'text': 'tamam'}), \
              patch.object(task_agents.task_results, 'seal', side_effect=lambda kind, output: output):
             job = task_agents.execute('alice', [{'id': 'check', 'agent': 'verify', 'depends': [], 'input': {}}], 'kontrol')
         self.assertEqual(job['state'], 'done')
@@ -320,7 +346,7 @@ class EventWebhookTests(OwnerFixture):
 class AdvisoryTests(unittest.TestCase):
     def test_schema_mismatch_never_shows_raw_json(self):
         raw = '{"options":[{"name":"A","pros":[],"cons":[]}],"recommendation":{"option":"A","rationale":"Hız önemli"}}'
-        with brain_entry.bind(entry('Hangisi daha iyi?')):
+        with brain_entry.bind(entry('Hangisi daha iyi?', mode='decision')):
             text = advisory_router.finalize('Hangisi daha iyi?', raw, settings={})
         self.assertNotIn('{', text); self.assertIn('Hız önemli', text)
 
@@ -331,16 +357,6 @@ class AdvisoryTests(unittest.TestCase):
                              'Plan uygun görünüyor.\n\nBurada dikkat et: Önce yedek al.')
             self.assertEqual(advisory_router.finalize('planım hazır', raw, settings={'proactive_suggestions': False}),
                              'Plan uygun görünüyor.')
-
-    def test_triggers_catch_natural_phrasing_and_skip_unrelated_words(self):
-        advisory = lambda text: semantic(text).arguments.get(ADVISORY_ARGUMENT_KEY)
-        self.assertEqual(advisory('Bunu nasıl yaparım?'), 'guidance')
-        self.assertEqual(advisory('Excel tablosu nasıl yapılır'), 'guidance')
-        self.assertEqual(advisory('Eksiklerimi dürüstçe söyle'), 'critique')
-        self.assertIsNone(advisory('Malzeme eksik geldi'))
-        self.assertIsNone(advisory('Karar verdim, yarın gidiyorum'))
-        self.assertEqual(advisory('Gideyim mi kalayım mı?'), 'decision')
-
 
 if __name__ == '__main__':
     unittest.main()

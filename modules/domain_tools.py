@@ -130,11 +130,11 @@ def headlines(owner,url,*,query=None,fetcher=None):
 
 def social(owner,service,operation,resource_id=None,limit=10):
     service_store.identity(owner)
-    from modules import task_agents
+    from modules import task_worker_adapter
     if service not in ('youtube','instagram'):raise ValueError('Sosyal analiz YouTube/Instagram mevcut hesap adaptörlerini kullanır.')
     data={'service':service,'operation':operation,'limit':limit}
     if resource_id is not None:data['resource_id']=resource_id
-    output=task_agents.worker(owner,{'id':'social_read','agent':'account','input':data},{})
+    output=task_worker_adapter.worker(owner,{'id':'social_read','agent':'account','input':data},{})
     if output.get('state')!='done':return output
     task_results.verify(output,owner=owner)
     return {'state':'done','source_receipt':output,'text':output['text'],

@@ -175,8 +175,8 @@ def _result(record):
     if record['state'] in ('sending','unknown'):
         return {'state':'failed','id':record['id'],'text':'Dış işlem sonucu belirsiz; otomatik tekrar yapılmadı.'}
     if record['state']=='cancelled':return {'state':'blocked','id':record['id'],'text':'Gönderim iptal edildi.'}
-    if record['state']=='preparing':return {'state':'approval','id':record['id'],'text':'Medya hazırlanıyor; yeni yayın oluşturulmadı. Aynı kayıt otomatik takip edilir; elle kontrol: işlem takip '+record['id']}
-    return {'state':'approval','id':record['id'],'text':'İçerik ve hedef:\n'+service_store.encode(record['payload'])+'\nUygulamak için işlem onayla '+record['id'],
+    if record['state']=='preparing':return {'state':'approval','id':record['id'],'text':'Medya hazırlanıyor; yeni yayın oluşturulmadı. Durum sorgusu: işlem takip '+record['id']}
+    return {'state':'approval','id':record['id'],'text':'İçerik ve hedef:\n'+service_store.encode(record['payload'])+'\nCore hedef onay kartı gerekli; kayıt: '+record['id'],
             'preview':record['payload']}
 
 
@@ -326,15 +326,3 @@ def cancel(owner, oid):
     with service_store.database(owner) as db:
         db.execute("UPDATE outbox SET state='cancelled',updated=? WHERE id=? AND state IN ('prepared','preparing')",(time.time(),oid))
     return _result(get(owner,oid))
-
-
-def has_pending(owner,min_age=30):
-    with service_store.database(owner) as db:
-        return db.execute("SELECT 1 FROM outbox WHERE state='preparing' AND updated<=? LIMIT 1",(time.time()-min_age,)).fetchone() is not None
-
-
-def poll(owner,min_age=30):
-    """Only known not-yet-published containers, never unknown sends."""
-    with service_store.database(owner) as db:
-        rows=list(db.execute("SELECT id FROM outbox WHERE state='preparing' AND updated<=? ORDER BY updated LIMIT 1",(time.time()-min_age,)))
-    return [dispatch(owner,row['id']) for row in rows]

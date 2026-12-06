@@ -40,7 +40,7 @@ class ObservationParityTests(_CanonicalAuthorityHarness):
              patch('modules.llm.privacy.mode', return_value='normal'), \
              patch('modules.smart_router.selection', return_value={'candidates': ['groq']}), \
              routed_plan(count=1), patch('modules.llm.dispatch', side_effect=transport) as model:
-            entry, output, _, feedback = self.turn_real(text, model_understanding=True)
+            entry, output, _, feedback = self.turn_real(text)
         self.assertEqual(model.call_count, 1)
         return entry, output, feedback, seen[0]
 

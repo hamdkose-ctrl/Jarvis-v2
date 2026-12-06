@@ -86,6 +86,199 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 task_results.verify(record['outputs']['read'],owner=self.owner)
         self.assertEqual(canonical_scheduler_dispatch.discover(self.owner),())
 
+    def test_document_conversion_uses_existing_approved_writer_without_model(self):
+        from modules import conversion, goal_tools, task_tools
+        from docx import Document
+        source = self.root / 'original.txt'
+        source.write_text('This is the original document.', encoding='utf-8')
+        data = {'instruction': 'Word biçimine dönüştür', 'source_path': str(source),
+                'format': 'docx'}
+        ident = self.create({'id': 'convert', 'agent': 'writer', 'input': data},
+                            'Convert this document to Word.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]), \
+             patch.object(conversion, 'convert', wraps=conversion.convert) as convert, \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('Conversion needs no model')):
+            self.assertFalse(self.run_offer(ident))
+            convert.assert_not_called()
+            _Harness.approve(self, ident)
+            self.assertTrue(self.run_offer(ident))
+            convert.assert_called_once()
+            state, record = self.snapshots(ident)
+            output = record['outputs']['convert']
+            self.assertEqual(state['evidence'][0]['capability_id'], 'task.writer')
+            self.assertEqual(output['operation'], 'convert')
+            self.assertEqual(output['format'], 'docx')
+            self.assertTrue(task_results.verify(output, owner=self.owner, expected_kind='writer'))
+            self.assertIn('This is the original document.',
+                          '\n'.join(p.text for p in Document(output['file']).paragraphs))
+            self.assertEqual(source.read_text(encoding='utf-8'), 'This is the original document.')
+            with self.assertRaises(PermissionError):
+                task_results.verify(output, owner='bob')
+            with self.assertRaises(ValueError):
+                task_workers.resolve_publish_payload(self.owner, {'text_from_task': 'convert'},
+                                                     {'convert': output})
+            source.write_text('Changed.', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                task_results.verify(output, owner=self.owner)
+        with self.assertRaises(ValueError):
+            goal_tools.validate('document', {'operation': 'convert', 'path': str(source), 'format': 'docx'})
+        for invalid in ({**data, 'filename': 'report.md'}, {**data, 'format': 'exe'},
+                        {'instruction': 'convert', 'source_path': str(source)}):
+            with self.assertRaises(ValueError):
+                task_tools.validate_input('writer', invalid)
+        with self.assertRaises(ValueError):
+            canonical_goal_flow._canonical_plan([
+                {'id': 'convert', 'agent': 'writer', 'input': data},
+                {'id': 'send', 'agent': 'publish', 'depends': ['convert'],
+                 'input': {'service': 'gmail', 'destination': 'a@example.org',
+                           'subject': 'report', 'text_from_task': 'convert'}},
+            ], allow_effects=True)
+
+    def test_document_text_operations_use_the_same_canonical_file_worker(self):
+        from modules import docs, translate, goal_tools, task_tools
+        source = self.root / 'document.txt'
+        original = 'Merhaba dünya. ' + ('Belgenin açıklaması. ' * 80) + 'SON BOLUM'
+        source.write_text(original, encoding='utf-8')
+        for operation, extra, answer in (
+                ('summarize', {}, 'Belge özeti'),
+                ('insights', {'question': 'Son bölüm nedir?'}, 'Son bölüm bulundu.'),
+                ('translate', {'target': 'English'}, 'Hello world.')):
+            with self.subTest(operation=operation):
+                data = {'path': str(source), 'operation': operation, **extra}
+                ident = self.create({'id': 'read', 'agent': 'file', 'depends': [],
+                                     'input': data}, 'İstenen belge işlemini gerçekleştir.')
+                with patch.object(file_worker, 'allowed_roots', return_value=[self.root]), \
+                     patch.object(docs, 'read_document', wraps=docs.read_document) as read, \
+                     patch.object(model_wait, 'ask', return_value=answer) as model, \
+                     patch.object(translate, 'ask', return_value='ÇEVİRİ: Hello world.\nNOTLAR: yok') as translator:
+                    self.assertTrue(self.run_offer(ident))
+                    read.assert_called_once()
+                    state, record = self.snapshots(ident)
+                    output = record['outputs']['read']
+                    self.assertEqual(output['operation'], operation)
+                    self.assertEqual(output['source_chars'], len(original))
+                    self.assertIn(answer, output['text'])
+                    self.assertTrue(task_results.verify(output, owner=self.owner, expected_kind='file'))
+                    self.assertEqual(state['evidence'][0]['capability_id'], 'task.file')
+                    self.assertIn('SON BOLUM', (translator if operation == 'translate' else model).call_args.args[0])
+                    self.assertEqual(source.read_text(encoding='utf-8'), original)
+                    source.write_text('Changed.', encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        task_results.verify(output, owner=self.owner)
+                    source.write_text(original, encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    goal_tools.validate('document', data)
+        with self.assertRaises(ValueError):
+            task_tools.validate_input('file', {'path': str(source), 'operation': 'convert'})
+        with self.assertRaises(ValueError):
+            task_tools.validate_input('file', {'path': str(source), 'operation': 'translate'})
+
+    def test_document_read_to_writer_uses_source_text_without_legacy_document_tool(self):
+        source = self.root / 'source.txt'
+        original = 'The equipment was inspected. The blue valve requires maintenance.'
+        source.write_text(original, encoding='utf-8')
+        ident = self.create_plan([
+            {'id': 'read', 'agent': 'file', 'depends': [],
+             'input': {'path': str(source), 'operation': 'read'}},
+            {'id': 'report', 'agent': 'writer', 'depends': ['read'],
+             'input': {'instruction': 'Belgeyi özetle ve kaydet', 'filename': 'summary.md'}},
+        ], 'Read this document and save a summary.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]):
+            with patch.object(model_wait, 'ask', side_effect=AssertionError('No model during native read')):
+                self.assertTrue(self.run_offer(ident))
+            state, record = self.snapshots(ident)
+            read = record['outputs']['read']
+            self.assertEqual(read['operation'], 'read')
+            self.assertIn(original, read['text'])
+            self.assertTrue(task_results.verify(read, owner=self.owner, expected_kind='file'))
+            with patch.object(model_wait, 'ask') as model:
+                self.assertFalse(self.run_offer(ident))
+                model.assert_not_called()
+            _Harness.approve(self, ident)
+            with patch.object(model_wait, 'ask', return_value='# Özet\nMavi vana bakım gerektiriyor.') as model:
+                self.assertTrue(self.run_offer(ident))
+                self.assertIn(original, model.call_args.args[0])
+            state, record = self.snapshots(ident)
+            self.assertEqual([row['capability_id'] for row in state['evidence']], ['task.file', 'task.writer'])
+            self.assertTrue(task_results.verify(record['outputs']['report'], owner=self.owner, expected_kind='writer'))
+            self.assertEqual(source.read_text(encoding='utf-8'), original)
+
+    def test_file_to_verify_uses_real_accepted_source_bytes(self):
+        source = self.root / 'obligations.txt'
+        source.write_text('The report must be filed by 2027-01-01.', encoding='utf-8')
+        tasks = [
+            {'id': 'read', 'agent': 'file', 'depends': [],
+             'input': {'path': str(source), 'operation': 'extract_obligations'}},
+            {'id': 'check', 'agent': 'verify', 'depends': ['read'], 'input': {}},
+        ]
+        ident = self.create_plan(tasks, 'Read and verify this document.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('No model for file verification')):
+            self.assertEqual(self.offer(ident).selection.node_id, 'read')
+            self.assertTrue(self.run_offer(ident))
+            self.assertEqual(self.offer(ident).selection.node_id, 'check')
+            self.assertTrue(self.run_offer(ident))
+            state, record = self.snapshots(ident)
+            self.assertEqual(record['outputs']['check']['checks'], {'read': True})
+            self.assertEqual([(e['capability_id'], e['status']) for e in state['evidence']],
+                             [('task.file', 'succeeded'), ('task.verify', 'succeeded')])
+            self.assertTrue(task_results.verify(record['outputs']['check'], owner=self.owner))
+            self.assertEqual(canonical_scheduler_dispatch.discover(self.owner), ())
+
+    def test_file_to_writer_requires_core_consent_and_exact_source(self):
+        source = self.root / 'obligations.txt'
+        source.write_text('The report must be filed by 2027-01-01.', encoding='utf-8')
+        tasks = [
+            {'id': 'read', 'agent': 'file', 'depends': [],
+             'input': {'path': str(source), 'operation': 'extract_obligations'}},
+            {'id': 'report', 'agent': 'writer', 'depends': ['read'],
+             'input': {'instruction': 'Dosyanın yükümlülüklerini raporla',
+                       'filename': 'obligations.md'}},
+        ]
+        ident = self.create_plan(tasks, 'Dosyayı oku ve raporu kaydet.')
+        with patch.object(file_worker, 'allowed_roots', return_value=[self.root]):
+            self.assertTrue(self.run_offer(ident))
+            self.assertEqual(self.offer(ident).selection.node_id, 'report')
+            with patch.object(model_wait, 'ask', side_effect=AssertionError('No writer before consent')) as model:
+                self.assertFalse(self.run_offer(ident))
+                model.assert_not_called()
+            state, record = self.snapshots(ident)
+            self.assertEqual(record['steps'][1]['state'], 'approval')
+            self.assertEqual(len(state['evidence']), 1)
+            _Harness.approve(self, ident)
+            with patch.object(model_wait, 'ask', return_value='# Yükümlülükler\n2027-01-01') as model:
+                self.assertTrue(self.run_offer(ident))
+                self.assertIn('2027-01-01', model.call_args.args[0])
+            state, record = self.snapshots(ident)
+            self.assertEqual(len(state['evidence']), 2)
+            output = record['outputs']['report']
+            self.assertTrue(task_results.verify(output, owner=self.owner, expected_kind='writer'))
+            self.assertIn('2027-01-01', Path(output['file']).read_text(encoding='utf-8'))
+
+    def test_file_source_mutation_blocks_both_verify_and_writer(self):
+        for kind, data in (
+                ('verify', {}),
+                ('writer', {'instruction': 'Raporla', 'filename': 'report.md'})):
+            with self.subTest(kind=kind):
+                source = self.root / (kind + '.txt')
+                source.write_text('The report must be filed by 2027-01-01.', encoding='utf-8')
+                ident = self.create_plan([
+                    {'id': 'read', 'agent': 'file', 'depends': [],
+                     'input': {'path': str(source), 'operation': 'extract_obligations'}},
+                    {'id': 'child', 'agent': kind, 'depends': ['read'], 'input': data},
+                ], 'Read this document and complete the requested follow-up.')
+                with patch.object(file_worker, 'allowed_roots', return_value=[self.root]):
+                    self.assertTrue(self.run_offer(ident))
+                    source.write_text('Changed after reading.', encoding='utf-8')
+                    with patch.object(task_worker_adapter, 'worker') as worker:
+                        options = canonical_scheduler_dispatch.discover(self.owner, max_offers=5)
+                        self.assertFalse(any(o.selection.job_id == ident for o in options))
+                        worker.assert_not_called()
+                    state, record = self.snapshots(ident)
+                    self.assertEqual(len(state['evidence']), 1)
+                    self.assertEqual(record['steps'][1]['attempts'], 0)
+                    self.assertNotIn('child', record['outputs'])
+
     def test_file_requires_real_digest_and_allowed_location(self):
         source=self.root/'read.txt'
         source.write_text('Must review document.',encoding='utf-8')
@@ -203,13 +396,13 @@ class Phase4AMediaFileTests(unittest.TestCase):
 
     def _assert_byte_identical_worker_result(self, task, request, *,
                                              render=None, file_root=None):
-        """Run the exact same native domain operation once through legacy
-        task_agents.worker and once through the real canonical Scheduler.
-        Legacy sealed output predates WorkerResult; bind BOTH outputs to the
+        """Run the exact same native domain operation once through the shared worker adapter
+        and once through the real canonical Scheduler.
+        Direct sealed output predates WorkerResult; bind BOTH outputs to the
         canonical execution identity and compare their complete v2 envelopes.
         """
         job_id = self.create(task, request)
-        legacy_task = {
+        direct_task = {
             'id': task['id'], 'agent': task['agent'],
             'input': task['input'],
             'execution': {'owner':self.owner, 'job_id':job_id,
@@ -224,7 +417,7 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 stack.enter_context(patch.object(task_workers, 'run', return_value=render))
                 stack.enter_context(patch.object(media_tools, 'probe',
                                                  return_value=render['media']))
-            legacy = task_agents.worker(self.owner, legacy_task, {})
+            direct = task_worker_adapter.worker(self.owner, direct_task, {})
             observed = []
             native_wrapper = worker_result_hook.wrap_output
             def capture(output, identity):
@@ -236,22 +429,22 @@ class Phase4AMediaFileTests(unittest.TestCase):
                 self.assertTrue(self.run_offer(job_id))
             self.assertEqual(wrapped.call_count, 1)
             canonical_input, identity = wrapped.call_args.args
-            self.assertEqual(canonical_input, legacy)
+            self.assertEqual(canonical_input, direct)
             state, record = self.snapshots(job_id)
-            self.assertEqual(record['outputs'][task['id']], legacy)
-            legacy_result = worker_result_hook.wrap_output(legacy, identity)
+            self.assertEqual(record['outputs'][task['id']], direct)
+            direct_result = worker_result_hook.wrap_output(direct, identity)
             self.assertEqual(len(observed), 1)
             actual_result = observed[0]
-            self.assertEqual(legacy_result['_worker_result'],
+            self.assertEqual(direct_result['_worker_result'],
                              actual_result['_worker_result'])
             self.assertEqual(worker_result_commit._evidence(
-                legacy_result['_worker_result']), state['evidence'][0])
+                direct_result['_worker_result']), state['evidence'][0])
             self.assertEqual(state['evidence'][0]['command_id'],
                              task['id']+':1:p1')
             self.assertEqual(len(state['evidence']),1)
             self.assertEqual(record['steps'][0]['attempts'],1)
 
-    def test_legacy_file_and_scheduler_have_byte_identical_worker_result(self):
+    def test_direct_file_and_scheduler_have_byte_identical_worker_result(self):
         source = self.root/'equivalent.txt'
         source.write_text('The contract must be filed by 2027-12-01.',
                           encoding='utf-8')
@@ -260,7 +453,7 @@ class Phase4AMediaFileTests(unittest.TestCase):
             'input':{'path':str(source),'operation':'extract_obligations'},
         }, 'Extract obligations from this local file.', file_root=True)
 
-    def test_legacy_media_and_scheduler_have_byte_identical_worker_result(self):
+    def test_direct_media_and_scheduler_have_byte_identical_worker_result(self):
         source = self.root/'files'/'source.png'
         source.parent.mkdir(parents=True,exist_ok=True)
         source.write_bytes(b'fixed mock image bytes')
@@ -340,7 +533,6 @@ class Phase4AMediaFileTests(unittest.TestCase):
                     goal_executor._parse(json.dumps({'tasks':[{
                         'id':'step','agent':agent,'input':data,
                     }]}))
-        self.assertNotIn('media',task_agents._REPLAY_SAFE)
 
 if __name__=='__main__':
     unittest.main()

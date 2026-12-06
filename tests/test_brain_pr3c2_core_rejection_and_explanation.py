@@ -16,14 +16,14 @@ Core'un reddettiği tipli öneriler ve model kesintisinde doğrulanamayan istekl
 """
 from __future__ import annotations
 
-import uuid
 import unittest
 from unittest.mock import Mock, patch
 
 import test_brain_pr3b_legacy_front_door_authority as b3b
-from modules import brain_core_map, brain_entry, requests_state
+from modules import brain_core_map, brain_entry, core_brain_adapter
 from modules.brain_contracts import RequestKind
-from modules.brain_understanding import EXPLANATION_REQUEST_CODE
+from provider_fixture import routed_response
+from test_brain_primary_understanding import eligible, envelope, action
 
 REJECTED_MESSAGE = "güvenli biçimde doğrulayamadım"
 
@@ -53,28 +53,24 @@ class _Pr3c2Harness(b3b._RawDoorHarness):
     def codes(self, entry) -> tuple[str, ...]:
         return tuple(entry.understanding.reason_codes)
 
-    def _entry(self, text: str):
-        rid = "pr3c2-" + uuid.uuid4().hex[:8]
-        requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid):
-            return brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
-
-    def superseded(self, text: str) -> bool | None:
-        with brain_entry.bind(self._entry(text)):
-            return brain_entry.goal_question_superseded(self.ctx)
-
-
 class CoreRejectionFenceTests(_Pr3c2Harness):
     """Kanonical reddedilmiş tam tipli öneri ham kapıdan ikinci kez yürütülemez (§2)."""
+
+    def _translation_turn(self, text):
+        raw = envelope(actions=[action(capability_id="text.translate", arguments={
+            "translate": {"target": "İngilizce", "origin": "inline", "text": "not"}})])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw):
+            return self.turn(text)
 
     def _reject(self, text: str):
         self.reset()
         self.ctx._extra_commands = Mock(return_value="HAM KAPI CEVABI")
-        with patch.object(brain_entry, "core_plan", lambda entry: None):
-            return self.turn(text)
+        with patch.object(core_brain_adapter, "core_plan", return_value=None):
+            return self._translation_turn(text)
 
     def test_a_rejected_typed_proposal_never_reaches_the_raw_gate(self):
-        entry, out, _handle, _ = self._reject("şu notu ingilizceye çevir")
+        entry, out, _handle, _ = self._reject("İngilizceye çevir: not")
         self.assertIs(entry.understanding.request_kind, RequestKind.CAPABILITY)
         self.assertIn("translate", entry.understanding.arguments)
         self.assertNotIn("HAM KAPI CEVABI", str(out))
@@ -84,12 +80,12 @@ class CoreRejectionFenceTests(_Pr3c2Harness):
         self.assertEqual(self.silent("modules.file_ops", "modules.folder_analysis"), [])
 
     def test_the_rejection_is_a_structured_failure_not_a_false_success(self):
-        _entry, _out, _handle, feedback = self._reject("şu notu ingilizceye çevir")
+        _entry, _out, _handle, feedback = self._reject("İngilizceye çevir: not")
         self.assertEqual(feedback.result_status, "failed")
         self.assertEqual(feedback.reason_code, "CORE_PROPOSAL_REJECTED")
 
     def test_a_rejected_typed_proposal_runs_no_capability_effect(self):
-        self._reject("şu notu ingilizceye çevir")
+        self._reject("İngilizceye çevir: not")
         self.ctx.tr.translate.assert_not_called()
         self.run_goal.assert_not_called()
 
@@ -100,7 +96,7 @@ class CoreRejectionFenceTests(_Pr3c2Harness):
                  patch.object(brain_model_understanding, "propose", return_value=None):
                 self.reset()
                 entry, out, _handler, feedback = self.turn_real(
-                    text, model_understanding=True)
+                    text)
                 self.assertIn("MODEL_UNAVAILABLE", entry.understanding.reason_codes)
                 self.assertEqual(feedback.result_status, "failed")
                 self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
@@ -110,7 +106,7 @@ class CoreRejectionFenceTests(_Pr3c2Harness):
 
     def test_a_validated_typed_proposal_still_executes_exactly_once(self):
         self.reset()
-        entry, out, handle, feedback = self.turn("şu notu ingilizceye çevir")
+        entry, out, handle, feedback = self._translation_turn("İngilizceye çevir: not")
         self.assertEqual(entry.understanding.capability_hint, "text.translate")
         self.assertEqual(brain_entry.core_plan(entry)[0], "translate")
         self.assertEqual(out, "ÇEVİRİ")
@@ -126,8 +122,10 @@ class ExplanationRequestAuthorityTests(_Pr3c2Harness):
 
     def _explained(self, text: str):
         self.reset()
-        entry, out, _handle, _ = self.turn(text)
-        self.assertIn(EXPLANATION_REQUEST_CODE, self.codes(entry), text)
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(envelope(operation="chat")):
+            entry, out, _handle, _ = self.turn(text)
+        self.assertIn("MODEL_CHAT_DECIDED", self.codes(entry), text)
         self.assertIs(entry.understanding.request_kind, RequestKind.CHAT, text)
         self.assertIsNone(entry.understanding.capability_hint, text)
         self.assertEqual(out, "CHAT", text)
@@ -157,55 +155,16 @@ class ExplanationRequestAuthorityTests(_Pr3c2Harness):
             with self.subTest(text=text):
                 self._explained(text)
 
-    def test_a_real_research_request_still_reaches_its_owner(self):
-        self.reset()
-        entry, out, _handle, _ = self.turn("dolar kaç tl araştır")
-        self.assertEqual(entry.understanding.capability_hint, "research.search")
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
-        self.assertEqual(brain_core_map.core_plan(entry.understanding.capability_hint,
-                                                  entry.understanding.arguments)[0], "task")
-        self.assertEqual(out, "GOAL_RUN")
-        self.run_goal.assert_called_once()
-
     def test_provider_outage_never_converts_unverified_move_or_draft_to_a_goal(self):
         self.reset()
         for text in ("bu dosyayı taşı", "mail taslağı hazırla"):
             with self.subTest(text=text), \
                  patch.object(brain_entry, "apply_model_understanding", side_effect=lambda current, *a, **k: current):
-                _, out, _, feedback = self.turn(text, model_understanding=True)
+                _, out, _, feedback = self.turn(text)
                 self.assertIn("işlem başlatmadım", out)
                 self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
         self.run_goal.assert_not_called()
         self.door.assert_not_called()
-
-    def test_a_real_reminder_request_still_reaches_the_reminder_plan(self):
-        self.reset()
-        entry, _out, _handle, _ = self.turn("yarın bana hatırlat")
-        self.assertEqual(entry.understanding.capability_hint, "reminder.propose")
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
-        self.assertEqual(brain_core_map.core_plan(entry.understanding.capability_hint,
-                                                  entry.understanding.arguments)[0], "reminder")
-
-    def test_an_explicit_freshness_request_is_not_demoted_to_explanation(self):
-        # Pure Understanding keeps the freshness route; the model-owned finance override is
-        # exercised through the production proposal path in test_brain_b3_finance_authority.
-        for text in ("güncel dolar kuru nedir?", "bugünkü dolar kuru nedir?"):
-            with self.subTest(text=text):
-                self.reset()
-                entry, out, _handle, _ = self.turn(text)
-                self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
-                self.assertEqual(entry.understanding.capability_hint, "research.search")
-                self.assertEqual(out, "GOAL_RUN")
-                self.run_goal.assert_called_once()
-
-    def test_a_fresh_news_tell_request_is_not_an_explanation(self):
-        # "haberleri anlat" bir açıklama fiiliyle biter ama taze dış veri isteğidir; tek
-        # kanonical tazelik kuralı kazanır, araştırma planı korunur.
-        self.reset()
-        entry, out, _handle, _ = self.turn("yapay zeka haberlerini anlat")
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
-        self.assertEqual(entry.understanding.capability_hint, "research.search")
-        self.assertEqual(out, "GOAL_RUN")
 
     def test_a_troubleshooting_phrase_without_model_authority_does_not_probe(self):
         # Soru işareti tek başına açıklama yetkisi değildir: teşhis sahibi çalışmaya devam eder.
@@ -221,13 +180,11 @@ class DomainOwnerRegressionTests(_Pr3c2Harness):
     def test_unowned_guided_request_does_not_reenter_raw_pc_guide(self):
         self.reset()
         entry, _out, _handle, _ = self.turn("adım adım wifi nasıl açılır")
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
         self.seams["modules.pc_guide.handle"].assert_not_called()
 
     def test_rule_teaching_does_not_reactivate_legacy_learning_parser(self):
         self.reset()
         entry, _out, _handle, _ = self.turn("kural ekle: her sabah su iç")
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
         # No model proposal in this deterministic harness: it cannot authorize a write.
         self.seams["modules.learning.execute_typed"].assert_not_called()
 
@@ -236,7 +193,7 @@ class DomainOwnerRegressionTests(_Pr3c2Harness):
         self.reset()
         with patch.object(brain_model_understanding, "propose", return_value=None):
             entry, out, _handle, feedback = self.turn_real(
-                "dolar 45 tl üstüne çıkarsa haber ver", model_understanding=True)
+                "dolar 45 tl üstüne çıkarsa haber ver")
         self.assertEqual(feedback.reason_code, "BRAIN_MODEL_UNAVAILABLE")
         self.assertIn("model", str(out).casefold())
         self.ctx._extra_commands.assert_not_called()
@@ -255,29 +212,14 @@ class DomainOwnerRegressionTests(_Pr3c2Harness):
     def test_a_pending_weather_location_answer_is_still_an_answer(self):
         self.reset()
         self.ctx._session().pending_weather_location = True
-        entry, out, _handle, _ = self.turn("İzmir")
-        self.assertNotIn(EXPLANATION_REQUEST_CODE, self.codes(entry))
+        p1, p2, p3, p4 = eligible(self.owner)
+        raw = envelope(relation="ANSWER_TO_PENDING", actions=[
+            action(capability_id="weather.read", arguments={"location": "İzmir"})])
+        with p1, p2, p3, p4, routed_response(raw):
+            entry, out, _handle, _ = self.turn("İzmir")
         self.assertEqual(out, "HAVA")
         self.ctx._weather.assert_called_once()
         self.assertFalse(self.ctx._session().pending_weather_location)
-
-    def test_an_explanation_question_supersedes_an_open_goal_question(self):
-        # Açıklama sorusu açık Goal sorusunun cevabı değildir; Goal onu tüketemez.
-        self.assertTrue(self.superseded("dolar kaç tl ne demek?"))
-        self.assertTrue(self.superseded("dosya taşımak güvenli mi?"))
-
-    def test_a_real_answer_does_not_supersede_an_open_goal_question(self):
-        self.assertFalse(self.superseded("izmir"))
-
-    def test_a_pending_photo_continuation_keeps_its_typed_photo_proposal(self):
-        # Açıklama hükmü açık foto bağlamının tipli önerisini silmez: `bunu açıkla`
-        # hâlâ photo.action sahibine gider (taban d03b944 ile aynı sahip).
-        from test_brain_photo_followup_relation import decide as photo_decide
-        semantic = photo_decide("bunu açıkla")
-        self.assertIn(EXPLANATION_REQUEST_CODE, tuple(semantic.reason_codes))
-        self.assertEqual(semantic.capability_hint, "photo.action")
-        self.assertIs(semantic.request_kind, RequestKind.CAPABILITY)
-
 
 if __name__ == "__main__":
     unittest.main()

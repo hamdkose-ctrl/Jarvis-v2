@@ -174,11 +174,6 @@ class CanonicalTranslationAuthorityTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertIsNone(session.last_doc)
 
-    def test_shared_grammar_stays_with_the_canonical_understanding(self):
-        self.assertIn("translation_request", _source("brain_understanding.py"))
-        self.assertEqual(_referencing(r"translation_request") - {"brain_understanding.py", "translation_request.py", "finance.py"}, set())
-
-
 class NestedExecutionTests(unittest.TestCase):
     """B + F: nested runner adımı canonical envelope ile çalıştırır, ham adımı eski zincire sokmaz."""
 

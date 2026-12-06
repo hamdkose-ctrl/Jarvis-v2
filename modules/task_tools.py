@@ -13,7 +13,7 @@ CATALOG = {
     'research': {'risk': 'network_read', 'replay_safe': True,
                  'required': (), 'optional': ('url', 'query', 'question')},
     'file': {'risk': 'local_evidence_read', 'replay_safe': True,
-             'required': ('path', 'operation'), 'optional': ('offset',)},
+             'required': ('path', 'operation'), 'optional': ('offset', 'question', 'target')},
     'finance': {'risk': 'local_evidence_read', 'replay_safe': True,
                 'required': ('operation', 'payload'), 'optional': ()},
     'computer': {'risk': 'local_evidence_read', 'replay_safe': True,
@@ -21,7 +21,7 @@ CATALOG = {
     'desktop': {'risk': 'physical_effect', 'replay_safe': False,
                 'required': ('target', 'goal'), 'optional': ()},
     'writer': {'risk': 'local_file_create', 'replay_safe': True,
-               'required': ('instruction',), 'optional': ('filename',)},
+               'required': ('instruction',), 'optional': ('filename', 'source_path', 'format')},
     'browser': {'risk': 'external_effect_possible', 'replay_safe': False,
                 'required': ('url', 'instruction', 'mode'), 'optional': ()},
 
@@ -73,7 +73,22 @@ def validate_input(kind, data, *, complete=True):
     # worker-side validation below is the execution boundary.
     if complete and kind == 'research' and (bool(data.get('url')) == bool(data.get('query'))):
         raise ValueError('Araştırma için tam olarak bir URL veya sorgu gerekli.')
+    if kind == 'file':
+        operation = data.get('operation')
+        if 'operation' in data and operation not in ('read', 'extract_obligations', 'summarize', 'insights', 'translate'):
+            raise ValueError('Salt-okunur dosya worker işlemi geçersiz.')
+        if operation is not None:
+            if ('offset' in data and operation not in ('read', 'extract_obligations')
+                    or 'question' in data and operation != 'insights'
+                    or 'target' in data and operation != 'translate'):
+                raise ValueError('Belge işlemi için desteklenmeyen alan.')
+            if complete and operation == 'translate' and not data.get('target'):
+                raise ValueError('Çeviri için hedef dil gerekli.')
+        if 'offset' in data and (type(data['offset']) is not int or data['offset'] < 0):
+            raise ValueError('Dosya worker devam offset geçersiz.')
     for key, value in data.items():
+        if kind == 'file' and key == 'offset':
+            continue
         limit = 2048 if key in ('url', 'query') else 120 if key == 'filename' else 20000
         if not isinstance(value, str) or not value.strip() or len(value) > limit or '\x00' in value:
             raise ValueError('Araç girdi alanı geçersiz: ' + key)
@@ -93,6 +108,10 @@ def validate_input(kind, data, *, complete=True):
         _url(data['url'])
     if kind == 'browser' and 'mode' in data and data['mode'] not in ('readonly', 'interactive'):
         raise ValueError('Tarayıcı modu geçersiz.')
+    if kind == 'writer' and ('source_path' in data or 'format' in data):
+        if ('filename' in data or 'format' in data and data['format'] not in ('pdf', 'docx', 'xlsx')
+                or complete and not {'source_path', 'format'}.issubset(data)):
+            raise ValueError('Dönüşüm için kaynak yol ve PDF/DOCX/XLSX biçimi gerekli; rapor adı kullanılamaz.')
     if 'filename' in data and not re.fullmatch(r'[\w-]{1,80}\.md', data['filename']):
         raise ValueError('Rapor adı basit bir .md dosyası olmalı.')
     return copy.deepcopy(data)

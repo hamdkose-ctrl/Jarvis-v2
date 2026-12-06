@@ -33,7 +33,7 @@ _EFFECTS = frozenset({'writer', 'publish', 'media', 'browser', 'desktop'})
 _RESULT_QUERY = re.compile(r'hedef sonucu\s+([a-f0-9]{16})\s*[.!?]?\Z', re.IGNORECASE)
 _REPLY_QUERY = re.compile(r'hedef cevap\s+([a-f0-9]{16})\s+(.{1,2000})\Z', re.IGNORECASE | re.DOTALL)
 
-# Typed one-node admissions that skip the planner. Each entry keeps its own
+# Typed admissions that skip the planner. Each one-node entry keeps its own
 # sentence gate, so no free text can request a deterministic effect node; the
 # node still passes the SAME RID admission, Core plan, permission, resource
 # lease, intent, WorkerResult and CAS fences.
@@ -62,9 +62,11 @@ def _canonical_plan(tasks, *, allow_effects=False):
         if kind == 'desktop' and deps:
             raise ValueError('Canonical desktop requires a standalone root task.')
 
+        if kind == 'writer' and 'source_path' in task['input'] and deps:
+            raise ValueError('Document conversion requires a standalone source.')
         if kind == 'writer' and (not deps or any(
                 next((p for p in tasks if p['id'] == dep), {}).get('agent')
-                not in ('research', 'account', 'verify') for dep in deps)):
+                not in ('research', 'account', 'file', 'finance', 'verify') for dep in deps)):
             # A standalone writer may be explicitly requested, but no model
             # can silently make a draft from an effectful dependency.
             if deps:
@@ -72,39 +74,12 @@ def _canonical_plan(tasks, *, allow_effects=False):
         if kind == 'publish' and (
                 len(deps) > 1
                 or (deps and (task['input'].get('text_from_task') != deps[0]
-                             or next((p for p in tasks if p['id'] == deps[0]), {}).get('agent') != 'writer'))
+                             or next((p for p in tasks if p['id'] == deps[0]), {}).get('agent') != 'writer'
+                             or 'source_path' in next((p for p in tasks if p['id'] == deps[0]), {}).get('input', {})))
                 or task['input'].get('source_task')):
             raise ValueError('Publish accepts only a verified writer draft or a direct payload.')
-        if kind == 'verify':
-            # Only a first-attempt, no-effect verification of existing
-            # research/account results; writer remains outside this lane.
-            parents = [next((p for p in tasks if p['id'] == dep), None)
-                       for dep in deps]
-            if (not 1 <= len(deps) <= 6 or any(
-                    not isinstance(p, dict)
-                    or p.get('agent') not in ('research', 'account')
-                    for p in parents)):
-                raise ValueError('Verify requires read-only predecessor nodes.')
-        if deps and kind not in ('research', 'verify', 'writer', 'publish'):
-            # Developer-approved, exact Gmail chain only: a verified unread
-            # list can select ONE message by index. No arbitrary account DAG.
-            source = next((row for row in tasks if row['id'] == deps[0]), None) if len(deps) == 1 else None
-            if (kind != 'account' or not isinstance(source, dict)
-                    or source.get('agent') != 'account'
-                    or source.get('input', {}).get('service') != 'gmail'
-                    or source['input'].get('operation') != 'list_unread'
-                    or task.get('input', {}).get('service') != 'gmail'
-                    or task['input'].get('operation') != 'read_message'
-                    or type(task['input'].get('index')) is not int
-                    or set(task['input']) != {'service', 'operation', 'index'}):
-                raise ValueError('Only verified Gmail list→indexed read is supported.')
-        if (kind == 'account' and not deps
-                and task['input'].get('service') == 'gmail'
-                and task['input'].get('operation') == 'read_message'
-                and 'index' in task['input']):
-            # A new canonical request has no implicit, owner-bound mail list.
-            # Unqualified list indices must never select provider messages.
-            raise ValueError('Gmail indexed read requires one verified list dependency.')
+        if deps and kind not in ('research', 'verify', 'writer', 'publish', 'account'):
+            raise ValueError('Unsupported canonical dependency.')
         manifest = (goal_plan_gate._scheduled_manifest('task.' + kind)
                     if allow_effects else goal_plan_gate._read_only_manifest('task.' + kind))
         if manifest is None:
@@ -117,8 +92,18 @@ def _canonical_plan(tasks, *, allow_effects=False):
                                 else 'Verified read-only task result'),
             'acceptance': 'Domain-verified and Core-accepted WorkerResult evidence',
         })
-    plan = {'plan_version': 1, 'nodes': nodes}
-    return goal_state.validate_goal_plan(plan)
+    plan = goal_state.validate_goal_plan({'plan_version': 1, 'nodes': nodes})
+    for node in plan['nodes']:
+        kind = node['capability_id']
+        if kind == 'task.verify' and not goal_plan_gate.supported_verify_dependencies(plan, node):
+            raise ValueError('Verify requires research, account, file, finance or media predecessor proofs.')
+        if kind == 'task.account':
+            if node['depends_on']:
+                if not goal_plan_gate.supported_gmail_indexed_dependency(plan, node):
+                    raise ValueError('Only verified Gmail list→indexed message/attachment read is supported.')
+            elif node['input'].get('service') == 'gmail' and 'index' in node['input']:
+                raise ValueError('Gmail indexed read requires one verified list dependency.')
+    return plan
 
 
 def _existing_request(root, owner: str, job_id: str, request_id: str, text: str):
@@ -246,7 +231,7 @@ def _legacy_duplicate_reply():
     )
 
 
-def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None, direct_tasks=None):
+def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None, direct_tasks=None, fixed_protocol=False):
     """Admit one request ID to canonical or one-shot legacy fallback.
 
     An unsupported first plan returns None only AFTER a durable single
@@ -255,6 +240,8 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
     """
     if legacy_plan_sink is not None and not callable(legacy_plan_sink):
         raise TypeError('Legacy plan sink must be callable.')
+    if fixed_protocol and (direct_tasks is not None or legacy_plan_sink is not None):
+        raise ValueError('Fixed protocol must resolve its own plan.')
     # Only an explicit developer-validated typed command may avoid the model
     # planner (see _DIRECT_ADMISSION). It still passes through the SAME RID
     # admission and Core plan, permission, resource lease, intent,
@@ -264,9 +251,15 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
                 and len(direct_tasks) == 1 and isinstance(direct_tasks[0], dict) else None)
         key = node.get('id') if node and isinstance(node.get('id'), str) else None
         rule = _DIRECT_ADMISSION.get(key)
-        if (legacy_plan_sink is not None or rule is None
-                or node.get('agent') != rule[0] or node.get('depends', []) != []
-                or not isinstance(text, str) or not rule[1].match(text.strip())):
+        from modules import task_workflows
+        fixed = task_workflows.fixed_text_plan(text, owner=owner)
+        single = (rule is not None and node.get('agent') == rule[0]
+                  and node.get('depends', []) == []
+                  and isinstance(text, str) and rule[1].match(text.strip()) is not None)
+        # The exact registered workflow is derived from the user command;
+        # arbitrary additional nodes or model-proposed effects are not valid.
+        if (legacy_plan_sink is not None
+                or not (single or (fixed is not None and direct_tasks == fixed))):
             raise ValueError('Direct canonical admission needs an explicit typed command.')
     if not isinstance(text, str) or not text.strip() or len(text) > 20000:
         return None
@@ -282,11 +275,12 @@ def try_create(owner: str, request_id: str, text: str, *, legacy_plan_sink=None,
     # and is held only for this request's one admission/planning window.
     with _planning_once(root, job_id):
         return _try_create_planned(owner, request_id, text, job_id, root,
-                                   legacy_plan_sink=legacy_plan_sink, direct_tasks=direct_tasks)
+                                   legacy_plan_sink=legacy_plan_sink, direct_tasks=direct_tasks,
+                                   fixed_protocol=fixed_protocol)
 
 
 def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, root,
-                        *, legacy_plan_sink=None, direct_tasks=None):
+                        *, legacy_plan_sink=None, direct_tasks=None, fixed_protocol=False):
     # Ordinary client retries must not spend model tokens.
     with goal_job_control.locked(root, job_id):
         prior = _existing_request(root, owner, job_id, request_id, text)
@@ -297,6 +291,12 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
             return prior
         if receipt:
             return _legacy_duplicate_reply()
+
+    if fixed_protocol:
+        from modules import task_workflows
+        direct_tasks = task_workflows.fixed_text_plan(text, owner=owner)
+        if direct_tasks is None:
+            raise ValueError('Doğrudan görev protokolü doğrulanamadı.')
 
     # Same planner used by task_agents for its multi-node task format. No
     # duplicate free-text classifier, model/router, or autonomous capability.
@@ -350,8 +350,6 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
                 legacy_plan_sink(copy.deepcopy(safe_call))
         return None
 
-    record_path = execution_record.path_for(root, job_id)
-    state_path = root / (job_id + '.goalstate.json')
     with goal_job_control.locked(root, job_id):
         # A timed-out provider response or a cancellation cannot publish
         # new work after the request has been stopped.
@@ -365,35 +363,62 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
         if receipt:
             return _legacy_duplicate_reply()
 
-        job = {
-            'id': job_id, 'owner': owner, 'request_id': request_id,
-            'request': text, 'created': time.time(), 'updated': time.time(),
-            'state': 'running',
-            'goals': [{'text': text, 'state': 'pending', 'evidence': []}],
-            'steps': [{
-                'id': row['id'], 'goal': 0,
-                'tool': row['capability_id'].removeprefix('task.'),
-                'input': copy.deepcopy(row['input']),
-                'depends': list(row['depends_on']), 'state': 'queued',
-                'started': False, 'attempts': 0,
-            } for row in plan['nodes']],
-            'outputs': {},
-        }
-        # Publish the born-canonical, already Core-planned state through the
-        # authorized compat adapter. The second (execution) file is NOT atomic
-        # with it; the existing Scheduler refuses an unmatched pair.
-        saved = goal_state_compat.create_canonical_planned_goal(
-            state_path, owner=owner, job_id=job_id, goal=text, plan=plan,
-        )
-        goal_plan_gate.ready_read_only_candidates(
-            saved, owner=owner, job_id=job_id,
-        )
-        release_guard.atomic(record_path, execution_record.encode(job))
+        publish_planned_goal(root, owner, job_id, request_id, text, plan,
+                             direct_mail=(direct_tasks is not None and all(
+                                 node['capability_id'] == 'task.account'
+                                 and node['input'].get('service') == 'gmail'
+                                 for node in plan['nodes'])))
     # Do not move the legacy latest-pointer: it would turn an independent
     # canonical job into the blocking foreground legacy single-goal target.
-    return (job_id, 'Araştırma arka plana alındı. Diğer isteklerini yazabilirsin. '
+    return (job_id, 'Görevi arka plana aldım. Diğer isteklerini yazabilirsin. '
             f'Sonuç hazır olduğunda "hedef sonucu {job_id}" yazabilirsin.')
 
+
+
+def publish_planned_goal(root, owner, job_id, request_id, text, plan, *, schedule_id=None, direct_mail=False):
+    """Publish an already validated plan under the existing per-goal lock.
+
+    The caller owns admission/identity validation. No tool or model is called.
+    """
+    if schedule_id is not None and (
+            not isinstance(schedule_id, str)
+            or not re.fullmatch(r'[a-f0-9]{16}', schedule_id)
+            or request_id != 'schedule:' + schedule_id + ':' + job_id):
+        raise ValueError('Scheduled occurrence identity invalid.')
+    record_path = execution_record.path_for(root, job_id)
+    state_path = root / (job_id + '.goalstate.json')
+    if (record_path.exists() or record_path.is_symlink()
+            or state_path.exists() or state_path.is_symlink()):
+        raise ValueError('Canonical publication already exists or is incomplete.')
+    job = {
+        'id': job_id, 'owner': owner, 'request_id': request_id,
+        'request': text, 'created': time.time(), 'updated': time.time(),
+        'state': 'running',
+        'goals': [{'text': text, 'state': 'pending', 'evidence': []}],
+        'steps': [{
+            'id': row['id'], 'goal': 0,
+            'tool': row['capability_id'].removeprefix('task.'),
+            'input': copy.deepcopy(row['input']),
+            'depends': list(row['depends_on']), 'state': 'queued',
+            'started': False, 'attempts': 0,
+        } for row in plan['nodes']],
+        'outputs': {},
+    }
+    if schedule_id is not None:
+        job['schedule_id'] = schedule_id
+        job['scheduled_plan_digest'] = goal_job_control.fingerprint(plan)
+    if direct_mail:
+        job['direct_mail_plan_digest'] = goal_job_control.fingerprint(plan)
+    # Publish the born-canonical, already Core-planned state through the
+    # authorized compat adapter. The second (execution) file is NOT atomic
+    # with it; the existing Scheduler refuses an unmatched pair.
+    saved = goal_state_compat.create_canonical_planned_goal(
+        state_path, owner=owner, job_id=job_id, goal=text, plan=plan,
+    )
+    goal_plan_gate.ready_read_only_candidates(
+        saved, owner=owner, job_id=job_id,
+    )
+    release_guard.atomic(record_path, execution_record.encode(job))
 
 
 def _semantic_proposal(owner: str, job: dict, node_ids: tuple[str, ...]):
@@ -590,7 +615,9 @@ def _complete_once(owner: str, job_id: str, notify) -> bool:
     root = goal_executor._owner_root(owner)
     with goal_job_control.locked(root, job_id):
         job = execution_record.load(root, owner, job_id)
+        state = goal_state_store.load(root / (job_id + '.goalstate.json'))
         if (goal_job_control.fingerprint(job) != proof.record_digest
+                or state['version'] != proof.goal_version
                 or job.get('state') != 'running' or job.get('_canonical_delivery')
                 or job.get('_pause_requested')):
             return False
@@ -603,12 +630,37 @@ def _complete_once(owner: str, job_id: str, notify) -> bool:
         # A waiting question is not a fresh model prompt after restart.
         return False
     node_ids = tuple(node_id for node_id, _ in proof.output_digests)
-    try:
-        proposal = _semantic_proposal(owner, job, node_ids)
-    except Exception:
-        _record_failure('modules/canonical_goal_flow.py:semantic_completion')
-        # A model/provider failure never becomes a successful Goal.
-        return False
+    # Scheduled occurrences execute an already accepted concrete DAG, not
+    # a new free-language planning turn. Certify every original node without
+    # billing an additional model call (including explicit modelsiz betik).
+    # A user-revised goal returns to semantic completion.
+    schedule_id = job.get('schedule_id')
+    scheduled = (isinstance(schedule_id, str)
+                 and re.fullmatch(r'[a-f0-9]{16}', schedule_id)
+                 and job.get('request_id') == 'schedule:' + schedule_id + ':' + job_id
+                 and state['version'] == proof.goal_version
+                 and proof.plan_version == 1
+                 and job.get('scheduled_plan_digest') == goal_job_control.fingerprint(state['goal_plan'])
+                 and not state.get('goal_intent', {}).get('revision')
+                 and not state.get('goal_intent', {}).get('additions')
+                 and dialog is None)
+    exact_mail = (proof.plan_version == 1
+                  and job.get('direct_mail_plan_digest') == goal_job_control.fingerprint(state['goal_plan'])
+                  and all(node['capability_id'] == 'task.account'
+                          and node['input'].get('service') == 'gmail'
+                          for node in state['goal_plan']['nodes'])
+                  and not state.get('goal_intent', {}).get('revision')
+                  and not state.get('goal_intent', {}).get('additions')
+                  and dialog is None)
+    if scheduled or exact_mail:
+        proposal = {'action': 'complete', 'goal': 0, 'evidence': list(node_ids)}
+    else:
+        try:
+            proposal = _semantic_proposal(owner, job, node_ids)
+        except Exception:
+            _record_failure('modules/canonical_goal_flow.py:semantic_completion')
+            # A model/provider failure never becomes a successful Goal.
+            return False
     # The model may have finished after stop/deadline. Its proposed success
     # does not grant a terminal Core transition or a new user question.
     runtime_worker_result.require_scheduler_active()
@@ -808,6 +860,71 @@ def read_completed_result(owner: str, job_id: str) -> str:
             if torn_after_core_cas else
             '\n\nBu sorgu bildirim göndermez veya işi tekrar çalıştırmaz.')
     return f'Kayıtlı hedef sonucu — {job_id}:\n\n' + result + note
+
+
+def previous_gmail_selection(owner: str) -> str | None:
+    """Resolve an interactive Gmail follow-up from existing delivered Core evidence.
+
+    No extra context store, raw inbox inference, or scheduled-result fallback.
+    A newer unfinished interactive read must not silently select an older mail.
+    """
+    root = goal_executor._owner_root(owner)
+    candidates = []
+    for ident in goal_executor._job_stamps(root)[:64]:
+        path = execution_record.path_for(root, ident)
+        if not path.is_file() or path.is_symlink():
+            continue
+        with goal_job_control.locked(root, ident):
+            record = execution_record.load(root, owner, ident)
+            if record.get('direct_mail_plan_digest') and not record.get('schedule_id'):
+                candidates.append((record.get('created', 0), ident))
+    if not candidates:
+        return None
+    _, ident = max(candidates)
+    with goal_job_control.locked(root, ident):
+        record = execution_record.load(root, owner, ident)
+        state = goal_state_store.load(root / (ident + '.goalstate.json'))
+        if (record.get('direct_mail_plan_digest') != goal_job_control.fingerprint(state.get('goal_plan'))
+                or state['state'] != 'done'
+                or record.get('_canonical_delivery') != 'delivered'
+                or record.get('_canonical_ui_receipt', {}).get('status') != 'accepted'
+                or record.get('_canonical_ui_receipt', {}).get('channel') != 'ui'
+                or record.get('_canonical_ui_receipt', {}).get('event_id') != 'canonical:' + ident):
+            raise ValueError('Önceki mail sonucu henüz doğrulanarak gösterilmedi; kesin mail kimliğini belirt.')
+        # The existing terminal read verifies every accepted proof, digest,
+        # owner and rendering. It never resumes the worker or delivers again.
+        read_completed_result(owner, ident)
+        snapshots = [record['outputs'][node['id']]['snapshot']
+                     for node in state['goal_plan']['nodes']
+                     if node['capability_id'] == 'task.account']
+        for snap in reversed(snapshots):
+            if snap['operation'] in ('list_attachments', 'read_attachment'):
+                return snap['message_id']
+            if snap['operation'] == 'read_message':
+                return snap['message']['id']
+            if snap['operation'] == 'list_unread':
+                if not snap['items']:
+                    raise ValueError('Gösterilen listede okunmamış Gmail maili yok.')
+                return snap['items'][0]['id']
+        raise ValueError('Gösterilen mailin kimliği doğrulanamadı.')
+
+
+def admit_direct(owner: str, command: str, tasks=None) -> str:
+    """One explicit protocol handoff; only Core publishes the executable plan."""
+    from modules import task_queue
+    request = requests_state._current.get()
+    if (not isinstance(request, tuple) or len(request) != 2
+            or request[0] != owner or not isinstance(request[1], str)
+            or not request[1]):
+        raise PermissionError('Görev için açık owner/RID komut kimliği gerekli.')
+    if not task_queue.scheduler_active():
+        return 'Canonical Scheduler hazır değil; görev başlatılmadı.'
+    if tasks is None:
+        _ident, reply = try_create(owner, request[1], command, fixed_protocol=True)
+    else:
+        _ident, reply = try_create(owner, request[1], command, direct_tasks=tasks)
+    task_queue.wake_scheduler()
+    return reply
 
 
 def read_result_command(owner: str, text: str) -> str | None:

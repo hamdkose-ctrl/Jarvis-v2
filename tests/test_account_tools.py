@@ -91,14 +91,14 @@ class AccountToolsTests(unittest.TestCase):
         self.messages.list.return_value.execute.return_value = {'messages': [{'id': 'm1'}, {'id': 'm1'}]}
         with self.assertRaises(ValueError): self.read()
 
-    def test_snapshot_change_is_rejected_on_resume_without_api_call(self):
+    def test_snapshot_change_is_rejected_without_api_call(self):
         with patch.object(google_api, '_service', return_value=self.service):
             job = agents.execute('alice', [{'id': 'mail', 'agent': 'account', 'input': self.data}])
         self.assertEqual(job['state'], 'done')
         job['outputs']['mail']['snapshot']['items'][0]['subject'] = 'changed'
         agents._save(agents._root('alice'), job)
         with patch.object(google_api, '_service') as connect:
-            with self.assertRaises(ValueError): agents.continue_job('alice', job['id'])
+            with self.assertRaises(ValueError): task_results.verify(job['outputs']['mail'], owner='alice')
             connect.assert_not_called()
 
     def test_result_text_and_timestamp_are_validated(self):
@@ -112,7 +112,7 @@ class AccountToolsTests(unittest.TestCase):
             changed['sha256'] = accounts.digest(changed['snapshot'])
             with self.assertRaises(ValueError): task_results.verify(changed)
 
-    def test_mail_writer_verify_chain_and_resume_without_rereading(self):
+    def test_mail_writer_verify_chain_waits_for_consent(self):
         tasks = [{'id': 'mail', 'agent': 'account', 'input': self.data},
                  {'id': 'report', 'agent': 'writer', 'depends': ['mail'], 'input': {'instruction': 'Özetle'}},
                  {'id': 'check', 'agent': 'verify', 'depends': ['mail', 'report']}]
@@ -124,15 +124,12 @@ class AccountToolsTests(unittest.TestCase):
         self.assertEqual(job['tasks'][1]['state'],'approval')
         self.assertEqual(job['tasks'][2]['state'],'queued')
         self.assertEqual(job['tasks'][0]['execution']['risk'], 'account_read')
-        with patch.object(google_api, '_service') as connect:
-            self.assertEqual(agents.continue_job('alice', job['id'])['state'], 'approval')
-            connect.assert_not_called()
 
-    def test_direct_command_and_capabilities_do_not_call_model(self):
-        with patch.object(llm, 'ask') as ask, patch.object(google_api, '_service', return_value=self.service):
-            self.assertIn('done', agents.handle('alice', 'görev mail oku'))
+    def test_capabilities_are_read_only_and_do_not_call_provider(self):
+        with patch.object(llm, 'ask') as ask, patch.object(google_api, '_service') as service:
             self.assertIn('list_unread', agents.handle('alice', 'hesap bağlantıları'))
             ask.assert_not_called()
+            service.assert_not_called()
 
 
 if __name__ == '__main__': unittest.main()

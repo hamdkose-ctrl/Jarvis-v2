@@ -58,10 +58,10 @@ Canlı accepted diff kümesi artık deterministik SHA-256 fingerprint ile pinlid
 
 İlgili dosyalar:
 
-- `tests/data/brain_acceptance_baseline.json` — baseline kararları
-- `tests/data/brain_acceptance_accepted_changes.json` — canlı id → gerekçe izinleri
-- `tests/data/brain_acceptance_accepted_fingerprint.txt` — exact accepted diff kümesi fingerprint'i
-- `tests/data/brain_acceptance_kabul_gecmisi.json` — append-only gerekçe/audit geçmişi
+- `tests/data/brain_acceptance_baseline.json` — tarihsel baseline kararları (2026-12-06 #1080 ile emekli; önceki Git revizyonlarında bulunur).
+- `tests/data/brain_acceptance_accepted_changes.json` — eski id → gerekçe izinleri (emekli).
+- `tests/data/brain_acceptance_accepted_fingerprint.txt` — eski kabul fingerprint'i (emekli).
+- `tests/data/brain_acceptance_kabul_gecmisi.json` — eski kabul geçmişi (emekli; Git geçmişi korunur).
 
 Kapı yalnız `changed` id'nin izinli olmasına bakmaz; varsayılan repo kabul setinde exact diff fingerprint de eşleşmelidir. Aynı senaryo ID'sinin diff'i değişirse acceptance kırmızı olur. `dead_permit` kontrolü ayrıca korunur.
 

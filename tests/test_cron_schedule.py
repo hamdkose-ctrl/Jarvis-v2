@@ -33,21 +33,19 @@ class CronExpressionTests(unittest.TestCase):
             datetime(2026, 10, 26, 10, 15),
         )
 
-    @patch("modules.task_agents.validate")
     @patch("modules.task_queue.service_store.database")
-    def test_enqueue_persists_cron_without_model_planning(self, database, validate):
+    def test_enqueue_persists_cron_without_model_planning(self, database):
         db = Mock()
         database.return_value.__enter__.return_value = db
         task_queue.enqueue(
             "hamdi",
-            [{"id": "check", "agent": "verify", "depends": [], "input": {}}],
+            [{"id": "mail", "agent": "account", "input": {"service": "gmail", "operation": "list_unread", "limit": 5}}],
             "modelsiz kontrol",
             cron="*/10 * * * *",
         )
         args = db.execute.call_args_list[-1].args
         self.assertIn("cron", args[0])
         self.assertEqual(args[1][-1], "*/10 * * * *")
-        validate.assert_called_once()
 
     @patch("modules.task_queue.service_store.database")
     def test_run_now_moves_queued_job_to_current_time(self, database):
@@ -57,7 +55,8 @@ class CronExpressionTests(unittest.TestCase):
         self.assertEqual(task_queue.run_now("hamdi", "queue-id"), "queue-id")
         sql, params = db.execute.call_args_list[-1].args
         self.assertIn("due=?", sql)
-        self.assertEqual(params[2], "old-job")
+        self.assertEqual(params[1], "queue-id")
+        self.assertNotIn("job_id=?", sql)
 
 if __name__ == "__main__":
     unittest.main()

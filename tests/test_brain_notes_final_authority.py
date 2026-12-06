@@ -142,7 +142,7 @@ class NotesFinalAuthorityTests(unittest.TestCase):
                           side_effect=AssertionError("note read started capture")) as share:
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid, text=command,
-                source="yazı", model_understanding=True,
+                source="yazı",
             )
             self.assertEqual(brain_entry.core_plan(entry), ("notes_read", {"which": "all"}))
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handler, command)

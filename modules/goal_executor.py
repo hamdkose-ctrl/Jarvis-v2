@@ -50,7 +50,7 @@ Sonra {"action":"tool","goal":0,"tool":"araç","specialist":"kayıtlı uzman id"
 depends yalnız gerçekten tamamlanmış önceki adımlar. Çıktıları oku, kimlik/yol/özet uydurma.
 Araç yanıtı başarısızsa nedenini incele, farklı girdi/araç/yöntem dene; aynı başarısız isteği körlemesine yineleme.
 Bir sağlayıcı/araç bulunamazsa diğer araçları birleştir. Araştırma web sayfası, salt-okuma browser araması veya belgelerle; browser input mode zorunludur ve bu araçta yalnız readonly geçerlidir,
-rapor dosyası writer ile, sohbet raporu complete ile, hesap işleri account/publish ile, medya media ile; uygulama/system ayarı application ve action kataloğuyla yapılır. Fiziksel masaüstü görevi (desktop) bu araç listesinde değildir; yalnız canonical Scheduler hedefi olarak yürür.
+rapor dosyası writer ile, sohbet raporu complete ile, hesap işleri account/publish ile, medya media ile; application yalnız kurulu uygulamaları listeler; basit uygulama açma tipli Core app.open yoluna aittir. Sistem ayarı system ve action kataloğuyla yapılır. Fiziksel masaüstü görevi (desktop) bu araç listesinde değildir; yalnız canonical Scheduler hedefi olarak yürür.
 Rapor dosyası writer aracının filename alanıyla kaydedilir; yazılı kısa video media scenes/caption/duration ile üretilir.
 Bu iki iş için Python kodu veya geliştirme alanı gerekmez. Örnek: media input={"scenes":[{"caption":"İstanbul","duration":3}],"layout":"landscape"}.
 Finans/store CSV hesapları ve günlük kaynak kuru data; haber/duyuru bağlantıları data input={"operation":"headlines","url":"https://kurumun-gercek-duyuru-dizini","query":"araştırma konusu"} ile keşfedilir.
@@ -403,85 +403,14 @@ def _owned(runtime):
             _CANCEL_REQUESTED.difference_update({key for key in _CANCEL_REQUESTED if key[0]==owner})
 
 
-def _academic_route(job, kind, data):
-    """Akademik dil taşıyan istek haber indeksi adımına düşerse araştırmaya çevrilir.
-
-    Canlı ölçüm (22 Kasım 2026): "Yapay zeka makaleleri araştır" isteği
-    data.headlines ile donanimhaber/webtekno başlıklarına gitti; arXiv hattı hiç
-    çalışmadı. Planlayıcı istemi haber indeksini öneriyor, bu yüzden kaynak
-    türü kararı istemin metnine göre deterministik verilir: makale/akademik/
-    arxiv/bilimsel/tez/literatür geçiyorsa adım `research` olur.
-    """
-    if kind != 'data' or not isinstance(data, dict) or data.get('operation') != 'headlines':
-        return kind, data
-    from modules import research_providers
-    request = job.get('request') if isinstance(job, dict) else ''
-    if not research_providers.academic_requested(str(request or '')):
-        return kind, data
-    query = str(data.get('query') or '').strip() or str(request or '').strip()
-    if not query or len(query) > 2000:
-        return kind, data
-    routed = {'query': query}
-    request = str(request or '').strip()
-    if request and request != query:
-        routed['question'] = request[:2000]
-    return 'research', routed
-
-
-def _model_free_academic_deliver(runtime, job):
-    """Planlayıcı yokken akademik liste hedefini deterministik yürütür.
-
-    Canlı ölçüm (22 Kasım 18:10): model kapalıyken "güncel akademik makaleleri
-    listele" hedefi hiç adım üretmedi — paused, `model_free.evidence` boş, kullanıcıya
-    yalnız "model yok" dendi. Oysa listenin kendisi modelsiz üretilebiliyor
-    (`task_workers.academic_listing`: arXiv Atom API, model çağrısı yok).
-    Haber hedefleri `news_recovery` ile aynı mantığa sahipti; akademik liste için
-    karşılığı yoktu.
-
-    Tetik kapalı ve dar: istek akademik dilli, haber/dosya isteği değil, iş hiç adım
-    üretmemiş ve planlayıcı model yok. Bu koşullardan biri düşerse hiçbir şey yapılmaz
-    (eski davranış: paused + modelsiz teslim mesajı).
-    """
-    if not isinstance(job, dict) or job.get('steps'):
-        return False
-    request = str(job.get('request') or '').strip()
-    if not request or len(request) > 2000:
-        return False
-    from modules import research_evidence, research_providers
-    if not research_providers.academic_requested(request):
-        return False
-    if research_evidence.publication_news_requested(request) or research_evidence.file_requested(request):
-        return False
-    data = {'query': request}
-    try:
-        goal_tools.validate('research', data)
-    except Exception:
-        _record_failure('modules/goal_executor.py:model_free_academic_validate')
-        return False
-    kind = 'research'
-    # Planlayıcı hiç çalışmadığı için hedef listesi boş olabilir; adımın bağlanacağı tek hedef budur.
-    if not job.get('goals'):
-        job['goals'] = [{'text': request, 'state': 'pending', 'evidence': []}]
-    signature = hashlib.sha256(json.dumps([kind, data], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    step = {'id': 's1', 'goal': 0, 'tool': kind, 'input': copy.deepcopy(data),
-            'depends': [], 'signature': signature, 'state': 'queued'}
-    from modules import brain_delegate
-    step['specialist'] = brain_delegate.assign(job['owner'], kind, request)
-    job['steps'].append(step)
-    output = _record(runtime, job, step)
-    _complete_academic_listing(job, step, output)
-    _save(job)
-    return True
-
-
 def _parse(text):
     if not isinstance(text,str):raise ValueError('Hedef planı metin olmalı.')
     text=re.sub(r'^```(?:json)?\s*|\s*```$','',text.strip())
     try:call=json.loads(text)
     except ValueError:raise ValueError('Hedef yürütücüsü geçerli JSON üretmedi.') from None
     if isinstance(call,dict) and set(call)=={'tasks'}:
-        from modules import task_agents
-        tasks=task_agents.validate(call['tasks'])
+        from modules import task_plan_contracts
+        tasks=task_plan_contracts.validate(call['tasks'])
         if any(task['agent'] in ('media', 'file') for task in tasks):
             raise ValueError('Media/file yeni legacy_plan üzerinden yürütülemez; Canonical Scheduler kullan.')
         for task in tasks:
@@ -623,28 +552,6 @@ def _context(job):
     return context
 
 
-def _complete_academic_listing(job, step, output):
-    """Makale listesi tek adımda biter; modelin "complete" kararı beklenmez.
-
-    Canlı ölçüm (22 Kasım 15:35): arXiv listesi s1'de başarıyla doğrulandı
-    (OUTCOME-RESEARCH-VERIFIED) ama model hedefi tamamlamadı; aynı araştırma
-    adımını üç kez daha önerdi ve tekrar koruması turu kapattı. Liste isteğinin
-    cevabı listenin kendisidir.
-    """
-    if not isinstance(output, dict) or output.get('state') != 'done':
-        return False
-    if output.get('academic_listing') is not True:
-        return False
-    goals = job.get('goals') or []
-    if not goals or not isinstance(step, dict) or not step.get('id'):
-        return False
-    for goal in goals:
-        goal['state'] = 'done'
-        goal['evidence'] = [step['id']]
-    _save(job)
-    return True
-
-
 def _record(runtime,job,step,approval=None):
     _ensure(runtime,job)
     if approval is not None:
@@ -726,8 +633,7 @@ def _record(runtime,job,step,approval=None):
         job['state']='approval';job['waiting']=step['id'];job['approval_at']=time.time()
     elif output['state']!='done' and not goal_tools.replay_safe(step['tool'],step['input']):
         safe_initial_browser=step['tool']=='browser' and approval is None
-        safe_open=step['tool']=='application' and output.get('retry_safe') is True
-        if not safe_initial_browser and not safe_open and step['started']:
+        if not safe_initial_browser and step['started']:
             job['state']='review';job['blocker']='İşlemin etkisi kesinleşmedi; sonucu kontrol etmeden ikinci işlem başlatılmadı.'
     _save(job)
     runtime.emit('activity','Hedef adımı '+('tamamlandı' if output['state']=='done' else output['state']),
@@ -789,17 +695,11 @@ def _verify_result(job,ident):
     return goal_tools.verify(job['outputs'][ident],job['owner'],kind=step['tool'],data=step.get('input',{}))
 
 
-def _resume_news_recovery(runtime,job,started_steps):
-    from modules import news_policy
-    return news_policy.resume_recovery(runtime,job,started_steps,_save)
-
-
-def _loop(runtime,job,answer=None,resume=False,initial_legacy_call=None,approved_this_turn=False):
+def _loop(runtime,job,answer=None,resume=False,initial_legacy_call=None):
     token=_TURN_DEADLINE.set(time.monotonic()+TURN_SECONDS)
     try:
         return _loop_steps(runtime,job,answer,resume=resume,
-                           initial_legacy_call=initial_legacy_call,
-                           approved_this_turn=approved_this_turn)
+                           initial_legacy_call=initial_legacy_call)
     except _TurnBudget as exc:
         # A consent checkpoint is a durable UI handoff, not a planner timeout.
         if job.get('state') == 'approval':
@@ -811,7 +711,7 @@ def _loop(runtime,job,answer=None,resume=False,initial_legacy_call=None,approved
         _TURN_DEADLINE.reset(token)
 
 
-def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,approved_this_turn=False):
+def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None):
     with _LOCK:
         if job['owner'] in _ACTIVE:_ACTIVE_JOBS[job['owner']]=job['id']
     requests_state.allow_long_operation(600)
@@ -871,31 +771,6 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
                 goal.update(state='pending',evidence=[])
                 job.setdefault('feedback',[]).append(decision['reason']);_save(job)
     if _finish_completed(job):return render(job)
-    # A just-consumed Core approval resumes the selected planned step. Running
-    # model-free recovery first could append a second Writer to the same goal.
-    if answer is None and not approved_this_turn:
-        from modules import research_evidence,model_free_news
-        news_only=not re.search(r'mail|e-posta|eposta|takvim|hatırlat|hatirlat|gönder|gonder|paylaş|paylas',job['request'],re.I)
-        discovery_only=(re.search(r'kaynak|bağlantı|baglanti|başlık|baslik|dizin|katalog',job['request'],re.I) and
-                        re.search(r'bul|listele|keşfet|kesfet',job['request'],re.I) and
-                        not re.search(r'araştır|arastir|incele|rapor|özet|ozet|analiz',job['request'],re.I))
-        plain_news = not research_evidence.file_requested(job['request']) and not model_free_news.terms(job['request'])
-        if (not job['goals'] and not job['steps'] and
-                research_evidence.publication_news_requested(job['request']) and
-                news_only and not discovery_only and
-                (plain_news or _quota_wait()>0)):
-            job['goals']=[{'text':job['request'],'state':'pending','evidence':[]}]
-            _save(job)
-            from modules import news_recovery
-            news_recovery.deliver(runtime,job,max_new_steps=max(0,24-(len(job['steps'])-started_steps)),
-                                  model_status='not_needed' if plain_news else 'unavailable')
-            if job['state']=='approval' or _finish_completed(job):return render(job)
-            job['state']='paused'
-            job['blocker']='Kayıtlı yayıncılardan doğrulanmış yeterli güncel haber kanıtı bulunamadı; hedef ve mevcut sonuçlar korundu.'
-            _save(job)
-            return render(job)
-        resumed=_resume_news_recovery(runtime,job,started_steps)
-        if job['state']=='approval' or _finish_completed(job) or resumed:return render(job)
     for _ in range(MAX_TURNS):
         _turn_check(runtime,job)
         context=_context(job)
@@ -953,28 +828,19 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
                 if vague or self_resolvable:
                     rejected_questions+=1
                     news=research_evidence.publication_news_requested(job['request'])
-                    if news:
-                        from modules import news_recovery
-                        news_recovery.deliver(runtime,job,max_new_steps=max(0,24-(len(job['steps'])-started_steps)))
-                    if job['state']=='approval':return render(job)
                     if news and vague:
                         job['state']='paused'
                         job['blocker']='Araştırma kısmi; diğer kaynaklardan doğrulanmış haber kanıtı eksik. Yeni bilgi vermen gerekmiyor; mevcut hedef sürdürülebilir.'
                         _save(job);return render(job)
                     if job.get('partial_report') or rejected_questions>=2:
                         job['state']='paused'
-                        job['blocker']='Jarvis kullanıcıya devredilmemesi gereken kamuya açık bilgi/kaynak seçimini kendi araçlarıyla denedi. Mevcut sonuçlar korundu; gerçekten kullanıcıya özel bilgi gerekmiyor.'
+                        job['blocker']='Kamuya açık kaynak seçimi için kullanıcıdan ek bilgi istenmedi. Mevcut sonuçlar korundu; plan tamamlanmadı.'
                         _save(job);return render(job)
                     raise ValueError('Kamuya açık/araçla bulunabilir bilgi kullanıcıdan istenmedi; mevcut araçlarla başka yöntem seç.')
                 job['question']=question[:600];job['state']='question';_save(job);return render(job)
             elif action=='finish':
                 if not job['goals'] or any(g['state']!='done' for g in job['goals']):
                     rejected_finishes+=1
-                    from modules import news_recovery
-                    news_recovery.deliver(runtime,job,existing_only=True,
-                        max_new_steps=max(0,24-(len(job['steps'])-started_steps)))
-                    if job['state']=='approval':return render(job)
-                    if job.get('partial_report'):break
                     if rejected_finishes>=3:
                         raise RuntimeError('Planlayıcı eksik hedefleri 3 kez bitirmeye çalıştı; mevcut sonuçlar korundu.')
                     from modules import research_evidence
@@ -1010,15 +876,11 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
                         except ValueError:
                             rejected_sources+=1
                             if rejected_sources>=3:
-                                from modules import news_recovery
-                                news_recovery.deliver(runtime,job,max_new_steps=max(0,24-(len(job['steps'])-started_steps)))
-                                if job['state']=='approval':return render(job)
-                                job['state']='paused';job['blocker']='Jarvis 3 kez geçersiz/keşfedilmemiş haber adresi denemesini kullanıcıya yansıtmadan durdurdu ve kayıtlı gerçek yayıncılarla sınırlı kurtarma denedi. Mevcut hedef ve dosyalar korundu.'
+                                job['state']='paused';job['blocker']='Jarvis 3 kez geçersiz/keşfedilmemiş haber adresi önerildiği için durdu. Yeni tarama başlatılmadı; mevcut hedef ve dosyalar korundu.'
                                 _save(job);return render(job)
                             raise
                     deps=call.get('depends',[])
                     if not isinstance(deps,list) or any(not isinstance(d,str) or job['outputs'].get(d,{}).get('state')!='done' for d in deps):raise ValueError('Bağımlılık gerçek tamamlanmış adım olmalı.')
-                    kind,data=_academic_route(job,kind,data)
                     if kind=='writer':
                         try:research_evidence.news_report_requested(job['request'],data['instruction'],{d:job['outputs'][d] for d in deps},allow_source_only=False)
                         except research_evidence.ChatDeliveryRequired:
@@ -1044,8 +906,7 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
                     from modules import brain_delegate
                     step['specialist']=brain_delegate.assign(job['owner'],kind,job['request'],call.get('specialist'))
                     job['steps'].append(step)
-                    output=_record(runtime,job,step)
-                    _complete_academic_listing(job,step,output)
+                    _record(runtime,job,step)
                     if job['state'] in {'approval','review'}:return render(job)
             _save(job)
             if any(value.get("state")=="done" and key not in completed_before for key,value in job["outputs"].items()):invalid_decisions=0
@@ -1060,46 +921,9 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
             if isinstance(exc,(ValueError,TypeError)):
                 invalid_decisions+=1
                 if invalid_decisions>=MAX_INVALID_DECISIONS:
-                    from modules import research_evidence
-                    if research_evidence.publication_news_requested(job['request']) and not research_evidence.file_requested(job['request']):
-                        from modules import news_recovery
-                        try:
-                            news_recovery.deliver(runtime,job,max_new_steps=max(0,24-(len(job['steps'])-started_steps)))
-                        except (requests_state.Cancelled,PermissionError):raise
-                        except Exception as recovery_error:
-                            _record_failure('modules/goal_executor.py:news_recovery')
-                            job.setdefault('feedback',[]).append('Modelsiz kaynak kurtarma tamamlanamadı: '+privacy.redact(str(recovery_error),force=True)[:600])
-                        if job['state']=='approval' or _finish_completed(job):return render(job)
                     raise _TurnBudget('Bu istekte ilerleyemedim: '+str(MAX_INVALID_DECISIONS)+' kez denedim, hep aynı yerde '
                                       'takıldım ve durdurdum. Mevcut sonuçlar korundu; farklı bir ifadeyle tekrar deneyebilirsin.')
             if isinstance(exc,RuntimeError):
-                if planner_pending:
-                    _turn_check(runtime,job)
-                    from modules import news_pipeline,research_evidence
-                    if not resume and not job['goals'] and research_evidence.publication_news_requested(job['request']) and not research_evidence.file_requested(job['request']):
-                        # Plan hiç yapılamadı: haber keşif/doğrulama/teslimini model istemeden kendi yapar.
-                        try:news_pipeline.deliver_job(job,model_status='unavailable')
-                        except (requests_state.Cancelled,PermissionError):raise
-                        except Exception:
-                            _record_failure('modules/goal_executor.py:news_pipeline_delivery')
-                    from modules import news_recovery
-                    try:news_recovery.deliver(runtime,job,max_new_steps=max(0,24-(len(job['steps'])-started_steps)))
-                    except (requests_state.Cancelled,PermissionError):raise
-                    except Exception as recovery_error:
-                        _record_failure('modules/goal_executor.py:news_recovery')
-                        job.setdefault('feedback',[]).append('Modelsiz kaynak kurtarma tamamlanamadı: '+privacy.redact(str(recovery_error),force=True)[:600])
-                    if job['state']=='approval' or _finish_completed(job):return render(job)
-                # Hedef listesi planlayıcıdan önce de oluşabilir (canlı 19:08: dört boş hedef vardı);
-                # model-dışı teslimin tek şartı hiç adım üretilmemiş olması.
-                if planner_pending and not resume and not job['steps']:
-                    # Model yok ama hedef modelsiz yapılabiliyor: doğrulanmış teslim yine verilir.
-                    try:
-                        if _model_free_academic_deliver(runtime, job):
-                            if job['state']=='approval' or _finish_completed(job):return render(job)
-                    except (requests_state.Cancelled,PermissionError):raise
-                    except Exception:
-                        _record_failure('modules/goal_executor.py:model_free_academic')
-                        job['steps']=job.get('steps') or []
                 break
     if job['state']=='approval':
         return render(job)
@@ -1108,9 +932,8 @@ def _loop_steps(runtime,job,answer=None,resume=False,initial_legacy_call=None,ap
     if job.get('partial_report'):
         job['blocker']='Modelsiz kısmi kaynak raporu oluşturuldu ve dosyası doğrulandı. İstenen araştırmanın tamamı doğrulanmadığı için hedef açık tutuldu.'
     elif model_down is not None:
-        from modules import research_evidence,model_free_delivery
-        # Haber hedefleri news_recovery ile kendi modelsiz yolunu kullanır; diğer hedefler doğrulanmış çıktıyı alır.
-        if not research_evidence.publication_news_requested(job['request']):model_free_delivery.attach(job,model_down)
+        from modules import model_free_delivery
+        model_free_delivery.attach(job,model_down)
     _save(job)
     return render(job)
 
@@ -1151,9 +974,9 @@ def _publish_report_output(runtime, owner, job, result):
 
 def run(runtime,request,*,resume=False,approve=False,initial_failure=None,expected_job_id=None,expected_control=None,job_id=None,initial_legacy_call=None):
     owner=runtime.profile.slug
-    from modules import research_evidence
-    # Kota beklemesi yalnız model isteyen işleri durdurur: tarihli haber işi modelsiz hattını çalıştırır.
-    if initial_legacy_call is None and not resume and not approve and (wait:=_quota_wait())>0 and not research_evidence.publication_news_requested(request):
+    # An unplanned foreground goal requires a model. Concrete scheduled work
+    # does not enter this legacy planner.
+    if initial_legacy_call is None and not resume and not approve and (wait:=_quota_wait())>0:
         return f'Model kotası şu an dolu; yaklaşık {wait} sn sonra tekrar dene. İş kaydı açılmadı.'
     try:
         result=_run(runtime,request,resume=resume,approve=approve,initial_failure=initial_failure,
@@ -1215,7 +1038,6 @@ def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expec
         if job and job['state']=='review' and job['steps']:
             step=job['steps'][-1];output=job['outputs'].get(step['id'],{})
 
-        approved_this_turn=False
         if resume or approve:
             if not job:return 'Sürdürülecek kayıtlı hedef yok.'
             if job['state']=='done':
@@ -1235,20 +1057,6 @@ def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expec
                     job['state']='review';job['blocker']=str(exc);_save(job);return render(job)
                 output=_record(runtime,job,step,approval=job['outputs'][step['id']])
                 if output['state']!='done':return render(job)
-                approved_this_turn=True
-                if step.get('recovery') and step['tool']=='writer':
-                    # This was the exact report authorized by the user. Complete
-                    # its deterministic verify using the SAME output, never
-                    # create a second Writer and never ask the model again.
-                    from modules import news_recovery
-                    news_recovery.deliver(runtime,job,existing_only=True,max_new_steps=2)
-                    if _finish_completed(job):return render(job)
-                    job['state']='paused'
-                    job['blocker']=('Onaylı kısmi haber raporu doğrulandı; eksik kapsam açık tutuldu.'
-                                    if job.get('partial_report')==step['id'] else
-                                    'Onaylı Writer sonucu henüz haber kanıtı ve verify ile tamamlanamadı.')
-                    _save(job)
-                    return render(job)
             if job['state']=='review':return render(job)
         else:
             if job and job['state'] in {'running','approval','review'} and is_open(job):
@@ -1258,14 +1066,12 @@ def _run(runtime,request,*,resume=False,approve=False,initial_failure=None,expec
             if initial_failure:job['feedback']=[privacy.redact(initial_failure,force=True)[:1600]]
             _save(job)
         # An explicit Core approval is a control action, never a new user
-        # answer. Passing "hedef onayla" as an answer also skipped the
-        # no-model news recovery path, causing redundant planner retries.
+        # answer; it must not be passed to the planner as user input.
         answer=(request if resume and not approve
                 and _low(request) not in RESUME_COMMANDS
                 else None)
         try:return _loop(runtime,job,answer=answer,
-                         resume=resume,initial_legacy_call=initial_legacy_call,
-                         approved_this_turn=approved_this_turn)
+                         resume=resume,initial_legacy_call=initial_legacy_call)
         except requests_state.Cancelled:
             # The original cancellation might be a durable terminal decision
             # made by another process. Do not attempt a stale journal write:
@@ -1417,14 +1223,6 @@ def cancel_job(owner,identity,*,expected_snapshot=None):
         if was_running:
             return 'İptal kaydedildi; devam eden dış işlem zorla kesilmez. Eski worker sonraki adımı kaydedip başlatamaz.\n\n'+render(job)
         return render(job)
-
-
-def _is_fast_command(command):
-    """Modelsiz hızlı yolların (bugünün planı, mail listeleri) açık yeni komutu: bekleyen soruya cevap sayılmaz."""
-    from modules import google_api,main_planner,when
-    low=_low(command);forms={low,when._turkish(low),main_planner._fold(low)}
-    return any(main_planner._PLAN_ASK.search(t) or google_api.is_mail_query(t) for t in forms)
-
 
 
 def _canonical_recovery_status(job):
@@ -1634,11 +1432,7 @@ def handle(runtime,command):
     explicit=re.match(r'^hedef\s+(.+)$',command.strip(),re.I|re.S)
     if explicit and _low(explicit[1]).split(' ',1)[0] not in {'iptal','devam','sürdür','surdur','onayla','yanıtla'}:
         return run(runtime,explicit[1].strip())
-    if job and job['state']=='question' and age(job)<=QUESTION_SECONDS:
-        from modules import brain_entry
-        superseded=brain_entry.goal_question_superseded(runtime)
-        if superseded is None:
-            from modules.brain_actions import ends_with_action  # tek tanım Brain'de; eski router zinciri Production'a giremez
-            superseded=ends_with_action(command)
-        if not superseded and not _is_fast_command(command):return run(runtime,command,resume=True)
+    # Free-language answers belong exclusively to the model-selected goal
+    # operation and its owner/target checks in goal_resolver. An unbound
+    # or unrelated sentence never resumes whichever goal happens to be latest.
     return None

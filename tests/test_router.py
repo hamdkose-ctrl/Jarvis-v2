@@ -1,35 +1,15 @@
-"""Eski `modules.router` hızlı yol Sözleşmeleri artık canonical sınırdadır: hiçbir cümle
-model sınıfleyicisine düşmez, model çıktısı karar verici olamaz, deterministik hükümler
-tanıyıcı + Core doğrulaması ile üretilir."""
+"""Fast gate, Core validation and retired router checks."""
 import unittest
 
-from modules import brain_core_map, brain_understanding
-from modules.brain_contracts import ActiveContext, RequestKind
+from modules import brain_core_map
+from modules.brain_contracts import ActiveContext
 
 OWNER, RID = "hamdi", "rid-router"
 
 
-def decide(text):
-    semantic = brain_understanding.understand(owner=OWNER, request_id=RID, text=text,
-                                              active_context=ActiveContext(owner=OWNER, request_id=RID),
-                                              candidates=(), references=())
-    return semantic, brain_core_map.core_plan(semantic.capability_hint, semantic.arguments)
-
-
 class CanonicalFastPathTests(unittest.TestCase):
-    def test_greeting_is_chat_without_a_model_call(self):
-        semantic, plan = decide("merhaba")
-        self.assertIs(semantic.request_kind, RequestKind.CHAT)
-        self.assertIsNone(plan)
-
-    def test_instruction_question_stays_chat(self):
-        semantic, _plan = decide("Chrome nasıl açılır?")
-        self.assertIs(semantic.request_kind, RequestKind.CHAT)
-
     def test_screen_analysis_is_not_status(self):
         from modules import brain_gates
-        semantic, plan = decide("ekranı analiz et")
-        self.assertEqual(plan, ("screen_analyze", {"question": ""}))
         self.assertFalse(brain_gates.deterministic_fast_gate(
             owner=OWNER, request_id=RID, text="ekranı analiz et",
             active_context=ActiveContext(owner=OWNER, request_id=RID)).matched)

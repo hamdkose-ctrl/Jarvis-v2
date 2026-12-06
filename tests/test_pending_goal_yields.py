@@ -3,12 +3,12 @@
 An unrelated typed request must not answer a question. Only a model-selected,
 Core-offered goal with ANSWER_TO_PENDING receives the original user answer.
 """
-from dataclasses import replace
-from unittest.mock import patch
 import unittest
 
-from modules import brain_entry, goal_executor
+from modules import goal_executor
 from modules.brain_contracts import ConversationRelation, GoalOperation, RequestKind
+from provider_fixture import routed_response
+from test_brain_primary_understanding import eligible, envelope
 from test_brain_pr3_raw_text_authority import _CanonicalAuthorityHarness
 from test_brain_b5_goal_resolver import job_row
 
@@ -18,15 +18,22 @@ class PendingGoalTests(_CanonicalAuthorityHarness):
         job = job_row('haber raporu', self.owner, state='question')
         job['question'] = 'Hangi tarih ve kaynaklar?'
         goal_executor._save(job, move_pointer=True)
-        def model(current, utterance, *, active_context=None):
-            self.assertIn(job['id'], [ref.id for ref in active_context.goal_candidates])
-            return replace(current,
-                request_kind=RequestKind.GOAL_CONTROL if answer else RequestKind.CHAT,
-                goal_operation=GoalOperation.CONTINUE if answer else None,
-                goal_target_ids=(job['id'],) if answer else (),
-                conversation_relation=ConversationRelation.ANSWER_TO_PENDING if answer else ConversationRelation.NEW_REQUEST)
-        with patch.object(brain_entry, 'apply_model_understanding', side_effect=model):
-            self.turn_real(text, model_understanding=True)
+        raw = (envelope(operation="continue_goal", target_goal_ids=[job["id"]],
+                        relation="ANSWER_TO_PENDING") if answer else envelope(operation="chat"))
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw):
+            entry, output, handler, feedback = self.turn_real(text)
+        self.assertIn(job["id"], [ref.id for ref in entry.active_context.goal_candidates])
+        self.assertIn("MODEL_DECIDED", entry.understanding.reason_codes)
+        if answer:
+            self.assertIs(entry.understanding.request_kind, RequestKind.GOAL_CONTROL)
+            self.assertIs(entry.understanding.goal_operation, GoalOperation.CONTINUE)
+            self.assertEqual(entry.understanding.goal_target_ids, (job["id"],))
+            self.assertIs(entry.understanding.conversation_relation, ConversationRelation.ANSWER_TO_PENDING)
+        else:
+            self.assertIs(entry.understanding.request_kind, RequestKind.CHAT)
+            self.assertIs(entry.understanding.conversation_relation, ConversationRelation.NEW_REQUEST)
+            self.assertEqual(goal_executor.read_job(self.owner, job["id"])["state"], "question")
         return job
 
     def test_new_plan_and_mail_commands_are_not_answers_to_the_pending_question(self):

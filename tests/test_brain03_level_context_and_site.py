@@ -14,7 +14,7 @@ from modules import brain_core_map, brain_entry, media, session_state
 from modules.brain_contracts import RequestKind
 from test_brain_pr3_raw_text_authority import _CanonicalAuthorityHarness
 from test_brain_primary_understanding import (
-    OWNER, action, deterministic, eligible, envelope,
+    OWNER, action, observation, eligible, envelope,
 )
 from modules.brain_model_understanding import propose
 
@@ -25,7 +25,7 @@ class BareLevelModelContractTests(unittest.TestCase):
             action(capability_id="pc.level.set",
                    arguments={"property": property, "level": level})],
             confidence="HIGH")
-        current = deterministic(text)
+        current = observation(text)
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, routed_response(raw):
             return propose(
@@ -60,7 +60,7 @@ class BareLevelModelContractTests(unittest.TestCase):
 
     def test_model_prompt_exposes_bounded_property_without_legacy_guess(self):
         captured = []
-        current = deterministic("50")
+        current = observation("50")
         raw = envelope(actions=[action(
             capability_id="pc.level.set",
             arguments={"property": "brightness", "level": 50})],
@@ -82,6 +82,11 @@ class BareLevelModelContractTests(unittest.TestCase):
 
 class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
     def typed(self, text, capability, fields):
+        if capability == "pc.level.set":
+            raw = envelope(actions=[action(capability_id=capability, arguments=fields)])
+            p1, p2, p3, p4 = eligible(self.owner)
+            with p1, p2, p3, p4, routed_response(raw):
+                return self.turn(text, handler=self.ctx.handle)
         def selected(evidence, utterance, *, active_context=None):
             self.assertEqual(utterance, text)
             return replace(evidence, request_kind=RequestKind.CAPABILITY,
@@ -89,8 +94,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
                            arguments={"original_text": text, **fields},
                            needs_input=False, ambiguities=(), actions=())
         with patch.object(brain_entry, "apply_model_understanding", side_effect=selected):
-            return self.turn(text, handler=self.ctx.handle,
-                             model_understanding=True)
+            return self.turn(text, handler=self.ctx.handle)
 
     def test_verified_80_50_20_sequence_reuses_level_context(self):
         self.ctx.system_control.set_volume.return_value = True
@@ -110,7 +114,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
                          [call(80), call(50), call(20)])
 
     def test_verified_brightness_60_to_30_reuses_brightness_not_volume(self):
-        self.ctx.system_control.set_brightness_verified.return_value = True
+        self.ctx.system_control.set_brightness.return_value = True
         self.typed("parlaklığı 60 yap", "pc.level.set",
                    {"property": "brightness", "level": 60})
         self.assertEqual(session_state.fresh_property(self.ctx._session()), "brightness")
@@ -122,7 +126,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
             ref.id == "last_property" and ref.provenance.get("value") == "brightness"
             for ref in entry.active_context.recent_references))
         self.ctx.system_control.set_volume.assert_not_called()
-        self.assertEqual(self.ctx.system_control.set_brightness_verified.call_args_list,
+        self.assertEqual(self.ctx.system_control.set_brightness.call_args_list,
                          [call(60), call(30)])
 
     def test_topic_change_closes_level_context(self):
@@ -136,7 +140,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
                            arguments={"original_text": text},
                            needs_input=False, ambiguities=(), actions=())
         with patch.object(brain_entry, "apply_model_understanding", side_effect=chat):
-            self.turn("hava nasıl", handler=self.ctx.handle, model_understanding=True)
+            self.turn("hava nasıl", handler=self.ctx.handle)
         self.assertIsNone(session_state.fresh_property(self.ctx._session()))
 
     def test_youtube_site_prefers_existing_web_worker_not_windows_app(self):

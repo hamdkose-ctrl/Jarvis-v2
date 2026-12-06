@@ -7,7 +7,6 @@ from collections.abc import Callable
 from modules import goal_executor, service_store, task_agents
 
 _ID_RE = re.compile(r'^[a-f0-9]{12,32}$')
-_APPROVAL_RE = re.compile(r'^[a-f0-9]{16}$')
 _ACTIONS = frozenset({'cancel', 'resume', 'approve', 'answer'})
 
 
@@ -60,19 +59,8 @@ def dispatch(
             return 'Seçilen görev için iptal kaydedildi.'
         if goal_executor.control_key(job) != control:
             raise ValueError('Görev veya bekleyen işlem değişmiş; önce yenile.')
-        if action == 'resume':
-            command = 'görev devam ' + identity
-        elif action == 'approve':
-            step = next((s for s in job['tasks'] if s['state'] == 'approval'), None)
-            receipt = job['outputs'].get(step['id'], {}) if step else {}
-            if not step or receipt.get('id') != approval_id or not _APPROVAL_RE.fullmatch(approval_id or ''):
-                raise ValueError('Onay seçilen görevin bekleyen işlemiyle eşleşmiyor.')
-            if step['agent'] != 'publish':
-                # Karar 2 Aşama C: a legacy task job has no browser approval.
-                # An interactive browser plan only exists on a canonical goal
-                # card, which the 'goal' branch above already owns.
-                raise ValueError('Bu işlem sohbetten yönetilmeli.')
-            command = 'işlem onayla ' + approval_id
+        if action in ('resume','approve'):
+            raise ValueError('Eski görev yeniden yürütülemez; yeni Core hedefi gerekli.')
         else:
             raise ValueError('Bu görev türü serbest yanıt kabul etmiyor.')
     else:

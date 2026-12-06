@@ -24,7 +24,7 @@ from unittest.mock import Mock, patch
 import test_brain_pr3b_legacy_front_door_authority as pr3b
 from modules import brain_entry, brain_precedence, engine_tools, files, file_resource_guard, requests_state
 from modules.brain_contracts import RequestKind
-from modules.brain_understanding import ORGANIZE_CAPABILITY, ORGANIZE_OPERATION, ORGANIZE_TARGET_AMBIGUOUS
+from modules.brain_capabilities import ORGANIZE_CAPABILITY, ORGANIZE_OPERATION, ORGANIZE_TARGET_AMBIGUOUS
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE_TOOLS_SOURCE = (ROOT / "modules" / "engine_tools.py").read_text(encoding="utf-8")
@@ -132,7 +132,7 @@ class _OrganizeHarness(pr3b._RawDoorHarness):
                           side_effect=self._model_fixture):
             entry = brain_entry.prepare(
                 self.ctx, owner=self.owner, request_id=rid,
-                text=text, source=source, model_understanding=True)
+                text=text, source=source)
             handle = handler if handler is not None else self.ctx.handle
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
         self.turn_texts = [call.args[1] for call in self.door.call_args_list]

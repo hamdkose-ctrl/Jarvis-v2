@@ -42,6 +42,7 @@ class Location:
     sheet: str | None = None
     cell_or_range: str | None = None
     text: str = ""
+    clipped: bool = False
 
 
 @dataclass
@@ -195,7 +196,7 @@ def _locations_from_structured(content, ext: str, offset: int):
 
         def make_loc(unit):
             page, page_text = unit
-            return Location(page=page, text=page_text[:SNIPPET_LEN]) if page_text.strip() else None
+            return Location(page=page, text=page_text[:SNIPPET_LEN], clipped=len(page_text)>SNIPPET_LEN) if page_text.strip() else None
 
         locs, truncated, continuation, unprocessed = _bounded_locations(units, offset, make_loc)
         return locs, "pypdf (modules.pdf_runtime)", _extractor_version("pypdf"), truncated, continuation, unprocessed
@@ -213,7 +214,7 @@ def _locations_from_structured(content, ext: str, offset: int):
             return Location(sheet=sheet_name if ext == ".xlsx" else None,
                             line=r_idx if ext == ".csv" else None,
                             cell_or_range=cell_range if ext == ".xlsx" else None,
-                            text=text[:SNIPPET_LEN])
+                            text=text[:SNIPPET_LEN], clipped=len(text)>SNIPPET_LEN)
 
         locs, truncated, continuation, unprocessed = _bounded_locations(units, offset, make_loc)
         name = "openpyxl" if ext == ".xlsx" else "csv (yerel okuyucu)"
@@ -225,12 +226,37 @@ def _locations_from_structured(content, ext: str, offset: int):
             i, block = unit
             text = block.text if block.kind != "table" else " | ".join(
                 " / ".join(str(c) for c in row) for row in block.rows)
-            return Location(line=i, text=text[:SNIPPET_LEN]) if text and text.strip() else None
+            return Location(line=i, text=text[:SNIPPET_LEN], clipped=len(text)>SNIPPET_LEN) if text and text.strip() else None
 
         locs, truncated, continuation, unprocessed = _bounded_locations(units, offset, make_loc)
         name = "python-docx" if ext == ".docx" else "markdown/metin bloklayıcı"
         return locs, name, (_extractor_version("python-docx") if ext == ".docx" else "stdlib"), truncated, continuation, unprocessed
     return [], "document_conversion", "stdlib", False, None, 0
+
+
+def source_observation(path: str) -> FileObservation:
+    """One allowed-source identity and digest boundary for FileWorker operations."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileWorkerError(f"Dosya bulunamadı: {path}", "FILE_NOT_FOUND")
+    if (any(part.is_symlink() for part in (p, *p.parents))
+            or any(word in p.name.casefold() for word in ('secret', 'credential', 'token', '.env'))):
+        raise FileWorkerError("Dosya okuma kapsamı dışında.", "PERMISSION_MISMATCH")
+    if not _is_within_allowed(p):
+        raise FileWorkerError(
+            "Bu dosya Jarvis'in bilinen klasörleri dışında; okuyamam.", "PERMISSION_MISMATCH")
+
+    ext = p.suffix.lower()
+    if ext not in docs.SUPPORTED:
+        raise FileWorkerError(
+            "PDF, Word, Excel, PowerPoint, CSV, HTML, TXT, MD, RTF, ODT veya JSON dosyası seç.",
+            "UNSUPPORTED_FORMAT")
+
+    identity = str(p.resolve())
+    digest = content_digest(p)
+    return FileObservation(path=str(p), file_identity=identity, content_digest=digest,
+                           extractor_name="", extractor_version="")
+
 
 
 def extract(path: str, *, offset: int = 0) -> FileObservation:
@@ -248,23 +274,9 @@ def extract(path: str, *, offset: int = 0) -> FileObservation:
     """
     if type(offset) is not int or offset < 0:
         raise FileWorkerError("Devam offset'i negatif olmayan tam sayı olmalı.", "INVALID_OFFSET")
-    p = Path(path)
-    if not p.is_file():
-        raise FileWorkerError(f"Dosya bulunamadı: {path}", "FILE_NOT_FOUND")
-    if not _is_within_allowed(p):
-        raise FileWorkerError(
-            "Bu dosya Jarvis'in bilinen klasörleri dışında; okuyamam.", "PERMISSION_MISMATCH")
-
+    obs = source_observation(path)
+    p = Path(obs.path)
     ext = p.suffix.lower()
-    if ext not in docs.SUPPORTED:
-        raise FileWorkerError(
-            "PDF, Word, Excel, PowerPoint, CSV, HTML, TXT, MD, RTF, ODT veya JSON dosyası seç.",
-            "UNSUPPORTED_FORMAT")
-
-    identity = str(p.resolve())
-    digest = content_digest(p)
-    obs = FileObservation(path=str(p), file_identity=identity, content_digest=digest,
-                           extractor_name="", extractor_version="")
 
     def _mark_truncation(truncated: bool, continuation: int | None, unprocessed: int) -> None:
         if not truncated:
@@ -297,7 +309,7 @@ def extract(path: str, *, offset: int = 0) -> FileObservation:
                 i, page_text = unit
                 stripped = page_text.strip()
                 return Location(page=i if len(pages) > 1 else None,
-                                text=stripped[:SNIPPET_LEN]) if stripped else None
+                                text=stripped[:SNIPPET_LEN], clipped=len(stripped)>SNIPPET_LEN) if stripped else None
 
             locs, truncated, continuation, unprocessed = _bounded_locations(units, offset, make_loc)
             obs.locations = locs
@@ -321,6 +333,11 @@ def extract(path: str, *, offset: int = 0) -> FileObservation:
         obs.warnings.append(str(exc))
         return obs
 
+    clipped = sum(loc.clipped for loc in obs.locations)
+    if clipped:
+        obs.warnings.append(
+            f"{clipped} konumun metni {SNIPPET_LEN} karakterle sınırlı; "
+            "bu konumların tamamı okunmuş sayılmaz.")
     if not obs.locations:
         obs.reason_code = "NO_TEXT_EXTRACTED"
     return obs

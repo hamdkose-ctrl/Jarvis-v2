@@ -57,8 +57,10 @@ class F011DailyBriefingCompletionTests(unittest.TestCase):
         runtime = self.runtime()
         snapshot = {
             'owner': 'hamdi',
-            'goal': {'id': 'goal-1', 'state': 'approval', 'open': True},
-            'task': {'id': 'job-1', 'state': 'done', 'updated': 1},
+            'goals': [{'id': 'goal-1', 'state': 'approval', 'verification_status': 'checked'},
+                      {'id': 'goal-2', 'state': 'done', 'verification_status': 'checked'},
+                      {'id': 'unverified', 'state': 'done', 'verification_status': 'unverified'}],
+            'warnings': [],
             'authority': 'core', 'permission_granted': False,
         }
         with patch('modules.main_planner._day_plan', return_value='Görevler: 1 gecikmiş (Geciken rapor), bugün 1 (Bugünkü sunum), ayrıca 1 açık görev.'), \
@@ -71,14 +73,17 @@ class F011DailyBriefingCompletionTests(unittest.TestCase):
         self.assertIn('ayrıca 1 açık görev', text)
         self.assertIn('Bekleyen onay', text)
         self.assertIn('Tamamlanan iş', text)
+        self.assertIn('goal-2 tamamlandı', text)
+        self.assertNotIn('unverified tamamlandı', text)
 
     def test_blocked_or_failed_work_is_visible_as_blocker_fact(self):
         from modules import engine_background
         runtime = self.runtime()
         snapshot = {
             'owner': 'hamdi',
-            'goal': {'id': 'goal-1', 'state': 'blocked', 'open': True},
-            'task': {'id': 'job-1', 'state': 'failed', 'updated': 1},
+            'goals': [{'id': 'goal-1', 'state': 'blocked', 'verification_status': 'checked'},
+                      {'id': 'goal-2', 'state': 'failed', 'verification_status': 'checked'}],
+            'warnings': ['read failed'],
             'authority': 'core', 'permission_granted': False,
         }
         with patch('modules.main_planner._day_plan', return_value='Bugünün planı.'), \
@@ -88,12 +93,13 @@ class F011DailyBriefingCompletionTests(unittest.TestCase):
         self.assertIn('Engel', text)
         self.assertIn('blocked', text)
         self.assertIn('failed', text)
+        self.assertIn('Bazı Core görev kayıtları doğrulanamadı', text)
 
     def test_google_reconnect_failure_from_day_plan_stays_visible_fact(self):
         from modules import engine_background
         runtime = self.runtime()
         with patch('modules.main_planner._day_plan', return_value='Google Takvim\'e bakamadım ve Gmail\'e bakamadım. Google izni çalışmıyor; “Bağlan” düğmesine basıp izni yenile.'), \
-             patch('modules.continuity.snapshot', return_value={'owner':'hamdi','goal':None,'task':None,'authority':'core','permission_granted':False}), \
+             patch('modules.continuity.snapshot', return_value={'owner':'hamdi','goals':[],'warnings':[],'authority':'core','permission_granted':False}), \
              patch('modules.outlook.installed', return_value=False):
             text = '\n'.join(engine_background._scheduled_brief_facts(runtime))
         self.assertIn('Google izni çalışmıyor', text)

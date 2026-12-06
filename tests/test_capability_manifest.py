@@ -20,7 +20,9 @@ class CapabilityManifestTests(unittest.TestCase):
         self.assertEqual(effect['permission_class'], 'publish')
         self.assertEqual(effect['effect_policy'], 'external_write')
 
-        self.assertIn('goal.document', rows)
+        self.assertNotIn('goal.document', rows)
+        self.assertIn('task.file', rows)
+        self.assertIn('task.writer', rows)
         self.assertEqual(catalog['version'], 1)
         json.dumps(catalog, ensure_ascii=False)
         self.assertFalse(self._contains_callable(catalog))

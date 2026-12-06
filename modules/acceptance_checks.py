@@ -163,7 +163,7 @@ def _news_turn(runtime, text, *, router_store, create_goal=False):
                 patch.object(smart_router, 'plan', side_effect=fixture_plan), \
                 patch.object(llm, 'dispatch', side_effect=fixture_response) as adapter:
             entry = brain_entry.prepare(runtime, owner=owner, request_id=rid, text=text,
-                                        source='acceptance', model_understanding=True)
+                                        source='acceptance')
             if adapter.call_count != int(create_goal):
                 raise ValueError('Haber kabulünde beklenmeyen anlamlandırma çağrı sayısı.')
         from modules import brain_core_wire

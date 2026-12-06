@@ -21,13 +21,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from modules import app_actions, brain_context, brain_entry, brain_precedence
-from modules import brain_understanding as understanding
-from modules import desktop_agent, engine_runtime, goal_executor, job_front, personalization
+from modules import desktop_agent, engine_runtime, goal_executor, personalization
 from modules import output as output_mod
 from modules import requests_state
 from modules import history as history_mod
 from modules.brain_contracts import ActiveContext, ContextReference, ConversationRelation, RequestKind
-from modules.brain_understanding import (APP_CLOSE_CAPABILITY, APP_OPEN_CAPABILITY, AUDIO_CAPABILITY,
+from modules.brain_capabilities import (APP_CLOSE_CAPABILITY, APP_OPEN_CAPABILITY, AUDIO_CAPABILITY,
                                          SHUTDOWN_REQUEST_CAPABILITY)
 from modules.system_control import APPS as STATIC_APPS
 from modules.system_control import ApplicationResult
@@ -66,7 +65,7 @@ class _CanonicalAuthorityHarness(unittest.TestCase):
             windows_settings=Mock(return_value=None),
             APPS=dict(STATIC_APPS),
             set_volume=Mock(return_value=True),
-            set_brightness_verified=Mock(return_value=True),
+            set_brightness=Mock(return_value=True),
             is_muted=Mock(return_value=False),
             set_mute=Mock(return_value=True),
             current_volume=Mock(return_value=40),
@@ -116,7 +115,7 @@ class _CanonicalAuthorityHarness(unittest.TestCase):
         saved_records = dict(requests_state._records)
         requests_state._records.clear()
         self.addCleanup(requests_state._records.update, saved_records)
-        for target, attr in ((job_front, "observe"), (desktop_agent, "_load")):
+        for target, attr in ((desktop_agent, "_load"),):
             state_patch = patch.object(target, attr, return_value=None)
             state_patch.start()
             self.addCleanup(state_patch.stop)
@@ -134,19 +133,18 @@ class _CanonicalAuthorityHarness(unittest.TestCase):
         dialog_patch.start()
         self.addCleanup(dialog_patch.stop)
 
-    def turn(self, text, handler=None, source="yazı", model_understanding=False):
+    def turn(self, text, handler=None, source="yazı"):
         rid = "pr3a-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid):
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text,
-                                        source=source, model_understanding=model_understanding)
+                                        source=source)
             handle = handler or Mock(return_value="HANDLER")
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
         return entry, out, handle, feedback
 
-    def turn_real(self, text, source="yazı", model_understanding=False):
-        return self.turn(text, handler=self.ctx.handle, source=source,
-                         model_understanding=model_understanding)
+    def turn_real(self, text, source="yazı"):
+        return self.turn(text, handler=self.ctx.handle, source=source)
 
 
 class ActionBatchProductionTests(_CanonicalAuthorityHarness):
@@ -173,7 +171,7 @@ class ActionBatchProductionTests(_CanonicalAuthorityHarness):
         with patch.object(brain_entry, "apply_model_understanding", side_effect=self._batch):
             entry, _out, _handler, feedback = self.turn(
                 "önce sesi azalt sonra sessize al ve sonraki müzik",
-                handler=self.ctx.handle, model_understanding=True)
+                handler=self.ctx.handle)
         self.assertEqual(len(entry.understanding.actions), 3)
         self.ctx.system_control.set_volume.assert_called_once_with(30)
         self.ctx.system_control.set_mute.assert_called_once_with(True)
@@ -190,8 +188,7 @@ class ActionBatchProductionTests(_CanonicalAuthorityHarness):
         raw = envelope(operation="action_batch", actions=actions)
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, routed_response(raw):
-            entry, _, _, feedback = self.turn_real("önce sesi yüzde 30 yap sonra sessize al ve chrome aç",
-                                                   model_understanding=True)
+            entry, _, _, feedback = self.turn_real("önce sesi yüzde 30 yap sonra sessize al ve chrome aç")
         self.assertEqual(len(entry.understanding.actions), 3)
         self.ctx.system_control.set_volume.assert_called_once_with(30)
         self.ctx.system_control.set_mute.assert_called_once_with(True)
@@ -211,7 +208,7 @@ class ActionBatchProductionTests(_CanonicalAuthorityHarness):
             return replace(semantic, request_kind=RequestKind.CAPABILITY, capability_hint=None,
                            actions=actions)
         with patch.object(brain_entry, "apply_model_understanding", side_effect=adopt):
-            return self.turn("önce sesi ayarla sonra müzik", handler=self.ctx.handle, model_understanding=True)
+            return self.turn("önce sesi ayarla sonra müzik", handler=self.ctx.handle)
 
     @staticmethod
     def _action(ident, capability, arguments, depends=()):
@@ -406,12 +403,13 @@ class AppTargetAuthorityTests(_CanonicalAuthorityHarness):
 
     def test_close_chain_is_handed_to_the_goal_runner_not_to_one_app(self):
         # "Ayarları aç ve Bluetooth'u kapat" iki adımlıktır: tek bir uygulama hedefi uydurulmaz,
-        # cümle bütün olarak yürütücüye devredilir (`outcome_contracts.open_only_request` hükmü).
+        # cümle bütün olarak uygun hedefe devredilir; uygulama açma sonucu görevin tamamı değildir.
         entry, _out, _handle, _feedback = self.turn("Ayarları aç ve Bluetooth’u kapat")
         self.assertIsNone(entry.understanding.capability_hint)
         self.assertNotIn("app", entry.understanding.arguments)
         self.assertIsNone(self.ctx._session().pending_confirm)
         self.ctx.system_control.close_application.assert_not_called()
+        self.ctx.system_control.open_application.assert_not_called()
 
 
     def test_installed_app_names_ending_like_a_converb_are_single_app_targets(self):
@@ -432,67 +430,6 @@ class AppTargetAuthorityTests(_CanonicalAuthorityHarness):
         entry, _out, _handle, _ = self.turn("WinZip kapat")
         self.assertEqual(entry.understanding.capability_hint, "app.close")
         self.assertEqual(self.ctx._session().pending_confirm, {"action": "close_app", "name": "winzip"})
-
-
-class AppChainGuardTests(unittest.TestCase):
-    """Zincir filtresi uygulama adına özel bir istisna listesi değildir.
-
-    Converb kanadı ancak bir eylem fiili gövdesine bitişik ek olarak zincir sayar; herhangi bir
-    kelimenin son iki-üç harfi fiilimsi eki varsayılmaz (`WinZip`, `7zip` kurulu bir uygulama adıdır
-    ve cümlede tek eylem vardır)."""
-
-    CONVERB_SUFFIXES = ("ıp", "ip", "up", "üp", "arak", "erek")
-    NON_VERB_NAME_STEMS = ("winz", "7z", "klip", "dot", "snap", "hex", "quick")
-
-    def test_name_like_converb_tails_are_never_chains(self):
-        for stem in self.NON_VERB_NAME_STEMS:
-            for suffix in self.CONVERB_SUFFIXES:
-                name = stem + suffix
-                with self.subTest(name=name):
-                    self.assertEqual(understanding._app_request(f"{name} aç"),
-                                     (APP_OPEN_CAPABILITY, {"app": name}))
-
-    def test_verb_converb_chains_are_not_one_app_target(self):
-        for text in ("chrome'u kapatıp aç", "chrome'u açıp kapat", "vlc'yi çalıştırıp kapat",
-                     "excel'i açıp a1 hücresine merhaba yaz", "chrome'u kapatarak aç"):
-            with self.subTest(text=text):
-                self.assertIsNone(understanding._app_request(text))
-
-    def test_connective_and_punctuation_chains_are_not_one_app_target(self):
-        for text in ("ayarları aç ve bluetooth'u kapat", "excel'i aç, a1'e merhaba yaz",
-                     "chrome'u aç sonra kapat", "chrome'u aç; kapat"):
-            with self.subTest(text=text):
-                self.assertIsNone(understanding._app_request(text))
-
-    def test_single_app_requests_keep_their_typed_capability(self):
-        for text, kind, target in (("chrome aç", APP_OPEN_CAPABILITY, "chrome"),
-                                   ("winzip kapat", APP_CLOSE_CAPABILITY, "winzip")):
-            with self.subTest(text=text):
-                self.assertEqual(understanding._app_request(text), (kind, {"app": target}))
-
-    APP_NAME_LITERALS = ("winzip", "7zip", "chrome", "vlc", "paint", "excel",
-                         "not defteri", "hesap makinesi")
-
-    def _chain_source(self):
-        """Zincir filtresinin kaynak bölgesi: dört modül düzeyi desen + `_app_chain` gövdesi."""
-        tree = ast.parse(inspect.getsource(understanding))
-        wanted = {"_APP_CONNECTIVE", "_APP_ACTION_STEMS", "_APP_CONVERB", "_APP_ACTION_TOKEN"}
-        parts = [node for node in tree.body
-                 if isinstance(node, ast.Assign)
-                 and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
-        parts += [node for node in tree.body
-                  if isinstance(node, ast.FunctionDef) and node.name == "_app_chain"]
-        self.assertEqual(len(parts), 5, "zincir filtresinin sahibi bu beş bildirimdir")
-        return "\n".join(ast.unparse(node) for node in parts)
-
-    def test_chain_filter_is_a_verb_rule_not_an_app_name_list(self):
-        source = self._chain_source().casefold()
-        for name in self.APP_NAME_LITERALS:
-            self.assertNotIn(name, source, name)
-
-    def test_bare_word_tail_rule_is_not_relocated_into_the_new_owner(self):
-        # Emekli edilen kural: `\w+` + fiilimsi eki. Yardımcıya taşınarak "fix" yapılamaz.
-        self.assertNotIn(r"\w+(?:", self._chain_source().replace(" ", ""))
 
 
 class WeatherAuthorityTests(_CanonicalAuthorityHarness):
@@ -522,7 +459,7 @@ class LevelAuthorityTests(_CanonicalAuthorityHarness):
     def test_screen_light_is_a_brightness_level_request(self):
         entry, out, handle, _ = self.turn("ekran ışığını 50 yap")
         self.assertEqual(entry.understanding.capability_hint, "pc.level.set")
-        self.ctx.system_control.set_brightness_verified.assert_called_once_with(50)
+        self.ctx.system_control.set_brightness.assert_called_once_with(50)
         handle.assert_not_called()
         self.assertEqual(out, "Ekran parlaklığını yüzde 50 olarak ayarladım.")
 
@@ -546,7 +483,7 @@ class LevelAuthorityTests(_CanonicalAuthorityHarness):
         self.ctx._session().pending_level = 70
         entry, out, handle, _ = self.turn("ekran")
         self.assertEqual(entry.state_gate.protocol, "session.pending_level.select")
-        self.ctx.system_control.set_brightness_verified.assert_called_once_with(70)
+        self.ctx.system_control.set_brightness.assert_called_once_with(70)
         handle.assert_not_called()
         self.assertEqual(out, "Ekran parlaklığını yüzde 70 olarak ayarladım.")
 
@@ -765,7 +702,7 @@ class MultiStepAuthorityTests(_CanonicalAuthorityHarness):
         with patch.object(brain_entry, 'apply_model_understanding', side_effect=batch_model(
                 ('pc.audio.action', {'audio': {'action': 'lower'}}),
                 ('pc.media.action', {'media': {'action': 'next'}}))):
-            _, out, _, _ = self.turn_real("önce sesi kıs sonra sonraki müzik", model_understanding=True)
+            _, out, _, _ = self.turn_real("önce sesi kıs sonra sonraki müzik")
         self.ctx._volume_step.assert_called_once_with(-10, "kıstım")
         self.ctx.system_control.media_control.assert_called_once_with("next")
         self.assertIn("a1:", out)
@@ -805,7 +742,7 @@ class EngineCommandsStructuralGuardTests(unittest.TestCase):
     FORBIDDEN_CALLS = {
         "_weather", "_volume_step", "ask_clarification", "open_app",
         "media_control", "set_mute", "is_muted", "current_volume",
-        "set_volume", "set_brightness_verified", "cancel_shutdown",
+        "set_volume", "set_brightness", "cancel_shutdown",
         # BRAIN-03 dilim 1: tercih yazması ham cümleden seçilen bir etki olabilir; yüzey
         # yalnız Core'un doğruladığı intent'e bırakıldı (`engine_intents.city_set`).
         "set_pref",

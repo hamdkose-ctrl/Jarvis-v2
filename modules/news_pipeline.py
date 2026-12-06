@@ -896,18 +896,15 @@ def delivery_note(job) -> str:
 
 
 def render_lines(job) -> list[str]:
-    """Modelsiz teslim satırları: kanıt satırı hiç yoksa deterministik rapor, her zaman durum satırı."""
+    """Historical discovery telemetry is not a deliverable without accepted steps."""
     record = job.get('news_pipeline')
     if not isinstance(record, dict):
         return []
-    lines = []
     has_evidence = any((goal.get('evidence') or goal.get('chat_evidence'))
                        for goal in (job.get('goals') or []) if isinstance(goal, dict))
-    if not has_evidence and record.get('report'):
-        lines.append(record['report'])
+    if not has_evidence:
+        return ['Haber keşif kaydı korunuyor; kabul edilmiş görev kanıtı olmadan rapor teslim edilmiş sayılmadı.']
     note = delivery_note(job)
-    if note:
-        lines.append(note)
-    return lines
+    return [note] if note else []
 
 

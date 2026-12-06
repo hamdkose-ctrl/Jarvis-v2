@@ -7,64 +7,12 @@ import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from test_brain_primary_understanding import action, envelope, eligible
+from provider_fixture import routed_response
+
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 from log_helpers import detach_new_log_handlers  # noqa: F401  (T86: geçici log kilidi)
-import test_brain_production_entry as fx
-from modules import brain_core_map, brain_entry, brain_understanding, engine_runtime, requests_state
-
-
-class ResearchUnderstandingRegressionTests(unittest.TestCase):
-    def understand(self, text):
-        return brain_understanding.understand(
-            owner=fx.OWNER,
-            request_id=fx.RID,
-            text=text,
-            active_context=fx.context(),
-            candidates=(),
-            references=(),
-        )
-
-    def assert_research(self, text):
-        result = self.understand(text)
-        self.assertEqual(result.capability_hint, "research.search", text)
-        self.assertEqual(
-            dict(result.arguments.get("research", {})),
-            {"query": text, "route": "PRIVATE"},
-            text,
-        )
-
-    def test_plain_arastir_phrase_becomes_research_core_proposal(self):
-        self.assert_research("son yapay zeka haberlerini araştır")
-        self.assert_research("deprem hakkında araştır")
-
-    def test_bu_hafta_public_research_is_not_rejected_as_deictic(self):
-        self.assert_research("bu hafta yapay zeka haberlerini araştır")
-        self.assert_research("bu ay teknoloji haberlerini araştır")
-
-    def test_explicit_web_search_forms_are_research(self):
-        self.assert_research("yapay zeka haberlerini ara")
-        self.assert_research("python eğitimlerini internette bul")
-
-    def test_private_deictic_and_meta_searches_never_get_core_research_args(self):
-        for text in (
-            "muhasebeden gelen son maili bul",
-            "bu dosyada bütçe geçen yerleri bul",
-            "bunu internette ara",
-            "Bu sitenin iletişim sayfasını bul",
-            "izleme listemde en çok düşeni bul",
-            "notlarımda toplantıyı bul",
-            "araştır ne demek?",
-        ):
-            result = self.understand(text)
-            self.assertNotIn("research", result.arguments, text)
-            # The phrase may have its own canonical owner (notes search); it must never become a research task.
-            plan = brain_core_map.core_plan(result.capability_hint, result.arguments)
-            self.assertNotEqual((plan or ("",))[0], "task", text)
-
-    def test_overlong_or_nul_query_is_not_proposed(self):
-        for text in ("haberleri araştır " + "x" * 1100, "haberleri araştır\x00x"):
-            result = self.understand(text)
-            self.assertFalse(result.arguments.get("research"), text)
+from modules import brain_core_map, brain_entry, engine_runtime, requests_state
 
 
 class ResearchCoreValidationTests(unittest.TestCase):
@@ -104,7 +52,10 @@ class ResearchEndToEndTests(unittest.TestCase):
     def run_text(self, text):
         rid = "b4d-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid), \
+        raw = envelope(actions=[action(capability_id="research.search",
+            arguments={"research": {"query": text, "route": "PRIVATE"}})])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid), \
              patch("modules.goal_executor.run", return_value="BULGU") as run:
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = Mock(wraps=self.ctx.handle)
@@ -124,7 +75,10 @@ class ResearchEndToEndTests(unittest.TestCase):
         text = "deprem haberlerini araştır"
         rid = "b4d-forge-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
-        with requests_state.activate(self.owner, rid), \
+        raw = envelope(actions=[action(capability_id="research.search",
+            arguments={"research": {"query": text, "route": "PRIVATE"}})])
+        p1, p2, p3, p4 = eligible(self.owner)
+        with p1, p2, p3, p4, routed_response(raw), requests_state.activate(self.owner, rid), \
              patch("modules.goal_executor.run", return_value="BULGU") as run:
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             forged = dataclasses.replace(

@@ -1,22 +1,17 @@
 """Shared capability, operation and fail-closed code vocabulary for Brain.
 
 This module owns names and literals only. It contains no text parsing, routing,
-model call, decision or execution authority; those stay in brain_understanding
-and the Core. brain_understanding re-exports these names for existing callers.
+model call, decision or execution authority; the model decision belongs to
+brain_model_understanding and execution belongs to Core.
 """
 
 # Advisory modes are a closed vocabulary; their natural-language detection
-# remains in brain_understanding.
+# belongs to the primary model.
 ADVISORY_DECISION = "decision"
 ADVISORY_CRITIQUE = "critique"
 ADVISORY_GUIDANCE = "guidance"
 ADVISORY_ARGUMENT_KEY = "advisory"
 ADVISORY_MODES = frozenset({ADVISORY_DECISION, ADVISORY_CRITIQUE, ADVISORY_GUIDANCE})
-
-# Request classification codes.
-ACTION_REQUEST_CODE = "ENDS_WITH_ACTION"
-EXECUTION_REQUEST_CODE = "EXECUTION_REQUEST"
-EXPLANATION_REQUEST_CODE = "EXPLANATION_REQUEST"
 
 # Notes.
 NOTES_WRITE_CAPABILITY = "notes.write"
@@ -72,7 +67,6 @@ MESSAGE_SEND_CAPABILITY = "message.send"
 MESSAGE_READ_CAPABILITY = "message.read"
 CONTACTS_MANAGE_CAPABILITY = "contacts.manage"
 FINANCE_READ_CAPABILITY = "finance.read"
-PHOTO_FOLLOWUP_CODE = "SEMANTIC_PHOTO_FOLLOWUP"
 PHOTO_CAPABILITY = "photo.action"
 PHOTO_TARGET_AMBIGUOUS = "photo target ambiguous"
 PHOTO_TARGET_UNRESOLVED = "photo target unresolved"

@@ -12,48 +12,21 @@ from unittest.mock import patch
 
 import test_brain_pr3b_legacy_front_door_authority as pr3b
 from modules.brain_contracts import (
-    ActiveContext, Confidence, ConversationRelation, RequestKind, TemporalNeed,
+    Confidence, ConversationRelation, RequestKind, TemporalNeed, neutral_observation,
 )
 from modules.brain_core_map import core_plan
-from modules.brain_understanding import VISUAL_CAPABILITY, apply_model_understanding, understand
+from modules.brain_capabilities import VISUAL_CAPABILITY
+from modules.brain_model_understanding import apply_model_understanding
 
 
 OWNER = "hamdi"
 
 
-def decide(text: str):
-    request_id = "visual-authority-test"
-    return understand(
-        owner=OWNER,
-        request_id=request_id,
-        text=text,
-        active_context=ActiveContext(owner=OWNER, request_id=request_id),
-        candidates=(),
-        references=(),
-    )
-
-
 class CanonicalVisualProposalTests(unittest.TestCase):
-    def test_explicit_mindmap_creation_is_a_typed_visual_capability(self):
-        result = decide("zihin haritası oluştur")
-        self.assertIs(result.request_kind, RequestKind.CAPABILITY)
-        self.assertEqual(result.capability_hint, VISUAL_CAPABILITY)
-        self.assertEqual(result.arguments.get("kind"), "mindmap")
-        self.assertEqual(core_plan(result.capability_hint, result.arguments),
-                         ("visual_create", {"kind": "mindmap"}))
-
-    def test_natural_process_summary_phrase_is_a_visual_request(self):
-        result = decide("süreç özeti")
-        self.assertIs(result.request_kind, RequestKind.CAPABILITY)
-        self.assertEqual(result.capability_hint, VISUAL_CAPABILITY)
-        self.assertEqual(result.arguments.get("kind"), "visualize")
-        self.assertEqual(core_plan(result.capability_hint, result.arguments),
-                         ("visual_create", {"kind": "visualize"}))
-
-    def test_primary_model_chat_replaces_the_legacy_visual_guess(self):
+    def test_primary_model_chat_remains_nonexecuting(self):
         from modules.brain_model_understanding import UnderstandingProposal
 
-        result = decide("zihin haritası oluştur")
+        result = neutral_observation(owner=OWNER, request_id="visual-authority-test", text="zihin haritası oluştur")
         proposal = UnderstandingProposal(
             operation="chat",
             conversation_relation=ConversationRelation.NEW_REQUEST,
@@ -69,22 +42,6 @@ class CanonicalVisualProposalTests(unittest.TestCase):
 
     def test_core_rejects_unknown_visual_kind(self):
         self.assertIsNone(core_plan(VISUAL_CAPABILITY, {"kind": "arbitrary", "original_text": "görsel oluştur"}))
-
-    def test_visual_type_question_remains_chat(self):
-        result = decide("infografik nedir?")
-        self.assertIs(result.request_kind, RequestKind.CHAT)
-        self.assertIsNone(result.capability_hint)
-
-    def test_visual_type_mentioned_as_subject_is_not_an_execution_request(self):
-        result = decide("infografik hazırlamak için hangi veriler gerekir?")
-        self.assertIs(result.request_kind, RequestKind.CHAT)
-        self.assertIsNone(result.capability_hint)
-
-
-    def test_explicit_pc_task_prefix_is_not_a_visual_capability(self):
-        result = decide("pc görevi: infografik çiz")
-        self.assertNotEqual(result.capability_hint, VISUAL_CAPABILITY)
-
 
 class VisualCoreDispatchTests(pr3b._RawDoorHarness):
     def test_chat_visual_request_reaches_core_and_only_opens_source_question(self):
@@ -103,39 +60,6 @@ class VisualCoreDispatchTests(pr3b._RawDoorHarness):
         create_visual.assert_not_called()
         self.ctx._extra_commands.assert_not_called()
 
-
-
-class VisualNegativeAndParityRegressionTests(unittest.TestCase):
-    def test_negated_visual_summary_is_chat(self):
-        result = decide("süreç özeti istemiyorum")
-        self.assertIs(result.request_kind, RequestKind.CHAT)
-        self.assertIsNone(result.capability_hint)
-
-    def test_passive_negated_visual_action_is_chat(self):
-        result = decide("bu infografik oluşturulmasın")
-        self.assertIs(result.request_kind, RequestKind.CHAT)
-        self.assertIsNone(result.capability_hint)
-
-    def test_passive_negated_drawing_is_chat(self):
-        result = decide("akış şeması çizilmesin")
-        self.assertIs(result.request_kind, RequestKind.CHAT)
-        self.assertIsNone(result.capability_hint)
-
-    def test_legacy_positive_visual_phrases_keep_their_type(self):
-        cases = (
-            ("zihin haritası çıkar", "mindmap"),
-            ("infografik istiyorum", "infographic"),
-            ("akış şeması yap", "flowchart"),
-            ("kronoloji oluştur", "timeline"),
-            ("el yazısı notu hazırla", "handwritten"),
-            ("teknik çizim tasarla", "blueprint"),
-        )
-        for phrase, expected in cases:
-            with self.subTest(phrase=phrase):
-                result = decide(phrase)
-                self.assertIs(result.request_kind, RequestKind.CAPABILITY)
-                self.assertEqual(result.capability_hint, VISUAL_CAPABILITY)
-                self.assertEqual(result.arguments.get("kind"), expected)
 
 
 class VisualConversationRoundTripTests(pr3b._RawDoorHarness):
@@ -185,23 +109,6 @@ class VisualConversationRoundTripTests(pr3b._RawDoorHarness):
         self.assertIsNone(self.ctx._session().pending_visual)
         self.assertEqual(feedback.result_status, "handled")
         generate.assert_not_called()
-
-
-class VisualActionBoundaryRegressionTests(unittest.TestCase):
-    def test_timeline_noun_fragment_is_not_a_visual_action(self):
-        result = decide("zaman çizgisi örneği")
-        self.assertIs(result.request_kind, RequestKind.CHAT)
-        self.assertIsNone(result.capability_hint)
-
-    def test_yapay_fragment_is_not_a_visual_action(self):
-        result = decide("infografik yapay zekâ hakkında konuşalım")
-        self.assertIs(result.request_kind, RequestKind.CHAT)
-        self.assertIsNone(result.capability_hint)
-
-    def test_explicit_workflow_prefix_keeps_its_existing_owner(self):
-        result = decide("görev akışı rapor: infografik tasarla")
-        self.assertIsNot(result.capability_hint, VISUAL_CAPABILITY)
-
 
 if __name__ == "__main__":
     unittest.main()

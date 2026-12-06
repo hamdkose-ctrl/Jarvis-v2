@@ -60,28 +60,6 @@ def understanding(*, owner: str = OWNER, request_id: str = RID,
     )
 
 
-def dispatch_for(text: str, *, owner: str = OWNER, request_id: str = RID):
-    """Observe the Core dispatch for an offline Brain decision without executing effects."""
-    import dataclasses
-
-    from modules import brain_entry, brain_understanding
-
-    semantic = brain_understanding.understand(owner=owner, request_id=request_id, text=text,
-                                              active_context=ActiveContext(owner=owner, request_id=request_id),
-                                              candidates=(), references=())
-    # A wire message must carry ONE coherent owner/RID across every layer.
-    # Older test fixtures inherited OWNER/RID constants even when the actual
-    # Understanding used an independent request identity.
-    row = dataclasses.replace(
-        entry(brain_entry, semantic=semantic),
-        owner=owner, request_id=request_id, text=text,
-        active_context=context(owner=owner, request_id=request_id),
-        state_gate=GateObservation(owner, request_id, "state", False, "NO_BOUNDED_STATE_MATCH"),
-        fast_gate=GateObservation(owner, request_id, "fast", False, "NO_EXACT_FAST_MATCH"),
-    )
-    return semantic, observed_dispatch(row)
-
-
 def observed_dispatch(row):
     from modules import brain_core_wire, session_state
     session = session_state.SessionState()
@@ -207,12 +185,12 @@ class BrainProductionEntryTests(unittest.TestCase):
     def test_exact_state_gate_runs_before_fast_and_understanding(self):
         module = self.module()
         order = []
-        hit = GateObservation(OWNER, RID, "state", True, "BOUNDED_JOB_RESUME", "job.resume", "resume")
+        hit = GateObservation(OWNER, RID, "state", True, "BOUNDED_GOAL_RESUME", "goal.resume", "resume")
         with patch.object(module, "_build_context", side_effect=lambda *a, **k: (order.append("context") or context())), \
              patch.object(module, "_state_refs", return_value=()), \
              patch.object(module, "exact_state_gate", side_effect=lambda **k: (order.append("state") or hit)), \
              patch.object(module, "deterministic_fast_gate", side_effect=lambda **k: (order.append("fast") or None)), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understanding") or understanding())):
+             patch.object(module, "apply_model_understanding", side_effect=lambda *a, **k: (order.append("model") or understanding())):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="devam", source="yazı")
         self.assertEqual(order, ["context", "state"])
         self.assertTrue(result.state_gate.matched)
@@ -226,7 +204,7 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "_state_refs", return_value=()), \
              patch.object(module, "exact_state_gate", side_effect=lambda **k: (order.append("state") or state_miss)), \
              patch.object(module, "deterministic_fast_gate", side_effect=lambda **k: (order.append("fast") or fast_hit)), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understanding") or understanding())):
+             patch.object(module, "apply_model_understanding", side_effect=lambda *a, **k: (order.append("model") or understanding())):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="saat kaç", source="yazı")
         self.assertEqual(order, ["state", "fast"])
         self.assertTrue(result.fast_gate.matched)
@@ -244,10 +222,11 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "deterministic_fast_gate", side_effect=lambda **k: (order.append("fast") or miss_fast)), \
              patch.object(module, "build_candidates", side_effect=lambda **k: (order.append("candidates") or (candidate,))), \
              patch.object(module, "resolve_references", side_effect=lambda **k: (order.append("references") or ())), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understanding") or semantic)):
+             patch.object(module, "apply_model_understanding", side_effect=lambda *a, **k: (order.append("model") or semantic)):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="notlarımı göster", source="yazı")
-        self.assertEqual(order, ["state", "fast", "candidates", "references", "understanding"])
-        self.assertIs(result.understanding, semantic)
+        self.assertEqual(order, ["state", "fast", "candidates", "references", "model"])
+        self.assertEqual(result.understanding.capability_hint, semantic.capability_hint)
+        self.assertIn("MODEL_DECIDED", result.understanding.reason_codes)
 
     def test_model_understanding_runs_once_after_final_candidate_resolution(self):
         module = self.module()
@@ -265,11 +244,10 @@ class BrainProductionEntryTests(unittest.TestCase):
              patch.object(module, "deterministic_fast_gate", return_value=miss_fast), \
              patch.object(module, "build_candidates", side_effect=lambda **k: (order.append("candidates") or (candidate,))), \
              patch.object(module, "resolve_references", side_effect=lambda **k: (order.append("references") or (candidate,))), \
-             patch.object(module, "understand", side_effect=lambda **k: (order.append("understand") or semantic)), \
              patch.object(module, "apply_model_understanding", side_effect=lambda value, text, **kwargs: (order.append("model") or semantic)) as propose:
             result = module.prepare(
                 self.runtime(), owner=OWNER, request_id=RID, text="şu raporu incele",
-                source="yazı", model_understanding=True,
+                source="yazı",
             )
         self.assertEqual(result.understanding.capability_hint, "files.read")
         self.assertEqual(order, ["candidates", "references", "model"])
@@ -361,21 +339,21 @@ class BrainProductionEntryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="buna bak", source="telefon", artifact=photo)
 
-    def test_weather_pending_does_not_steal_job_continue(self):
+    def test_weather_pending_does_not_steal_goal_continue(self):
         module = self.module()
         weather = ContextReference(
             id="pending_weather_location", kind="pending_state", source="session_state", owner=OWNER,
             provenance={"field": "pending_weather_location", "value": True},
         )
-        job = ContextReference(
-            id="job-1", kind="task_job", source="task_agents", owner=OWNER,
-            provenance={"state": "incomplete", "updated": 1},
+        goal = ContextReference(
+            id="goal-1", kind="goal", source="goal_state", owner=OWNER,
+            provenance={"state": "paused", "updated": 1},
         )
-        active = context(pending=(weather,))
-        with patch.object(module, "_build_context", return_value=active), patch.object(module, "_state_refs", return_value=(job,)):
+        active = context(pending=(weather,), goals=(goal,))
+        with patch.object(module, "_build_context", return_value=active), patch.object(module, "_state_refs", return_value=()):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="devam", source="yazı")
         self.assertTrue(result.state_gate.matched)
-        self.assertEqual(result.state_gate.protocol, "job.resume")
+        self.assertEqual(result.state_gate.protocol, "goal.resume")
 
     def test_fast_gate_suffix_regression_stays_closed(self):
         result = deterministic_fast_gate(

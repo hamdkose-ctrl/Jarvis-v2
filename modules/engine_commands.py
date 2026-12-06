@@ -23,16 +23,12 @@ def handle(runtime, command: str):
         return control_result
     from modules import brain_entry
     if brain_entry.matched_protocol("job.empty_cancel"):
-        from modules import job_front
-        # Preserve the old exact no-op message, but recheck active Goal/Job
-        # status at execution time. Never let an unrelated model invent an
-        # operation just because the user said "iptal".
-        empty = job_front.route(
-            runtime.profile.slug, lambda *a, **k: runtime.emit(*a, **k),
-            cmd_lower, session, bounded=True,
-            photo_pending=bool(getattr(runtime, "_pending_photo", {}).get(runtime.profile.slug)))
-        return empty if empty is not None else (
-            "İptal edilecek tek bir açık işlem doğrulayamadım; hiçbir şeyi iptal etmedim.")
+        from modules import goal_executor
+        # A no-op must never acquire authority over a newly appeared target.
+        if (goal_executor.open_jobs(runtime.profile.slug)
+                or bool(getattr(runtime, "_pending_photo", {}).get(runtime.profile.slug))):
+            return "İptal edilecek tek bir açık işlem doğrulayamadım; hiçbir şeyi iptal etmedim."
+        return "İptal edilecek açık görev yok."
     # Açık clarification'ın iptali canonical kapıda seçildiyse sahibi bu turdur; Goal/Job
     # çıplak "iptal"i ikinci kez yorumlayamaz.
     if brain_entry.matched_protocol("session.pending_action.clarify_cancel"):
@@ -40,20 +36,10 @@ def handle(runtime, command: str):
         return "Tamam, işlemi iptal ettim."
     # State owns bare resume/cancel; a raw "hedef" or "görev" prefix can
     # never create a GoalState or authorize a worker on a free-language turn.
-    from modules import goal_executor, job_front
+    from modules import goal_executor
     if brain_entry.matched_protocol('goal.closed_resume'):
         return goal_executor.closed_resume_status(
             runtime.profile.slug, brain_entry.protocol_selection('goal.closed_resume'))
-    if brain_entry.matched_protocol("job.resume", "job.cancel"):
-        outcome = job_front.route(
-            runtime.profile.slug,
-            lambda *a, **k: runtime.emit(*a, **k),
-            cmd_lower, session,
-            photo_pending=bool(getattr(runtime, "_pending_photo", {}).get(runtime.profile.slug)),
-            bounded=True,
-        )
-        if outcome is not None:
-            return outcome
     if brain_entry.matched_protocol("goal.resume", "goal.cancel", "goal.approval"):
         outcome = goal_executor.handle(runtime, command)
         if outcome is not None:

@@ -22,11 +22,11 @@ ROOT = DATA_DIR / 'teams'
 _LOCK = threading.RLock()
 DEFAULTS = [
     {'id':'research','name':'Araştırma ve gündem','tags':['haber','gündem','araştır','kaynak'], 'tools':['research','browser','writer','data','monitor','capability','verify']},
-    {'id':'finance','name':'Finans ve raporlama','tags':['finans','fatura','bütçe','maliyet','gelir'], 'tools':['research','document','writer','data','capability','verify']},
+    {'id':'finance','name':'Finans ve raporlama','tags':['finans','fatura','bütçe','maliyet','gelir'], 'tools':['research','file','writer','data','capability','verify']},
     {'id':'social','name':'Sosyal medya','tags':['sosyal medya','instagram','youtube','telegram','yorum'], 'tools':['account','research','writer','media','publish','data','monitor','capability','verify']},
-    {'id':'store','name':'Mağaza ve müşteri işleri','tags':['mağaza','stok','sipariş','müşteri','satış'], 'tools':['research','document','account','writer','data','capability','verify']},
+    {'id':'store','name':'Mağaza ve müşteri işleri','tags':['mağaza','stok','sipariş','müşteri','satış'], 'tools':['research','file','account','writer','data','capability','verify']},
 
-    {'id':'production','name':'Belge ve medya üretimi','tags':['belge','rapor','video','görsel','ses'], 'tools':['document','writer','media','verify']},
+    {'id':'production','name':'Belge ve medya üretimi','tags':['belge','rapor','video','görsel','ses'], 'tools':['file','writer','media','verify']},
     {'id':'operations','name':'Bilgisayar ve operasyon','tags':['bilgisayar','uygulama','ekran','kamera','sistem'], 'tools':['action','application','desktop','observe','sharing','system','diagnose','schedule','verify']},
 ]
 
@@ -281,7 +281,7 @@ def _job(owner, job, kind):
             'verification_status':'unverified' if checked['unverified'] else 'checked',
             'control':goal_executor.control_key(original),
             'approval':_public(pending.get('text',pending.get('message','')),4000) if job.get('state')=='approval' else '',
-            'approval_id':pending.get('id','') if job.get('state')=='approval' else '',
+            'approval_id':pending.get('id','') if kind=='goal' and job.get('state')=='approval' else '',
             'request':_public(job.get('request',job.get('instruction','')),1500),
             'created':job.get('created',0),'steps':result,
             'question':_public(('Sonuç kanıtı doğrulanamadı; kayıtlı iş tekrar çalıştırılmadı. ' if checked['unverified'] else '')+
@@ -362,16 +362,21 @@ def _office_canonical_view(owner, job, goal_root):
     return True
 
 
-def jobs_snapshot(owner):
-    """Read the same bounded, verified job projection for both desktop surfaces."""
+def jobs_snapshot(owner, *, canonical_only=False):
+    """Read the same bounded, verified job projection for all work surfaces.
+
+    The live continuity view excludes historical executor records; the work
+    history still displays those records without granting execution authority.
+    """
     _path(owner)
-    from modules import execution_record, goal_executor, task_agents
+    from modules import execution_record, goal_executor
     jobs, warnings = [], []
     goal_root = goal_executor.STORE/owner
-    for kind,root,loader in (
-        ('goal',goal_root,lambda owner,ident:execution_record.load(goal_root,owner,ident)),
-        ('task',task_agents.STORE/owner,task_agents._load),
-    ):
+    sources = [('goal',goal_root,lambda owner,ident:execution_record.load(goal_root,owner,ident))]
+    if not canonical_only:
+        from modules import task_agents
+        sources.append(('task',task_agents.STORE/owner,task_agents._load))
+    for kind,root,loader in sources:
         if not root.exists():
             continue
         if any(p.is_symlink() for p in (root,*root.parents)):
@@ -387,10 +392,20 @@ def jobs_snapshot(owner):
                     warnings.append('Bir görev kaydı okunamadı; diğer işler gösteriliyor.')
                 continue
             if ident!='latest':entries.setdefault(ident,path)
-        for ident,path in list(entries.items())[:25]:
+        loaded = 0
+        for ident,path in entries.items():
+            if loaded >= 25:
+                break
             try:
                 if path.is_symlink() or path.stat().st_size>16_000_000:
                     raise ValueError('Geçersiz görev kaydı.')
+                if canonical_only:
+                    core_path = goal_root / (ident + '.goalstate.json')
+                    if core_path.is_symlink():
+                        raise ValueError('Geçersiz Core durum kaydı.')
+                    if not goal_executor.canonical_scheduler_owned(owner, ident, root=goal_root):
+                        continue
+                loaded += 1
                 job = loader(owner,ident)
                 if job.get('id')!=ident or (kind=='goal' and job.get('owner')!=owner):
                     raise ValueError('Görev sahibi veya kimliği eşleşmiyor.')
@@ -399,11 +414,19 @@ def jobs_snapshot(owner):
                 warnings.append('Bir görev kaydı okunamadı; diğer işler gösteriliyor.')
     jobs.sort(key=lambda item:item['created'],reverse=True)
     for job in jobs:
-        if job['kind']=='goal' and _office_canonical_view(owner, job, goal_root):
+        if job['kind']=='task':
+            if job['state'] not in ('done','cancelled'):
+                job['question'] = 'Eski yürütme kaydı; inceleme ve iptal dışında yeniden yürütülemez.'
+                if job['state']=='running':
+                    job['state']='interrupted'
+                for step in job['steps']:
+                    if step['state']=='running':
+                        step['state']='interrupted'
             continue
-        engine = goal_executor if job['kind']=='goal' else task_agents
-        with engine._LOCK:
-            active = owner in engine._ACTIVE and engine._ACTIVE_JOBS.get(owner)==job['id']
+        if _office_canonical_view(owner, job, goal_root):
+            continue
+        with goal_executor._LOCK:
+            active = owner in goal_executor._ACTIVE and goal_executor._ACTIVE_JOBS.get(owner)==job['id']
         if not active:
             if job['state']=='running':job['state']='interrupted'
             for step in job['steps']:

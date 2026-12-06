@@ -420,17 +420,17 @@
   },
   {
    "expect": {
-    "protocol": "job.resume"
+    "protocol": "goal.resume"
    },
    "girdi": "devam",
    "kategori": "Exact State Gate",
    "katman": "brain_harness",
    "no": 59,
-   "senaryo": "job continue exact.",
+   "senaryo": "Core goal continue exact.",
    "setup": {
-    "job": {
-     "id": "job-1",
-     "state": "interrupted"
+    "goal": {
+     "id": "goal-1",
+     "state": "paused"
     }
    }
   },

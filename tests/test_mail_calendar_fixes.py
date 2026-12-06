@@ -90,7 +90,7 @@ def typed_reminder_create(rt, text, *, title, when, repeat=None):
     with requests_state.activate(owner, rid), \
          patch.object(brain_entry, "apply_model_understanding", side_effect=model):
         entry = brain_entry.prepare(rt, owner=owner, request_id=rid, text=text,
-                                    source="yazı", model_understanding=True)
+                                    source="yazı")
         from unittest.mock import Mock
         forbidden = Mock(side_effect=AssertionError("typed reminder re-entered raw NL"))
         reply, feedback, _ = core_brain_adapter.handoff(rt, entry, forbidden, text)
@@ -123,7 +123,7 @@ def typed_notes_read(rt, text):
     with requests_state.activate(owner, rid), \
          patch.object(brain_entry, "apply_model_understanding", side_effect=independent):
         entry = brain_entry.prepare(rt, owner=owner, request_id=rid,
-                                    text=text, source="yazı", model_understanding=True)
+                                    text=text, source="yazı")
         reply, feedback, _ = core_brain_adapter.handoff(rt, entry, forbidden, text)
     assert feedback.result_status == "handled"
     forbidden.assert_not_called()
