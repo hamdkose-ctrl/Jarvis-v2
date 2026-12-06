@@ -59,10 +59,8 @@ def dispatch(
             return 'Seçilen görev için iptal kaydedildi.'
         if goal_executor.control_key(job) != control:
             raise ValueError('Görev veya bekleyen işlem değişmiş; önce yenile.')
-        if action == 'resume':
-            command = 'görev devam ' + identity
-        elif action == 'approve':
-            raise ValueError('Eski görev onayı uygulanamaz; yeni Core hedefi gerekli.')
+        if action in ('resume','approve'):
+            raise ValueError('Eski görev yeniden yürütülemez; yeni Core hedefi gerekli.')
         else:
             raise ValueError('Bu görev türü serbest yanıt kabul etmiyor.')
     else:

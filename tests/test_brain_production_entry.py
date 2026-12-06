@@ -185,7 +185,7 @@ class BrainProductionEntryTests(unittest.TestCase):
     def test_exact_state_gate_runs_before_fast_and_understanding(self):
         module = self.module()
         order = []
-        hit = GateObservation(OWNER, RID, "state", True, "BOUNDED_JOB_RESUME", "job.resume", "resume")
+        hit = GateObservation(OWNER, RID, "state", True, "BOUNDED_GOAL_RESUME", "goal.resume", "resume")
         with patch.object(module, "_build_context", side_effect=lambda *a, **k: (order.append("context") or context())), \
              patch.object(module, "_state_refs", return_value=()), \
              patch.object(module, "exact_state_gate", side_effect=lambda **k: (order.append("state") or hit)), \
@@ -339,21 +339,21 @@ class BrainProductionEntryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="buna bak", source="telefon", artifact=photo)
 
-    def test_weather_pending_does_not_steal_job_continue(self):
+    def test_weather_pending_does_not_steal_goal_continue(self):
         module = self.module()
         weather = ContextReference(
             id="pending_weather_location", kind="pending_state", source="session_state", owner=OWNER,
             provenance={"field": "pending_weather_location", "value": True},
         )
-        job = ContextReference(
-            id="job-1", kind="task_job", source="task_agents", owner=OWNER,
-            provenance={"state": "incomplete", "updated": 1},
+        goal = ContextReference(
+            id="goal-1", kind="goal", source="goal_state", owner=OWNER,
+            provenance={"state": "paused", "updated": 1},
         )
-        active = context(pending=(weather,))
-        with patch.object(module, "_build_context", return_value=active), patch.object(module, "_state_refs", return_value=(job,)):
+        active = context(pending=(weather,), goals=(goal,))
+        with patch.object(module, "_build_context", return_value=active), patch.object(module, "_state_refs", return_value=()):
             result = module.prepare(self.runtime(), owner=OWNER, request_id=RID, text="devam", source="yazı")
         self.assertTrue(result.state_gate.matched)
-        self.assertEqual(result.state_gate.protocol, "job.resume")
+        self.assertEqual(result.state_gate.protocol, "goal.resume")
 
     def test_fast_gate_suffix_regression_stays_closed(self):
         result = deterministic_fast_gate(

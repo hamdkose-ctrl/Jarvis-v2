@@ -19,8 +19,6 @@ PHOTO_CANCEL_PROTOCOL = "phone_photo.cancel"
 
 _CONTINUE = frozenset({"devam", "devam et", "sürdür", "surdur", "hedef devam", "hedef sürdür", "hedef surdur"})
 _CANCEL = frozenset({"iptal", "vazgeç", "vazgec", "boşver", "bosver"})
-_JOB_CONTINUE = frozenset({"devam", "devam et", "sürdür", "surdur"})
-_JOB_OPEN = frozenset({"interrupted", "incomplete", "approval"})
 _GOAL_CLOSED = frozenset({"done", "cancelled"})
 _YES = frozenset({"evet", "tamam", "olur", "onayla", "onaylıyorum", "onayliyorum"})
 _PENDING_SESSION_IDS = frozenset({
@@ -192,19 +190,6 @@ def _goal_match(reference: ContextReference, text: str, owner: str, request_id: 
         return _hit(owner, request_id, "state", "goal.cancel", "cancel", "BOUNDED_GOAL_CANCEL")
     if text in _CONTINUE:
         return _hit(owner, request_id, "state", "goal.resume", "resume", "BOUNDED_GOAL_RESUME")
-    return None
-
-
-def _job_match(reference: ContextReference, text: str, owner: str, request_id: str, *, goal_open: bool) -> GateObservation | None:
-    if goal_open or reference.source != "task_agents" or reference.kind != "task_job":
-        return None
-    state = str(reference.provenance.get("state") or "")
-    if state not in _JOB_OPEN or reference.provenance.get("stale") is True:
-        return None
-    if text in _JOB_CONTINUE:
-        return _hit(owner, request_id, "state", "job.resume", "resume", "BOUNDED_JOB_RESUME")
-    if text in _CANCEL:
-        return _hit(owner, request_id, "state", "job.cancel", "cancel", "BOUNDED_JOB_CANCEL")
     return None
 
 
@@ -456,7 +441,6 @@ _RANK_EXPLICIT_GOAL = 0
 _RANK_SESSION = 1
 _RANK_DOMAIN_PROMPT = 2
 _RANK_GOAL = 3
-_RANK_JOB = 4
 
 
 def _state_rank(protocol: str, normalized: str) -> int:
@@ -464,8 +448,6 @@ def _state_rank(protocol: str, normalized: str) -> int:
         return _RANK_SESSION
     if protocol.startswith("goal."):
         return _RANK_EXPLICIT_GOAL if normalized.startswith(_QUALIFIED_GOAL_PREFIX) else _RANK_GOAL
-    if protocol.startswith("job."):
-        return _RANK_JOB
     return _RANK_DOMAIN_PROMPT
 
 
@@ -514,7 +496,6 @@ def exact_state_gate(
     for reference in rows:
         match = (
             _goal_match(reference, normalized, owner, request_id)
-            or _job_match(reference, normalized, owner, request_id, goal_open=goal_open)
             or _session_match(reference, normalized, owner, request_id)
             or _filesend_match(reference, normalized, owner, request_id)
             or _learning_match(reference, normalized, owner, request_id)
@@ -532,7 +513,6 @@ def exact_state_gate(
                 and not active_context.goal_candidates and not active_context.pending_references
                 and not any(_foreground_open(ref)
                             or (ref.source == 'desktop_agent' and ref.provenance.get('status') not in {'done', 'cancelled'})
-                            or (ref.source == 'task_agents' and ref.provenance.get('state') not in {'done', 'completed', 'cancelled', 'failed'})
                             for ref in rows)):
             return _hit(owner, request_id, 'state', 'goal.closed_resume',
                         closed[0].id, 'BOUNDED_CLOSED_GOAL_STATUS')
@@ -541,11 +521,8 @@ def exact_state_gate(
         # interpret it as a new action; do not steal any foreground pending,
         # active goal or live task-job ownership.
         if (normalized in _CANCEL and not goal_open
-                and not any(_foreground_open(ref) for ref in rows)
-                and not any(ref.source == "task_agents" and ref.kind == "task_job"
-                            and str(ref.provenance.get("state") or "") in _JOB_OPEN
-                            and ref.provenance.get("stale") is not True
-                            for ref in rows)):
+                and not active_context.goal_candidates
+                and not any(_foreground_open(ref) for ref in rows)):
             return _hit(owner, request_id, "state", "job.empty_cancel",
                         "noop", "BOUNDED_EMPTY_CANCEL")
         return _miss(owner, request_id, "state", "NO_BOUNDED_STATE_MATCH")
@@ -553,7 +530,7 @@ def exact_state_gate(
     winners = [match for match in matches if _state_rank(match.protocol or "", normalized) == best_rank]
     if len(winners) != 1:
         return _miss(owner, request_id, "state", "MULTIPLE_BOUNDED_STATE_MATCHES")
-    if (best_rank in {_RANK_GOAL, _RANK_JOB} and winners[0].selection == "cancel"
+    if (best_rank == _RANK_GOAL and winners[0].selection == "cancel"
             and any(_foreground_open(reference) for reference in rows)):
         # A cancel token is not an exact protocol of the open-ended foreground interaction, but
         # it still belongs to that interaction's semantic layer: Understanding decides whether it

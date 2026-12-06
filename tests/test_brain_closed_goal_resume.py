@@ -30,7 +30,6 @@ class ClosedGoalResumeTests(unittest.TestCase):
             self.assertFalse(self.gate(context=context).matched)
         for other in (
             ref('native', source='desktop_agent', status='question'),
-            ref('job', kind='task_job', source='task_agents', state='running'),
             ref('open', kind='goal', source='goal_state', state='paused'),
         ):
             self.assertNotEqual(self.gate(extra=(other,)).protocol, 'goal.closed_resume')

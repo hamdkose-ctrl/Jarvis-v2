@@ -354,56 +354,6 @@ def _run_parallel(owner,job,emit=None):
         raise
 
 
-def continue_job(owner,job_id=None,emit=None):
-    """Resume saved, replay-safe steps. Unknown external effects never replay."""
-    with _active(owner):
-        job=_load(owner,job_id) if job_id else recent(owner)
-        if not job: raise ValueError('Sürdürülecek görev yok.')
-        if job['state']=='cancelled': return job
-        if job.get('queue_id') and job['state']!='done':
-            raise ValueError('Eski zamanlanmış yürütme tekrar başlatılamaz; kayıt inceleme için korunur.')
-        for completed in job['tasks']:
-            output=job['outputs'].get(completed['id'],{})
-            if completed['state']=='done' and output.get('verification'):
-                task_results.verify(output,owner=owner)
-        if job['state']=='done': return job
-        if job['state']=='approval':
-            waiting=next((t for t in job['tasks'] if t['state']=='approval' and t['agent']=='publish'),None)
-            if not waiting:return job
-            from modules import outbox
-            recovered=outbox.recover(owner,job['id']+':'+waiting['id'])
-            if not recovered or recovered['state']=='approval':return job
-            output=task_results.seal('publish',recovered)
-            _transition(job,waiting,output['state']);job['outputs'][waiting['id']]=output
-            waiting['execution']['outcome']=task_tools.outcome('publish',output['state'])
-            if output['state']!='done':
-                _transition(job,None,'incomplete');_save(_root(owner),job);return job
-            _transition(job,None,'running');_save(_root(owner),job)
-        validate(job['tasks'])
-        requests_state.allow_long_operation(600)
-        for task in job['tasks']:
-            output=job['outputs'].get(task['id'],{})
-            if task['state']=='done' and output.get('file') and not _artifact(output):
-                raise ValueError('Tamamlanan dosya değişmiş veya eksik; devam etmeden önce kontrol et: '+task['id'])
-            if task['state'] in ('running','interrupted','failed','unavailable'):
-                if task['agent']=='publish':
-                    from modules import outbox
-                    recovered=outbox.recover(owner,job['id']+':'+task['id'])
-                    if recovered and recovered['state']=='done':
-                        output=task_results.seal('publish',recovered)
-                        task_results.verify(output,owner=owner)
-                        _transition(job,task,'done');job['outputs'][task['id']]=output
-                        _save(_root(owner),job);continue
-
-                if task['agent'] not in _REPLAY_SAFE:
-                    raise ValueError('Bu adım dış işlem yapmış olabilir; otomatik tekrar uygulanmadı: '+task['id']+'. Sonucu kontrol et; gerekirse yeni bir görev başlat.')
-                _transition(job,task,'queued');job['outputs'].pop(task['id'],None)
-            elif task['state']=='blocked':
-                _transition(job,task,'queued');job['outputs'].pop(task['id'],None)
-        _transition(job,None,'running');_save(_root(owner),job)
-        return _run_pending(owner,job,emit)
-
-
 def cancel_job(owner,job_id=None):
     with _LOCK:
         job=_load(owner,job_id) if job_id else recent(owner)
@@ -432,34 +382,11 @@ def history(owner,limit=20):
     return [_load(owner,p.stem) for p in files[:max(1,min(100,int(limit)))]]
 
 
-def memory_context(owner,query):
-    """Small local retrieval of this owner's completed work; no model call."""
-    words=set(re.findall(r'[\w]{3,}',query.casefold()))
-    matches=[]
-    for job in history(owner,20):
-        if job['state']!='done':continue
-        overlap=words & set(re.findall(r'[\w]{3,}',job.get('instruction','').casefold()))
-        if not overlap:continue
-        outputs=[]
-        for task in job['tasks']:
-            output=job['outputs'].get(task['id'],{})
-            if output.get('file') and not _artifact(output):continue
-            if output.get('verification'):
-                try:task_results.verify(output,owner=owner)
-                except (ValueError,OSError):continue
-            outputs.append({'task':task['id'],'text':privacy.redact(output.get('text',''))[:600],
-                            'source':output.get('source',''),'file':output.get('file','')})
-        matches.append((len(overlap),{'id':job['id'],'instruction':privacy.redact(job.get('instruction',''))[:500],
-                                     'outputs':outputs[:8]}))
-    matches.sort(key=lambda item:item[0],reverse=True)
-    return json.dumps([x[1] for x in matches[:3]],ensure_ascii=False)[:8000] if matches else ''
-
-
 def render(job):
     lines=['Görev '+job['id']+': '+job['state']]
     if job.get('instruction'):lines.append('İstek: '+privacy.redact(job['instruction']))
     done=sum(t['state']=='done' for t in job['tasks']);lines.append(f'İlerleme: {done}/{len(job["tasks"])} adım')
-    if job['state'] in ('interrupted','incomplete'):lines.append('Sürdürmek için: görev devam '+job['id'])
+    if job['state'] in ('interrupted','incomplete','approval'):lines.append('Eski yürütme kaydı; sonuçlar inceleme için korunur. Yeni iş için açık bir hedef oluştur.')
     from modules.browser_agent import render as browser_render
     for task in job['tasks']:
         output=job['outputs'].get(task['id'],{})
@@ -480,7 +407,7 @@ def render_summary(job):
     selected=[t for t in job['tasks'] if t['id'] not in consumed and t['agent']!='verify']
     lines=[]
     if job['state']!='done':
-        lines.append({'cancelled':'İş iptal edildi.','approval':'İş onay bekliyor.'}.get(job['state'],'İş henüz tamamlanmadı.'))
+        lines.append({'cancelled':'İş iptal edildi.','approval':'Eski görev onayı artık yürütülemez.'}.get(job['state'],'İş henüz tamamlanmadı.'))
     mail_draft=any(t['agent']=='account' and t.get('input',{}).get('operation')=='read_message' for t in job['tasks'])
     for task in selected:
         output=outputs.get(task['id'],{});snap=output.get('snapshot',{})
@@ -519,7 +446,7 @@ def render_summary(job):
         elif task not in selected and task['state']=='failed':
             lines.append(outputs.get(task['id'],{}).get('text') or 'Önceki adım başarısız oldu.')
     if not lines:lines.append('Görev tamamlandı.')
-    if job['state'] in ('interrupted','incomplete'):lines.append('Devam etmek için: görev devam '+job['id'])
+    if job['state'] in ('interrupted','incomplete','approval'):lines.append('Eski yürütme kaydı; sonuçlar inceleme için korunur. Yeni iş için açık bir hedef oluştur.')
     if not any(o.get('snapshot',{}).get('operation') in ('list_attachments','read_attachment') for o in outputs.values()):
         lines.append('Ayrıntılar: görev durumu '+job['id'])
     return '\n\n'.join(lines)
@@ -538,7 +465,6 @@ def recent(owner):
 
 
 def handle(owner, command, emit=None, *, summary=False):
-    display=render_summary if summary else render
     request=requests_state._current.get()
     if request is not None and request[0]!=owner:raise PermissionError('Görev ve istek kullanıcısı eşleşmiyor.')
     # Normalize exact owner protocols; free-language mail belongs to Brain.
@@ -697,30 +623,70 @@ def handle(owner, command, emit=None, *, summary=False):
     if c in ('hesap bağlantıları','hesap yetenekleri'):
         from modules import account_tools
         return account_tools.capabilities()
-    if c in ('görev devam','görev sürdür'):
-        return render(continue_job(owner,emit=emit))
     match=re.fullmatch(r'görev (devam|sürdür|iptal|durumu)(?: ([a-zA-Z0-9_-]{1,32}))?[.!]*',c)
-    if match and match[1] in ('devam','sürdür'):
-        return render(continue_job(owner,match[2],emit))
-    if match and match[1]=='iptal':
-        job=cancel_job(owner,match[2]);return render(job) if job else 'İptal edilecek görev yok.'
-    if c in ('görev geçmişi','ajan görevleri'):
-        jobs=history(owner)
-        return '\n'.join('Görev '+j['id']+' · '+j['state']+' · '+privacy.redact(j.get('instruction',''))[:120] for j in jobs) if jobs else 'Henüz kayıtlı görev yok.'
-    if c=='görev durumu' or (match and match[1]=='durumu'):
-        from modules import goal_executor, canonical_goal_flow
-        ident = match[2] if match else None
-        if ident is not None and re.fullmatch(r'[a-f0-9]{16}', ident):
-            if goal_executor.canonical_scheduler_owned(owner, ident):
-                return canonical_goal_flow.read_result_command(owner, 'hedef sonucu '+ident)
+    if c in ('görev geçmişi','ajan görevleri') or match:
+        from modules import goal_executor, canonical_goal_control, canonical_goal_flow
+        from modules import team_center, service_store
+        service_store.identity(owner)
+        if c in ('görev geçmişi','ajan görevleri'):
+            rows, warnings = team_center.jobs_snapshot(owner)
+            lines = [('Hedef ' if row['kind']=='goal' else 'Eski görev ')
+                     +row['id']+' · '+row['state']+' · '+row.get('request','')[:120]
+                     for row in rows[:25]]
+            return '\n'.join(lines+warnings) or 'Henüz kayıtlı görev yok.'
+        operation, ident = match[1], match[2]
         if ident is None:
-            # New tasks have no legacy latest pointer. Read the newest actual
-            # Core record rather than reporting that the legacy store is empty.
-            for candidate in goal_executor._job_stamps(goal_executor._owner_root(owner))[:20]:
-                if goal_executor.canonical_scheduler_owned(owner, candidate):
-                    return canonical_goal_flow.read_result_command(owner, 'hedef sonucu '+candidate)
-        job=_load(owner,ident) if ident else recent(owner)
-        return render(job) if job else 'Henüz kayıtlı görev yok.'
+            if operation == 'durumu':
+                rows, _warnings = team_center.jobs_snapshot(owner)
+                if not rows:
+                    return 'Henüz kayıtlı görev yok.'
+                chosen = rows[0]
+                ident = chosen['id']
+                if chosen['kind'] == 'task':
+                    return render_summary(_load(owner, ident))
+                if not goal_executor.canonical_scheduler_owned(owner, ident):
+                    archived_goal = goal_executor.read_job(owner, ident)
+                    if archived_goal is None:
+                        return 'Hedef kaydı artık bulunamadı.'
+                    return goal_executor.status_summary(archived_goal)
+            else:
+                # A bare task control is not permission to select an archive,
+                # nor to silently choose between unrelated live Core goals.
+                goals = [job for job in goal_executor.open_jobs(owner)
+                         if goal_executor.canonical_scheduler_owned(owner,job['id'])]
+                if not goals:
+                    return 'İşlem uygulanacak açık Core hedefi yok.'
+                if len(goals) != 1:
+                    return 'Birden fazla açık hedef var; görev kimliğini belirt: '+', '.join(job['id'] for job in goals)
+                ident = goals[0]['id']
+        if re.fullmatch(r'[a-f0-9]{16}', ident) and goal_executor.canonical_scheduler_owned(owner, ident):
+            job = goal_executor.read_job(owner, ident)
+            if operation == 'durumu':
+                if job['state'] == 'done':
+                    return canonical_goal_flow.read_result_command(owner, 'hedef sonucu '+ident)
+                return goal_executor.canonical_scheduler_status(owner, ident, job=job)
+            snapshot = {'canonical_version':job['_canonical_version'],
+                        'execution_snapshot':job['_execution_snapshot']}
+            if operation == 'iptal':
+                return goal_executor.cancel_job(owner, ident, expected_snapshot=snapshot)
+            result = canonical_goal_control.control(owner, ident, 'resume', expected_snapshot=snapshot)
+            if result is None:
+                raise ValueError('Canonical hedef kontrolü doğrulanamadı.')
+            return result
+        # Historic goal rows are also readable, but have no new control
+        # authority through the task protocol.
+        if operation == 'durumu' and re.fullmatch(r'[a-f0-9]{16}', ident):
+            archived_goal = goal_executor.read_job(owner, ident)
+            if archived_goal is not None:
+                return goal_executor.status_summary(archived_goal)
+        # Historic task rows are data, not a source of runnable plans.
+        archived = _load(owner, ident)
+        if operation == 'durumu':
+            return render_summary(archived)
+        if operation == 'iptal':
+            cancelled = cancel_job(owner, ident)
+            return render_summary(cancelled) if cancelled else 'İptal edilecek görev yok.'
+        return 'Eski görev yeniden yürütülmez. Kayıt korunuyor; yeni açık hedef oluştur.'
     if c.startswith('tarayıcı onayla '):
         # Karar 2 Aşama C: the legacy foreground approval consumer is gone;
         # only the Core card of the owning canonical goal applies a plan.

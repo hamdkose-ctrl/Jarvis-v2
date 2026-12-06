@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from modules import app_actions, brain_context, brain_entry, brain_precedence
-from modules import desktop_agent, engine_runtime, goal_executor, job_front, personalization
+from modules import desktop_agent, engine_runtime, goal_executor, personalization
 from modules import output as output_mod
 from modules import requests_state
 from modules import history as history_mod
@@ -115,7 +115,7 @@ class _CanonicalAuthorityHarness(unittest.TestCase):
         saved_records = dict(requests_state._records)
         requests_state._records.clear()
         self.addCleanup(requests_state._records.update, saved_records)
-        for target, attr in ((job_front, "observe"), (desktop_agent, "_load")):
+        for target, attr in ((desktop_agent, "_load"),):
             state_patch = patch.object(target, attr, return_value=None)
             state_patch.start()
             self.addCleanup(state_patch.stop)

@@ -55,18 +55,14 @@ class SimpleResultsTests(unittest.TestCase):
         tasks=[self.task('report','writer'),self.task('check','verify',('report',),state='failed')]
         result=agents.render_summary(self.job(tasks,{'report':self.writer(),'check':{'state':'failed','text':'Dosya değişmiş.'}},'incomplete'))
         self.assertIn('henüz tamamlanmadı',result);self.assertIn('Dosya değişmiş',result)
-        self.assertIn('görev devam testjob',result)
+        self.assertIn('Eski yürütme kaydı',result)
 
     def test_long_body_preview_discloses_limit(self):
         result=agents.render_summary(self.job([self.task('mail','account')],{'mail':self.mail('x'*3000,'Test','Test')}))
         self.assertNotIn('x'*2001,result);self.assertIn('devamı',result)
 
-    def test_command_summary_is_opt_in_and_explicit_status_keeps_journal(self):
+    def test_archived_mail_summary_keeps_internal_id_out_of_user_text(self):
         job=self.job([self.task('mail','account')],{'mail':self.mail('Merhaba','Test','Test')})
-        with patch.object(agents,'execute',return_value=job):
-            simple=agents.handle('alice','görev ilk mail oku',summary=True)
-            technical=agents.handle('alice','görev ilk mail oku')
-        self.assertIn('Merhaba',simple);self.assertNotIn('INTERNAL_ID',simple)
-        self.assertIn('SECRET_ID',technical)
-        with patch.object(agents,'recent',return_value=job):
-            self.assertIn(job['outputs']['mail']['sha256'],agents.handle('alice','görev durumu',summary=True))
+        simple=agents.render_summary(job)
+        self.assertIn('Merhaba',simple)
+        self.assertNotIn('INTERNAL_ID',simple)

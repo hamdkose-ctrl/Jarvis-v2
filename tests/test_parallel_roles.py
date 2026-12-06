@@ -41,10 +41,5 @@ class ParallelTests(unittest.TestCase):
             with self.assertRaises(ValueError):agents.execute('alice',[{'id':'a','agent':'publish','input':{'service':'gmail','destination':'a@example.com','text':'x'}}],parallel=True)
             worker.assert_not_called()
 
-    def test_completed_parallel_job_does_not_repeat_roles(self):
-        with patch.object(agents,'worker',return_value={'state':'done'}):job=agents.execute('alice',[{'id':'a','agent':'verify'}],parallel=True)
-        with patch.object(agents,'worker') as worker:
-            self.assertEqual(agents.continue_job('alice',job['id'])['state'],'done');worker.assert_not_called()
-
 
 if __name__=='__main__':unittest.main()

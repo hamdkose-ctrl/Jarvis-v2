@@ -12,9 +12,9 @@
     let html=button('Kanıtları kontrol et','verify',attrs);
     if(latest)html+=button('Sohbette ayrıntılar','details',attrs);
     if(!terminal&&latest)html+=button('Görevi iptal et','stop',attrs);
-    if(!terminal&&latest&&['paused','interrupted','failed','blocked','incomplete'].includes(j.state)&&!(j.kind==='goal'&&['blocked','failed','incomplete'].includes(j.state)))html+=button('Sürdür','continue',attrs);
+    if(j.kind==='goal'&&!terminal&&latest&&['paused','interrupted'].includes(j.state))html+=button('Sürdür','continue',attrs);
     if(j.kind==='goal'&&j.state==='question'&&latest)html+=`<form class="team-answer-form" data-id="${safeId(j.id)}" data-control="${safeId(j.control)}"><label>Soruyu yanıtla<textarea name="answer" maxlength="2000" required></textarea></label><button class="btn" type="submit">Yanıtı ilet</button></form>`;
-    if(j.state==='approval'&&latest)html+=`<form class="team-approval-form" data-id="${safeId(j.id)}" data-kind="${safeId(j.kind)}" data-control="${safeId(j.control)}" data-approval="${safeId(j.approval_id||'')}"><p class="team-warning">${esc(j.approval||'Somut işlem ayrıntılarını yukarıdaki görev kaydından incele.')}</p><label><input type="checkbox" name="approve" required> Görünen işlemi onaylıyorum</label><button class="btn" type="submit">Bu işlemi onayla</button></form>`;
+    if(j.kind==='goal'&&j.state==='approval'&&latest)html+=`<form class="team-approval-form" data-id="${safeId(j.id)}" data-kind="${safeId(j.kind)}" data-control="${safeId(j.control)}" data-approval="${safeId(j.approval_id||'')}"><p class="team-warning">${esc(j.approval||'Somut işlem ayrıntılarını yukarıdaki görev kaydından incele.')}</p><label><input type="checkbox" name="approve" required> Görünen işlemi onaylıyorum</label><button class="btn" type="submit">Bu işlemi onayla</button></form>`;
     return html;
   }
   function renderPerson(host,data){

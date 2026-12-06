@@ -399,11 +399,19 @@ def jobs_snapshot(owner):
                 warnings.append('Bir görev kaydı okunamadı; diğer işler gösteriliyor.')
     jobs.sort(key=lambda item:item['created'],reverse=True)
     for job in jobs:
-        if job['kind']=='goal' and _office_canonical_view(owner, job, goal_root):
+        if job['kind']=='task':
+            if job['state'] not in ('done','cancelled'):
+                job['question'] = 'Eski yürütme kaydı; inceleme ve iptal dışında yeniden yürütülemez.'
+                if job['state']=='running':
+                    job['state']='interrupted'
+                for step in job['steps']:
+                    if step['state']=='running':
+                        step['state']='interrupted'
             continue
-        engine = goal_executor if job['kind']=='goal' else task_agents
-        with engine._LOCK:
-            active = owner in engine._ACTIVE and engine._ACTIVE_JOBS.get(owner)==job['id']
+        if _office_canonical_view(owner, job, goal_root):
+            continue
+        with goal_executor._LOCK:
+            active = owner in goal_executor._ACTIVE and goal_executor._ACTIVE_JOBS.get(owner)==job['id']
         if not active:
             if job['state']=='running':job['state']='interrupted'
             for step in job['steps']:

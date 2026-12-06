@@ -20,7 +20,7 @@ from test_brain_primary_understanding import action, envelope, eligible
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fixtures
 from modules import app_actions, brain_core_map, brain_context, brain_entry, brain_precedence, desktop_agent
-from modules import engine_commands, engine_runtime, goal_executor, job_front, requests_state
+from modules import engine_commands, engine_runtime, goal_executor, requests_state
 from modules import history as history_mod
 from modules import command_manager, main_planner, messaging, nxapi, personalization, visual_chat, visual_commands
 from modules.brain_contracts import ActiveContext, ConversationRelation, RequestKind
@@ -64,7 +64,6 @@ class RelationAuthorityTests(unittest.TestCase):
         # Bu testler kullanıcının canlı hedef/iş/izin durumunu okumaz ve iptal/tamam
         # cevabını gerçek bounded protokole düşürmez.
         for target, attr in ((brain_context, "_default_goal_reader"),
-                             (job_front, "observe"),
                              (desktop_agent, "_load")):
             state_patch = patch.object(target, attr, return_value=None)
             state_patch.start()
@@ -425,7 +424,7 @@ class StatePrecedenceTests(unittest.TestCase):
             state_patch = patch.object(target, attr, value)
             state_patch.start()
             self.addCleanup(state_patch.stop)
-        for target, attr in ((job_front, "observe"), (desktop_agent, "_load")):
+        for target, attr in ((desktop_agent, "_load"),):
             state_patch = patch.object(target, attr, return_value=None)
             state_patch.start()
             self.addCleanup(state_patch.stop)
@@ -724,7 +723,7 @@ class _CanonicalTurnHarness(unittest.TestCase):
             state_patch = patch.object(target, attr, value)
             state_patch.start()
             self.addCleanup(state_patch.stop)
-        for target, attr in ((job_front, "observe"), (desktop_agent, "_load")):
+        for target, attr in ((desktop_agent, "_load"),):
             state_patch = patch.object(target, attr, return_value=None)
             state_patch.start()
             self.addCleanup(state_patch.stop)
@@ -901,14 +900,14 @@ class FastTurnOwnershipTests(_CanonicalTurnHarness):
         self.assertEqual(goal_executor.latest(self.owner)["state"], "question")
         self.assertEqual(session.pending_msg, {"to": "Ebru", "text": "", "stage": "text"})
 
-    def test_job_route_is_not_invoked_for_fast_text(self):
+    def test_goal_control_is_not_invoked_for_fast_text(self):
         session = self.ctx._session()
         session.pending_msg = {"to": "Ebru", "text": "", "stage": "text"}
-        route = Mock(return_value="JOB")
-        with patch.object(job_front, "route", route):
+        with patch.object(goal_executor, "cancel_job") as cancel, patch.object(goal_executor, "run") as run:
             entry, out = self.turn("saat kaç")
         self.assert_fast_clock_turn(entry, out)
-        route.assert_not_called()
+        cancel.assert_not_called()
+        run.assert_not_called()
 
     def test_open_message_flow_still_reaches_the_message_owner(self):
         session = self.ctx._session()
@@ -1760,25 +1759,6 @@ class RecipientIdentityTests(_CanonicalTurnHarness):
                 self.assertEqual(entry.fast_gate.protocol, protocol)
                 self.assertEqual(session.pending_msg, pending)
                 self.message_step.assert_not_called()
-
-
-class BoundedJobLegacyGuardTests(unittest.TestCase):
-    def test_canonical_non_job_state_cannot_be_reclaimed_by_job_route(self):
-        active = ActiveContext(owner="alice", request_id="rel-guard")
-        def entry(protocol):
-            return brain_entry.EntryResult("alice", "rel-guard", "yazı", "iptal", active,
-                GateObservation("alice", "rel-guard", "state", True, "BOUNDED", protocol, "cancel"))
-        from modules import task_agents
-        with patch.object(job_front, '_goal_open', return_value=False), \
-             patch.object(task_agents, 'recent', return_value={'id':'job', 'state':'interrupted', 'updated':time.time()}), \
-             patch.object(task_agents, 'cancel_job', return_value={'state':'cancelled'}) as cancel, \
-             patch.object(task_agents, 'render', return_value='JOB'):
-            with brain_entry.bind(entry('session.pending_confirm.confirm')):
-                self.assertIsNone(job_front.route('alice', lambda *a: None, 'iptal', SimpleNamespace()))
-            cancel.assert_not_called()
-            with brain_entry.bind(entry('job.cancel')):
-                self.assertEqual(job_front.route('alice', lambda *a: None, 'iptal', SimpleNamespace()), 'JOB')
-            cancel.assert_called_once_with('alice')
 
 
 class StateAuthorityArchitectureGuardTests(unittest.TestCase):

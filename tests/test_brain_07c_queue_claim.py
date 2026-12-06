@@ -296,11 +296,29 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
             self.assertEqual(record['steps'],[])
             self.assertNotIn('goal_plan',state)
 
+    def test_task_controls_select_exact_core_identity_and_preserve_other_goal(self):
+        from modules import canonical_goal_control, team_center
+        q1=task_queue.enqueue(self.owner,TASKS,'Birinci mail listesi')
+        q2=task_queue.enqueue(self.owner,TASKS,'İkinci mail listesi')
+        first=self.due(q1)
+        second=self.due(q2)
+        self.assertIn('Birden fazla',task_agents.handle(self.owner,'görev iptal'))
+        self.assertIn(first,task_agents.handle(self.owner,'görev geçmişi'))
+        self.assertIn(second,task_agents.handle(self.owner,'görev geçmişi'))
+        before=self.pair(second)
+        canonical_goal_control.control(self.owner,first,'pause')
+        self.assertIn('Scheduler',task_agents.handle(self.owner,'görev devam '+first))
+        self.assertEqual(self.pair(first)[0]['state'],'running')
+        task_agents.handle(self.owner,'görev iptal '+first)
+        self.assertEqual(self.pair(first)[0]['state'],'cancelled')
+        self.assertEqual(self.pair(second),before)
+        self.assertFalse(self.offers(first))
+        self.assertTrue(self.offers(second))
+
     def test_due_occurrence_publishes_once_and_never_uses_legacy_worker(self):
         qid = task_queue.enqueue(self.owner, TASKS, 'Mail listesi', delay=600)
         job_id = self.row(qid)['job_id']
         with patch.object(task_agents, 'execute', side_effect=AssertionError('legacy execute')), \
-             patch.object(task_agents, 'continue_job', side_effect=AssertionError('legacy resume')), \
              patch.object(model_wait, 'ask', side_effect=AssertionError('timer must not plan')):
             task_queue.tick(self.owner)
             self.assertFalse(self.offers(job_id))
@@ -382,8 +400,8 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         with patch.object(task_agents, 'worker') as worker:
             task_queue.tick(self.owner)
             self.assertEqual(self.row(old_qid)['state'], 'blocked')
-            with self.assertRaises(ValueError):
-                task_agents.continue_job(self.owner, old_id)
+            self.assertIn('Eski görev yeniden yürütülmez',
+                          task_agents.handle(self.owner, 'görev devam '+old_id))
             worker.assert_not_called()
         self.assertEqual(task_agents._load(self.owner, old_id)['state'], 'interrupted')
 

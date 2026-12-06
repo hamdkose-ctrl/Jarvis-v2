@@ -6,7 +6,7 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
-from modules import task_agents as agents, browser_agent as browser, requests_state
+from modules import task_agents as agents, browser_agent as browser, requests_state, goal_executor
 from writer_consent_fixture import native_writer_after_consent
 
 # Karar 2 Aşama C: salt-okunur mod legacy görev kuyruğunun kabul ettiği tek
@@ -18,7 +18,7 @@ class RecoveryTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)
-        for obj,name,value in [(agents,'STORE',self.root/'tasks'),(browser,'STORE',self.root/'browser')]:
+        for obj,name,value in [(agents,'STORE',self.root/'tasks'),(browser,'STORE',self.root/'browser'),(goal_executor,'STORE',self.root/'goals')]:
             p=patch.object(obj,name,value);p.start();self.addCleanup(p.stop)
         agents._ACTIVE.clear();agents._CANCEL_REQUESTED.clear()
 
@@ -27,59 +27,33 @@ class RecoveryTests(unittest.TestCase):
                 {'id':'write','agent':'research','depends':['read'],'input':{'url':'https://example.com/report'}},
                 {'id':'verify','agent':'verify','depends':['write']}]
 
-    def test_crash_resumes_only_unfinished_safe_steps(self):
-        calls=[]
-        def work(owner,task,deps):
-            calls.append(task['id'])
-            if task['id']=='write':raise KeyboardInterrupt('process vanished')
-            return {'state':'done','text':'source'}
-        with patch.object(agents,'worker',side_effect=work):
-            with self.assertRaises(KeyboardInterrupt):agents.execute('alice',self.plan(),'Araştır')
-        saved=agents.recent('alice');self.assertEqual(saved['state'],'interrupted')
-        self.assertEqual(saved['tasks'][0]['state'],'done')
-        resumed=[]
-        def complete(owner,task,deps):
-            resumed.append(task['id']);return {'state':'done','text':'ok'}
-        with patch.object(agents,'worker',side_effect=complete):result=agents.continue_job('alice',saved['id'])
-        self.assertEqual(resumed,['write','verify']);self.assertEqual(result['state'],'done')
-        self.assertEqual(result['tasks'][1]['attempts'],2)
-        with patch.object(agents,'worker') as run:agents.continue_job('alice',saved['id']);run.assert_not_called()
+    def test_interrupted_archive_is_not_replayed_and_keeps_original_bytes(self):
+        job = {'id':'archived-1','owner':'alice','state':'interrupted',
+               'tasks':[{'id':'read','agent':'research','state':'interrupted','depends':[]}],
+               'outputs':{},'instruction':'Araştır','updated':1}
+        agents._save(agents._root('alice'), job)
+        path = agents._job_path(agents._root('alice'), job['id'])
+        before = path.read_bytes()
+        with agents.llm.owner_context('alice'), patch.object(agents,'worker') as worker:
+            result = agents.handle('alice','görev devam '+job['id'])
+            self.assertIn('Eski görev yeniden yürütülmez',result)
+            worker.assert_not_called()
+        self.assertEqual(path.read_bytes(), before)
 
-    def test_unknown_browser_effect_is_never_replayed(self):
-        # Salt-okunur mod legacy kuyruğun tek browser biçimidir; yine de dış
-        # etki ihtimali olan adım kesinti sonrası otomatik tekrarlanmaz.
-        with patch.object(agents,'worker',side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):agents.execute('alice',[{'id':'send','agent':'browser','input':READONLY}])
-        job=agents.recent('alice')
-        with patch.object(agents,'worker') as run:
-            with self.assertRaisesRegex(ValueError,'dış işlem'):agents.continue_job('alice',job['id'])
-            run.assert_not_called()
-
-    def test_failure_retry_does_not_repeat_completed_independent_work(self):
-        tasks=[{'id':'a','agent':'research'},{'id':'b','agent':'research','depends':['a']},{'id':'c','agent':'research'}]
-        with patch.object(agents,'worker',side_effect=[RuntimeError('offline'),{'state':'done','text':'c'}]):job=agents.execute('alice',tasks)
-        calls=[]
-        with patch.object(agents,'worker',side_effect=lambda o,t,d:(calls.append(t['id']) or {'state':'done','text':'ok'})):
-            self.assertEqual(agents.continue_job('alice',job['id'])['state'],'done')
-        self.assertEqual(calls,['a','b'])
-
-    def test_changed_or_missing_artifact_blocks_dependents_on_resume(self):
+    def test_changed_or_missing_artifact_blocks_verifier(self):
         report=self.root/'report.md';report.write_text('original')
         digest=hashlib.sha256(report.read_bytes()).hexdigest()
         tasks=[{'id':'write','agent':'research'},{'id':'verify','agent':'verify','depends':['write']}]
         with patch.object(agents,'worker',side_effect=[{'state':'done','file':str(report),'sha256':digest},KeyboardInterrupt]):
             with self.assertRaises(KeyboardInterrupt):agents.execute('alice',tasks)
         job=agents.recent('alice');report.write_text('tampered')
-        with patch.object(agents,'worker') as work:
-            with self.assertRaisesRegex(ValueError,'değişmiş'):agents.continue_job('alice',job['id'])
-            work.assert_not_called()
         with self.assertRaises(ValueError):agents.worker('alice',{'agent':'verify'},{'write':job['outputs']['write']})
 
     def test_owner_cannot_read_cancel_resume_or_recall_another_job(self):
         with patch.object(agents,'worker',return_value={'state':'done','text':'Alice only'}):job=agents.execute('alice',[{'id':'a','agent':'research'}],'Gizli rapor')
-        for action in (agents.continue_job,agents.cancel_job,agents._load):
+        for action in (agents.cancel_job,agents._load):
             with self.assertRaises(ValueError):action('bob',job['id'])
-        self.assertEqual(agents.history('bob'),[]);self.assertEqual(agents.memory_context('bob','Gizli rapor'),'')
+        self.assertEqual(agents.history('bob'),[])
 
     def test_owner_model_context_restores_even_after_abrupt_failure(self):
         token=agents.llm._key_context.set('bob')
@@ -102,7 +76,6 @@ class RecoveryTests(unittest.TestCase):
             job=agents.cancel_job('alice');release.set();thread.join(3);self.assertFalse(thread.is_alive())
             self.assertEqual(mocked.call_count,1)
         self.assertEqual(failures,['cancelled']);self.assertEqual(agents.recent('alice')['state'],'cancelled')
-        with patch.object(agents,'worker') as mocked:agents.continue_job('alice',job['id']);mocked.assert_not_called()
 
     def test_atomic_storage_failure_does_not_start_worker(self):
         with patch.object(agents.os,'replace',side_effect=OSError('disk full')),patch.object(agents,'worker') as work:
@@ -175,12 +148,14 @@ class RecoveryTests(unittest.TestCase):
         with patch.object(agents.llm,'ask',return_value=''),native_writer_after_consent():
             with self.assertRaisesRegex(ValueError,'boş'):agents.worker('alice',{'agent':'writer','input':{'instruction':'write'}},{})
 
-    def test_history_and_retrieval_remain_after_reload(self):
-        with patch.object(agents,'worker',return_value={'state':'done','text':'Kontrollü kaynak özeti'}):job=agents.execute('alice',[{'id':'a','agent':'research'}],'Robot araştırması')
-        agents._ACTIVE.clear()
-        data=agents.memory_context('alice','Robot araştırması');self.assertIn(job['id'],data)
-        self.assertIn('Kontrollü kaynak',data);self.assertEqual(agents.memory_context('alice','alakasız konu'),'')
-        self.assertIn(job['id'],agents.handle('alice','görev geçmişi'))
-        self.assertIn('1/1',agents.handle('alice','görev durumu '+job['id']))
+    def test_archived_history_and_status_remain_readable(self):
+        job={'id':'archive-2','owner':'alice','state':'done','tasks':[],
+             'outputs':{},'instruction':'Robot araştırması','created':1,'updated':1}
+        agents._save(agents._root('alice'),job)
+        with agents.llm.owner_context('alice'), patch.object(agents,'worker') as worker:
+            self.assertIn(job['id'],agents.handle('alice','görev geçmişi'))
+            self.assertIn('Görev tamamlandı',agents.handle('alice','görev durumu '+job['id']))
+            worker.assert_not_called()
+
 
 if __name__=='__main__':unittest.main()

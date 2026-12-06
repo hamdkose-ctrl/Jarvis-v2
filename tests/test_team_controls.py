@@ -117,6 +117,9 @@ class TeamControlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.bridge.team_control('task',job['id'],'approve',old,approval_id='b'*16)
         self.bridge._runtime.engine.submit.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.bridge.team_control('task',job['id'],'resume',old)
+        self.bridge._runtime.engine.submit.assert_not_called()
         job['outputs']['s1'].update(id='c'*16,text='Başka işlem');task_agents._save(task_agents._root('alice'),job)
         self.bridge._runtime.engine.submit.reset_mock()
         with self.assertRaises(ValueError):self.bridge.team_control('task',job['id'],'approve',old,approval_id='b'*16)

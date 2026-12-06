@@ -77,17 +77,11 @@ class ResultTests(unittest.TestCase):
             raise
         with self.assertRaises(ValueError):results.seal('browser',self.browser())
 
-    def test_resume_rechecks_completed_browser_without_replaying(self):
-        from modules import browser_agent, task_workers
-        readonly = {'url': 'https://example.com', 'instruction': 'başlıkları oku',
-                    'mode': 'readonly'}
-        with patch.object(agents, 'STORE', self.path.parent / 'tasks'), patch.object(browser_agent, 'STORE', self.path.parent / 'browser'):
-            with patch.object(task_workers, 'browser_task', return_value=self.browser()):
-                job = agents.execute('alice', [{'id': 'a', 'agent': 'browser', 'input': readonly}])
-            self.path.unlink()
-            with patch.object(agents, 'worker') as work:
-                with self.assertRaises(ValueError): agents.continue_job('alice', job['id'])
-                work.assert_not_called()
+    def test_missing_browser_evidence_is_rejected_without_replaying(self):
+        sealed = results.seal('browser', self.browser())
+        self.path.unlink()
+        with self.assertRaises(ValueError):
+            results.verify(sealed)
 
 
 if __name__ == '__main__': unittest.main()

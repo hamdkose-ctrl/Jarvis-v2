@@ -133,7 +133,6 @@ class CanonicalRequestTests(unittest.TestCase):
         stack.enter_context(patch.object(brain_entry, 'apply_model_understanding', side_effect=model))
         for target in (patch.object(brain_entry.brain_context, "build_active_context",
                                     lambda **kwargs: self.context(**kwargs)),
-                       patch("modules.job_front.observe", lambda owner: None),
                        patch("modules.desktop_agent._load", lambda owner: None),
                        patch.object(core_brain_adapter, "_correlated_job_id", return_value=None)):
             stack.enter_context(target)

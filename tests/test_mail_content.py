@@ -93,12 +93,12 @@ class MailReadTests(unittest.TestCase):
             with self.assertRaises(ValueError):accounts.run('alice',data,{'a':altered})
             connect.assert_not_called()
 
-    def test_changed_saved_body_stops_resume_without_reread(self):
+    def test_changed_saved_body_fails_verification_without_reread(self):
         with patch.object(google_api,'_service',return_value=self.svc):
             job=agents.execute('alice',[{'id':'mail','agent':'account','input':self.data}])
         job['outputs']['mail']['snapshot']['message']['body']='changed';agents._save(agents._root('alice'),job)
         with patch.object(google_api,'_service') as connect:
-            with self.assertRaises(ValueError):agents.continue_job('alice',job['id'])
+            with self.assertRaises(ValueError):task_results.verify(job['outputs']['mail'],owner='alice')
             connect.assert_not_called()
 
     def test_reply_file_contains_only_response_and_model_gets_no_task_metadata(self):

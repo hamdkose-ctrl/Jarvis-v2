@@ -123,23 +123,12 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result.protocol, 'goal.closed_resume')
         self.assertEqual(result.selection, done.id)
 
-    def test_job_resume_ignores_unrelated_weather_pending(self):
-        weather = ref("pending_weather_location", value=True)
+    def test_archived_task_does_not_acquire_resume_or_cancel_authority(self):
         job = ref("job-1", kind="task_job", source="task_agents", state="incomplete")
-        result = self.state("devam", active_context=ctx(pending=(weather,)), refs=(job,))
-        self.assertTrue(result.matched)
-        self.assertEqual(result.protocol, "job.resume")
-        self.assertEqual(result.selection, "resume")
-
-    def test_job_closed_or_goal_owned_resume_does_not_steal(self):
-        done_job = ref("job-1", kind="task_job", source="task_agents", state="done")
-        self.assertFalse(self.state("devam", refs=(done_job,)).matched)
-        stale_job = ref("job-stale", kind="task_job", source="task_agents", state="incomplete", stale=True)
-        self.assertFalse(self.state("devam", refs=(stale_job,)).matched)
+        self.assertFalse(self.state("devam", refs=(job,)).matched)
+        self.assertEqual(self.state("iptal", refs=(job,)).protocol, "job.empty_cancel")
         goal = ref("goal-1", kind="goal", source="goal_state", state="paused")
-        job = ref("job-2", kind="task_job", source="task_agents", state="incomplete")
         result = self.state("devam", active_context=ctx(goals=(goal,)), refs=(job,))
-        self.assertTrue(result.matched)
         self.assertEqual(result.protocol, "goal.resume")
 
     def test_pending_app_selection_is_exact_numeric_name_or_cancel(self):
@@ -272,9 +261,9 @@ class GateTests(unittest.TestCase):
         photo = ref("pending_photo", source="engine_commands", path="C:/photo.jpg", t=1.0)
         cases = (
             ("iptal", (photo,), ctx(pending=(photo,)), "phone_photo.cancel", "BOUNDED_PHOTO_CANCEL"),
-            ("devam", (ref("job-1", kind="task_job", source="task_agents", state="incomplete"),),
-             ctx(tasks=(ref("job-1", kind="task_job", source="task_agents", state="incomplete"),)),
-             "job.resume", "BOUNDED_JOB_RESUME"),
+            ("devam", (ref("goal-1", kind="goal", source="goal_state", state="paused"),),
+             ctx(goals=(ref("goal-1", kind="goal", source="goal_state", state="paused"),)),
+             "goal.resume", "BOUNDED_GOAL_RESUME"),
         )
         for text, refs, active, protocol, reason in cases:
             with self.subTest(text=text):
@@ -283,10 +272,10 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(result.protocol, protocol)
                 self.assertEqual(result.reason_code, reason)
 
-    def test_foreground_photo_cancel_outranks_background_job(self):
+    def test_foreground_photo_cancel_outranks_background_goal(self):
         photo = ref("pending_photo", source="engine_commands", path="C:/photo.jpg", t=1.0)
-        job = ref("job-1", kind="task_job", source="task_agents", state="incomplete")
-        result = self.state("iptal", active_context=ctx(pending=(photo,)), refs=(photo, job))
+        goal = ref("goal-1", kind="goal", source="goal_state", state="paused")
+        result = self.state("iptal", active_context=ctx(pending=(photo,),goals=(goal,)), refs=(photo, goal))
         self.assertTrue(result.matched)
         self.assertEqual(result.protocol, "phone_photo.cancel")
 

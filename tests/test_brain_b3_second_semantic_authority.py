@@ -198,7 +198,6 @@ class SecondSemanticAuthorityCensusTests(unittest.TestCase):
         # `job_front.wants`, `goal_executor.handle` ve `continue_app` §13.2'nin KEEP satırlarıdır
         # (bounded protokol sahibidir, capability seçmez); burada sayılmalarının nedeni yüzeylerinin
         # sessizce büyümesini durdurmak. Altındaki `_study_intent` ise §13.1/105'in taşınacak kapısıdır.
-        "job_front.wants": set(),
         "goal_executor.handle": {"modules/engine_commands.py"},
         "continue_app": {"modules/engine_commands.py"},
         "_study_intent": set(),  # Retired; typed Hoca start/study read owns semantics

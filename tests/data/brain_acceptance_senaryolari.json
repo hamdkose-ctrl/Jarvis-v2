@@ -373,14 +373,14 @@
       "group": "gorev",
       "text": "devam",
       "setup": {
-        "job": {
-          "id": "job-1",
-          "state": "interrupted"
+        "goal": {
+          "id": "goal-1",
+          "state": "paused"
         }
       },
       "expect": {
         "stage": "state",
-        "protocol": "job.resume"
+        "protocol": "goal.resume"
       }
     },
     {
@@ -388,14 +388,14 @@
       "group": "gorev",
       "text": "iptal",
       "setup": {
-        "job": {
-          "id": "job-1",
-          "state": "interrupted"
+        "goal": {
+          "id": "goal-1",
+          "state": "paused"
         }
       },
       "expect": {
         "stage": "state",
-        "protocol": "job.cancel"
+        "protocol": "goal.cancel"
       }
     },
     {

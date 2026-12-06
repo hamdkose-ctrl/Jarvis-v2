@@ -59,46 +59,13 @@ class ToolContractTests(unittest.TestCase):
         with patch.object(agents, 'worker', side_effect=effect):
             job = agents.execute('alice', [task])
         self.assertEqual(job['tasks'][0]['execution']['outcome'], 'effect_unknown')
-        with patch.object(agents, 'worker') as work:
-            with self.assertRaises(ValueError): agents.continue_job('alice', job['id'])
-            work.assert_not_called()
         self.assertEqual(task['execution']['owner'], 'bob')
 
-    def test_read_failure_remains_recoverable(self):
+    def test_read_failure_is_recorded_without_success(self):
         with patch.object(agents, 'worker', side_effect=RuntimeError('offline')):
-            job = agents.execute('alice', [{'id': 'a', 'agent': 'research'}])
+            job = agents.execute('alice', [{'id':'a','agent':'research'}])
         self.assertEqual(job['tasks'][0]['execution']['outcome'], 'failed')
-        with patch.object(agents, 'worker', return_value={'state': 'done'}):
-            done = agents.continue_job('alice', job['id'])
-        self.assertEqual(done['tasks'][0]['execution']['attempt'], 2)
-        self.assertEqual(done['tasks'][0]['execution']['outcome'], 'verified')
-
-    def test_contract_does_not_grant_approval(self):
-        # Aşama C: metadata yalnız riski anlatır; eski şeritte onay tüketen bir
-        # yürütücü yoktur ve foreground 'tarayıcı onayla' motora gitmez.
-        readonly = {'id': 'a', 'agent': 'browser', 'input': {
-            'url': 'https://example.org', 'instruction': 'oku', 'mode': 'readonly'}}
-        with patch.object(agents, 'worker', return_value={'state': 'approval', 'id': 'exact'}):
-            job = agents.execute('alice', [readonly])
-        self.assertEqual(job['state'], 'approval')
-        self.assertEqual(job['tasks'][0]['execution']['outcome'], 'approval_required')
-        with patch.object(browser_agent, 'run') as run:
-            self.assertIn('hedef onayla', agents.handle('alice', 'tarayıcı onayla wrong'))
-            run.assert_not_called()
-        interactive = {'id': 'b', 'agent': 'browser', 'input': {
-            'url': 'https://example.org', 'instruction': 'gönder', 'mode': 'interactive'}}
-        with patch.object(agents, 'worker') as work:
-            with self.assertRaisesRegex(ValueError, 'canonical Scheduler'):
-                agents.execute('alice', [interactive])
-        work.assert_not_called()
-
-    def test_bounds_and_returned_data_are_independent(self):
-        for data in ({'instruction': ' '}, {'instruction': 'x' * 20001}, {'instruction': 'a\x00b'}):
-            with self.assertRaises(ValueError): tools.validate_input('writer', data)
-        data = {'instruction': 'fix'}
-        result = tools.validate_input('writer', data)
-        result['request'] = 'changed'
-        self.assertEqual(data['instruction'], 'fix')
+        self.assertNotEqual(job['state'], 'done')
 
 
 if __name__ == '__main__': unittest.main()

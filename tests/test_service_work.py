@@ -122,14 +122,15 @@ class WorkTests(unittest.TestCase):
         with patch.object(services,'send') as send:
             self.assertEqual(outbox.dispatch('alice',oid)['state'],'approval');send.assert_not_called()
 
-    def test_accepted_outbox_recovers_task_after_crash_without_resending(self):
+    def test_accepted_outbox_receipt_is_verified_without_resending(self):
         job=agents.execute('alice',[{'id':'send','agent':'publish','input':self.payload}])
         oid=job['outputs']['send']['id']
         with patch.object(services,'send',return_value=self.receipt):outbox.dispatch('alice',oid,approve=True)
         job['state']='interrupted';job['tasks'][0]['state']='interrupted';agents._save(agents._root('alice'),job)
         with patch.object(services,'send') as send:
-            restored=agents.continue_job('alice',job['id']);send.assert_not_called()
+            restored=outbox.recover('alice',outbox.get('alice',oid)['work_key']);send.assert_not_called()
         self.assertEqual(restored['state'],'done')
+        self.assertEqual(agents._load('alice',job['id'])['state'],'interrupted')
 
     def test_youtube_upload_checks_channel_and_local_file_digest(self):
         from modules import nxapi

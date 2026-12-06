@@ -20,7 +20,7 @@ from unittest.mock import Mock, patch
 import test_brain_closeout_a  # noqa: F401  (shared test stubs)
 import test_brain_production_entry as fixtures  # noqa: F401  (import ordering fixtures)
 from modules import brain_context, brain_core_map, brain_entry, brain_precedence, desktop_agent
-from modules import engine_runtime, job_front, main_documents, personalization, requests_state
+from modules import engine_runtime, main_documents, personalization, requests_state
 from modules import brain_capabilities
 from modules.brain_contracts import ConversationRelation, RequestKind
 from modules.brain_gates import GateObservation
@@ -72,7 +72,6 @@ class _PhotoHarness(unittest.TestCase):
         self.addCleanup(self.ctx._prefetch_pool.shutdown, wait=False, cancel_futures=True)
         self.owner = self.ctx.profile.slug
         for target, attr, value in ((brain_context, "_default_goal_reader", None),
-                                    (job_front, "observe", None),
                                     (desktop_agent, "_load", None)):
             state_patch = patch.object(target, attr, value)
             state_patch.start()

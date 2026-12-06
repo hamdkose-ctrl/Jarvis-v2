@@ -106,7 +106,6 @@ class EndToEndTests(unittest.TestCase):
         p1, p2, p3, p4 = eligible()
         with p1, p2, p3, p4, transport, patch("modules.requests_state.check"), \
              patch.object(brain_entry.brain_context, "build_active_context", context), \
-             patch("modules.job_front.observe", lambda owner: None), \
              patch("modules.desktop_agent._load", lambda owner: None), \
              patch.object(core_brain_adapter, "_correlated_job_id", return_value=None), \
              patch("modules.engine_intents.dispatch", **dispatch_options) as dispatch:

@@ -101,7 +101,7 @@ class NewsAcceptanceEntryTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(row))
         before_jobs = {path: path.read_bytes() for path, _row in saved}
-        with patch.object(task_agents, 'continue_job', side_effect=AssertionError('Unrelated job resumed')):
+        with patch.object(task_agents, 'execute', side_effect=AssertionError('Unrelated job executed')):
             state, detail = acceptance_checks._news_scenario(
                 'alice', 'Son 7 gün güncel haberleri araştır')
         self.assertEqual(state, 'passed', detail)

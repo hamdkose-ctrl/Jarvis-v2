@@ -337,22 +337,6 @@ def _state_refs(runtime: Any, owner: str, request_id: str, active: ActiveContext
             id=str(terminal['id']), kind='goal', source='goal_state', owner=owner,
             provenance={'state': terminal['state']},
         ))
-    try:
-        from modules import job_front
-        job = job_front.observe(owner)
-    except Exception:
-        _record_failure("modules/brain_entry.py:job_front_observe")
-        job = None
-    if isinstance(job, dict) and job.get("id"):
-        rows.append(ContextReference(
-            id=str(job["id"]), kind="task_job", source="task_agents", owner=owner,
-            provenance={
-                "state": str(job.get("state") or ""),
-                "updated": job.get("updated"),
-                "stale": bool(job.get("stale")),
-            },
-        ))
-
     profile = getattr(runtime, "profile", None)
     data = getattr(profile, "data", None)
     pending_facts = data.get("pending_facts") if isinstance(data, dict) else None
