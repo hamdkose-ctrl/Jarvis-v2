@@ -1,12 +1,12 @@
 """Shared capability, operation and fail-closed code vocabulary for Brain.
 
 This module owns names and literals only. It contains no text parsing, routing,
-model call, decision or execution authority; those stay in brain_understanding
-and the Core. brain_understanding re-exports these names for existing callers.
+model call, decision or execution authority; the model decision belongs to
+brain_model_understanding and execution belongs to Core.
 """
 
 # Advisory modes are a closed vocabulary; their natural-language detection
-# remains in brain_understanding.
+# belongs to the primary model.
 ADVISORY_DECISION = "decision"
 ADVISORY_CRITIQUE = "critique"
 ADVISORY_GUIDANCE = "guidance"

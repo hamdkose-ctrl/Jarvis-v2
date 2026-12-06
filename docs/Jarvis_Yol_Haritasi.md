@@ -1632,3 +1632,9 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - `brain_entry._semantic_pass` artık yalnız owner/request bağlı gözlem üretir; eski `understand()` çağrısı ve ona ait ikinci dosya keşfi kaldırıldı. Serbest dil her zaman birincil model kararına gider; modelin kapatılması kabul edilmez. Soru içermeyen fotoğraf alımı model kullanmadan mevcut State/Fast sınırlarında kalır.
 - Canlı zarfı sonuç nesnesine uygulayan `apply_model_understanding`, pending-owner gözlemi ve tipli önizleme projeksiyonu mevcut `brain_model_understanding.py` modülüne taşındı; yeni katman veya ikinci karar sahibi yoktur.
 - Eski yorumlayıcının doğrudan test çağrıları ve Core hava-konum bağımlılığı henüz temizlenmedi. Eski deterministik kabul harness'i artık geçerli ürün kabulü değildir; çağıranları ayrıştırılacaktır. Güncel SHA için Windows ve fiziksel kabul henüz ölçülmedi.
+
+### 2026-12-06 — #1080: Eski anlamlandırıcının Core bağlantısı ve model-kapalı kabul aracı
+
+- Core'un ham şehir cevabı tahmini ve model/plan reddinde bu tahmine dönüşü kaldırıldı. Bekleyen hava sorusu yalnız owner-local oturum gözlemi, modelin ANSWER_TO_PENDING kararı ve Core'da doğrulanmış weather konumu ile tamamlanır. Model yoksa okuma başlatılmaz, açık soru korunur. Kesin iptal State Gate'te kalır.
+- Model-kapalı `scripts/brain_acceptance.py` ve yalnız bu emekli aracı ölçen dört test dosyası silindi. Canlı `scripts/brain_semantic_holdout.py`, Windows CI, PC Watcher ve kullanıcı örnekleri korunur; eski baseline verileri ayrıca denetlenecektir.
+- Bu adım eski yorumlayıcıya üretimden doğrudan import bırakmamak içindir. Modülün test bağımlılıkları ve eski çağıranlar henüz tamamen temizlenmedi. Fiziksel ve canlı kabul yeni SHA için doğrulanmadı.

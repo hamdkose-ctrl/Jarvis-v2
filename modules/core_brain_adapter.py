@@ -7,7 +7,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any, Mapping, TYPE_CHECKING
 
-from modules.brain_contracts import BrainFeedback
+from modules.brain_contracts import BrainFeedback, ConversationRelation, PendingOwner
 from modules.brain_gates import PHOTO_CANCEL_PROTOCOL
 from modules.diagnostics import record_failure as _record_failure
 
@@ -106,6 +106,19 @@ def core_plan(entry: EntryResult) -> tuple[str, dict[str, object]] | None:
         selected, ambiguous = _canonical_photo_path(entry)
         if ambiguous or selected is None or plan[1].get("photo") != selected:
             return None
+    # A weather answer consumes only an observed owner-local question and an
+    # explicitly validated model location. No raw text is classified by Core.
+    if (semantic.conversation_relation is ConversationRelation.ANSWER_TO_PENDING
+            and semantic.pending_owner is PendingOwner.WEATHER_LOCATION):
+        pending = [ref for ref in entry.active_context.pending_references
+                   if ref.owner == entry.owner and ref.kind == "pending_state"
+                   and ref.source == "session_state" and ref.id == "pending_weather_location"
+                   and ref.provenance.get("value") is True]
+        if ("MODEL_DECIDED" not in semantic.reason_codes or semantic.ambiguities
+                or len(pending) != 1 or plan is None or plan[0] != "weather"
+                or not plan[1].get("location")):
+            return None
+        return ("weather", {**plan[1], "pending_location": "answer"})
     # Slot presence is not relation authority: only a turn the canonical chain assigned to an
     # open interaction (exact state/answer/continuation) blocks the plan. The single exception is
     # a validated photo plan that consumes exactly the open pending photo it was built from.
@@ -344,34 +357,6 @@ def handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
         return _handoff(runtime,entry,handler,command)
 
 
-def _pending_weather_answer(runtime: Any, command: str):
-    """Jarvis şehir sorduysa ve cümle tipli bir şehir cevabıysa hava okumasını bitirir.
-
-    Canlı kanıt (21 Kasım 09:48): Gemini sözleşmeden, Groq istek boyutundan döndü; tur
-    "güvenli biçimde doğrulayamadım" ile bitti ve kullanıcının cevabı kayboldu. Oysa bu
-    slot kapalı sözlükle ayrılabiliyor: "istanbul" konum, "hava nasıl"/"merhaba" değil.
-    Yalnız okuma yapan Core `weather` intent'i çalışır; etki sahibi değişmez.
-    """
-    reader = getattr(runtime, "_session", None)
-    if not callable(reader):
-        return None
-    session = reader()
-    if not getattr(session, "pending_weather_location", False):
-        return None
-    if not command:
-        return None
-    from modules import brain_core_map, engine_intents
-    from modules.brain_understanding import _looks_like_location_answer
-    if not _looks_like_location_answer(command):
-        return None
-    plan = brain_core_map.core_plan("weather.read", {"location": command})
-    if plan is None:
-        return None
-    return engine_intents.dispatch(
-        runtime, plan[0], {**plan[1], "pending_location": "answer"}, command, command.casefold(),
-    )
-
-
 def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
     """Hand the proposal to existing Core/domain code and correlate BrainFeedback."""
     from modules.brain_entry import (
@@ -431,12 +416,6 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
         _LAST_FEEDBACK.set(row)
         if provider_issue == 'PROVIDER_REQUEST_TOO_LARGE':
             return brain_failure_synthesis.synthesize(row), row, None
-        answered = _pending_weather_answer(runtime, command)
-        if answered is not None:
-            handled = feedback(entry, result_status="handled",
-                               reason_code="PENDING_WEATHER_LOCATION_ANSWERED")
-            _LAST_FEEDBACK.set(handled)
-            return answered, handled, None
         if provider_issue:
             return brain_failure_synthesis.synthesize(row), row, None
         if rejected:
@@ -465,6 +444,12 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
         row = feedback(entry, result_status="needs_input", reason_code="DOCUMENT_OUTPUT_UNAVAILABLE")
         _LAST_FEEDBACK.set(row)
         return message, row, None
+    if (plan is None and semantic is not None
+            and semantic.conversation_relation is ConversationRelation.ANSWER_TO_PENDING
+            and semantic.pending_owner is PendingOwner.WEATHER_LOCATION):
+        row = feedback(entry, result_status="needs_input", reason_code="CORE_AWAITING_INPUT")
+        _LAST_FEEDBACK.set(row)
+        return "Hangi şehir için hava durumuna bakayım?", row, None
     lane_plan = None if plan is not None else _lane_plan(runtime, entry)
     if entry.batch_child and plan is None:
         row = feedback(entry, result_status="failed", reason_code="CORE_PROPOSAL_REJECTED")
@@ -481,16 +466,6 @@ def _handoff(runtime: Any, entry: EntryResult, handler: Any, command: str):
             and (_core_rejected_proposal(entry)
                  or (semantic is not None and "MODEL_DECIDED" in semantic.reason_codes
                      and semantic.request_kind is RequestKind.CAPABILITY))):
-        # Canlı kanıt (21 Kasım 10:43/10:45): model cevap verdi, Core reddetti ve turlar
-        # burada düştü; model-düştü dalındaki kurtarma bu yüzden hiç çalışmadı. Açık şehir
-        # sorusuna verilen tipli cevap model/Core kaprisine bırakılmaz: okuma yapan tek
-        # sahibi (Core weather) doğrudan çalışır. Etki yok, gizlilik kapısı aynı.
-        answered = _pending_weather_answer(runtime, command)
-        if answered is not None:
-            handled = feedback(entry, result_status="handled",
-                               reason_code="PENDING_WEATHER_LOCATION_ANSWERED")
-            _LAST_FEEDBACK.set(handled)
-            return answered, handled, None
         # Core'un reddettiği öneri ham cepheden ikinci kez yürütülemez.
         # Kullanıcı metni yerine yalnız yetenek adı ve argüman anahtarları kaydedilir.
         if semantic is not None:

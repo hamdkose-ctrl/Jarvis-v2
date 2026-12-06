@@ -33,7 +33,7 @@ _SECRET_NAME = re.compile(r"şifre|sifre|parola|password|passwd|kimlik|nüfus|nu
 _SECRET_TEXT = re.compile(r"\bTR\d{2}(?:\s?\d{4}){5}\s?\d{2}\b|(?:şifre|sifre|parola|password)\s*[:=]", re.I)
 
 # Kanonical anahtar kümesi: Brain yalnız bu kapalı adlarla hangi izinli kökün kastedildiğini söyler.
-# Tanıyıcı kalıplar (`brain_understanding.folder_analysis_request`) burada hiç tekrarlanmaz — burası
+# Modelin anlam kararı burada yeniden üretilmez — burası
 # anahtarı GERÇEK klasör kimliğine çeviren tek yerdir, ikinci bir anlam okuması değil.
 FOLDER_KEYS = ("jarvis", "downloads", "desktop", "documents", "pictures")
 _HOME_CANDIDATES = {

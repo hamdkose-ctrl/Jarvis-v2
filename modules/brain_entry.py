@@ -943,8 +943,6 @@ def _lane_plan(runtime: Any, entry: EntryResult) -> tuple[str, dict[str, object]
             return "message_continue", {"stages": ("to",)}
         if semantic.pending_owner is PendingOwner.MESSAGE_TEXT:
             return "message_continue", {"stages": ("text",)}
-        if semantic.pending_owner is PendingOwner.WEATHER_LOCATION:
-            return "weather", {"pending_location": "answer", "location": entry.text}
     return None
 
 
