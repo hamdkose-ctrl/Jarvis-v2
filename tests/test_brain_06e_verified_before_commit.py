@@ -56,17 +56,15 @@ class VerifyBeforeCommitTests(unittest.TestCase):
                     'task_id': 'read', 'attempt': 1}
         return rt, job, step, identity
 
-    def test_news_shortcut_rejects_unverified_done_before_cas(self):
+    def test_unverified_recovery_receipt_cannot_reach_cas(self):
         rt, job, step, identity = self._orchestrator('research', 'news request')
-        output = {'state': 'done', 'owner': 'alice', 'text': 'fake news evidence'}
+        step['pipeline_receipt'] = {'state': 'done', 'text': 'fake news evidence'}
         with (patch('modules.runtime_execution_gate.plan_task',
                     return_value={'phase': 'execute'}),
               patch('modules.runtime_worker_result.prepare',
                     return_value=(identity, {'owner': 'alice'})),
               patch('modules.effect_recovery_runtime.required', return_value=False),
-              patch('modules.research_evidence.news_requested', return_value=True),
-              patch('modules.model_free_news.run', return_value=output),
-              patch('modules.goal_tools.verify', side_effect=ValueError('unverified')),
+              patch('modules.task_results.verify', side_effect=ValueError('unverified')),
               patch('modules.runtime_worker_result.accept_and_commit') as commit):
             with self.assertRaisesRegex(ValueError, 'unverified'):
                 specialist_orchestrator._execute_step(rt, job, step, identity)

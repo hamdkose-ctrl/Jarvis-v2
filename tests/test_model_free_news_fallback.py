@@ -40,17 +40,26 @@ class ModelFreeNewsFallbackTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model_free_news.quotes({'title': 'Kampüs', 'text': 'Üniversite kampüsünde öğrenciler için kültür etkinliği düzenlendi ve katılımcılar çalışmalarını sundu.'}, 'dakika başına üretim')
 
-    def test_durable_news_step_bypasses_goal_tool_llm_worker(self):
+    def test_news_step_uses_common_worker_with_no_model(self):
+        from modules import task_worker_adapter
         runtime=SimpleNamespace(profile=SimpleNamespace(slug='hamdi'))
-        job={'owner':'hamdi','request':'istanbul güncel haberler nelerdir','outputs':{}}
-        step={'tool':'research','input':{'url':'https://news.example.org/a','question':'son durum'},'depends':[]}
-        expected={'state':'done','text':'kanıt'}
-        with patch('modules.research_evidence.news_requested',return_value=True), \
-             patch('modules.model_free_news.run',return_value=expected) as direct, \
-             patch('modules.goal_tools.execute',side_effect=AssertionError('normal model worker çağrıldı')):
-            result=specialist_orchestrator.execute_step(runtime,job,step,{'source_only':False})
-        self.assertIs(result,expected)
-        direct.assert_called_once_with('hamdi',step['input'],job['request'],source_only=False)
+        request='istanbul güncel haberler nelerdir'
+        job={'owner':'hamdi','request':request,'outputs':{}}
+        url='https://news.example.org/a'
+        step={'tool':'research','input':{'url':url,'question':'son durum'},'depends':[]}
+        article={'url':url,'title':'İstanbul gündemi',
+                 'published':datetime.now(timezone(timedelta(hours=3))).date().isoformat(),
+                 'text':'İstanbul genelinde yeni ulaşım düzenlemesi kamuoyuna açıklandı. Yetkililer düzenlemenin ayrıntılarını vatandaşlarla paylaştı.'}
+        with patch('modules.privacy.blocked',return_value=None), \
+             patch('modules.public_sources.fetch',return_value={}) as fetch, \
+             patch('modules.research_evidence.article',return_value=article), \
+             patch('modules.model_wait.ask',side_effect=AssertionError('Unexpected model')), \
+             patch.object(task_worker_adapter,'worker',wraps=task_worker_adapter.worker) as worker:
+            result=specialist_orchestrator.execute_step(runtime,job,step,{'task_id':'read','request':request,'source_only':False})
+        worker.assert_called_once()
+        fetch.assert_called_once_with(url)
+        self.assertTrue(task_results.verify(result,owner='hamdi'))
+        self.assertEqual(result['news_article'],article)
 
     def test_chat_recovery_seals_only_pipeline_verified_articles(self):
         runtime=SimpleNamespace(profile=SimpleNamespace(slug='hamdi'))

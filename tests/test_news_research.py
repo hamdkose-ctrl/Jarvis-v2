@@ -23,9 +23,8 @@ class NewsTests(unittest.TestCase):
     def response(self,html=None,url=None):return {'url':url or self.url,'body':(html or self.html).encode(),'content_type':'text/html'}
 
     def research(self):
-        # Untrusted model prose invents a date and event. Only its matching quote survives.
-        answer=json.dumps({'supported':True,'answer':'14 Ekim 1999 tarihinde uçan araba üretildi.','quotes':[self.quote]})
-        with patch('modules.public_sources.fetch',return_value=self.response()),patch('modules.model_wait.ask',return_value=answer),patch('modules.privacy.blocked',return_value=None):
+        # Publication research uses exact article evidence without model prose.
+        with patch('modules.public_sources.fetch',return_value=self.response()),patch('modules.model_wait.ask',side_effect=AssertionError('No publication model')),patch('modules.privacy.blocked',return_value=None):
             return task_worker_adapter.worker('alice',{'agent':'research','input':{'url':self.url},'execution':{'request':'Son yapay zekâ gelişmelerini araştır'}},{})
 
     def test_index_page_with_other_news_date_is_rejected_before_model(self):
@@ -148,9 +147,10 @@ class NewsTests(unittest.TestCase):
         with self.assertRaises(ValueError):evidence.news_report({'s1':{'state':'done','text':'Kategori sayfası özeti','source':self.url}})
 
     def test_menu_quote_cannot_be_article_evidence(self):
-        answer=json.dumps({'supported':True,'answer':'Destek programı var.','quotes':['Yapay Zeka Destek Akademik Ulusal destek programları']})
-        with patch('modules.public_sources.fetch',return_value=self.response()),patch('modules.model_wait.ask',return_value=answer),patch('modules.privacy.blocked',return_value=None):
-            with self.assertRaises(ValueError):task_worker_adapter.worker('alice',{'agent':'research','input':{'url':self.url,'question':'Son gelişmeler?'}},{})
+        with patch('modules.public_sources.fetch',return_value=self.response()),patch('modules.model_wait.ask',side_effect=AssertionError('No publication model')),patch('modules.privacy.blocked',return_value=None):
+            output=task_worker_adapter.worker('alice',{'agent':'research','input':{'url':self.url,'question':'Son gelişmeler?'}},{})
+        self.assertNotIn('Destek Akademik', ' '.join(output['source_quotes']))
+        self.assertTrue(task_results.verify(output, owner='alice'))
 
     def test_model_free_ai_quote_must_be_in_body_and_other_topics_are_not_inferred(self):
         article={'title':'Yapay zekâ haberleri','text':'Yapay zekâ haberleri Bu yazı yalnız futbol sonuçlarını içermektedir.'}

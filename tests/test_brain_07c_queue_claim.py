@@ -595,6 +595,7 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         with patch.object(news_pipeline, 'run', return_value={'verified': verified}) as discover, \
              patch('modules.privacy.blocked', return_value=None), \
              patch('modules.public_sources.fetch', side_effect=AssertionError('Do not fetch a sealed article twice')), \
+             patch.object(task_worker_adapter, 'worker', wraps=task_worker_adapter.worker) as worker, \
              patch.object(model_wait, 'ask', side_effect=AssertionError('No model for concrete scheduled news DAG')):
             for node in ('first', 'second'):
                 self.assertEqual([o.selection.node_id for o in self.offers(ident)], [node])
@@ -609,6 +610,8 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
             self.assertTrue(canonical_goal_flow.complete_and_deliver(
                 self.owner, ident, Mock(return_value={'ui': 'delivered'})))
             discover.assert_called_once_with(request, owner=self.owner)
+            self.assertEqual(worker.call_count, 2)
+            self.assertEqual([call.args[1]['agent'] for call in worker.call_args_list], ['research', 'research'])
             self.assertEqual(record['outputs']['first']['news_discovery']['remaining'], [articles[1]])
             self.assertEqual(record['outputs']['second']['news_discovery']['remaining'], [])
         task_queue.tick(self.owner)

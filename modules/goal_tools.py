@@ -372,10 +372,6 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
         output=task_worker_adapter.worker(owner,task,dependencies)
         if kind != 'publish' and identity.get('job_id'):
             untrusted_flow.observe(owner, identity['job_id'], output)
-        if (kind=='research' and output.get('state')=='done' and output.get('news_article') and
-                identity.get('source_only') is not True):
-            from modules import research_delivery
-            output=research_delivery.synthesize(output,identity.get('request',''))
         return output
     if kind=='action':
         if data['action']=='note_add':
