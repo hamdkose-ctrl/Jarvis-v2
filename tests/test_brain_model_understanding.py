@@ -129,6 +129,18 @@ class BrainModelUnderstandingTests(unittest.TestCase):
         self.assertIs(only_other["current"]["current_output"]["available"], False)
         self.assertIsNone(only_other["current"]["current_output"]["slot"])
 
+    def test_explicit_attachment_is_marked_and_named_as_the_request_object(self):
+        ref = ContextReference(
+            id="attachment:ek_alfa.pdf", kind="file", owner=OWNER,
+            source="engine_queue.attachments",
+            provenance={"path": "C:/Users/hamdi/Documents/Jarvis Dosyaları/ek_alfa.pdf",
+                        "name": "ek_alfa.pdf"})
+        payload = self.payload("özetle", active=current(references=(ref,)))
+        self.assertEqual(payload["current"]["explicit_attachment_count"], 1)
+        self.assertIs(payload["file_candidates"][0]["attached"], True)
+        self.assertIn("explicit_attachment_count is the number", self.model_input)
+        self.assertIn("not chat", self.model_input)
+
     def test_absent_output_still_leaves_named_file_candidates_intact(self):
         # current_output.available false yalnız üretilmiş oturum çıktısını anlatır;
         # dosya adaylarının yokluğu değildir ve netleştirmeyi engellemez.
@@ -188,18 +200,19 @@ class BrainModelUnderstandingTests(unittest.TestCase):
 
     def test_export_format_slot_offers_the_spoken_names_and_requires_the_quote(self):
         from modules import brain_core_map
-        schema = self.payload(session_artifacts=({"slot": "last_doc", "label": "rapor"},))["allowed"]["argument_schema"]
-        export = schema["documents.export"]
+        export = model._supplied_schema("documents.export")
         self.assertEqual(export["format"], sorted(brain_core_map._EXPORT_FORMAT_NAMES))
         self.assertEqual(export["argument_sources"], ["format"])
         self.assertEqual(export["target"], "current.current_output")
-        self.assertEqual(schema["system.diagnose"]["arguments"], {})
+        self.assertEqual(model._supplied_schema("system.diagnose")["arguments"], {})
 
     def test_prompt_advertises_capability_purposes_without_an_answer_table(self):
-        schema = self.payload(session_artifacts=({"slot": "last_doc", "label": "rapor"},))["allowed"]["argument_schema"]
+        payload = self.payload(session_artifacts=({"slot": "last_doc", "label": "rapor"},))
+        awareness = payload["allowed"]["capability_awareness"]
+        self.assertNotIn("argument_schema", payload["allowed"])
         for capability in ("documents.export", "notes.write", "files.mutate", "system.diagnose"):
-            self.assertIn("purpose", schema[capability])
-            self.assertIn("precondition", schema[capability])
+            self.assertIn("purpose", awareness[capability])
+            self.assertIn("precondition", awareness[capability])
         corpus = json.loads((Path(__file__).resolve().parents[1]
                              / "tests/data/brain_output_diagnose_holdout.json").read_text(encoding="utf-8"))
         serialized = json.dumps(self.payload(), ensure_ascii=False).casefold()
@@ -212,7 +225,7 @@ class BrainModelUnderstandingTests(unittest.TestCase):
         absent = self.payload(text="Son sonucu bilgisayarıma kaydet.", session_artifacts=())
         self.assertFalse(absent["current"]["current_output"]["available"])
         self.assertNotIn("documents.export", absent["allowed"]["capability_id"])
-        self.assertNotIn("documents.export", absent["allowed"]["argument_schema"])
+        self.assertNotIn("documents.export", absent["allowed"]["capability_awareness"])
         self.assertIn("files.read", absent["allowed"]["capability_id"])
         self.assertIn("files.mutate", absent["allowed"]["capability_id"])
         self.assertIn("system.diagnose", absent["allowed"]["capability_id"])
@@ -251,9 +264,8 @@ class BrainModelUnderstandingTests(unittest.TestCase):
         self.assertIsNone(data["current"]["capability_hint"])
 
     def test_action_preconditions_require_affirmative_intent_not_tool_mentions(self):
-        schema = self.payload(session_artifacts=({"slot": "last_doc", "label": "rapor"},))["allowed"]["argument_schema"]
-        export = schema["documents.export"]
-        diagnosis = schema["system.diagnose"]
+        export = model._supplied_schema("documents.export")
+        diagnosis = model._supplied_schema("system.diagnose")
         self.assertIn("affirmatively", export["purpose"])
         self.assertIn("current.current_output.available true", export["precondition"])
         self.assertIn("refusal", export["precondition"])
@@ -440,6 +452,34 @@ class BrainModelUnderstandingTests(unittest.TestCase):
                                               "path": "C:/Users/hamdi/Documents/rapor.pdf",
                                               "question": "kalan bütçe ne kadar?"}))
 
+    def test_document_question_drops_redundant_format_instead_of_failing_core(self):
+        from modules.brain_contracts import ContextReference
+        from modules.brain_core_map import core_plan
+        file_ref = ContextReference(
+            id="file-ref-1", kind="file", source="candidate", owner=OWNER,
+            provenance={"path": "C:/Users/hamdi/Documents/rapor.pdf", "name": "rapor.pdf"},
+        )
+        text = "şu rapor.pdf dosyasında kalan bütçe ne kadar?"
+        active = current(request_kind=RequestKind.CHAT, capability_hint=None,
+                         arguments={"original_text": text}, references=(file_ref,))
+        raw = answer(operation="direct_action", confidence="MEDIUM", actions=[{
+            "action_id": "a1", "capability_id": "files.read",
+            "arguments": {"operation": "analyze", "question": "kalan bütçe ne kadar?",
+                          "format": "pdf"},
+            "reference_slots": ["file_0"], "depends_on": [],
+            "argument_sources": {"question": "kalan bütçe ne kadar?"},
+        }])
+        with patch("modules.brain_core_map._validated_file_path", side_effect=lambda value: value):
+            result = self.ask(raw, text=text, active=active)
+            self.assertIsNotNone(result)
+            arguments = dict(result.actions[0].arguments)
+            self.assertNotIn("format", arguments)
+            self.assertEqual(arguments["question"], "kalan bütçe ne kadar?")
+            self.assertEqual(core_plan(result.actions[0].capability_id, arguments),
+                             ("file_action", {"operation": "analyze",
+                                               "path": "C:/Users/hamdi/Documents/rapor.pdf",
+                                               "question": "kalan bütçe ne kadar?"}))
+
     def test_document_question_must_be_in_the_user_text(self):
         from modules.brain_contracts import ContextReference
         file_ref = ContextReference(
@@ -623,6 +663,30 @@ class BrainModelUnderstandingTests(unittest.TestCase):
                 self.assertIsNotNone(second)
                 self.assertEqual(calls, ['groq', 'cloudflare', 'groq'])
 
+    def test_detailed_schema_is_loaded_only_after_selection(self):
+        calls = []
+        def run(request, spec, combined, system, **router):
+            calls.append((combined, system))
+            if len(calls) == 1:
+                return direct("weather.city.set", {})
+            return json.dumps({
+                "arguments": {"a1": {"location": "ankara"}},
+                "argument_sources": {"a1": {"location": "Ankara"}},
+            }, ensure_ascii=False)
+
+        p1, p2, p3 = self.eligible()
+        text = "Ankara'yı hava durumu şehri olarak kaydet"
+        with p1, p2, p3, routed_plan(), patch("modules.llm.dispatch", side_effect=run):
+            result = model.propose(owner=OWNER, text=text, current=current(),
+                                   arguments=current().arguments)
+        self.assertIsNotNone(result)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn('"argument_schema":', calls[0][0])
+        self.assertIn("capability_awareness", calls[0][0])
+        self.assertIn("argument_schema", calls[1][0])
+        self.assertIn("weather.city.set", calls[1][0])
+        self.assertEqual(dict(result.actions[0].arguments)["location"], "ankara")
+
     def test_production_groq_http_payload_accepts_brain_token_limit(self):
         raw = answer(confidence="MEDIUM")
         response = SimpleNamespace(status_code=200, headers={},
@@ -643,7 +707,7 @@ class BrainModelUnderstandingTests(unittest.TestCase):
             self.assertFalse(schema['additionalProperties'])
             self.assertEqual(set(schema['properties']['actions']['items']['required']),model.ACTION_KEYS)
             self.assertIn('without a named wrapper',body['messages'][0]['content'])
-            self.assertIn('For capabilities whose allowed.argument_schema lists argument_sources',body['messages'][0]['content'])
+            self.assertIn('For capabilities whose loaded schema lists argument_sources',body['messages'][0]['content'])
             return response
 
         p1, p2, p3 = self.eligible()

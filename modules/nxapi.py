@@ -127,13 +127,64 @@ def profile_upload_allowed(path, owner=None) -> bool:
         return False
 
 
+def chat_attachments(owner: str, values) -> tuple[dict[str, str], ...]:
+    """Validate the files a chat composer attached, without accepting a text path.
+
+    Only files already published in this owner's upload namespace are eligible.
+    The returned canonical name comes from the stored file, not from the UI.
+    """
+    if values is None:
+        return ()
+    if not isinstance(values, (list, tuple)) or len(values) > 10:
+        raise ValueError('En fazla 10 sohbet eki gönderilebilir.')
+    root = upload_dir(owner).resolve()
+    seen: set[Path] = set()
+    rows: list[dict[str, str]] = []
+    for item in values:
+        if not isinstance(item, dict) or not {'path'} <= set(item) <= {'path', 'name'}:
+            raise ValueError('Geçersiz sohbet eki.')
+        raw = item.get('path')
+        if not isinstance(raw, str) or not raw or len(raw) > 4096 or '\x00' in raw:
+            raise ValueError('Geçersiz sohbet eki yolu.')
+        try:
+            path = Path(raw).absolute()
+            if path.is_symlink():
+                raise ValueError('Sohbet eki sembolik bağ olamaz.')
+            resolved = path.resolve()
+        except (OSError, RuntimeError):
+            raise ValueError('Sohbet eki yolu doğrulanamadı.') from None
+        if root not in resolved.parents:
+            raise ValueError('Sohbet eki bu profilin yükleme alanında değil.')
+        try:
+            size = resolved.stat().st_size
+        except OSError:
+            raise ValueError('Sohbet eki erişilebilir değil.') from None
+        if not resolved.is_file() or not 0 < size <= 200_000_000:
+            raise ValueError('Sohbet eki boş, erişilemez veya 200 MB sınırını aşıyor.')
+        if resolved in seen or not profile_upload_allowed(resolved, owner):
+            raise ValueError('Sohbet eki yinelenmiş veya başka profile ait.')
+        seen.add(resolved)
+        rows.append({'name': resolved.name, 'path': str(resolved)})
+    return tuple(rows)
+
+
 def allowed(path: str | Path) -> Path | None:
     """Yol kullanıcının klasörlerinden birinde mi? Değilse None (arayüzden rastgele sistem dosyası açılmasın)."""
     if not profile_upload_allowed(path):
         return None
     try:
         p = Path(path).resolve()
-    except (OSError, ValueError):
+        # A chat attachment is published into the signed-in owner's private
+        # upload namespace. That namespace is not one of the ordinary Windows
+        # file roots, but the owner has already chosen the exact file in the
+        # native picker; Core may validate this path only for that owner.
+        from modules import llm
+        owner = llm.current_user()
+        if owner:
+            private = upload_dir(owner).resolve()
+            if p == private or private in p.parents:
+                return p
+    except (OSError, ValueError, RuntimeError):
         return None
     for r in _roots():
         try:
@@ -316,7 +367,7 @@ def _shape_files(rows: list[dict], limit: int) -> dict:
     return {"files": items, "counts": counts, "dir": str(FILES_DIR)}
 
 
-# Arayüz düğmesi -> komut cümlesi (main._file_route bunları yapay zekâya sormadan doğrudan çalıştırır)
+# Arayüz düğmesi -> File Desk uzman etiketi; metne gömülü komut üretmez.
 ACTIONS = {
     "analiz": "dosyasını analiz et",
     "ozet": "dosyasını özetle",
@@ -331,15 +382,6 @@ ACTIONS = {
     "telefon": "telefona gönder",
     "gorsellestir": "dosyasını görselleştir",
 }
-
-
-def action_command(path: str, action: str) -> str:
-    p = allowed(path)
-    if p is None or not p.is_file():
-        raise ValueError("Bu dosyaya erişemiyorum (yalnızca kendi klasörlerindeki dosyalar).")
-    if action not in ACTIONS:
-        raise ValueError("Bilinmeyen işlem.")
-    return f'"{p}" {ACTIONS[action]}'
 
 
 def _visible_windows() -> set:

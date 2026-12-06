@@ -79,11 +79,11 @@ class GroqRequestCapacityTests(unittest.TestCase):
                     self.assertLess(len(system) + len(user), 25000)
                     self.assertEqual(body['max_tokens'], 2048)
                     self.assertEqual(set(payload['required']), brain.ENVELOPE_KEYS)
-                    self.assertEqual(set(payload['allowed']['argument_schema']),
+                    self.assertEqual(set(payload['allowed']['capability_awareness']),
                                      set(brain_core_map.CORE_INTENTS) - brain._MODEL_DENIED_CAPABILITIES
                                      - {'documents.export'})
-                    self.assertEqual(payload['allowed']['argument_schema']['message.send']['argument_sources'],
-                                     ['recipient', 'body'])
+                    self.assertIn('WhatsApp', payload['allowed']['capability_awareness']['message.send']['purpose'])
+                    self.assertNotIn('argument_schema', payload['allowed'])
                     self.assertEqual([row['id'] for row in payload['recent_turns']], ['4', '5', '6', '7'])
                     self.assertTrue(all(len(row['text']) <= 180 for row in payload['recent_turns']))
                     if intent:
@@ -99,7 +99,7 @@ class GroqRequestCapacityTests(unittest.TestCase):
 
         folder = 'İstanbul Elektrik Pano Kabul Projeleri / 2026 Kasım Teslim ve Denetim Kayıtları'
         files = [{'slot': f'file_{i}', 'name': f'Kabul tutanağı {i}.xlsx', 'folder': folder} for i in range(10)]
-        payload = {'allowed': {'argument_schema': {}}, 'recent_turns': [], 'file_candidates': files}
+        payload = {'allowed': {'capability_awareness': {}}, 'recent_turns': [], 'file_candidates': files}
         compact = json.loads(_groq_prompt(payload))
         self.assertEqual(compact['file_candidates_folder'], folder)
         self.assertEqual([dict(row, folder=folder) for row in compact['file_candidates']], files)

@@ -1,12 +1,15 @@
 """Birincil anlamlandırma zarfı: kararı model üretir, yetkiyi yalnız Core verir.
 
-Her serbest turda tek bir bounded çağrı ``brain-understanding.v2`` zarfını döndürür. Zarf
-operation, eylem listesi, hedef kimlik yuvaları, hedef kartı, netleştirme, güven, ilişki ve
-gereklilik alanlarını taşır. Model hiçbir gerçek yol, hesap, jeton, kimlik bilgisi veya onay
-kimliği yazamaz ve yalnız kendisine sunulan yuva adlarını seçer. Kullanıcının kendi cümlesinden
-doğması gereken alanlar (`_USER_OWNED_ARGUMENT_SLOTS`) modelin doldurabilir, ama her dolu alan
-cümleden birebir alıntılanmış bir dayanakla (`argument_sources`) gelmek zorundadır. Core her
-alanı kendi doğrulayıcısından geçirir; izin ve etki yetkisi yine yalnız Core'a aittir.
+Her serbest turda kısa yetenek farkındalığıyla başlayan bounded bir anlamlandırma
+çağrısı ``brain-understanding.v2`` zarfını döndürür. Ayrıntılı argüman sözleşmeleri yalnız
+seçilen eylem için ve yalnız eksik/değer gerektiren alanlar için ikinci bounded çağrıda yüklenir;
+tüm kataloğun şemaları her tura taşınmaz. Zarf operation, eylem listesi, hedef kimlik yuvaları,
+hedef kartı, netleştirme, güven, ilişki ve gereklilik alanlarını taşır. Model hiçbir gerçek yol,
+hesap, jeton, kimlik bilgisi veya onay kimliği yazamaz ve yalnız kendisine sunulan yuva adlarını
+seçer. Kullanıcının kendi cümlesinden doğması gereken alanlar (`_USER_OWNED_ARGUMENT_SLOTS`)
+modelin doldurabilir, ama her dolu alan cümleden birebir alıntılanmış bir dayanakla
+(`argument_sources`) gelmek zorundadır. Core her alanı kendi doğrulayıcısından geçirir; izin ve
+etki yetkisi yine yalnız Core'a aittir.
 """
 from __future__ import annotations
 
@@ -805,6 +808,100 @@ def _supplied_schema(capability_id: str) -> dict[str, Any]:
     return {**shape, "purpose": purpose[0], "precondition": purpose[1]}
 
 
+def _capability_awareness(capability_id: str) -> dict[str, str]:
+    """Kısa katalog kartı: ayrıntılı argüman sözleşmesi olmadan yalnız amaç/önkoşul."""
+    purpose = _CAPABILITY_PURPOSES.get(capability_id)
+    if purpose is None:
+        return {}
+    return {"purpose": purpose[0], "precondition": purpose[1]}
+
+
+def _awareness_catalog(capabilities: list[str]) -> dict[str, dict[str, str]]:
+    return {name: card for name in capabilities if (card := _capability_awareness(name))}
+
+
+def _argument_fill_actions(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Yalnız boş argümanlı ve gerçekten ayrıntılı sözleşmesi olan seçilmiş eylemler."""
+    if row.get("operation") not in {"direct_action", "action_batch"}:
+        return []
+    actions = row.get("actions")
+    if not isinstance(actions, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in actions:
+        if not isinstance(item, Mapping):
+            return []
+        capability = item.get("capability_id")
+        if not isinstance(capability, str):
+            return []
+        supplied = item.get("arguments")
+        if isinstance(supplied, Mapping) and supplied:
+            continue
+        if _argument_shape(capability):
+            result.append(dict(item))
+    return result
+
+
+def _argument_fill_payload(actions: list[dict[str, Any]], *, text: str,
+                           file_candidates: list[dict[str, Any]], note_candidates: list[dict[str, Any]],
+                           recent_turns: tuple[dict[str, str], ...], current_time: str | None,
+                           session_artifacts: tuple[dict[str, str], ...]) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "utterance": text[:2000],
+        "selected_actions": [
+            {
+                "action_id": item.get("action_id"),
+                "capability_id": item.get("capability_id"),
+                "reference_slots": item.get("reference_slots") or [],
+                "argument_schema": _supplied_schema(str(item.get("capability_id"))),
+            }
+            for item in actions
+        ],
+        "file_candidates": file_candidates,
+        "note_candidates": note_candidates,
+        "recent_turns": [
+            {"id": turn.get("id"), "role": turn["role"], "text": turn["text"][:350]}
+            for turn in recent_turns[-8:]
+            if isinstance(turn, dict) and turn.get("role") in {"user", "assistant"}
+            and isinstance(turn.get("text"), str)
+        ],
+        "session_artifacts": list(session_artifacts),
+        "current_time": current_time,
+    }
+
+
+def _parse_argument_fill(raw: str, expected: set[str]) -> dict[str, Any] | None:
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    if (not isinstance(value, dict) or set(value) != {"arguments", "argument_sources"}
+            or not isinstance(value["arguments"], Mapping)
+            or not isinstance(value.get("argument_sources"), Mapping)):
+        return None
+    arguments = value["arguments"]
+    sources = value["argument_sources"]
+    if set(arguments) != expected or set(sources) - expected:
+        return None
+    if any(not isinstance(item, Mapping) for item in arguments.values()):
+        return None
+    if any(item is not None and not isinstance(item, Mapping) for item in sources.values()):
+        return None
+    return value
+
+
+_ARGUMENT_FILL_SYSTEM = (
+    "Fill typed arguments for exactly the selected capabilities already chosen by the primary "
+    "semantic decision. Return one bare JSON object with keys arguments and argument_sources. "
+    "arguments maps each supplied action_id to an object using exactly that action's argument_schema; "
+    "do not add an action, choose or replace a capability, or add a path, account, token, permission, "
+    "approval or completion field. Copy only values explicit in utterance or offered reference slots. "
+    "If a value is missing, omit it; Core decides whether to ask the user. argument_sources maps each "
+    "filled user-owned field to its exact quote from utterance, or use null. No prose, Markdown or wrapper."
+)
+
+
 _COMPACT_GROQ_SYSTEM = (
     "Decide the user's speech act for the whole utterance. Return one bare JSON object. "
     "Use exactly the required keys and optionally presentation. Copy schema to schema_version. "
@@ -814,9 +911,10 @@ _COMPACT_GROQ_SYSTEM = (
     "clarification.required=true with question and UPPER_CASE reason_code, otherwise both are null. "
     "For precisely one immediate action use direct_action. For 2–5 requested actions use action_batch in order. "
     "Each action has action_id a1, a2..., capability_id, arguments, reference_slots, depends_on and "
-    "argument_sources. Select capability IDs only from argument_schema. Use exact slots and prior "
-    "action IDs. In argument_schema, "
-    "precondition describes when the action applies and '*' is a descriptive or free-value slot. "
+    "argument_sources. Select capability IDs only from capability_awareness. Use exact slots and prior "
+    "action IDs. In capability_awareness, "
+    "precondition describes when the action applies. Leave arguments empty unless the utterance "
+    "fully supplies the values; the selected capability's detailed schema is loaded afterward. "
     "A slot without a folder uses file_candidates_folder when present. "
     "Never supply credentials, paths, permissions or approval IDs. For argument_sources map each filled "
     "listed field to its exact quote in this utterance, else use null. Never invent a missing user value. "
@@ -833,10 +931,10 @@ _COMPACT_GROQ_SYSTEM = (
 
 
 def _compact_groq_arguments(value: dict[str, Any]) -> dict[str, Any]:
-    """Keep argument keys, literal values and capability preconditions in a smaller transport form."""
+    """Keep short purpose/precondition text and compact literal values for the wire."""
     result = {}
     for key, entry in value.items():
-        if key.endswith("constraint") or (key == "purpose" and "precondition" in value):
+        if key.endswith("constraint"):
             continue
         if isinstance(entry, dict):
             entry = _compact_groq_arguments(entry)
@@ -861,9 +959,9 @@ def _groq_prompt(payload: dict[str, Any]) -> str:
     compact["allowed"] = {
         **{key: value for key, value in allowed.items() if key != "capability_id"},
         "confidence": [value.value for value in Confidence],
-        "argument_schema": {
-            capability: _compact_groq_arguments(shape)
-            for capability, shape in allowed["argument_schema"].items()
+        "capability_awareness": {
+            capability: _compact_groq_arguments(card)
+            for capability, card in allowed["capability_awareness"].items()
         },
     }
     return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
@@ -980,10 +1078,22 @@ def _file_slots(current: Any) -> tuple[list[dict[str, str]], list[tuple[str, Any
         parent_parts = [part for part in ntpath.dirname(path_value).replace("/", "\\").split("\\") if part]
         folder_value = " / ".join(parent_parts[-2:])
         slot = f"file_{len(slot_refs)}"
-        slot_rows.append({"slot": slot, "name": name_value[:180], "folder": folder_value[:100]})
+        slot_rows.append({
+            "slot": slot, "name": name_value[:180], "folder": folder_value[:100],
+            "attached": reference.source == "engine_queue.attachments",
+        })
         slot_refs.append((slot, reference))
         slot_labels[slot] = (name_value.casefold().strip(), folder_value.casefold().strip())
     return slot_rows, slot_refs, slot_labels
+
+
+def _attached_file_count(current: Any) -> int:
+    """How many offered file references came from THIS turn's explicit attachment."""
+    return sum(
+        1 for reference in getattr(current, "references", ())
+        if getattr(reference, "kind", None) == "file"
+        and getattr(reference, "source", None) == "engine_queue.attachments"
+    )
 
 
 def _note_slots(current: Any) -> tuple[list[dict[str, str]], list[tuple[str, Any]]]:
@@ -1126,6 +1236,10 @@ def _file_read_arguments(*, text: str, supplied: Mapping[str, Any], slots: tuple
                 or len(question.strip()) > 4000 or "\x00" in question):
             return None
         arguments["question"] = question.strip()
+        # Core treats an analyze question as the whole request and rejects a
+        # parallel output format. Drop the redundant model field instead of
+        # losing a grounded document question to a corrective retry.
+        arguments.pop("format", None)
     return arguments, selected
 
 
@@ -1606,7 +1720,8 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             turn_candidates: tuple[Any, ...] = (),
             current_time: str | None = None,
             ) -> UnderstandingProposal | None:
-    """Tek bounded çağrı: yalnız zaten uygun ücretsiz bulut rotası, her hatada kapalı durur.
+    """Bounded anlamlandırma: kısa farkındalıkla başlar; yalnız seçilen eylemin eksik argümanı için
+    ayrıntılı şema ikinci bounded çağrıda yüklenir. Her hatada kapalı durur.
 
     Model kararı üretir (işlem, yetenek, önerilen argüman, sunulan yuva seçimi). Gerçek hedef
     kimliği, yol, hesap, jeton veya onay asla modelden gelmez; her alan Core'un kendi
@@ -1654,6 +1769,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
                 "needs_input": bool(pending_context),
                 "ambiguities": [],
                 "file_operation_hint": None,
+                "explicit_attachment_count": _attached_file_count(current),
                 "current_output": current_output,
                 "last_verified_level_property": (
                     last_verified_level_property
@@ -1666,7 +1782,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
                 "conversation_relation": [item.value for item in ConversationRelation],
                 "temporal_need": [item.value for item in TemporalNeed],
                 "file_operation": list(_FILE_OPERATIONS),
-                "argument_schema": {name: _supplied_schema(name) for name in offered_capabilities},
+                "capability_awareness": _awareness_catalog(offered_capabilities),
             },
             "file_candidates": slot_rows,
             "note_candidates": note_rows,
@@ -1733,14 +1849,24 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             "operations carry no action, direct_action exactly one, action_batch two to five. "
             "Represent every explicitly requested action. For several immediate actions use action_batch "
             "in the requested order. Clarify before any effect if the requested sequence cannot be represented safely. "
-            "capability_id must be one of allowed.capability_id. Never supply a file path, "
-            "account, token, credential, approval id or permission claim. Closed folder keys "
-            "are allowed only where argument_schema explicitly lists them. For files.read use "
-            "file_N reference slots (one except compare=2..10 and list=0); arguments contain "
-            "operation and only the optional target/format declared in its schema. For files.mutate "
+            "capability_id must be one of allowed.capability_id. allowed.capability_awareness "
+            "carries only each capability's short purpose and precondition; detailed argument "
+            "schemas are not loaded before selection. Leave arguments empty when the utterance "
+            "does not fully supply the values; the selected capability's schema is loaded afterward. "
+            "Never supply a file path, account, token, credential, approval id or permission claim. "
+            "Closed folder keys are checked by Core. For files.read use "
+            "file_N reference slots (one except compare=2..10 and list=0); its typed operation "
+            "and optional target/format are filled from the loaded schema. For files.mutate "
             "rename/move select exactly one file_N; create/undo selects none. For notes.write "
             "select exactly one note_N. For notes.read one selects one note_N; summary may select "
             "one or none. Never invent an ID or slot; clarify absent or ambiguous targets. "
+            "current.explicit_attachment_count is the number of files the user attached to THIS request; "
+            "those rows in file_candidates carry attached=true. When it is greater than zero, the "
+            "attachment is the request's object. A bare summarise, analyse, explain or answer request "
+            "about \"this\" or \"the file\" (for example 'özetle', 'analiz et', 'bunu özetle', 'ne yazıyor') "
+            "refers to the attached file; choose files.read with the attached file_N in reference_slots, "
+            "not chat, and do not ask the user to repeat the filename. If several attached files are "
+            "equally plausible and the utterance does not distinguish them, clarify instead of guessing. "
 
             "All other capabilities use empty reference_slots. For text.translate with origin "
             "assistant/user select an offered recent_turns id and omit text: Core binds the "
@@ -1748,12 +1874,13 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
 
             "current_time is the observed local clock; temporal reminders must use it rather "
             "than guessing a date. If it is unavailable, clarify time instead of inventing it. "
-            "Simple semantic values the schema allows are yours to fill: query, city, number, closed "
-            "action enum, and for the capabilities listed in allowed.argument_schema. Each "
-            "allowed.argument_schema entry also carries that capability's purpose and precondition: "
+            "Simple semantic values (query, city, number, closed action enum) are yours to fill "
+            "only when they are explicit in the utterance; otherwise leave the field out and the "
+            "selected capability's loaded schema drives the follow-up. Each "
+            "allowed.capability_awareness entry carries that capability's purpose and precondition: "
             "choose the capability whose purpose matches what the user wants to happen, and treat a "
             "failed precondition as a reason to clarify, never as a reason to pick another capability. "
-            "For capabilities whose allowed.argument_schema lists argument_sources, use an object "
+            "For capabilities whose loaded schema lists argument_sources, use an object "
             "mapping each filled named field to the exact words the user said; otherwise set it "
             "to null. For macro.teach every action must itself quote a contiguous part of the "
             "utterance. Use goal=null when no goal card is proposed. "
@@ -1811,27 +1938,82 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
         )
         deadline = time.monotonic() + _MODEL_BUDGET_SECONDS
 
+        def call_model(prompt_text: str, groq_text: str, system_text: str, groq_system: str,
+                       *, deadline_at: float, validator=None, correction_text: str = "") -> str:
+            request=smart_router.ModelRequest(owner=owner,request_id=getattr(current,'request_id',''),
+                profile='brain_understanding',data_scope='conversation',work_class='interactive',route=route,
+                features=frozenset({'text','structured_output'}),max_output_tokens=_RESPONSE_MAX_TOKENS,deadline=deadline_at,
+                selection_mode='local_only' if selected=='ollama' else 'configured')
+            def dispatch(spec):
+                if spec.provider == 'groq' and spec.model in llm.GROQ_MODELS:
+                    return llm.dispatch(request, spec, groq_text + correction_text,
+                                        groq_system + correction_text)
+                return llm.dispatch(request, spec, prompt_text + correction_text,
+                                    system_text + correction_text)
+            return smart_router.run_request(request, dispatch, validator=validator).text
+
+        def build_proposal(row):
+            return _build(row, owner=owner, text=text, current=current,
+                          deterministic_arguments=arguments, protected_relation=protected_relation,
+                          file_operation_hint=file_operation_hint, goal_candidates=goal_candidates,
+                          last_verified_level_property=last_verified_level_property,
+                          photo_path=photo_path, turn_candidates=turn_candidates,
+                          offered_capabilities=tuple(offered_capabilities))
+
         def validate_response(raw: str) -> None:
             nonlocal response_received
             response_received = True
             decoded=_decode(raw)
             _record_shape(decoded)
-            proposal = _build(decoded, owner=owner, text=text, current=current,
-                              deterministic_arguments=arguments, protected_relation=protected_relation,
-                              file_operation_hint=file_operation_hint, goal_candidates=goal_candidates,
-                              last_verified_level_property=last_verified_level_property,
-                              photo_path=photo_path, turn_candidates=turn_candidates,
-                               offered_capabilities=tuple(offered_capabilities))
-            if proposal is None:
-                # Naming the closed rejection code is what turns "sözleşmeyi
-                # karşılamıyor" from a dead end into evidence; only protocol
-                # enums are recorded, never user fields.
-                diagnostic = proposal_diagnostic()
-                code = diagnostic.get('reason_code') or diagnostic.get('status') or 'shape'
-                detail = " ".join(f"{key}={diagnostic[key]}" for key in ("capability", "fields")
-                                  if diagnostic.get(key))
-                suffix = f" {detail}" if detail else ""
-                raise ValueError(f"Model yanıtı Brain sözleşmesini karşılamıyor ({code}).{suffix}")
+            proposal = build_proposal(decoded)
+            if proposal is not None:
+                return
+            diagnostic = proposal_diagnostic()
+            if (diagnostic.get('reason_code') == 'CORE_ARGUMENTS_INVALID'
+                    and _argument_fill_actions(decoded)):
+                return  # yalnız seçilen yeteneğin sözleşmesi ikinci turda yüklenecek
+            code = diagnostic.get('reason_code') or diagnostic.get('status') or 'shape'
+            detail = " ".join(f"{key}={diagnostic[key]}" for key in ("capability", "fields")
+                              if diagnostic.get(key))
+            suffix = f" {detail}" if detail else ""
+            raise ValueError(f"Model yanıtı Brain sözleşmesini karşılamıyor ({code}).{suffix}")
+
+        def fill_selected_arguments(row):
+            nonlocal response_received
+            detail = _argument_fill_actions(row)
+            if not detail:
+                return None
+            fill_payload = _argument_fill_payload(
+                detail, text=text, file_candidates=slot_rows, note_candidates=note_rows,
+                recent_turns=recent_turns, current_time=current_time,
+                session_artifacts=session_artifacts)
+            fill_prompt = json.dumps(fill_payload, ensure_ascii=False)
+            remaining = max(0.1, deadline - time.monotonic())
+            with requests_state.budget(remaining):
+                with model_wait.interactive_wait():
+                    raw_fill = call_model(fill_prompt, fill_prompt, _ARGUMENT_FILL_SYSTEM,
+                                          _ARGUMENT_FILL_SYSTEM, deadline_at=deadline)
+            requests_state.check()
+            response_received = True
+            expected = {str(item.get('action_id')) for item in detail}
+            filled = _parse_argument_fill(raw_fill, expected)
+            if filled is None:
+                return None
+            merged = {**row, 'actions': [dict(item) for item in row['actions']]}
+            by_id = {str(item.get('action_id')): item for item in merged['actions']}
+            for action_id, values in filled['arguments'].items():
+                by_id[action_id]['arguments'] = values
+                by_id[action_id]['argument_sources'] = filled['argument_sources'].get(action_id)
+            return merged
+
+        def build_with_selected_schema(row):
+            proposal = build_proposal(row)
+            if proposal is not None:
+                return proposal
+            if proposal_diagnostic().get('reason_code') != 'CORE_ARGUMENTS_INVALID':
+                return None
+            filled = fill_selected_arguments(row)
+            return None if filled is None else build_proposal(filled)
 
         # Primary understanding uses the typed smart_router.run_request entry.
         # The current voice turn may lend the mic back during this REAL
@@ -1844,17 +2026,9 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             try:
                 with requests_state.budget(_MODEL_BUDGET_SECONDS):
                     with model_wait.interactive_wait():
-                        request=smart_router.ModelRequest(owner=owner,request_id=getattr(current,'request_id',''),
-                            profile='brain_understanding',data_scope='conversation',work_class='interactive',route=route,
-                            features=frozenset({'text','structured_output'}),max_output_tokens=_RESPONSE_MAX_TOKENS,deadline=deadline,
-                            selection_mode='local_only' if selected=='ollama' else 'configured')
-                        def dispatch(spec, _correction=correction):
-                            if spec.provider == 'groq' and spec.model in llm.GROQ_MODELS:
-                                return llm.dispatch(request, spec, _groq_prompt(payload) + _correction,
-                                                    _COMPACT_GROQ_SYSTEM + _correction)
-                            return llm.dispatch(request, spec, prompt + _correction, system + _correction)
-
-                        raw=smart_router.run_request(request,dispatch,validator=validate_response).text
+                        raw=call_model(prompt, _groq_prompt(payload), system, _COMPACT_GROQ_SYSTEM,
+                                       deadline_at=deadline, validator=validate_response,
+                                       correction_text=correction)
                     requests_state.check()
             except Exception:
                 _record_failure("modules/brain_model_understanding.py:propose:attempt")
@@ -1865,13 +2039,7 @@ def propose(*, owner: str, text: str, current: Any, arguments: Mapping[str, Any]
             response_received = True
             row = _decode(raw)
             _record_shape(row)
-            result = _build(
-                row, owner=owner, text=text, current=current,
-                deterministic_arguments=arguments, protected_relation=protected_relation,
-                file_operation_hint=file_operation_hint, goal_candidates=goal_candidates,
-                last_verified_level_property=last_verified_level_property,
-                photo_path=photo_path, turn_candidates=turn_candidates,
-                                   offered_capabilities=tuple(offered_capabilities))
+            result = build_with_selected_schema(row)
             if result is not None:
                 break
             if retry_after_invalid_action(proposal_diagnostic(), attempt_index):

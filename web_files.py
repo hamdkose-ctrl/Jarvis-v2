@@ -97,15 +97,11 @@ class WebFiles:
 
     def file_do(self, path: str, action: str, rid: str='') -> str:
         runtime = self._runtime
-        from modules import nxapi
-        if rid:
-            from modules import brain_core_map, main_documents
-            selection=brain_core_map.file_selection(action,[str(path)])
-            cmd=main_documents.file_selection_label(selection)
-            accepted=runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection)
-        else:
-            cmd=nxapi.action_command(str(path),str(action))
-            accepted=runtime.engine.submit(cmd,'yazı',runtime._p().name)
+        from modules import brain_core_map, main_documents
+        selection=brain_core_map.file_selection(action,[str(path)])
+        cmd=main_documents.file_selection_label(selection)
+        rid=rid or runtime.secrets.token_hex(16)
+        accepted=runtime.engine.submit(cmd,'dosyalar',runtime._p().name,rid=rid,file_selection=selection)
         if accepted is not True:
             raise ValueError('İstek kuyruğa alınmadı; işlemi yeniden gönder.')
         return cmd

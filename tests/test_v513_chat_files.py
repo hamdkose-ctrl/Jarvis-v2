@@ -25,5 +25,11 @@ class ChatFileTests(unittest.TestCase):
         self.assertFalse(brain_gates.conversation_summary_request("rapor.txt dosyasını özetle"))
 
 
+    def test_chat_files_are_sent_as_a_separate_attachment_list(self):
+        ui = (ROOT / "webui" / "nx.js").read_text(encoding="utf-8")
+        self.assertIn("api('send',send,rid,files)", ui)
+        self.assertIn("S.att=[];drawAtt()", ui)
+        self.assertNotIn('files.map(f=>\'"\'', ui)
+
 if __name__ == "__main__":
     unittest.main()

@@ -125,9 +125,18 @@ def handle(runtime, command: str):
         if event_reply is not None:
             return event_reply
 
-    file_reply = runtime._file_command(command)
-    if file_reply is not None:
-        return file_reply
+    # Yeni WhatsApp mesajı ve rehber cümleleri artık ham cümleden seçilmez: Understanding
+    # `message.send`/`contacts.manage` önerir, Core biçimi doğrular, etki `engine_intents`
+    # sahibinde yürür.
+
+    # Learning semantics are model-proposed and Core-validated; exact pending
+    # selections are handled by the canonical State Gate, never raw text here.
+
+    # Mikrofon açma/kapama ve uyandırma kurulumu artık yalnız Fast Gate (`fast.mic.toggle`)
+    # ve Core `voice.wake.enable` intent'i üzerinden yürür; burada ham cümle kalıbı yoktur.
+
+    # Windows Settings and Jarvis self-control are Core-validated typed proposals.
+    # The old natural-language owners must not reinterpret the same utterance.
 
     # Onay bekleyen işlem (örn. bilgisayarı kapatma)
     if runtime._session().pending_confirm:

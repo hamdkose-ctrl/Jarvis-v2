@@ -16,8 +16,17 @@ const old=Module._load;Module._load=function(n,...a){return n==='electron'?mock:
 
 // Exercise the production request builder with a selected control and its fields.
 const vm=require('node:vm'),fs=require('node:fs');
+const chatSource=fs.readFileSync(require('node:path').join(__dirname,'workspace-chat.js'),'utf8');
+const refreshLine=chatSource.split('\n').find(line=>line.includes('async function refresh('));
+assert.ok(refreshLine,'refresh must exist');
+assert.ok(!refreshLine.includes('document.hidden'),'refresh must not stop polling while the native workspace is hidden');
+assert.match(chatSource,/window\.addEventListener\('focus',wake\)/);
+assert.match(chatSource,/visibilitychange/);
+assert.match(chatSource,/gotReply=follow&&last\?\.role==='assistant'/);
+assert.match(chatSource,/if\(gotReply\)follow=false/);
+assert.match(chatSource,/attachments\.length\)paintFiles\(\);else setFileMode\(false\)/,'removing the last attachment must leave File Desk mode');
 const ctx=vm.createContext({window:{}});
-vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'workspace-chat.js'),'utf8'),ctx);
+vm.runInContext(chatSource,ctx);
 const choose=(operation,paths,detail='')=>{
  Object.assign(ctx,{operation,selected:paths.map(path=>({path})),detail});
  return JSON.parse(JSON.stringify(vm.runInContext('fileControlRequest(operation,selected,detail)',ctx)));

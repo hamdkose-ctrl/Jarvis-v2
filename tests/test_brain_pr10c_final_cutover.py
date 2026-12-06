@@ -197,8 +197,9 @@ class FileTargetAuthorityTests(unittest.TestCase):
         self.assertIn("file_action", self.dispatch_intents())
 
     def test_domain_file_helpers_survive(self):
-        for name in ("_file_command", "_translate_file", "_keep_photo", "_photo_action"):
+        for name in ("_translate_file", "_keep_photo", "_photo_action", "execute_file_selection"):
             self.assertIn(name, identities(source("main_documents")), name)
+        self.assertNotIn("_file_command", identities(source("main_documents")))
 
     def test_folder_listing_has_one_domain_owner(self):
         # İkinci hedef seçiciyle gelen klasör listesi yardımcısı silinir; sahibi folder_analysis kalmalı.

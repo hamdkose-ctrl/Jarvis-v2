@@ -45,7 +45,7 @@ _EFFECT_DEFAULTS = {"verify_sync": {"sync_state": "clean"}, "status": {"error": 
 
 # Ham cümleyi kapılarına soran yüzey kapıları: soru turunda hiçbiri çağrılmamalı (§28).
 # `_contact_command` BRAIN-03 dilim 2'de emekli edildi (contacts.manage); listede yok.
-RAW_DOORS = ("_file_command", "_planner_command", "_user_command", "_extra_commands")
+RAW_DOORS = ("_planner_command", "_user_command", "_extra_commands")
 
 
 class _RawDoorHarness(pr3a._CanonicalAuthorityHarness):
@@ -85,7 +85,7 @@ class _RawDoorHarness(pr3a._CanonicalAuthorityHarness):
         self.ctx._screen_ocr = Mock(return_value="EKRAN METNİ")
         self.ctx._copy_text = Mock(return_value=True)
         self.ctx._web_search = Mock(return_value="ARAMA")
-        self.ctx._file_command = Mock(return_value=None)
+        self.assertFalse(hasattr(self.ctx, "_file_command"))
         self.ctx._study_intent = Mock(return_value=None)
         self.ctx._planner_command = Mock(return_value=None)
         self.ctx._user_command = Mock(return_value=None)
@@ -234,7 +234,7 @@ class TypoSinglePassTests(_RawDoorHarness):
         # ("yarinki randevularimi soyle" -> "yarınki randevularimi sö", "raporuwhatsapp ile ahmeta
         # gönder" -> "… ahmet"). Ölçülen kazanç: ham cümle bu kapılara zaten kendi yazımıyla ulaşıyor
         # ("notlari temizle" planner kapısına girdi), yani düzeltmenin domain effekte yetkisi yoktu.
-        gates = (self.ctx._planner_command, self.ctx._file_command, self.ctx._user_command)
+        gates = (self.ctx._planner_command, self.ctx._user_command)
         for text in ("notlari temizle", "yarinki randevularimi soyle", "indirilenleri duzenle"):
             with self.subTest(text=text):
                 self.door.reset_mock()
@@ -921,8 +921,6 @@ class CascadeRetirementTests(pr3a._CanonicalAuthorityHarness):
     def test_unavailable_model_cannot_execute_unowned_domain_request(self):
         from modules import brain_model_understanding
         with patch.object(brain_model_understanding, "propose", return_value=None), \
-             patch.object(self.ctx, "_file_command",
-                          side_effect=AssertionError("raw file command")) as file_worker, \
              patch.object(self.ctx, "_macro_run",
                           side_effect=AssertionError("raw shortcut")) as macro, \
              patch.object(self.ctx, "handle", wraps=self.ctx.handle) as raw_handler:
@@ -932,7 +930,6 @@ class CascadeRetirementTests(pr3a._CanonicalAuthorityHarness):
         self.assertEqual(feedback.result_status, "failed")
         self.assertIn("model", out.casefold())
         raw_handler.assert_not_called()
-        file_worker.assert_not_called()
         macro.assert_not_called()
 
     def test_exact_registered_macro_stays_machine_addressed_not_free_text(self):
@@ -993,8 +990,7 @@ class RepoWideAuthorityGuardTests(unittest.TestCase):
         "_contact_command": set(),
         "quick_parse": set(),
         "selfctl.handle": set(),
-        "_file_command": {"modules/brain_precedence.py", "modules/engine_commands.py",
-                          "modules/engine_tools.py"},  # typed file panel no longer invokes raw parser
+        "_file_command": set(),  # quoted-path parser physically removed; typed File Desk only
         "windows_settings": set(),
         # Normal diagnostic requests must have a single bounded full-sentence owner.
         "diagnose.run": {"modules/engine_intents.py", "web.py"},
@@ -1095,7 +1091,7 @@ class MetaLanguageRawDoorSilenceTests(_RawDoorHarness):
         entry, _out, _handle, _ = self.turn("rapor dosyasını belgelerime taşımak ne demek?")
         self._doors_silent()
         self.assertEqual(self.silent("modules.file_ops", "modules.watcher", "modules.learning"), [])
-        self.ctx._file_command.assert_not_called()
+        self.assertFalse(hasattr(self.ctx, "_file_command"))
 
     def test_a_screen_text_question_reads_no_screen_and_asks_no_door(self):
         entry, _out, _handle, _ = self.turn("ekrandaki metni okumak nasıl yapılır?")

@@ -174,13 +174,11 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(dispatch.call_args[0][2], {"operation": "analyze", "path": str(self.file)})
         handle.assert_not_called()
 
-    def test_exact_quoted_ui_file_command_still_beats_canonical_plan(self):
+    def test_quoted_path_cannot_bypass_canonical_plan(self):
+        from modules import brain_precedence
         text = f'"{self.file}" dosyasını özetle'
-        with patch.object(self.ctx, "_file_command", return_value="DÜĞME", create=True), \
-             patch("modules.engine_intents.dispatch", return_value="CORE") as dispatch:
-            _entry, out, _feedback, _handle = self.through_brain(text)
-        self.assertEqual(out, "DÜĞME")
-        dispatch.assert_not_called()
+        self.assertFalse(hasattr(self.ctx, "_file_command"))
+        self.assertIsNone(brain_precedence.claim(self.ctx, text))
 
 
 if __name__ == "__main__":

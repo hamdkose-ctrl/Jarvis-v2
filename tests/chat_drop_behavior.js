@@ -40,15 +40,18 @@ function dropEvent(items,{types=['Files'],text='',prevented=false,target={}}={})
  // Text dragged onto an input keeps the native behavior.
  const editOver=dropEvent([],{types:['text/plain'],target:{closest:()=>({})}});handlers.dragover(editOver);assert.equal(editOver.prevented,0);
 
- // Several attachments: one request carrying every path, the bubble text matches the server echo.
+ // Several attachments: text and the file list travel as separate request fields.
  const sent=[];const s={S:{page:'chat',att:[{path:'C:/x/a.pdf',name:'a.pdf'},{path:'C:/x/b.pdf',name:'b.pdf'}],attPending:0,live:[]},
-  atts:()=>s.S.att,drawAtt(){},drawMsgs(){},go(){},ymd:()=>'',toast(){},api:async(n,t)=>{sent.push([n,t]);return true}};
+  atts:()=>s.S.att,drawAtt(){},drawMsgs(){},go(){},ymd:()=>'',toast(){},api:async(n,...args)=>{sent.push([n,...args]);return true}};
  vm.createContext(s);load(s,'async function say(text, keepWorkspace=false){','ACT.send=');
  await s.say('özetle');
- assert.deepEqual(sent.map(x=>x[1]),['"C:/x/a.pdf" "C:/x/b.pdf" özetle']);assert.equal(s.S.att.length,0);
- assert.deepEqual(s.S.live.map(m=>m.text),['"C:/x/a.pdf" "C:/x/b.pdf" özetle']);
+ assert.equal(sent[0][0],'send');assert.equal(sent[0][1],'özetle');
+ assert.equal(typeof sent[0][2],'string');
+ assert.deepEqual(sent[0][3],[{path:'C:/x/a.pdf',name:'a.pdf'},{path:'C:/x/b.pdf',name:'b.pdf'}]);
+ assert.equal(s.S.att.length,0);assert.deepEqual(s.S.live.map(m=>m.text),['özetle']);
  s.S.att=[{path:'C:/x/c.pdf',name:'c.pdf'}];await s.say('');
- assert.equal(sent.at(-1)[1],'"C:/x/c.pdf" dosyasını kapsamlı analiz et');
+ assert.equal(sent.at(-1)[1],'dosyalarını kapsamlı analiz et');
+ assert.deepEqual(sent.at(-1)[3],[{path:'C:/x/c.pdf',name:'c.pdf'}]);
 
  // Visible steps: one card per request, updated in place from working to done/error.
  const p={S:{page:'chat',steps:{},live:[]},esc,drawMsgs(){},loadPcMute(){p.muteLoads=(p.muteLoads||0)+1},Map};
@@ -66,9 +69,9 @@ function dropEvent(items,{types=['Files'],text='',prevented=false,target={}}={})
  m.extOf=x=>x.split('.').pop();m.catOf=()=>'pdf';
  assert(m.msgHtml({role:'user',text:'sesi yüzde 30 yap',src:'ses',ts:1}).includes('Anladığım'));
  assert(!m.msgHtml({role:'user',text:'merhaba',src:'yazı',ts:1}).includes('Anladığım'));
- // Several files in one message: a chip per file and only the instruction as text.
- const multi=m.msgHtml({role:'user',text:'"C:/x/a.pdf" "C:/x/b.xlsx" önemli yerleri tablo yap',ts:1});
- assert.equal((multi.match(/class="fchip"/g)||[]).length,2);assert(multi.includes('Önemli yerleri tablo yap'));assert(!multi.includes('C:/x/b.xlsx'));
+ // A legacy quoted path in old history is plain text, never parsed as a file chip.
+ const legacy=m.msgHtml({role:'user',text:'"C:/x/a.pdf" "C:/x/b.xlsx" önemli yerleri tablo yap',ts:1});
+ assert.equal((legacy.match(/class="fchip"/g)||[]).length,0);assert(legacy.includes('C:/x/b.xlsx'));
 
  // PC mute is separate from "Jarvis'i sustur" and reaches the bridge.
  const calls=[];const b={S:{page:'chat',snap:{flags:{mic:true,speak:true}},pcMuted:false},ACT:{},ic:n=>n,$$:()=>[],toast(){},

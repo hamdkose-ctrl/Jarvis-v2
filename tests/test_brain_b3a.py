@@ -185,7 +185,7 @@ class FrontGatePrecedenceTests(_Pipeline):
 
     def test_only_exact_protocol_gates_are_exposed(self):
         source = inspect.getsource(engine_commands.handle)
-        self.assertEqual(brain_precedence.FRONT_GATES, ("file_command", "macro_run"))
+        self.assertEqual(brain_precedence.FRONT_GATES, ("macro_run",))
         self.assertNotIn("runtime._planner_command(", source)
         self.assertNotIn("runtime._user_controls(", source)
         self.assertNotIn("runtime._extra_commands(", source)
@@ -196,23 +196,17 @@ class FrontGatePrecedenceTests(_Pipeline):
         self.assertFalse(hasattr(self.ctx, "_user_controls"))
         self.assertFalse(hasattr(self.ctx, "_extra_commands"))
 
-    def test_explicit_ui_file_command_is_a_bounded_owner_protocol(self):
+    def test_quoted_file_protocol_is_physically_retired(self):
         command = '"C:\\Temp\\report.pdf" özetle'
-        self.assertIsNotNone(self.ctx._FILE_CMD.match(command))
-        with patch.object(self.ctx, "_file_command", return_value="UI FILE") as file_worker:
-            self.assertEqual(
-                brain_precedence.claim(self.ctx, command, ("weather", {})),
-                ("file_command", "UI FILE"))
-        file_worker.assert_called_once_with(command)
+        self.assertFalse(hasattr(self.ctx, "_FILE_CMD"))
+        self.assertFalse(hasattr(self.ctx, "_file_command"))
+        self.assertIsNone(brain_precedence.claim(self.ctx, command, ("weather", {})))
 
-    def test_unregistered_free_language_never_calls_file_or_macro_worker(self):
+    def test_unregistered_free_language_never_calls_macro_worker(self):
         self.ctx.profile.data["macros"] = {}
-        with patch.object(self.ctx, "_file_command",
-                          side_effect=AssertionError("raw file classification")) as file_worker, \
-             patch.object(self.ctx, "_macro_run",
+        with patch.object(self.ctx, "_macro_run",
                           side_effect=AssertionError("unregistered shortcut")) as macro:
             self.assertIsNone(brain_precedence.claim(self.ctx, "hava nasıl"))
-        file_worker.assert_not_called()
         macro.assert_not_called()
 
     def test_registered_exact_macro_does_not_match_free_text_variants(self):

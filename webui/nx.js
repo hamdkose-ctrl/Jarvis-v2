@@ -104,15 +104,13 @@ async function say(text, keepWorkspace=false){
   }
   if(_noAtt&&/^(dosyalar[ıi]m[ıi]?(\s+(g[öo]ster|listele))?|son\s+y[üu]klediklerim|y[üu]klediğim\s+dosyalar|dosyalar[ıi]\s+(g[öo]ster|listele))\s*[.!?]*$/i.test(_q))return showFileCards(text,keepWorkspace);
   if(_noAtt&&/^(takvimim|ajandam|hat[ıi]rlatmalar[ıi]m|g[öo]revlerim|yakla[şs]an\s+(hat[ıi]rlatmalar|etkinlikler|g[öo]revler)|takvimi\s+g[öo]ster|g[öo]revleri\s+g[öo]ster)\s*[.!?]*$/i.test(_q))return showAgendaCard(text,keepWorkspace);
-  // Ekli dosyalar tek istekte gider ('"a" "b" talimat'): sunucu karşılaştırma/birleştirme gibi işleri birlikte yapar,
-  // diğer işleri dosya dosya yürütür. Sunucunun yankısı aynı metinle geldiği için balon tekrarlanmaz.
+  // Ekli dosyalar metne yol olarak gömülmez: ayrı istek bağlamı olarak sunucuya gider.
   const files=Array.isArray(S.att)?S.att:(S.att?[S.att]:[]);if(files.length){S.att=[];drawAtt()}
   if(!keepWorkspace&&S.page!=='home'&&S.page!=='chat'){S.day=ymd(new Date());go('chat')}
-  const sends=files.length?[files.map(a=>`"${a.path}"`).join(' ')+' '+(text||(files.length>1?'dosyalarını kapsamlı analiz et':'dosyasını kapsamlı analiz et'))]:[text];
-  for(const send of sends){
-    S.live.push({role:'user',text:send,ts:Date.now()/1000,mine:true});S.waiting=true;drawMsgs();
-    try{const rid=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);const queued=await api('send',send,rid);if(queued===false){S.waiting=false;drawMsgs()}}catch(e){S.waiting=false;drawMsgs();toast(e.message,'bad');break}
-  }
+  const send=text||(files.length?'dosyalarını kapsamlı analiz et':'');
+  if(!send)return;
+  S.live.push({role:'user',text:send,ts:Date.now()/1000,mine:true});S.waiting=true;drawMsgs();
+  try{const rid=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);const queued=await api('send',send,rid,files);if(queued===false){S.waiting=false;drawMsgs()}}catch(e){S.waiting=false;drawMsgs();toast(e.message,'bad')}
 }
 ACT.send=el=>{if(S.attPending)return toast('Dosyanın yüklenmesini bekle.');const i=el.closest('.ask').querySelector('input');const v=i.value.trim();if(v||atts().length){i.value='';say(v)}};
 ACT.mic=async()=>{const listening=await tryApi('listen_once');if(listening===false)return toast('Mikrofon kapalı. Önce mikrofonu aç.');if(listening===true)toast('Dinliyorum… konuşabilirsin.')};
@@ -576,8 +574,7 @@ function applySpeechHighlight(){
 function msgHtml(m){
   if(m.role==='files')return filesHtml();
   if(m.role==='agenda')return agendaHtml();
-  if(m.role==='user'){const fm=msgFiles(m.text);
-    const body=fm.paths.length?`${esc(fm.rest.replace(/^dosyalarını |^dosyasını |^görselini |^görselindeki /,'').replace(/^./,c=>c.toUpperCase()))}${fm.paths.map(f=>`<div class="fchip"><span class="fi ${catOf(f)}">${extOf(f).toUpperCase().slice(0,4)}</span><span><b>${esc(f.split(/[\\/]/).pop())}</b><small>${esc(extOf(f).toUpperCase())}</small></span></div>`).join('')}`:md(m.text);
+  if(m.role==='user'){const body=md(m.text);
     const heard=m.src==='ses'?`<div class="heard">${ic('mic')}Anladığım</div>`:'';
     return `<article class="turn" data-speaker="you"><div class="turn-role">Sen •</div><div class="message-body">${heard}${body}</div></article>`}
   if(m.role==='system')return `<div class="m s">${esc(m.text)}</div>`;
@@ -659,8 +656,6 @@ function onStep(m){
   if(/ses(i)? (kapatıl|açıl)/i.test(String(m.t||''))&&status!=='working')loadPcMute();
   if(S.page==='chat'||S.page==='home')drawMsgs();
 }
-// Mesaj başındaki tırnaklı dosya yolları ('"a.pdf" "b.xlsx" talimat') ve kalan talimat
-function msgFiles(t){const paths=[];let rest=t||'',x;while((x=rest.match(/^"([^"]*[\\/][^"]*\.\w{2,5})"\s+/))){paths.push(x[1]);rest=rest.slice(x[0].length)}return {paths,rest}}
 const extOf=p=>(p.split('.').pop()||'').toLowerCase();
 const catOf=p=>{const e=extOf(p);return e==='pdf'?'pdf':/^docx?|odt|rtf$/.test(e)?'word':/^xlsx?|csv|ods$/.test(e)?'excel':/^(png|jpe?g|webp|bmp|gif|heic)$/.test(e)?'image':'other'};
 function stripHtml(){const A=window.JarvisActivityStrip;if(!A)return'';const st=A.stripState(S.snap,S.steps);if(!st.visible)return'';const rid=Object.keys(S.steps).pop();const it=A.activityItems(S.steps,rid).map(x=>`<small class="as-${x.status}">${esc(x.text)}${x.detail?' · '+esc(x.detail):''}</small>`).join('');return `<div class="actstrip"><b>${esc(st.label)}</b>${it}${st.stoppable?'<button data-act="stoptask" title="Durdur">Durdur</button>':''}</div>`}

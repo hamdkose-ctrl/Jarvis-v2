@@ -623,4 +623,4 @@ class WeatherCityModelEnvelopeTests(unittest.TestCase):
         self.assertFalse(payload["current"]["current_output"]["available"])
         self.assertNotIn("documents.export", advertised)
         self.assertEqual(advertised, set(CORE_INTENTS) - set(model._MODEL_DENIED_CAPABILITIES) - {"documents.export"})
-        self.assertEqual(set(payload["allowed"]["argument_schema"]), advertised)
+        self.assertEqual(set(payload["allowed"]["capability_awareness"]), advertised)

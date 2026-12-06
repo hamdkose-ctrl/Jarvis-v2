@@ -114,14 +114,12 @@ class ReminderNoteMutationFenceTests(pr3a._CanonicalAuthorityHarness):
         self.assertFalse(hasattr(self.ctx, "_user_controls"))
 
     def test_typed_reminder_quote_cannot_start_previous_table_followup(self):
-        # The early file gate must not run workbench.followup on title data.
-        with patch.object(self.ctx, "_file_command",
-                          side_effect=AssertionError("previous table regenerated")) as raw:
-            self._verified_reminder(
-                "Yarın bana 'tabloyu Word'de ver' sözünü hatırlat",
-                "tabloyu Word'de ver",
-            )
-        raw.assert_not_called()
+        # No early file gate exists to reinterpret title data as a file command.
+        self.assertFalse(hasattr(self.ctx, "_file_command"))
+        self._verified_reminder(
+            "Yarın bana 'tabloyu Word'de ver' sözünü hatırlat",
+            "tabloyu Word'de ver",
+        )
 
     def test_typed_reminder_exception_cannot_start_note_delete(self):
         self.ctx.profile.add_note_item("Hassas not")

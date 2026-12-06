@@ -4,7 +4,8 @@ bağlayan ince katman. `command_manager.dispatch` içinden çağrılır, tıpkı
 
 Hamdi ile netleşen tasarım (bkz. `docs/agents/gorsel-komutlar.md`):
 - Sohbete eklenen dosya için Görselleştir işlemi, seçilen dosyayı
-  `main_documents._file_command` üzerinden kullanır.
+  Core'da doğrulanmış tipli `brain_core_map.file_selection` üzerinden
+  `main_documents.execute_file_selection` ile kullanır.
 - Sohbette kaynağı sorulan görsel, seçime göre konuşma geçmişini kullanır
   veya kullanıcıyı sohbet ekindeki Görselleştir işlemine yönlendirir.
 - Kötü sonuçta "yeniden dene" aynı içerikle tekrar üretir.

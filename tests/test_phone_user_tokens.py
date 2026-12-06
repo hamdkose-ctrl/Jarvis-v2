@@ -227,7 +227,9 @@ class PhoneUserTokenTests(unittest.TestCase):
 class MainRequestIdTests(unittest.TestCase):
     def test_main_carries_request_id_to_answer(self):
         src = engine_source.source()
-        self.assertIn('events.put(("command", text, source, user, rid))', src)
+        self.assertIn('event = ("command", text, source, user, rid)', src)
+        self.assertIn('events.put(event)', src)
+        self.assertIn('("command", text, source, user, rid, None, attachments)', src)
         self.assertIn('"rid": _cur_rid', src)
         self.assertIn("_, cmd, source, user, _cur_rid = (tuple(event) + (None, None))[:5]", src)
         self.assertIn("_ui = ui", src)

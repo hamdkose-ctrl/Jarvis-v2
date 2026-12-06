@@ -631,6 +631,7 @@ def main(runtime, ui=None):
             _, cmd, source, user, runtime._cur_rid = (tuple(event) + (None, None))[:5]
             runtime._cur_source = source
             file_selection=event[5] if source=='dosyalar' and len(event)==6 else None
+            attachments=event[6] if source!='dosyalar' and len(event)==7 else ()
             owner = runtime.slugify(user or runtime.pc_profile().name)
             if runtime.requests_state.is_cancelled(owner, runtime._cur_rid):
                 # A request can expire while a different foreground turn
@@ -696,7 +697,8 @@ def main(runtime, ui=None):
                             voice_session,
                             lambda: brain_entry.prepare(
                                 runtime, owner=owner, request_id=runtime._cur_rid,
-                                text=cmd, source=source, model_understanding=True,
+                                text=cmd, source=source,
+                                attachments=attachments, model_understanding=True,
                             ),
                         )
                         # "Cevap hazırlama 1-27 sn" tek sayıydı; kayıp anlama mı

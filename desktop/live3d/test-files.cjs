@@ -13,3 +13,6 @@ assert.match(chat,/api\.onDrop\?\./);
 assert.match(chat,/pollFileResult\(r\.data\.rid,who,stamp,pollToken\)/);
 assert.match(preload,/demo:workspace-drop/);
 assert.match(preload,/webUtils\.getPathForFile/);
+assert.match(chat,/attachments:attachmentList\.map\(file=>\(\{path:file\.path,name:file\.name\}\)\)/);
+assert.match(chat,/const value=text\|\|\(selected\.length\?/);
+assert.doesNotMatch(chat,/selected\.map\(file=>"\$\{file\.path\}"/);
