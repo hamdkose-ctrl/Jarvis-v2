@@ -1674,3 +1674,8 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Açık hedef sorusuna bağlı olmayan ham cümleyi son fiil/plan/mail regex'iyle sınıflandıran `goal_executor.handle` dalı kaldırıldı. Modelin seçtiği hedef kimliği ve ANSWER_TO_PENDING ilişkisi mevcut `goal_resolver` üzerinden yürür. Kimlikli onay ve açık kesin hedef kontrol komutları korunur.
 - Artık çağıranı olmayan `modules/brain_actions.py` fiziksel olarak silindi; `goal_question_superseded`, `_is_fast_command` ve yalnız eski anlamlandırıcıya ait iki karar sabiti kaldırıldı. Eski grameri bekleyen testler emekli edildi; ilgili gerçek model/worker/izin kontrolleri korunur.
 - #1079 ile `goal_executor.py`, açıklama/goal testleri ve yol haritasında ortak değişiklik vardır. Bu PR ayrı kalır; güncel SHA kabulü ve çakışma uzlaştırması yapılmadı.
+
+### 2026-12-06 — #1080: Canonical görev planı / mail taslağı sözleşmesi
+
+- Ortak planlayıcı sözleşmesinden canonical kapının zaten reddettiği writer sonrası mükerrer verify önerisi kaldırıldı. Writer kendi dosya içeriğini ve SHA-256 kanıtını üretir; Core izin ve kanıt kapıları değiştirilmedi. Gmail liste → seçilen mesaj → writer plan kabulü için gerçek plan doğrulayıcısını kullanan test eklendi.
+- Aynı modüldeki mükerrer _WORKERS tanımı kaldırıldı. Bu değişiklik task_agents yürütücüsünü kaldırmaz; zamanlanmış görevler, açık ön plan devri ve eski kayıt yönetimi ayrı göç gerektirir. Canlı model ve aynı SHA Windows/PC kabulü henüz doğrulanmadı.
