@@ -470,7 +470,8 @@ class FileCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             a=Path(folder)/'a.txt';a.write_text('test',encoding='utf8')
             question='Telefonuma gönder ifadesi ne demek?'
-            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'),patch.object(main_documents,'_execute_file_paths',side_effect=AssertionError('effect routing used')):
+            self.assertFalse(hasattr(main_documents,'_execute_file_paths'))
+            with patch.object(nxapi,'allowed',return_value=a),patch.object(requests_state,'check'):
                 selected=brain_core_map.file_selection('ask',[str(a)],{'question':question})
                 self.assertEqual(main_documents.execute_file_selection(runtime,selected),'cevap')
                 runtime.docs.insights.assert_called_once_with(str(a),question)

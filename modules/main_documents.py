@@ -30,187 +30,182 @@ def file_selection_label(selection):
 
 
 def execute_file_selection(runtime, selection):
-    """Revalidate exact targets at execution; never parse a display label."""
-    from modules import nxapi, requests_state
+    """Revalidate exact targets at execution and dispatch by typed operation only."""
+    from modules import requests_state
     checked=validate_file_selection(selection)
-    if checked['operation'] in _MUTATION_LABELS:
+    operation=checked['operation']
+    options=checked.get('options') or {}
+    paths=checked['paths']
+    if operation in _MUTATION_LABELS:
         from modules import file_ops
         requests_state.check()
-        return file_ops.execute_typed(checked['operation'],owner=runtime.profile.slug,path=checked['paths'][0] if checked['paths'] else '',folder=checked['folder'],name=checked['name'],content=checked['content'])
-    operation=checked['operation']
-    options=checked.get('options',{})
+        return file_ops.execute_typed(operation,owner=runtime.profile.slug,path=paths[0] if paths else '',folder=checked['folder'],name=checked['name'],content=checked['content'])
     if operation=='watcher':
         from modules import watcher
         requests_state.check()
         return watcher.apply(runtime.profile.slug,options)
     if operation=='ask':
-        path=checked['paths'][0]
+        path=paths[0]
         requests_state.check()
         result=runtime.docs.insights(path,options['question'])
         requests_state.check()
         runtime._session().last_doc=(result,path,'analiz')
         runtime.kb.remember(runtime.profile,path)
         return result
-    if operation in ('ozet','analiz') and len(checked['paths'])==1:
-        path=checked['paths'][0]
+    if operation in ('ozet','analiz') and len(paths)==1:
+        return _one_document(runtime,paths[0],operation,options)
+    if operation=='ozet' and len(paths)>1:
+        return _multi_summary(runtime,paths)
+    if operation in _WORKBENCH_LABELS or operation=='compare':
+        return _workbench_selection(runtime,operation,paths,options)
+    if operation=='ocr':
+        return _local_ocr(runtime,paths[0])
+    if operation in ('cevir','cevir_tr'):
+        target='İngilizce' if operation=='cevir' else 'Türkçe'
         requests_state.check()
-        if operation=='ozet':
-            result=runtime.docs.summarize(path)
-            label,noun='ozet','Özeti'
-        elif path.suffix.lower() in runtime._IMG_EXT:
-            result=runtime.ask_image(path,'\nTürkçe yanıtla.',runtime.profile.system_prompt(channel='ekran'),max_tokens=3000).strip()
-            label,noun='analiz','Analizi'
-        else:
-            result=runtime.docs.insights(path,'')
-            label,noun='analiz','Analizi'
-        requests_state.check()
-        runtime._session().last_doc=(result,path,label)
-        runtime.kb.remember(runtime.profile,path)
-        fmt=options.get('format')
-        if fmt:
-            saved=runtime.output.save_text_result(result,path,label,preferred=str(fmt))
-            return f'{noun} hazırladım ve kaydettim: {saved}' if saved else result
-        return result + '\n\nDosya olarak almak istersen çıktı al de.'
-    if operation=='ozet' and len(checked['paths'])>1:
-        from pathlib import Path
-        sections=[]
-        successful=[]
-        runtime._session().last_doc=None
-        for path in checked['paths']:
-            requests_state.check()
-            try:
-                result=runtime.docs.summarize(path)
-            except (ValueError,OSError) as exc:
-                requests_state.check()
-                sections.append(f'**{Path(path).name}**\nÖzetlenemedi: {exc}')
-                continue
-            requests_state.check()
-            if not isinstance(result,str) or not result.strip():
-                sections.append(f'**{Path(path).name}**\nÖzetlenemedi: boş yanıt.')
-                continue
-            sections.append(f'**{Path(path).name}**\n{result}')
-            successful.append(path)
-        for path in successful:
-            requests_state.check()
-            runtime.kb.remember(runtime.profile,path)
-        requests_state.check()
-        # The single-document continuation slot cannot represent several sources.
-        return (f'{len(successful)}/{len(checked["paths"])} belge özetlendi.\n\n'
-                +'\n\n'.join(sections)
-                +'\n\nBir belgeyle devam etmek için ilgili dosyayı seç.')
-    if operation in _WORKBENCH_LABELS or (operation=='compare' and options):
-        from modules import workbench
-        requests_state.check()
-        label='dosyalarını karşılaştır' if operation=='compare' else _WORKBENCH_LABELS[operation]
-        try:
-            if not options:
-                return workbench.handle(runtime.profile.slug,checked['paths'],label,typed_operation=operation if operation!='table' else None)
-            if operation=='table' and options.get('instruction'):
-                label+=': '+options['instruction']
-            params={k:v for k,v in options.items() if k not in ('format','instruction')}
-            return workbench.handle(runtime.profile.slug,checked['paths'],label,options['format'],typed_operation=operation if operation not in ('table','compare') else None,typed_parameters=params or None)
-        except ValueError as exc:
-            return str(exc)
-    action='dosyalarını karşılaştır' if checked['operation']=='compare' else nxapi.ACTIONS[checked['operation']]
-    requests_state.check()
-    return _execute_file_paths(runtime,checked['paths'],action)
-
-
-def _execute_file_paths(runtime, raw_paths, action):
-    from modules import nxapi, workbench
-    paths = [nxapi.allowed(r) for r in raw_paths]
-    if len(paths) == 1 and paths[0] is not None and paths[0].is_dir() and not paths[0].is_file():   # '"…\\Proje" klasörünü incele'
-        from modules import folder_analysis
-        return folder_analysis.analyze(runtime.profile, paths[0])
-    if any(p is None or not p.is_file() for p in paths):
-        return 'Bu dosyaya erişemiyorum: yalnızca İndirilenler, Masaüstü, Belgeler, Resimler ve Jarvis Dosyaları klasörlerindeki dosyalarla çalışırım.'
-    act = runtime._tr_lower(action)
-    if runtime.re.fullmatch(r'(?:yerel\s+)?ocr(?:\s+ile)?\s+(?:oku|metni\s+çıkar)[.! ]*', act.strip()):
-        if len(paths) != 1 or paths[0].suffix.lower() != '.pdf':
-            return 'Yerel OCR için tek bir PDF dosyası seç.'
-        from modules import local_ocr
-        try:
-            with paths[0].open('rb') as stream:
-                result = local_ocr.read(stream.read(local_ocr.MAX_BYTES + 1))
-        except ValueError as exc:
-            return str(exc)
-        from modules import requests_state
-        requests_state.check()
-        runtime._session().last_doc = (result['body'], str(paths[0]), 'yerel_ocr')
-        return (result['body'] + '\n\nYerel OCR çıktısıdır; harf ve sayıları asıl belgeyle kontrol et.' +
-                (' İlk sayfa/metin sınırında kesildi.' if result['truncated'] else '') +
-                '\nDosya olarak almak istersen çıktı al de.')
-    as_files = [str(p) for p in paths]
-    images = [x for x in as_files if x.lower().endswith(runtime._IMG_EXT)]
-    if 'karşılaştır' in act and (len(paths)<2 or images):
-        return 'Karşılaştırma için en az iki metin içeren belge seç. Görsel karşılaştırma bu işlemde desteklenmiyor.'
-    if not images and 'dönüştür' not in act and 'donustur' not in act and workbench.wants(act, as_files):
-        try:   # belge masası: önemli yerler tablosu, karşılaştırma, birleştirme, gruplama
-            return workbench.handle(runtime.profile.slug, as_files, action)
-        except ValueError as e:
-            return str(e)
-    if len(paths) > 1:   # tablo işi değilse her dosya kendi başına işlenir
-        return '\n\n'.join(f'**{p.name}**\n' + (_execute_file_paths(runtime,[str(p)],action) or '') for p in paths)
-    p = paths[0]
-    path = str(p)
-    is_img = path.lower().endswith(runtime._IMG_EXT)
-    if runtime.re.fullmatch(r"(?:telefonuma|telefona)\s+(?:gönder|yolla)[.!]*", act):
+        return runtime._translate_file(paths[0],target)
+    if operation in ('excel','word','pdf'):
+        return _convert_file(runtime,paths[0],{'excel':'xlsx','word':'docx','pdf':'pdf'}[operation])
+    if operation=='gorsellestir':
+        return _visualize_file(runtime,paths[0])
+    if operation=='metin':
+        return _image_text(runtime,paths[0])
+    if operation=='telefon':
         from modules import filesend
-        return filesend.send(p)
-    if 'metni çıkar' in act or ('metin' in act and is_img):
-        return runtime.ask_image(path, 'Bu görseldeki tüm yazıyı olduğu gibi, satır düzenini koruyarak çıkar. Açıklama ekleme.', runtime.profile.system_prompt(channel='ekran'), max_tokens=3500).strip() or 'Görselde okunabilir yazı bulamadım.'
-    if is_img and runtime.re.search('analiz|özetle|incele|açıkla', act):
-        result = runtime.ask_image(path, 'Bu görseli Türkçe ve ayrıntılı analiz et: ne görünüyor, önemli ayrıntılar, varsa üzerindeki yazılar ve teknik bilgiler, son olarak kısa öneriler.', runtime.profile.system_prompt(channel='ekran'), max_tokens=3000).strip()
-        runtime._session().last_doc = (result, path, 'gorsel_analiz')
-        return result
-    language_target = runtime.tr.target_from_command(act)
-    if ('çevir' in act or 'cevir' in act) and language_target:
-        return runtime._translate_file(path, language_target)
-    if 'dönüştür' in act or 'donustur' in act or (runtime.re.search('çevir|cevir', act) and runtime.re.search('excel|word|pdf', act)):
-        fmt = 'xlsx' if 'excel' in act else 'docx' if 'word' in act else 'pdf' if 'pdf' in act else ''
-        if not fmt:
-            return 'Hangi biçime dönüştüreyim: Excel, Word ya da PDF?'
-        saved = runtime.output.convert_document(path, fmt)
-        return (f'Dosyayı {fmt.upper()} biçiminde kaydettim: {saved["path"]}' + ('\n' + saved['note'] if saved['note'] else '')) if saved else 'Dönüştürme iptal edildi.'
-    if 'çevir' in act or 'cevir' in act:
-        return 'Hangi dile çevireyim? Örneğin: Türkçeye çevir.'
-    if 'görselleştir' in act or 'gorsellestir' in act:
-        from modules import visual_commands
-        from modules.image_gen import ImageGenError
-        kind = visual_commands.detect_type(act) or 'visualize'
-        try:
-            content = runtime.docs.summarize(path)
-        except Exception as exc:
-            _record_failure('modules/main_documents.py:_execute_file_paths:gorsellestir')
-            from modules import failure_policy
-            return 'Dosya özetlenemedi: ' + failure_policy.user_message(exc)
-        try:
-            result = visual_commands.create_visual(act, content, slug=runtime.profile.slug, kind=kind)
-        except ImageGenError as exc:
-            return f'Görsel üretilemedi ({exc.reason_code}). Cloudflare hesap/anahtar ayarını kontrol et.'
-        except ValueError as exc:
-            return str(exc)
-        runtime._session().last_visual = {'text': act, 'content': content, 'kind': kind}
-        return (f'{result.label.capitalize()} hazır. Kaydedilen dosya: {result.path}\n'
-                'Beğenmezsen "yeniden dene" diyebilirsin.')
-    if 'özetle' in act or 'özet' in act:
-        result = runtime.docs.summarize(path)
-        runtime._session().last_doc = (result, path, 'ozet')
-        runtime.kb.remember(runtime.profile, path)   # sonra "hangi dosyadaydı?" diye aranabilsin
-        return result + '\n\nDosya olarak almak istersen çıktı al de.'
-    if 'analiz' in act or 'incele' in act:
-        result = runtime.docs.insights(path, '')
-        runtime._session().last_doc = (result, path, 'analiz')
-        runtime.kb.remember(runtime.profile, path)
-        return result + '\n\nDosya olarak almak istersen çıktı al de.'
-    question = action
-    if is_img:
-        result = runtime.ask_image(path, question + '\nTürkçe yanıtla.', runtime.profile.system_prompt(channel='ekran'), max_tokens=3000).strip()
+        requests_state.check()
+        from pathlib import Path
+        return filesend.send(Path(paths[0]))
+    if operation=='gorsel':
+        return _image_analysis(runtime,paths[0])
+    raise ValueError('Bilinmeyen dosya işlemi.')
+
+
+def _one_document(runtime, path, operation, options):
+    from modules import requests_state
+    requests_state.check()
+    if operation=='ozet':
+        result=runtime.docs.summarize(path)
+        label,noun='ozet','Özeti'
+    elif path.lower().endswith(runtime._IMG_EXT):
+        result=runtime.ask_image(path,'\nTürkçe yanıtla.',runtime.profile.system_prompt(channel='ekran'),max_tokens=3000).strip()
+        label,noun='analiz','Analizi'
     else:
-        result = runtime.docs.insights(path, question)
-        runtime.kb.remember(runtime.profile, path)
-    runtime._session().last_doc = (result, path, 'analiz')
+        result=runtime.docs.insights(path,'')
+        label,noun='analiz','Analizi'
+    requests_state.check()
+    runtime._session().last_doc=(result,path,label)
+    runtime.kb.remember(runtime.profile,path)
+    fmt=options.get('format')
+    if fmt:
+        saved=runtime.output.save_text_result(result,path,label,preferred=str(fmt))
+        return f'{noun} hazırladım ve kaydettim: {saved}' if saved else result
+    return result + '\n\nDosya olarak almak istersen çıktı al de.'
+
+
+def _multi_summary(runtime, paths):
+    from pathlib import Path
+    from modules import requests_state
+    sections=[]
+    successful=[]
+    runtime._session().last_doc=None
+    for path in paths:
+        requests_state.check()
+        try:
+            result=runtime.docs.summarize(path)
+        except (ValueError,OSError) as exc:
+            requests_state.check()
+            sections.append(f'**{Path(path).name}**\nÖzetlenemedi: {exc}')
+            continue
+        requests_state.check()
+        if not isinstance(result,str) or not result.strip():
+            sections.append(f'**{Path(path).name}**\nÖzetlenemedi: boş yanıt.')
+            continue
+        sections.append(f'**{Path(path).name}**\n{result}')
+        successful.append(path)
+    for path in successful:
+        requests_state.check()
+        runtime.kb.remember(runtime.profile,path)
+    requests_state.check()
+    return (f'{len(successful)}/{len(paths)} belge özetlendi.\n\n'
+            +'\n\n'.join(sections)
+            +'\n\nBir belgeyle devam etmek için ilgili dosyayı seç.')
+
+
+def _workbench_selection(runtime, operation, paths, options):
+    from modules import requests_state, workbench
+    requests_state.check()
+    label='dosyalarını karşılaştır' if operation=='compare' else _WORKBENCH_LABELS[operation]
+    try:
+        if not options:
+            if operation=='compare':
+                return workbench.handle(runtime.profile.slug,paths,label)
+            return workbench.handle(runtime.profile.slug,paths,label,typed_operation=operation if operation!='table' else None)
+        if operation=='table' and options.get('instruction'):
+            label+=': '+options['instruction']
+        params={k:v for k,v in options.items() if k not in ('format','instruction')}
+        return workbench.handle(runtime.profile.slug,paths,label,options['format'],typed_operation=operation if operation not in ('table','compare') else None,typed_parameters=params or None)
+    except ValueError as exc:
+        return str(exc)
+
+
+def _local_ocr(runtime, path):
+    from pathlib import Path
+    from modules import local_ocr, requests_state
+    if Path(path).suffix.lower()!='.pdf':
+        return 'Yerel OCR için tek bir PDF dosyası seç.'
+    try:
+        with Path(path).open('rb') as stream:
+            result=local_ocr.read(stream.read(local_ocr.MAX_BYTES+1))
+    except ValueError as exc:
+        return str(exc)
+    requests_state.check()
+    runtime._session().last_doc=(result['body'],str(path),'yerel_ocr')
+    return (result['body']+'\n\nYerel OCR çıktısıdır; harf ve sayıları asıl belgeyle kontrol et.'+
+            (' İlk sayfa/metin sınırında kesildi.' if result['truncated'] else '')+
+            '\nDosya olarak almak istersen çıktı al de.')
+
+
+def _convert_file(runtime, path, fmt):
+    saved=runtime.output.convert_document(path,fmt)
+    if not saved:
+        return 'Dönüştürme iptal edildi.'
+    return (f'Dosyayı {fmt.upper()} biçiminde kaydettim: {saved["path"]}'+
+            ('\n'+saved['note'] if saved['note'] else ''))
+
+
+def _visualize_file(runtime, path):
+    from modules import visual_commands
+    from modules.image_gen import ImageGenError
+    try:
+        content=runtime.docs.summarize(path)
+    except Exception as exc:
+        _record_failure('modules/main_documents.py:_visualize_file')
+        from modules import failure_policy
+        return 'Dosya özetlenemedi: '+failure_policy.user_message(exc)
+    try:
+        result=visual_commands.create_visual('dosyasını görselleştir',content,slug=runtime.profile.slug,kind='visualize')
+    except ImageGenError as exc:
+        return f'Görsel üretilemedi ({exc.reason_code}). Cloudflare hesap/anahtar ayarını kontrol et.'
+    except ValueError as exc:
+        return str(exc)
+    runtime._session().last_visual={'text':'dosyasını görselleştir','content':content,'kind':'visualize'}
+    return (f'{result.label.capitalize()} hazır. Kaydedilen dosya: {result.path}\n'
+            'Beğenmezsen "yeniden dene" diyebilirsin.')
+
+
+def _image_text(runtime, path):
+    return runtime.ask_image(path,'Bu görseldeki tüm yazıyı olduğu gibi, satır düzenini koruyarak çıkar. Açıklama ekleme.',runtime.profile.system_prompt(channel='ekran'),max_tokens=3500).strip() or 'Görselde okunabilir yazı bulamadım.'
+
+
+def _image_analysis(runtime, path):
+    if path.lower().endswith(runtime._IMG_EXT):
+        result=runtime.ask_image(path,'Bu görseli Türkçe ve ayrıntılı analiz et: ne görünüyor, önemli ayrıntılar, varsa üzerindeki yazılar ve teknik bilgiler, son olarak kısa öneriler.',runtime.profile.system_prompt(channel='ekran'),max_tokens=3000).strip()
+        runtime._session().last_doc=(result,path,'gorsel_analiz')
+        return result
+    result=runtime.docs.insights(path,'')
+    runtime._session().last_doc=(result,path,'analiz')
     return result
+
 
 def _translate_file(runtime, path: str, target: str) -> str:
     """Excel dışı belgeyi çevirir, kaydetmeden gösterir; 'çıktı al' ile kaydedilir."""

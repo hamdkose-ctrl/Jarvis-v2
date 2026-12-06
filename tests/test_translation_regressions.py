@@ -44,8 +44,8 @@ class TranslationTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from modules import brain_core_map, main_documents, nxapi
-        runtime=SimpleNamespace(_tr_lower=str.lower,
-            _IMG_EXT=('.png',),re=re,tr=tr,_translate_file=Mock(return_value='Türkçe sonuç'))
+        runtime=SimpleNamespace(_IMG_EXT=('.png',),
+            _translate_file=Mock(return_value='Türkçe sonuç'))
         source=Mock();source.is_file.return_value=True;source.__str__=Mock(return_value='example.docx')
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'example.docx';path.write_bytes(b'x')
