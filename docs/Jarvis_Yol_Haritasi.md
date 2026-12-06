@@ -1612,3 +1612,7 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Brain kararı JSON sınırından Core'a geçer. Genel komut işleyicisinden Brain kararına geri giden yürütme yolu ve ona bağlı kelime düzeltme listesi kaldırıldı.
 - Sahibi bir protokolü işleyemezse Core başarısızlık bildirir. Kullanıcı isteği için ikinci bir görev ya da onay başlatılmaz.
+
+### Canonical Scheduler haber kaynakları
+
+Haber planı mevcut keşif hattından tarihli kaynak adresleri alır. Araştırma adımları kaynakları ayrıca doğrular. Rapor dosyası yazımı Core onayından geçer.

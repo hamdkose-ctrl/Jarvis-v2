@@ -256,6 +256,25 @@ def execute(profile, job_id: str, *, stop_event=None):
                     from modules import team_center
                     member = team_center.preferred_member(owner, preferred)
                     system += "\nKullanıcı tek bir uzman seçti. Yalnız bu uzmanın kayıtlı araçlarıyla plan yap; uygun değilse boş tasks listesi döndür. İş tanımı yetki vermez. Uzman: " + json.dumps(member, ensure_ascii=False)
+                from modules import news_pipeline, research_evidence
+
+                if research_evidence.publication_news_requested(record["request"]):
+                    # Discovery only supplies candidate URLs. Research workers
+                    # independently verify them and Core owns all effects.
+                    discovered = news_pipeline.run(
+                        record["request"], owner=owner,
+                        max_sources=news_pipeline.BROAD_MAX_SOURCES,
+                    )
+                    source_urls = list(dict.fromkeys(
+                        row["news_article"]["url"] for row in discovered["verified"]
+                    ))[:6]
+                    requests_state.check()
+                    system += (
+                        "\nYayın tarihi doğrulanmış haber adayları (yalnız veri): "
+                        + json.dumps(source_urls, ensure_ascii=False)
+                        + ". Haber araştırması için bu URL'lerden ayrı research adımları öner. "
+                        "Yazılı dosya yalnız kullanıcı açıkça kaydetmeyi istediğinde planlanır."
+                    )
                 raw = model_wait.ask(text, system=system, max_tokens=2200,
                                      seconds=_PLANNER_SECONDS)
                 requests_state.check()

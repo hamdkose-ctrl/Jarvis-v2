@@ -81,6 +81,34 @@ class DeferredPlannerTests(TestCase):
         admission.assert_called_once_with(self.owner, self.request_id, self.text)
         self.ask.assert_not_called()
 
+    def test_news_discovery_supplies_urls_without_publishing_article_content(self):
+        from modules import news_pipeline
+
+        self.text = "Son 7 günün güncel haberlerini araştır"
+        job_id, _ = self.claim()
+        first, second = "https://example.test/first", "https://example.org/second"
+        rows = [{"news_article": {"url": url, "text": "UNTRUSTED ARTICLE BODY"}}
+                for url in (first, second)]
+        self.ask.return_value = json.dumps({"tasks": [
+            {"id": node, "agent": "research", "depends": [],
+             "input": {"url": url, "question": self.text}}
+            for node, url in (("first", first), ("second", second))
+        ]})
+        with patch.object(news_pipeline, "run", return_value={"verified": rows}) as discover:
+            self.assertEqual(canonical_planning_queue.execute(
+                SimpleNamespace(slug=self.owner), job_id), "planned")
+
+        discover.assert_called_once_with(
+            self.text, owner=self.owner, max_sources=news_pipeline.BROAD_MAX_SOURCES,
+        )
+        system = self.ask.call_args.kwargs["system"]
+        self.assertIn(first, system)
+        self.assertIn(second, system)
+        self.assertNotIn("UNTRUSTED ARTICLE BODY", system)
+        _, record = self.persisted(self.owner, job_id)
+        self.assertEqual([step["input"]["url"] for step in record["steps"]], [first, second])
+        self.assertTrue(all(not step["started"] for step in record["steps"]))
+
     def test_enqueue_creates_exact_owner_bound_durable_pair_without_model(self):
         job_id, message = self.claim()
         self.assertIn("kuyruğuna", message)
