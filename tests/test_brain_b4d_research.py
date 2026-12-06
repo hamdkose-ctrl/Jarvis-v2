@@ -105,18 +105,18 @@ class ResearchEndToEndTests(unittest.TestCase):
         rid = "b4d-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid), \
-             patch("modules.goal_executor.run", return_value="BULGU") as run:
+             patch("modules.canonical_planning_queue.enqueue", return_value=("a"*16, "QUEUED")) as enqueue:
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             handle = Mock(wraps=self.ctx.handle)
             out, feedback, _ = core_brain_adapter.handoff(self.ctx, entry, handle, text)
-        return entry, out, handle, run, feedback
+        return entry, out, handle, enqueue, feedback
 
     def test_prepare_handoff_runs_explicit_research_through_core_task(self):
         for text in ("son yapay zeka haberlerini araştır", "bu hafta yapay zeka haberlerini araştır"):
-            entry, out, handle, run, feedback = self.run_text(text)
+            entry, out, handle, enqueue, feedback = self.run_text(text)
             self.assertEqual(entry.understanding.capability_hint, "research.search", text)
-            self.assertEqual(out, "BULGU", text)
-            run.assert_called_once_with(self.ctx, text)
+            self.assertEqual(out, "QUEUED", text)
+            enqueue.assert_called_once_with(self.owner, entry.request_id, text)
             self.assertFalse(handle.called, text)
             self.assertEqual(feedback.result_status, "handled")
 
@@ -125,7 +125,7 @@ class ResearchEndToEndTests(unittest.TestCase):
         rid = "b4d-forge-" + uuid.uuid4().hex[:8]
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid), \
-             patch("modules.goal_executor.run", return_value="BULGU") as run:
+             patch("modules.canonical_planning_queue.enqueue", return_value=("a"*16, "QUEUED")) as enqueue:
             entry = brain_entry.prepare(self.ctx, owner=self.owner, request_id=rid, text=text, source="yazı")
             forged = dataclasses.replace(
                 entry.understanding,
@@ -133,8 +133,8 @@ class ResearchEndToEndTests(unittest.TestCase):
             )
             entry = dataclasses.replace(entry, understanding=forged)
             out, _, _ = core_brain_adapter.handoff(self.ctx, entry, Mock(wraps=self.ctx.handle), text)
-        self.assertEqual(out, "BULGU")
-        run.assert_called_once_with(self.ctx, text)
+        self.assertEqual(out, "QUEUED")
+        enqueue.assert_called_once_with(self.owner, rid, text)
 
 
 if __name__ == "__main__":

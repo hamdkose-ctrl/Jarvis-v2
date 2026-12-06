@@ -89,7 +89,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             'confidence': 'HIGH',
         })
 
-    def typed_turn(self, request='İki kaynağı araştır ve karşılaştır.', rid=None, *, source='yazı'):
+    def typed_turn(self, request='İki kaynağı araştır ve karşılaştır.', rid=None, *, source='yazı', run_planner=True):
         rid = rid or ('brain07-' + uuid.uuid4().hex[:12])
         requests_state.register(self.owner, rid)
         with requests_state.activate(self.owner, rid):
@@ -100,7 +100,7 @@ class TypedCanonicalFlowTests(_CanonicalAuthorityHarness):
             result, feedback, job_id = core_brain_adapter.handoff(
                 self.ctx, entry, Mock(return_value='LEGACY_HANDLER'), request,
             )
-        if feedback.reason_code == "GOAL_CANONICAL_PLANNING_QUEUED":
+        if run_planner and feedback.reason_code == "GOAL_CANONICAL_PLANNING_QUEUED":
             from modules import canonical_planning_queue
             canonical_planning_queue.execute(self.ctx.profile, job_id)
         return rid, result, feedback, job_id

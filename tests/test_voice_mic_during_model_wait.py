@@ -361,14 +361,12 @@ class TurnWiring(unittest.TestCase):
         source = inspect.getsource(engine_loop.main)
         # Both primary semantic interpretation and the later Core handoff may
         # block on the model. Neither may close the microphone just for a wait.
-        # Primary semantic understanding, normal Core handoff, and the
-        # user-authorized exact-ID legacy foreground continuation share this
-        # SAME microphone hook. None creates a second execution owner.
-        # The explicit typed file panel uses the very same foreground seam.
-        self.assertEqual(source.count('_turn_with_listening_foreground'), 4)
-        self.assertIn('_turn_with_listening_foreground(voice_session, lambda: main_documents.execute_file_selection', source)
-        self.assertIn('brain_entry.prepare', source)
-        self.assertIn('core_brain_adapter.handoff', source)
+        for call in (
+            "main_documents.execute_file_selection",
+            "brain_entry.prepare",
+            "core_brain_adapter.handoff_json",
+        ):
+            self.assertRegex(source, r"_turn_with_listening_foreground\(\s*voice_session,\s*lambda:\s*"+call.replace(".", r"\."))
         self.assertIn('runtime.as_user', source)          # identity still wraps the turn
 
 

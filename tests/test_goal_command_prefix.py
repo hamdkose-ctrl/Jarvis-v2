@@ -7,7 +7,7 @@ from modules import brain_entry, goal_executor as goals, model_free_news
 
 
 class GoalCommandPrefixTests(ProfileCase):
-    def test_engine_explicit_goal_prefix_is_removed_once_before_run(self):
+    def test_engine_queues_the_original_explicit_goal_once(self):
         from dataclasses import replace
         from modules.brain_contracts import RequestKind, GoalOperation
         from modules import requests_state
@@ -22,15 +22,12 @@ class GoalCommandPrefixTests(ProfileCase):
             requests_state.register(rt.profile.slug, rid)
             with requests_state.activate(rt.profile.slug, rid), \
                  patch.object(brain_entry, 'apply_model_understanding', side_effect=model), \
-                 patch('modules.canonical_goal_flow.try_create', return_value=None), \
-                 patch.object(goals, 'run', return_value='Görev başlangıcı') as run:
+                 patch('modules.canonical_planning_queue.enqueue', return_value=('a'*16, 'Kuyruğa alındı.')) as enqueue:
                 entry = brain_entry.prepare(rt, owner=rt.profile.slug, request_id=rid, text=command,
                                             source='yazı', model_understanding=True)
                 output, _, _ = core_brain_adapter.handoff(rt, entry, rt.handle, command)
-            self.assertEqual(output, 'Görev başlangıcı')
-            # Only the existing goal worker may normalize its own explicit prefix.
-            # Core delivers the user's original text once, never a model rewrite.
-            run.assert_called_once_with(rt, command)
+            self.assertEqual(output, 'Kuyruğa alındı.')
+            enqueue.assert_called_once_with(rt.profile.slug, rid, command)
 
     def test_explicit_goal_is_not_an_answer_to_an_older_question(self):
         rt = _runtime(self, self.profile, datetime(2026, 10, 20, 12))
