@@ -44,8 +44,8 @@ class TeamControlTests(unittest.TestCase):
     def test_pause_edit_resume_and_cancel_use_existing_queue_identity(self):
         qid=task_queue.enqueue('alice',self.plan(),'Gündem',0,300)
         task_queue.configure('alice',qid,operation='pause')
-        with patch.object(task_agents,'execute') as work:
-            task_queue.tick('alice');work.assert_not_called()
+        task_queue.tick('alice')
+        self.assertFalse(list((goals.STORE / 'alice').glob('*.execution.json')))
         task_queue.configure('alice',qid,operation='interval',repeat_seconds=3600)
         row=task_queue.rows('alice')[0];original=row['job_id']
         self.assertEqual((row['state'],row['repeat_seconds']),('paused',3600))

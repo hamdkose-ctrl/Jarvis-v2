@@ -25,9 +25,6 @@ _ACTIVE_JOBS = {}
 class Busy(ValueError):
     pass
 _CANCEL_REQUESTED = set()
-# The current SQLite queue generation travels with the executing context,
-# including dependency-wave workers. It is never model-supplied.
-_QUEUE_CLAIM = contextvars.ContextVar('jarvis_task_queue_live_claim', default=None)
 _JOURNAL_FENCE = '_journal_snapshot'
 _REPLAY_SAFE = {kind for kind, spec in task_tools.CATALOG.items()
                 if spec['replay_safe'] and kind != 'media'}
@@ -51,37 +48,14 @@ def _job_path(root, job_id):
     return path
 
 
-def _require_queue_claim(owner, job, db=None):
-    """Fence a scheduled worker by its exact, live SQLite claim generation."""
-    current = _QUEUE_CLAIM.get()
-    if current is None:
-        return
-    if current[:3] != (owner, job.get('queue_id'), job.get('id')):
-        raise requests_state.Cancelled('Kuyruk işinin canlı yürütme kimliği değişti.')
-    from modules import service_store
-    def valid(connection):
-        return connection.execute(
-            "SELECT 1 FROM queue WHERE id=? AND job_id=? AND state='running' "
-            "AND lease_token=? AND lease>?",
-            (current[1], current[2], current[3], time.time()),
-        ).fetchone() is not None
-    if db is not None:
-        if not valid(db):
-            raise requests_state.Cancelled('Kuyruk işi lease sahipliğini kaybetti.')
-    else:
-        with service_store.database(owner) as connection:
-            if not valid(connection):
-                raise requests_state.Cancelled('Kuyruk işi lease sahipliğini kaybetti.')
-
-
 def _save(root, job):
     """Cross-process snapshot CAS; a stale worker cannot overwrite a journal.
 
     Hold the existing GoalState file-lock primitive only across read+write,
-    never while a model/provider/worker is executing. A scheduled worker also
-    holds the queue row's short SQLite transaction during its journal write.
+    never while a model/provider/worker is executing. Scheduled work no
+    longer uses this task journal; remaining non-scheduled callers are separate migration work.
     """
-    from modules import goal_state_store, service_store
+    from modules import goal_state_store
     with _LOCK:
         if job.get('owner') not in (None,root.name):raise PermissionError('Görev sahibi kayıt yolu ile eşleşmiyor.')
         job['owner']=root.name
@@ -102,12 +76,7 @@ def _save(root, job):
                 with tmp.open('wb') as stream:
                     stream.write(payload);stream.flush();os.fsync(stream.fileno())
                 os.replace(tmp,path)
-            if _QUEUE_CLAIM.get() is not None:
-                with service_store.database(root.name) as db:
-                    _require_queue_claim(root.name, job, db)
-                    write()
-            else:
-                write()
+            write()
             job[_JOURNAL_FENCE]=hashlib.sha256(payload).hexdigest()
 
 
@@ -213,12 +182,12 @@ def _active(owner):
             _CANCEL_REQUESTED.difference_update({k for k in _CANCEL_REQUESTED if k[0]==owner})
 
 
-def execute(owner, tasks, instruction='', emit=None, *, job_id=None, queue_id=None, parallel=False):
+def execute(owner, tasks, instruction='', emit=None, *, job_id=None, parallel=False):
     with _active(owner):
-        return _execute(owner,tasks,instruction,emit,job_id=job_id,queue_id=queue_id,parallel=parallel)
+        return _execute(owner,tasks,instruction,emit,job_id=job_id,parallel=parallel)
 
 
-def _execute(owner, tasks, instruction='', emit=None, *, job_id=None, queue_id=None, parallel=False):
+def _execute(owner, tasks, instruction='', emit=None, *, job_id=None, parallel=False):
     tasks=validate(tasks); root=_root(owner)
     # Karar 2 Aşama C: this legacy DAG never owns a physical desktop task and
     # never hands an effect-capable browser plan to the engine. Both reach the
@@ -239,22 +208,18 @@ def _execute(owner, tasks, instruction='', emit=None, *, job_id=None, queue_id=N
     from modules import team_center
     for task in job['tasks']:
         task['specialist']=team_center.assign(owner,task['agent'],instruction)
-    if queue_id:job['queue_id']=queue_id
     if parallel:job['strategy']='parallel'
     requests_state.allow_long_operation(600)
     _save(root,job)
     from modules import hooks
-    hooks.observe('agent',{'phase':'start','job_id':job_id,'tasks':[t['agent'] for t in job['tasks']],
-                           'queue_id':queue_id or ''},owner=owner)
+    hooks.observe('agent',{'phase':'start','job_id':job_id,'tasks':[t['agent'] for t in job['tasks']]},owner=owner)
     return _run_pending(owner,job,emit)
 
 
 def _check_job(owner,job):
     requests_state.check()
-    _require_queue_claim(owner,job)
     if job.get('queue_id'):
-        from modules import task_queue
-        if task_queue.is_cancelled(owner,job['queue_id']):raise requests_state.Cancelled('Kuyruk işi iptal edildi.')
+        raise requests_state.Cancelled('Eski zamanlanmış yürütme emekli edildi; yeni Core hedefi gerekir.')
     with _LOCK:
         if (owner,job['id']) in _CANCEL_REQUESTED:
             raise requests_state.Cancelled('Görev iptal edildi.')
@@ -389,20 +354,14 @@ def _run_parallel(owner,job,emit=None):
         raise
 
 
-def continue_job(owner,job_id=None,emit=None,*,queue_id=None,queue_tasks=None):
+def continue_job(owner,job_id=None,emit=None):
     """Resume saved, replay-safe steps. Unknown external effects never replay."""
     with _active(owner):
         job=_load(owner,job_id) if job_id else recent(owner)
         if not job: raise ValueError('Sürdürülecek görev yok.')
-        if queue_id is not None:
-            from modules import service_store
-            validate(queue_tasks);validate(job['tasks'])
-            def plan(items):
-                return service_store.encode([{'id':t['id'],'agent':t['agent'],
-                    'depends':t.get('depends',[]),'input':t.get('input',{})} for t in items])
-            if job.get('queue_id')!=queue_id or plan(job['tasks'])!=plan(queue_tasks):
-                raise ValueError('Kayıtlı görev zamanlanan kuyruk planıyla eşleşmiyor; otomatik sürdürülmedi.')
         if job['state']=='cancelled': return job
+        if job.get('queue_id') and job['state']!='done':
+            raise ValueError('Eski zamanlanmış yürütme tekrar başlatılamaz; kayıt inceleme için korunur.')
         for completed in job['tasks']:
             output=job['outputs'].get(completed['id'],{})
             if completed['state']=='done' and output.get('verification'):

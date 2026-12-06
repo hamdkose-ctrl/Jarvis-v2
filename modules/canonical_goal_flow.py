@@ -350,8 +350,6 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
                 legacy_plan_sink(copy.deepcopy(safe_call))
         return None
 
-    record_path = execution_record.path_for(root, job_id)
-    state_path = root / (job_id + '.goalstate.json')
     with goal_job_control.locked(root, job_id):
         # A timed-out provider response or a cancellation cannot publish
         # new work after the request has been stopped.
@@ -365,35 +363,56 @@ def _try_create_planned(owner: str, request_id: str, text: str, job_id: str, roo
         if receipt:
             return _legacy_duplicate_reply()
 
-        job = {
-            'id': job_id, 'owner': owner, 'request_id': request_id,
-            'request': text, 'created': time.time(), 'updated': time.time(),
-            'state': 'running',
-            'goals': [{'text': text, 'state': 'pending', 'evidence': []}],
-            'steps': [{
-                'id': row['id'], 'goal': 0,
-                'tool': row['capability_id'].removeprefix('task.'),
-                'input': copy.deepcopy(row['input']),
-                'depends': list(row['depends_on']), 'state': 'queued',
-                'started': False, 'attempts': 0,
-            } for row in plan['nodes']],
-            'outputs': {},
-        }
-        # Publish the born-canonical, already Core-planned state through the
-        # authorized compat adapter. The second (execution) file is NOT atomic
-        # with it; the existing Scheduler refuses an unmatched pair.
-        saved = goal_state_compat.create_canonical_planned_goal(
-            state_path, owner=owner, job_id=job_id, goal=text, plan=plan,
-        )
-        goal_plan_gate.ready_read_only_candidates(
-            saved, owner=owner, job_id=job_id,
-        )
-        release_guard.atomic(record_path, execution_record.encode(job))
+        publish_planned_goal(root, owner, job_id, request_id, text, plan)
     # Do not move the legacy latest-pointer: it would turn an independent
     # canonical job into the blocking foreground legacy single-goal target.
     return (job_id, 'Araştırma arka plana alındı. Diğer isteklerini yazabilirsin. '
             f'Sonuç hazır olduğunda "hedef sonucu {job_id}" yazabilirsin.')
 
+
+
+def publish_planned_goal(root, owner, job_id, request_id, text, plan, *, schedule_id=None):
+    """Publish an already validated plan under the existing per-goal lock.
+
+    The caller owns admission/identity validation. No tool or model is called.
+    """
+    if schedule_id is not None and (
+            not isinstance(schedule_id, str)
+            or not re.fullmatch(r'[a-f0-9]{16}', schedule_id)
+            or request_id != 'schedule:' + schedule_id + ':' + job_id):
+        raise ValueError('Scheduled occurrence identity invalid.')
+    record_path = execution_record.path_for(root, job_id)
+    state_path = root / (job_id + '.goalstate.json')
+    if (record_path.exists() or record_path.is_symlink()
+            or state_path.exists() or state_path.is_symlink()):
+        raise ValueError('Canonical publication already exists or is incomplete.')
+    job = {
+        'id': job_id, 'owner': owner, 'request_id': request_id,
+        'request': text, 'created': time.time(), 'updated': time.time(),
+        'state': 'running',
+        'goals': [{'text': text, 'state': 'pending', 'evidence': []}],
+        'steps': [{
+            'id': row['id'], 'goal': 0,
+            'tool': row['capability_id'].removeprefix('task.'),
+            'input': copy.deepcopy(row['input']),
+            'depends': list(row['depends_on']), 'state': 'queued',
+            'started': False, 'attempts': 0,
+        } for row in plan['nodes']],
+        'outputs': {},
+    }
+    if schedule_id is not None:
+        job['schedule_id'] = schedule_id
+        job['scheduled_plan_digest'] = goal_job_control.fingerprint(plan)
+    # Publish the born-canonical, already Core-planned state through the
+    # authorized compat adapter. The second (execution) file is NOT atomic
+    # with it; the existing Scheduler refuses an unmatched pair.
+    saved = goal_state_compat.create_canonical_planned_goal(
+        state_path, owner=owner, job_id=job_id, goal=text, plan=plan,
+    )
+    goal_plan_gate.ready_read_only_candidates(
+        saved, owner=owner, job_id=job_id,
+    )
+    release_guard.atomic(record_path, execution_record.encode(job))
 
 
 def _semantic_proposal(owner: str, job: dict, node_ids: tuple[str, ...]):
@@ -590,7 +609,9 @@ def _complete_once(owner: str, job_id: str, notify) -> bool:
     root = goal_executor._owner_root(owner)
     with goal_job_control.locked(root, job_id):
         job = execution_record.load(root, owner, job_id)
+        state = goal_state_store.load(root / (job_id + '.goalstate.json'))
         if (goal_job_control.fingerprint(job) != proof.record_digest
+                or state['version'] != proof.goal_version
                 or job.get('state') != 'running' or job.get('_canonical_delivery')
                 or job.get('_pause_requested')):
             return False
@@ -603,12 +624,29 @@ def _complete_once(owner: str, job_id: str, notify) -> bool:
         # A waiting question is not a fresh model prompt after restart.
         return False
     node_ids = tuple(node_id for node_id, _ in proof.output_digests)
-    try:
-        proposal = _semantic_proposal(owner, job, node_ids)
-    except Exception:
-        _record_failure('modules/canonical_goal_flow.py:semantic_completion')
-        # A model/provider failure never becomes a successful Goal.
-        return False
+    # Scheduled occurrences execute an already accepted concrete DAG, not
+    # a new free-language planning turn. Certify every original node without
+    # billing an additional model call (including explicit modelsiz betik).
+    # A user-revised goal returns to semantic completion.
+    schedule_id = job.get('schedule_id')
+    scheduled = (isinstance(schedule_id, str)
+                 and re.fullmatch(r'[a-f0-9]{16}', schedule_id)
+                 and job.get('request_id') == 'schedule:' + schedule_id + ':' + job_id
+                 and state['version'] == proof.goal_version
+                 and proof.plan_version == 1
+                 and job.get('scheduled_plan_digest') == goal_job_control.fingerprint(state['goal_plan'])
+                 and not state.get('goal_intent', {}).get('revision')
+                 and not state.get('goal_intent', {}).get('additions')
+                 and dialog is None)
+    if scheduled:
+        proposal = {'action': 'complete', 'goal': 0, 'evidence': list(node_ids)}
+    else:
+        try:
+            proposal = _semantic_proposal(owner, job, node_ids)
+        except Exception:
+            _record_failure('modules/canonical_goal_flow.py:semantic_completion')
+            # A model/provider failure never becomes a successful Goal.
+            return False
     # The model may have finished after stop/deadline. Its proposed success
     # does not grant a terminal Core transition or a new user question.
     runtime_worker_result.require_scheduler_active()

@@ -33,17 +33,17 @@ class OwnerFixture(unittest.TestCase):
 
 
 class QueueTests(OwnerFixture):
-    VERIFY = [{'id': 'check', 'agent': 'verify', 'depends': [], 'input': {}}]
+    PLAN = [{'id': 'mail', 'agent': 'account', 'input': {'service': 'gmail', 'operation': 'list_unread', 'limit': 5}}]
 
     def test_queue_list_uses_real_line_breaks_and_offers_run_now(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', cron='0 9 * * *')
+        qid = task_queue.enqueue('alice', self.PLAN, 'kontrol', cron='0 9 * * *')
         text = task_queue.render_rows(task_queue.rows('alice'))
         self.assertNotIn('\\n', text)
         self.assertIn('\nCron: 0 9 * * *', text)
         self.assertIn('Şimdi çalıştır: kuyruk çalıştır ' + qid, text)
 
     def test_run_now_never_revives_cancelled_or_finished_work(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', delay=600)
+        qid = task_queue.enqueue('alice', self.PLAN, 'kontrol', delay=600)
         task_queue.configure('alice', qid, operation='pause')
         before = task_queue.rows('alice')[0]
         self.assertRegex(before['job_id'], r'^[a-f0-9]{16}$')
@@ -61,41 +61,12 @@ class QueueTests(OwnerFixture):
         with self.assertRaises(ValueError):
             task_queue.enqueue_script('alice', [{'id': 'r', 'agent': 'research', 'depends': [],
                                                  'input': {'url': 'https://example.org'}}], cron='0 9 * * *')
-        qid = task_queue.enqueue_script('alice', self.VERIFY, cron='0 9 * * *')
+        qid = task_queue.enqueue_script('alice', self.PLAN, cron='0 9 * * *')
         self.assertEqual(task_queue.rows('alice')[0]['id'], qid)
-
-    def test_blocked_cron_never_replays_an_uncertain_prior_effect(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', cron='*/5 * * * *')
-        with service_store.database('alice') as db:
-            db.execute('UPDATE queue SET due=0 WHERE id=?', (qid,))
-        with patch.object(task_agents, 'execute', side_effect=RuntimeError('down')):
-            task_queue.tick('alice')
-        row = task_queue.rows('alice')[0]
-        self.assertEqual(row['state'], 'blocked')
-        self.assertEqual(row['error'], 'RuntimeError')
-        self.assertNotIn('Şimdi çalıştır:', task_queue.render_rows([row]))
-        with self.assertRaises(ValueError):
-            task_queue.run_now('alice', qid)
-
-    def test_successful_cron_still_schedules_next_occurrence(self):
-        qid = task_queue.enqueue('alice', self.VERIFY, 'kontrol', cron='*/5 * * * *')
-        with service_store.database('alice') as db:
-            db.execute('UPDATE queue SET due=0 WHERE id=?', (qid,))
-        with patch.object(task_agents, 'execute', return_value={'state': 'done'}):
-            task_queue.tick('alice')
-        row = task_queue.rows('alice')[0]
-        self.assertEqual(row['state'], 'queued')
-        self.assertGreater(row['due'], time.time())
-        self.assertRegex(row['job_id'], r'^[a-f0-9]{16}$')
-        self.assertNotEqual(row['job_id'], row['last_job_id'])
-        task_queue.run_now('alice', qid)
-        current = task_queue.rows('alice')[0]
-        self.assertEqual(current['job_id'], row['job_id'])
-        self.assertEqual(current['last_job_id'], row['last_job_id'])
 
     def test_chat_commands_run_now_and_script_cron_without_model(self):
         with patch.object(llm, 'ask', side_effect=AssertionError('model çağrılmamalı')):
-            text = task_agents.handle('alice', 'betik cron */10 * * * *: ' + json.dumps({'tasks': self.VERIFY}))
+            text = task_agents.handle('alice', 'betik cron */10 * * * *: ' + json.dumps({'tasks': self.PLAN}))
         self.assertIn('Cron: */10 * * * *', text)
         qid = task_queue.rows('alice')[0]['id']
         self.assertIn('öne aldım', task_agents.handle('alice', 'kuyruk çalıştır ' + qid))

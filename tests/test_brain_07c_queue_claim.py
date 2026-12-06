@@ -1,195 +1,223 @@
-"""BRAIN-07C1: existing queue scheduler claim fencing through real SQLite state.
+"""Scheduled definitions use the existing Core and Canonical Scheduler.
 
-These tests exercise tick -> durable SQL claim -> worker dispatch -> finalization.
-They do not claim canonical DAG ResourceLease or cross-process worker cancellation.
+SQLite, GoalState, ExecutionRecord, real worker admission, evidence and
+completion are exercised; only the external Gmail worker is a fixture.
 """
 from __future__ import annotations
 
 import sqlite3
-import threading
-import tempfile
-from contextlib import closing
 import time
-import unittest
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from modules import llm, service_store, task_agents, task_queue
+from test_brain_pr3_raw_text_authority import _CanonicalAuthorityHarness
+from modules import (
+    account_tools, canonical_goal_flow, canonical_scheduler_dispatch,
+    execution_record, goal_executor, goal_state_store, llm, model_wait,
+    scheduler_resource_gate, service_store, task_agents, task_queue,
+    task_results, task_worker_adapter, untrusted_flow,
+)
+
+TASKS = [{'id': 'mail', 'agent': 'account', 'input': {
+    'service': 'gmail', 'operation': 'list_unread', 'limit': 5}}]
 
 
-TASKS = [{'id': 'check', 'agent': 'verify', 'depends': [], 'input': {}}]
-
-
-class QueueClaimFenceTests(unittest.TestCase):
+class ScheduledCoreTests(_CanonicalAuthorityHarness):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        token = llm._key_context.set('alice')
-        self.addCleanup(llm._key_context.reset, token)
-        for obj, attr, value in (
-            (service_store, 'ROOT', self.root / 'service'),
-            (task_agents, 'STORE', self.root / 'tasks'),
+        super().setUp()
+        self.root = Path(self.temp.name)
+        for module, attr, value in (
+            (service_store, 'ROOT', self.root / 'services'),
+            (task_agents, 'STORE', self.root / 'old_tasks'),
+            (scheduler_resource_gate, '_ACCOUNT_CLAIM_ROOT', self.root / 'provider_claims'),
         ):
-            fixture = patch.object(obj, attr, value)
-            fixture.start()
-            self.addCleanup(fixture.stop)
+            self.enterContext(patch.object(module, attr, value))
+        token = llm._key_context.set(self.owner)
+        self.addCleanup(llm._key_context.reset, token)
 
-    def test_disallowed_plan_rejected_at_enqueue_and_persisted_dispatch(self):
-        disallowed = [{'id': 'pc', 'agent': 'computer',
-                       'input': {'app': 'notepad', 'operation': 'observe'}}]
+    def row(self, qid):
+        return next(r for r in task_queue.rows(self.owner) if r['id'] == qid)
+
+    def pair(self, job_id):
+        root = goal_executor._owner_root(self.owner)
+        return (goal_state_store.load(root / (job_id + '.goalstate.json')),
+                execution_record.load(root, self.owner, job_id))
+
+    def due(self, qid):
+        task_queue.run_now(self.owner, qid)
+        task_queue.tick(self.owner)
+        return self.row(qid)['job_id']
+
+    def offers(self, job_id):
+        return [o for o in canonical_scheduler_dispatch.discover(self.owner)
+                if o.selection.job_id == job_id]
+
+    def test_due_occurrence_publishes_once_and_never_uses_legacy_worker(self):
+        qid = task_queue.enqueue(self.owner, TASKS, 'Mail listesi', delay=600)
+        job_id = self.row(qid)['job_id']
+        with patch.object(task_agents, 'execute', side_effect=AssertionError('legacy execute')), \
+             patch.object(task_agents, 'continue_job', side_effect=AssertionError('legacy resume')), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('timer must not plan')):
+            task_queue.tick(self.owner)
+            self.assertFalse(self.offers(job_id))
+            self.assertEqual(self.due(qid), job_id)
+            state, record = self.pair(job_id)
+            self.assertEqual(state['authority'], 'canonical')
+            self.assertEqual(record['schedule_id'], qid)
+            self.assertEqual(self.row(qid)['state'], 'running')
+            self.assertEqual([o.selection.node_id for o in self.offers(job_id)], ['mail'])
+            task_queue.tick(self.owner)
+            self.assertEqual(self.pair(job_id), (state, record))
+            self.assertEqual(len(self.offers(job_id)), 1)
+        self.assertFalse((task_agents.STORE / self.owner / (job_id + '.json')).exists())
+
+    def test_cancel_exact_occurrence_fences_worker_and_recurrence(self):
+        first = task_queue.enqueue(self.owner, TASKS, 'Mail listesi', repeat_seconds=300)
+        second = task_queue.enqueue(self.owner, TASKS, 'İkinci liste', delay=600)
+        job_id = self.due(first)
+        with patch.object(task_worker_adapter, 'worker') as worker:
+            task_queue.cancel(self.owner, first)
+            task_queue.tick(self.owner)
+            self.assertEqual(self.pair(job_id)[0]['state'], 'cancelled')
+            self.assertFalse(self.offers(job_id))
+            worker.assert_not_called()
+        self.assertEqual(self.row(first)['state'], 'cancelled')
+        self.assertEqual(self.row(second)['state'], 'queued')
+        self.assertEqual(self.row(first)['job_id'], job_id)
         with self.assertRaises(ValueError):
-            task_queue.enqueue('alice', disallowed)
-        self.assertEqual(task_queue.rows('alice'), [])
+            task_queue.run_now(self.owner, first)
 
-        qid = task_queue.enqueue('alice', TASKS, repeat_seconds=300)
-        with service_store.database('alice') as db:
+    def test_invalid_or_changed_definition_never_publishes(self):
+        invalid = [{'id': 'check', 'agent': 'verify', 'input': {}}]
+        with self.assertRaises(ValueError):
+            task_queue.enqueue(self.owner, invalid)
+        qid = task_queue.enqueue(self.owner, TASKS, repeat_seconds=300)
+        job_id = self.row(qid)['job_id']
+        with service_store.database(self.owner) as db:
             db.execute('UPDATE queue SET tasks=? WHERE id=?',
-                       (service_store.encode(disallowed), qid))
-        with patch.object(task_agents, 'execute') as execute, \
-             patch.object(task_agents, 'continue_job') as resume:
-            task_queue.tick('alice')
-            execute.assert_not_called()
-            resume.assert_not_called()
-        row = task_queue.rows('alice')[0]
-        self.assertEqual(row['state'], 'blocked')
-        self.assertEqual(row['error'], 'ValueError')
+                       (service_store.encode(invalid), qid))
+        task_queue.tick(self.owner)
+        self.assertEqual(self.row(qid)['state'], 'blocked')
+        self.assertFalse(self.offers(job_id))
+        self.assertEqual(self.row(qid)['job_id'], job_id)
 
-    def test_hung_queue_heartbeat_never_blocks_voice_or_releases_unknown_claim(self):
-        stop = threading.Event()
-        lost = threading.Event()
-        pulse = Mock()
-        pulse.is_alive.return_value = True
-        with patch.object(task_queue, '_record_failure') as diagnostic:
-            self.assertFalse(task_queue._stop_queue_heartbeat_without_voice_block(
-                stop, pulse, lost,
-            ))
-        self.assertTrue(stop.is_set())
-        self.assertTrue(lost.is_set())
-        pulse.join.assert_called_once_with(timeout=1.0)
-        diagnostic.assert_called_once_with(
-            'modules/task_queue.py:heartbeat_cleanup_busy',
-        )
+    def test_partial_publication_never_replays_or_advances_cron(self):
+        qid = task_queue.enqueue(self.owner, TASKS, cron='*/5 * * * *')
+        job_id = self.row(qid)['job_id']
+        actual = canonical_goal_flow.release_guard.atomic
+        def fail_record(path, data):
+            if str(path).endswith('.execution.json'):
+                raise OSError('simulated interrupted publication')
+            return actual(path, data)
+        with patch.object(canonical_goal_flow.release_guard, 'atomic', side_effect=fail_record):
+            self.due(qid)
+        self.assertEqual(self.row(qid)['state'], 'blocked')
+        task_queue.tick(self.owner)
+        self.assertEqual(self.row(qid)['job_id'], job_id)
+        self.assertFalse(self.offers(job_id))
 
-    def test_exited_queue_heartbeat_allows_exact_claim_finalization(self):
-        stop = threading.Event()
-        lost = threading.Event()
-        pulse = Mock()
-        pulse.is_alive.return_value = False
-        with patch.object(task_queue, '_record_failure') as diagnostic:
-            self.assertTrue(task_queue._stop_queue_heartbeat_without_voice_block(
-                stop, pulse, lost,
-            ))
-        self.assertTrue(stop.is_set())
-        self.assertFalse(lost.is_set())
-        pulse.join.assert_called_once_with(timeout=1.0)
-        diagnostic.assert_not_called()
+    def test_pre_cutover_pending_definition_migrates_but_old_attempt_does_not(self):
+        qid = task_queue.enqueue(self.owner, TASKS)
+        old_id = 'a' * 12
+        with service_store.database(self.owner) as db:
+            db.execute('UPDATE queue SET job_id=? WHERE id=?', (old_id, qid))
+        task_queue.tick(self.owner)
+        new_id = self.row(qid)['job_id']
+        self.assertRegex(new_id, r'^[a-f0-9]{16}$')
+        self.assertNotEqual(new_id, old_id)
+        task_queue.tick(self.owner)
+        self.assertEqual(self.pair(new_id)[1]['schedule_id'], qid)
 
-    def test_stolen_token_cannot_finalize_or_notify_success(self):
-        qid = task_queue.enqueue('alice', TASKS)
-        callback = Mock()
-        claims = []
+        old_qid = task_queue.enqueue(self.owner, TASKS)
+        old_id = 'b' * 12
+        with service_store.database(self.owner) as db:
+            db.execute("UPDATE queue SET job_id=?,state='running' WHERE id=?", (old_id, old_qid))
+        job = {'id': old_id, 'queue_id': old_qid, 'state': 'interrupted',
+               'tasks': TASKS, 'outputs': {}}
+        task_agents._save(task_agents._root(self.owner), job)
+        with patch.object(task_agents, 'worker') as worker:
+            task_queue.tick(self.owner)
+            self.assertEqual(self.row(old_qid)['state'], 'blocked')
+            with self.assertRaises(ValueError):
+                task_agents.continue_job(self.owner, old_id)
+            worker.assert_not_called()
+        self.assertEqual(task_agents._load(self.owner, old_id)['state'], 'interrupted')
 
-        def execute(*args, **kwargs):
-            with service_store.database('alice') as db:
-                row = db.execute(
-                    'SELECT lease_token FROM queue WHERE id=?', (qid,)
-                ).fetchone()
-                claims.append(row['lease_token'])
-                self.assertEqual(len(claims[0]), 32)
-                # Another claim took over while the worker was running.
-                db.execute(
-                    'UPDATE queue SET lease_token=?,lease=? WHERE id=?',
-                    ('new-generation', time.time() + 90, qid),
-                )
-            return {'state': 'done'}
+    def test_script_completion_uses_real_core_evidence_and_recurs_once_without_model(self):
+        qid = task_queue.enqueue_script(self.owner, TASKS, cron='*/5 * * * *')
+        job_id = self.due(qid)
+        def account_worker(owner, task, deps):
+            self.assertEqual((owner, task['id'], deps), (self.owner, 'mail', {}))
+            snapshot = {
+                'owner': owner, 'service': 'gmail', 'operation': 'list_unread',
+                'limit': 5, 'items': [{'id': 'mail_1', 'from': 'sender@example.test',
+                                      'subject': 'Scheduled mail'}],
+                'fetched_at': time.time(), 'query': 'is:unread in:inbox',
+                'has_more': False,
+            }
+            return task_results.seal('account', {
+                'state': 'done', 'text': account_tools.render_snapshot(snapshot),
+                'snapshot': snapshot, 'sha256': account_tools.digest(snapshot),
+            })
+        sink = Mock(return_value={'ui': 'delivered'})
+        with patch.object(model_wait, 'ask', side_effect=AssertionError('modelsiz betik')), \
+             patch.object(llm, 'ask', side_effect=AssertionError('modelsiz betik')), \
+             patch.object(task_worker_adapter, 'worker', side_effect=account_worker) as worker, \
+             patch.object(untrusted_flow, 'observe', lambda *_: None):
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(job_id)[0]))
+            self.assertTrue(canonical_goal_flow.complete_and_deliver(self.owner, job_id, sink))
+            self.assertEqual(self.pair(job_id)[0]['state'], 'done')
+            task_queue.tick(self.owner)
+            row = self.row(qid)
+            self.assertEqual(row['state'], 'queued')
+            self.assertEqual(row['last_job_id'], job_id)
+            self.assertNotEqual(row['job_id'], job_id)
+            self.assertGreater(row['due'], time.time())
+            task_queue.tick(self.owner)
+            self.assertEqual(self.row(qid), row)
+            worker.assert_called_once()
+            sink.assert_called_once()
+        with service_store.database(self.owner) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM queue_runs WHERE qid=?',
+                                        (qid,)).fetchone()[0], 1)
 
-        with patch.object(task_agents, 'execute', side_effect=execute) as work:
-            task_queue.tick('alice', callback)
-            work.assert_called_once()
-        with service_store.database('alice') as db:
-            row = db.execute('SELECT * FROM queue WHERE id=?', (qid,)).fetchone()
-            self.assertEqual(row['state'], 'running')
-            self.assertEqual(row['lease_token'], 'new-generation')
-            self.assertEqual(db.execute(
-                'SELECT COUNT(*) FROM queue_runs WHERE qid=?', (qid,)
-            ).fetchone()[0], 0)
-        callback.assert_not_called()
+    def test_failed_worker_never_spawns_successor(self):
+        qid = task_queue.enqueue(self.owner, TASKS, repeat_seconds=300)
+        job_id = self.due(qid)
+        notify = Mock()
+        with patch.object(task_worker_adapter, 'worker',
+                          side_effect=RuntimeError('provider result unknown')) as worker:
+            with self.assertRaises(Exception):
+                canonical_scheduler_dispatch.execute_offer(
+                    SimpleNamespace(slug=self.owner), self.offers(job_id)[0])
+            task_queue.tick(self.owner, notify)
+            task_queue.tick(self.owner, notify)
+            worker.assert_called_once()
+        self.assertEqual(self.row(qid)['state'], 'blocked')
+        self.assertEqual(self.row(qid)['job_id'], job_id)
+        self.assertFalse(self.offers(job_id))
+        notify.assert_called_once_with(self.owner, qid, 'blocked', job_id)
 
-    def test_expired_claim_cannot_commit_even_without_successor(self):
-        qid = task_queue.enqueue('alice', TASKS)
-
-        def execute(*args, **kwargs):
-            with service_store.database('alice') as db:
-                db.execute('UPDATE queue SET lease=0 WHERE id=?', (qid,))
-            return {'state': 'done'}
-
-        with patch.object(task_agents, 'execute', side_effect=execute) as work:
-            task_queue.tick('alice')
-            work.assert_called_once()
-        with service_store.database('alice') as db:
-            row = db.execute(
-                'SELECT state,lease FROM queue WHERE id=?', (qid,)
-            ).fetchone()
-            self.assertEqual(row['state'], 'running')
-            self.assertEqual(row['lease'], 0)
-            self.assertEqual(db.execute(
-                'SELECT COUNT(*) FROM queue_runs'
-            ).fetchone()[0], 0)
-
-    def test_cancel_invalidates_live_token_and_does_not_publish_done(self):
-        qid = task_queue.enqueue('alice', TASKS)
-        callback = Mock()
-
-        def execute(*args, **kwargs):
-            task_queue.cancel('alice', qid)
-            return {'state': 'done'}
-
-        with patch.object(task_agents, 'execute', side_effect=execute):
-            task_queue.tick('alice', callback)
-        with service_store.database('alice') as db:
-            row = db.execute('SELECT state,lease_token FROM queue WHERE id=?', (qid,)).fetchone()
-            self.assertEqual(row['state'], 'cancelled')
-            self.assertEqual(row['lease_token'], '')
-            self.assertEqual(db.execute(
-                'SELECT COUNT(*) FROM queue_runs'
-            ).fetchone()[0], 0)
-        callback.assert_not_called()
-
-    def test_queue_tick_joins_heartbeat_before_returning_to_owner(self):
-        """The SQLite file must not remain open in the background on Windows."""
-        task_queue.enqueue('alice', TASKS)
-        original_thread = threading.Thread
-        heartbeat_exited = threading.Event()
-        spawned = []
-
-        def track_thread(*args, **kwargs):
-            if kwargs.get('name') != 'task-lease':
-                return original_thread(*args, **kwargs)
-            target = kwargs['target']
-
-            def tracked_heartbeat():
-                try:
-                    target()
-                finally:
-                    # Exposes races where tick returns before its daemon exits.
-                    time.sleep(0.05)
-                    heartbeat_exited.set()
-
-            thread = original_thread(*args, **{**kwargs, 'target': tracked_heartbeat})
-            spawned.append(thread)
-            return thread
-
-        with (patch.object(task_queue.threading, 'Thread', side_effect=track_thread),
-              patch.object(task_agents, 'execute', return_value={'state': 'done'})):
-            task_queue.tick('alice')
-        self.assertEqual(len(spawned), 1)
-        self.assertTrue(heartbeat_exited.is_set())
-        self.assertFalse(spawned[0].is_alive())
+    def test_writer_schedule_waits_for_real_core_approval(self):
+        qid = task_queue.enqueue(self.owner, [
+            {'id': 'report', 'agent': 'writer',
+             'input': {'instruction': 'Rapor oluştur', 'filename': 'rapor.md'}}])
+        job_id = self.due(qid)
+        with patch.object(task_worker_adapter, 'worker') as worker:
+            self.assertFalse(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(job_id)[0]))
+            worker.assert_not_called()
+        self.assertEqual(self.pair(job_id)[1]['steps'][0]['state'], 'approval')
+        task_queue.tick(self.owner)
+        self.assertEqual(self.row(qid)['state'], 'running')
+        self.assertFalse(self.offers(job_id))
 
     def test_old_queue_schema_is_migrated_without_losing_rows(self):
         service_store.ROOT.mkdir(parents=True, exist_ok=True)
-        old = service_store.ROOT / 'alice.sqlite3'
+        old = service_store.ROOT / (self.owner + '.sqlite3')
         # sqlite3.Connection.__exit__ commits but does NOT close its handle.
         # Windows cannot remove the temporary database while the handle lives.
         with closing(sqlite3.connect(old)) as connection, connection as db:
@@ -203,13 +231,10 @@ class QueueClaimFenceTests(unittest.TestCase):
                 "VALUES(?,?,?,?,?,?,?,?)",
                 ('old-entry', '[]', 'legacy', 1.0, 'queued', 'old-job', 1.0, ''),
             )
-        with service_store.database('alice') as db:
+        with service_store.database(self.owner) as db:
             columns = {row[1] for row in db.execute('PRAGMA table_info(queue)')}
             self.assertIn('lease_token', columns)
             self.assertEqual(db.execute(
                 "SELECT lease_token FROM queue WHERE id='old-entry'"
             ).fetchone()[0], '')
 
-
-if __name__ == '__main__':
-    unittest.main()
