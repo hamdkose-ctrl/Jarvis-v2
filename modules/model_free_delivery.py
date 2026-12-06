@@ -1,6 +1,5 @@
 """Planlayıcı model yokken (Ollama/LM Studio kurulu değil, kota, ağ) genel hedeflerin modelsiz teslimi.
 
-Haber hedefleri kendi kaynak kurtarmasını (news_recovery) kullanır; burası diğer bütün hedefler içindir.
 Yeni araç çalıştırmaz, hedefi tamamlanmış saymaz, onay vermez: yalnız o ana kadar gerçekten
 tamamlanmış ve yeniden doğrulanan adım çıktılarını kullanıcıya teslim eder, modelin neden
 kullanılamadığını tek ve açık bir cümleyle söyler. Hedef açık kalır; model dönünce "hedef devam" sürdürür.

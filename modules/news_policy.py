@@ -1,11 +1,5 @@
-"""Haber araştırması tamamlanma ve kayıtlı kurtarma politikası (goal_executor'dan taşındı, davranış aynı).
-
-Yürütücü genel kalır; haber kuralları (tekil makale kanıtı, canonical yayıncı eşiği, modelsiz kurtarma)
-burada durur. goal_executor aynı adlı ince sarmalayıcılarla çağırır.
-"""
+"""News completion evidence and read-only chat presentation; no execution."""
 import re
-from modules import privacy, requests_state
-from modules.diagnostics import record_failure as _record_failure
 
 
 def deliver_chat(job,goal,evidence):
@@ -118,47 +112,3 @@ def check_completion(job,goal,evidence,*,final=False):
             task_results.verify(output, owner=job.get('owner'), expected_kind='writer')
             return
         raise ValueError('Haber raporu dosyası ve kabul edilmiş kaynaklarına bağlı Writer kanıtı gerekli.')
-
-
-def resume_recovery(runtime,job,started_steps,save):
-    from modules import research_evidence,news_recovery
-    if not isinstance(job,dict):return False
-    request=job.get('request');steps=job.get('steps');outputs=job.get('outputs')
-    if (not isinstance(request,str) or not request.strip() or not isinstance(steps,list) or not steps
-            or not isinstance(outputs,dict)):
-        return False
-    if any(not isinstance(step,dict) or not step.get('id') for step in steps):return False
-    if not research_evidence.news_requested(request):return False
-    has_article=any(isinstance(o,dict) and o.get('state')=='done' and o.get('news_article') for o in outputs.values())
-    if not has_article and not job.get('partial_report'):return False
-    before=job.get('partial_report');old_ids={s['id'] for s in steps}
-    try:
-        news_recovery.deliver(runtime,job,existing_only=not bool(before),
-            max_new_steps=max(0,24-(len(steps)-started_steps)))
-    except (requests_state.Cancelled,PermissionError):raise
-    except Exception as exc:
-        _record_failure('modules/goal_executor.py:resume_news_delivery')
-        job.setdefault('feedback',[]).append('Kayıtlı haber kurtarması tamamlanamadı: '+privacy.redact(str(exc),force=True)[:600])
-        save(job);return False
-    after=job.get('partial_report')
-    reads=[]
-    for step in job.get('steps',[]):
-        if not isinstance(step,dict) or not step.get('id') or step['id'] in old_ids or step.get('started') is not True or step.get('state') not in {'done','failed'}:
-            continue
-        inp=step.get('input') if isinstance(step.get('input'),dict) else {}
-        if step.get('tool')=='research' or step.get('tool')=='data' and inp.get('operation')=='headlines':
-            reads.append(step)
-    if after and (after!=before or reads):
-        job['state']='paused'
-        job['blocker']=('Kayıtlı hedef modelsiz sürdürüldü; yeni doğrulanmış kaynaklarla kısmi raporun yeni sürümü oluşturuldu. Eksik kapsam açık tutuldu.' if before and after!=before else
-                        'Kayıtlı haberlerden kısmi rapor oluşturuldu ve dosyası doğrulandı; eksik kapsam hedefleri açık tutuldu.' if after!=before else
-                        'Yeni kaynak denemeleri kaydedildi; mevcut kısmi rapor korundu. Eksik hedefler açık tutuldu.')
-        save(job);return True
-    # No progress: return control to the durable planner rather than trapping every resume.
-    if after:
-        job['blocker']='Mevcut kısmi rapor korundu; bu turda yeni kaynak okunmadı. Kalan hedefler için başka yöntem gerekiyor.'
-        feedback=job.setdefault('feedback',[])
-        if not feedback or feedback[-1]!=job['blocker']:feedback.append(job['blocker'])
-        save(job)
-    return False
-

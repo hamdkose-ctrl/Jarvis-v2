@@ -169,24 +169,6 @@ def _execute_step(runtime,job,step,identity,*,approval=None):
                             and effect_recovery_runtime.status(expected) != 'not_started'):
                         effect_recovery_runtime.record_intent(expected)
 
-    # The remaining historical recovery caller supplies an already-read
-    # receipt; it must never introduce a second execution path into a planned DAG.
-    if step['tool'] == 'research' and 'pipeline_receipt' in step:
-        if expected is not None and 'plan_version' in expected:
-            raise ValueError('Canonical research must execute through its scheduled worker.')
-        from modules import model_free_news, task_results
-        snapshot = step['pipeline_receipt']
-        task_results.verify(snapshot, owner=job['owner'], expected_kind='research')
-        if snapshot.get('source') != step['input'].get('url'):
-            raise ValueError('Pipeline kanıtı araştırma adresiyle eşleşmiyor.')
-        output = model_free_news.receipt(snapshot['news_article'], job['request'])
-        if expected is not None:
-            from modules import runtime_worker_result, worker_result_hook
-            goal_tools.verify(output, job['owner'])
-            output = runtime_worker_result.accept_and_commit(
-                worker_result_hook.wrap_output(output, identity), expected)
-        return output
-
     if (expected is not None and 'plan_version' in expected
             and expected['capability_id'] == 'task.research'):
         # Root and dependent read-only research now reserve the same

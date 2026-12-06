@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from modules import model_free_news, news_recovery, specialist_orchestrator, task_results
+from modules import model_free_news, specialist_orchestrator, task_results
 
 
 class ModelFreeNewsFallbackTests(unittest.TestCase):
@@ -60,42 +60,6 @@ class ModelFreeNewsFallbackTests(unittest.TestCase):
         fetch.assert_called_once_with(url)
         self.assertTrue(task_results.verify(result,owner='hamdi'))
         self.assertEqual(result['news_article'],article)
-
-    def test_chat_recovery_seals_only_pipeline_verified_articles(self):
-        runtime=SimpleNamespace(profile=SimpleNamespace(slug='hamdi'))
-        job={
-            'id':'a'*16,'owner':'hamdi','request':'istanbul güncel haberler nelerdir','state':'running',
-            'goals':[{'text':'İstanbul güncel haberlerini araştır','state':'pending','evidence':[]}],
-            'steps':[],'outputs':{},
-        }
-        today=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
-        rows=[
-            {'news_article':{'url':'https://news.example.org/a','title':'İstanbul yağış haberi',
-                             'published':today,'text':'İstanbul genelinde doğrulanmış güncel gelişme açıklandı. Yetkililer araştırmanın ayrıntılarını kamuoyuyla paylaştı.'}},
-            {'news_article':{'url':'https://other.example.net/b','title':'İstanbul ulaşım haberi',
-                             'published':today,'text':'İstanbul ulaşımında doğrulanmış güncel değişiklik duyuruldu. Yetkililer yeni uygulamanın ayrıntılarını kamuoyuyla paylaştı.'}},
-        ]
-        def record(_runtime,current,step,approval=None):
-            article=next(row['news_article'] for row in rows if row['news_article']['url']==step['input']['url'])
-            text=article['text']
-            current['outputs'][step['id']]={'state':'done','text':text,'source':article['url'],
-                'source_chars':len(text),'source_quotes':[text],'source_only':True,'news_article':article}
-            step['state']='done';step['started']=True
-            return current['outputs'][step['id']]
-        with patch('modules.news_pipeline.deliver_job',return_value={'verified':rows}) as pipeline, \
-             patch('modules.goal_executor._ensure',return_value=None), \
-             patch('modules.goal_executor._save',return_value=None), \
-             patch('modules.goal_executor._record',side_effect=record), \
-             patch('modules.goal_tools.verify'):
-            news_recovery.deliver(runtime,job,max_new_steps=8)
-        pipeline.assert_called_once()
-        self.assertEqual(job['goals'][0]['state'],'done')
-        self.assertEqual(len(job['goals'][0]['evidence']),2)
-        recovery=[s for s in job['steps'] if s.get('recovery')]
-        self.assertFalse(any(s['tool']=='data' for s in recovery))
-        self.assertEqual(sum(s['tool']=='research' for s in recovery),2)
-        self.assertTrue(all(s.get('source_only') is True for s in recovery))
-
 
 if __name__=='__main__':
     unittest.main()

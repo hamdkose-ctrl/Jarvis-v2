@@ -813,44 +813,6 @@ class GoalTests(unittest.TestCase):
             self.assertEqual(engine_commands.handle(runtime,'sürdür'),'Kayıtlı hedef sürüyor')
         handle.assert_called_once_with(runtime,'sürdür');dispatch.assert_not_called()
 
-    def test_unavailable_planner_delivers_bounded_literal_news_report_without_more_models(self):
-        from modules import public_sources,service_store
-        from datetime import datetime,timezone,timedelta
-        day=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
-        index='https://example.org/haberler';article='https://example.org/haber/ai-project'
-        html='<article><h1>Yapay zekâ araştırması</h1><time itemprop="datePublished" datetime="'+day+'"></time><p>Türkiye üniversiteleri yapay zekâ araştırma projesini duyurdu. Araştırmacılar bilimsel çalışmanın ayrıntılarını kamuoyuyla paylaştı.</p></article>'
-        calls=[]
-        def fetch(url):
-            calls.append(url)
-            body='<a href="/haber/ai-project">Yapay zeka araştırması</a>' if url==index else html
-            return {'url':url,'body':body.encode(),'content_type':'text/html'}
-        self.responses(self.plan('Kaynakları araştır','Rapor dosyası oluştur ve doğrula'),
-                       self.tool('research',{'url':index}),RuntimeError('HTTP 429; no model available'))
-        with patch.object(public_sources,'fetch',side_effect=fetch),patch.object(service_store,'ROOT',self.root/'services'),patch('modules.privacy.blocked',return_value=None):
-            result=self.run_with_writer_consent('Türkiye yapay zekâ son gelişmelerini araştır ve rapor dosyası oluştur. Kaynak: '+index)
-            job=goals.latest('alice');ident=job['id']
-            self.assertEqual(self.ask.call_count,3)
-            self.assertEqual(job['state'],'paused');self.assertTrue(all(g['state']=='pending' for g in job['goals']))
-            self.assertIn('Kısmi rapor dosyası:',result)
-            output=job['outputs'][job['partial_report']]
-            self.assertTrue(goal_tools.verify(output,'alice'));text=Path(output['file']).read_text(encoding='utf-8')
-            self.assertIn('Yapay zekâ',text);self.assertIn(day,text);self.assertIn('<'+article+'>',text)
-            self.assertEqual(sum(s['tool']=='writer' and s.get('recovery',False) for s in job['steps']),1,
-                             'One consented report must not be emitted twice on resume')
-            self.assertLessEqual(sum(s.get('recovery',False) for s in job['steps']),10)
-            previous_steps=len(job['steps']);previous_calls=len(calls)
-            self.ask.side_effect=RuntimeError('Still no model')
-            goals.handle(self.runtime,'sürdür')
-            self.assertEqual(goals.latest('alice')['id'],ident)
-            self.assertEqual(len(goals.latest('alice')['steps']),previous_steps);self.assertEqual(len(calls),previous_calls)
-
-    def test_model_free_recovery_does_not_grant_or_attempt_external_operations(self):
-        from modules import news_recovery
-        job={'state':'approval','request':'Yapay zekâ haberlerini araştır, rapor dosyası oluştur ve gönder','goals':[{'state':'pending'}]}
-        with patch.object(goals,'_record') as run:
-            news_recovery.deliver(self.runtime,job)
-        run.assert_not_called()
-
     def test_news_search_can_complete_discovery_but_not_news_research_even_through_verify(self):
         from modules import public_data
         for label,expected in [('Haber bağlantılarını bul','done'),('Son gelişmeleri araştır','paused')]:
@@ -874,69 +836,6 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(job['id'],ident);self.assertEqual(job['state'],'paused')
         self.assertEqual(job['goals'][0]['state'],'pending');self.assertEqual(job['goals'][0]['evidence'],[])
 
-    def test_direct_publisher_recovery_verifies_partial_file_without_search(self):
-        from modules import public_sources,service_store,public_data
-        from datetime import datetime,timezone,timedelta
-        day=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
-        index='https://example.org/haberler';article='https://example.org/news/ai'
-        calls=[]
-        def fetch(url):
-            calls.append(url)
-            if url==index:body=('<html><a href="'+article+'">Yapay zekâ haberi</a></html>').encode()
-            elif url==article:body=('<article><h1>Bilimsel proje</h1><time itemprop="datePublished" datetime="'+day+'"></time><p>Yeni yapay zekâ araştırma projesi üniversite tarafından kamuoyuna duyuruldu. Projenin ayrıntıları bu sayfada açıklandı.</p></article>').encode()
-            else:raise AssertionError('Unexpected URL: '+url)
-            return {'url':url,'body':body,'content_type':'text/html'}
-        self.responses(self.plan('Kaynak araştır','Rapor dosyası oluştur ve doğrula'),
-                       self.tool('research',{'url':index}),RuntimeError('HTTP 429'))
-        with patch.object(public_sources,'fetch',side_effect=fetch),patch.object(service_store,'ROOT',self.root/'services'),patch('modules.privacy.blocked',return_value=None):
-            result=self.run_with_writer_consent('Sadece https://example.org/haberler yapay zekâ son 7 gün gelişmelerini araştır ve rapor dosyası oluştur')
-            job=goals.latest('alice');out=job['outputs'][job['partial_report']]
-            self.assertTrue(goal_tools.verify(out,'alice'));self.assertIn('Kısmi rapor dosyası:',result)
-            text=Path(out['file']).read_text(encoding='utf-8')
-            self.assertIn(day,text);self.assertNotIn('2099',text);self.assertNotIn('foreign.org',text)
-            self.assertEqual(self.ask.call_count,3);self.assertEqual(job['state'],'paused')
-            self.assertFalse(any(s['input'].get('operation')=='news_search' for s in job['steps']))
-            self.assertEqual(sum(s['tool']=='writer' and s.get('recovery',False) for s in job['steps']),1,
-                             'One consented report must not be emitted twice on resume')
-            self.assertLessEqual(sum(s.get('recovery',False) for s in job['steps']),10)
-            self.assertTrue(all(url.startswith('https://example.org/') for url in calls))
-
-    def test_model_free_recovery_honors_remaining_turn_budget(self):
-        from modules import news_recovery
-        job={'id':'d'*16,'state':'running','owner':'alice','request':'Yapay zekâ haberlerini araştır ve rapor dosyası oluştur',
-             'goals':[{'state':'pending'}],'steps':[{'id':'s1','tool':'research','input':{'url':'https://example.org/haberler'}}],'outputs':{}}
-        def record(runtime,job,step):
-            step['state']='failed';job['outputs'][step['id']]={'state':'failed'}
-        with patch.object(goals,'_record',side_effect=record) as run:
-            news_recovery.deliver(self.runtime,job,max_new_steps=1)
-        self.assertEqual(run.call_count,0);self.assertEqual(len(job['steps']),1)
-
-    def test_premature_finish_delivers_existing_news_file_without_model_or_fetch(self):
-        from modules import public_sources
-        from datetime import datetime,timezone,timedelta
-        day=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
-        url='https://example.org/haber/ai'
-        quote='Türkiye üniversiteleri yapay zekâ araştırma projesini bilimsel sonuçlarıyla kamuoyuna duyurdu.'
-        html=('<article><h1>Yeni araştırma</h1><time itemprop="datePublished" datetime="'+day+'"></time><p>'+quote+' Çalışmanın ayrıntıları kamuoyuyla paylaşıldı.</p></article>').encode()
-        self.responses(self.plan('Son haberleri araştır','Türkçe raporu kaydet ve doğrula'),
-            self.tool('research',{'url':url}),{'supported':True,'answer':quote,'quotes':[quote]},
-            self.done('s1'),self.finish())
-        with patch.object(public_sources,'fetch',return_value={'url':url,'body':html}) as fetch,patch('modules.privacy.blocked',return_value=None):
-            result=self.run_with_writer_consent('Son 7 gün Türkiye yapay zekâ haberlerini araştır ve Türkçe rapor dosyası oluştur. Kaynak: '+url)
-        job=goals.latest('alice')
-        self.assertEqual(self.ask.call_count,5);fetch.assert_called_once()
-        self.assertEqual(job['state'],'paused');self.assertEqual(job['goals'][0]['state'],'done')
-        self.assertEqual(job['goals'][1]['state'],'pending')
-        report=job['outputs'][job['partial_report']]
-        self.assertTrue(goal_tools.verify(report,'alice'));self.assertIn(day,Path(report['file']).read_text())
-        self.assertEqual([s['tool'] for s in job['steps']],['research','writer'])
-        self.assertIn('Kısmi rapor dosyası:',result)
-        self.responses(self.finish())
-        with patch.object(public_sources,'fetch',side_effect=AssertionError('No new fetch')):
-            goals.handle(self.runtime,'hedef devam')
-        resumed=goals.latest('alice');self.assertEqual(resumed['id'],job['id'])
-        self.assertEqual(len(resumed['steps']),3)
-
     def test_repeated_incomplete_finish_stops_after_three_rejections(self):
         self.responses(self.plan('Bir iş'),self.finish(),self.finish(),self.finish())
         result=self.run_with_writer_consent('Bir iş yap')
@@ -948,36 +847,6 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(goals.handle(self.runtime,'devam'),'Sürdürülecek kayıtlı hedef yok.')
         self.ask.assert_not_called()
 
-    def test_invalid_fileless_news_plans_try_bounded_source_recovery(self):
-        self.responses(self.plan('Son haberleri araştır'),
-            {'action':'invalid'},{'action':'invalid'},{'action':'invalid'})
-        from modules import news_recovery
-        with patch.object(news_recovery,'deliver') as recover:
-            self.run_with_writer_consent('Yapay zekâ son dakika haberleri')
-        recover.assert_called_once_with(self.runtime,goals.latest('alice'),max_new_steps=24)
-        self.assertEqual(self.ask.call_count,4)
-        self.assertEqual(goals.latest('alice')['state'],'paused')
-
-    def test_generic_fileless_news_tries_publisher_recovery_before_planner(self):
-        from modules import news_recovery
-        with patch.object(news_recovery,'deliver') as recover, \
-                patch.object(goals,'_finish_completed',side_effect=lambda _job:recover.called):
-            self.run_with_writer_consent('son dakika haber lerini araştır')
-        recover.assert_called_once_with(self.runtime,goals.latest('alice'),max_new_steps=24,model_status='not_needed')
-        self.ask.assert_not_called()
-
-    def test_generic_fileless_news_pauses_when_bounded_recovery_has_no_evidence(self):
-        from modules import news_recovery
-        with patch.object(news_recovery,'deliver') as recover:
-            result=self.run_with_writer_consent('Son dakika haberleri')
-        job=goals.latest('alice')
-        recover.assert_called_once_with(self.runtime,job,max_new_steps=24,model_status='not_needed')
-        self.ask.assert_not_called()
-        self.assertEqual(job['state'],'paused')
-        self.assertEqual(job['goals'][0]['state'],'pending')
-        self.assertEqual(job['steps'],[])
-        self.assertIn('doğrulanmış',result)
-
     def test_bare_resume_closed_goal_says_it_is_closed_without_model(self):
         self.responses(self.plan('İş'),RuntimeError('models unavailable'))
         self.run_with_writer_consent('İş yap');job=goals.latest('alice')
@@ -985,130 +854,28 @@ class GoalTests(unittest.TestCase):
         self.assertIn('iptal',goals.handle(self.runtime,'devam'))
         self.ask.assert_not_called()
 
-    def test_resume_question_delivers_saved_news_without_asking_planner_again(self):
-        from modules import public_sources
-        from datetime import datetime,timezone,timedelta
-        day=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
-        url='https://example.org/haber/ai'
-        quote='Türkiye üniversiteleri yapay zekâ araştırma projesini bilimsel sonuçlarıyla kamuoyuna duyurdu.'
-        body=('<article><h1>Yeni proje</h1><time itemprop="datePublished" datetime="'+day+'"></time><p>'+quote+' Araştırmanın ayrıntıları kamuoyuyla paylaşıldı.</p></article>').encode()
-        self.responses(self.plan('Araştır','Rapor dosyası oluştur'),self.tool('research',{'url':url}),
-            {'supported':True,'answer':quote,'quotes':[quote]},self.done('s1'),
-            {'action':'ask','question':'Türkiye yapay zekâ gelişmelerini araştır ve rapor dosyası oluştur.'})
-        with patch.object(public_sources,'fetch',return_value={'url':url,'body':body}),patch('modules.privacy.blocked',return_value=None):
-            self.run_with_writer_consent('Türkiye yapay zekâ son 7 gün gelişmelerini araştır ve rapor dosyası oluştur. Kaynak: '+url)
-        original=goals.latest('alice');self.assertEqual(original['state'],'question')
-        self.ask.reset_mock()
-        with patch.object(public_sources,'fetch',side_effect=AssertionError('No fetch')):
-            result=goals.handle(self.runtime,'devam')
-        job=goals.latest('alice');self.assertEqual(job['id'],original['id']);self.ask.assert_not_called()
-        self.assertEqual(job['state'],'approval',result)
-        self.assertFalse(any(o.get('file') for o in job['outputs'].values()))
-        result=goals.run(self.runtime,'hedef onayla',resume=True,approve=True,
-                         expected_job_id=job['id'],expected_control=goals.control_key(job))
-        job=goals.latest('alice');self.ask.assert_not_called()
-        self.assertTrue(goal_tools.verify(job['outputs'][job['partial_report']],'alice'))
-        self.assertIn('Kısmi rapor dosyası:',result)
-        self.assertEqual(job['goals'][1]['state'],'pending')
-        self.responses({'action':'ask','question':'Hangi ek kurum incelensin?'})
-        goals.handle(self.runtime,'devam')
-        self.assertEqual(goals.latest('alice')['state'],'question')
-        self.responses({'action':'ask','question':'Ek kurum kapsamı kaydedildi.'})
-        question = goals.latest('alice')
-        # The worker receives the explicitly selected goal and current
-        # control key, just as goal_resolver does after model validation.
-        goals.run(self.runtime, 'Boğaziçi Üniversitesi', resume=True,
-                  job_id=question['id'], expected_job_id=question['id'],
-                  expected_control=goals.control_key(question))
-        self.assertIn('Boğaziçi Üniversitesi',goals.latest('alice')['answers'])
-
-
     def test_three_guessed_news_urls_are_rejected_without_fetch_or_unbounded_plans(self):
-        from modules import public_sources, news_recovery
+        from modules import public_sources
         self.responses(self.plan('Türkiye haberlerini araştır'),
             self.tool('research',{'url':'https://www.veri'}),
             self.tool('research',{'url':'https://tubitak.gov.tr/tr/bilim-kalkinimi/yapay-zeka'}),
             self.tool('research',{'url':'https://turkiye.gov.tr/uydurulan/yapay-zeka'}))
-        with patch.object(public_sources,'fetch') as fetch,patch.object(news_recovery,'deliver') as recovery:
+        with patch.object(public_sources,'fetch') as fetch:
             result=self.run_with_writer_consent('Türkiye yapay zekâ haberlerini araştır ve rapor dosyası oluştur')
-        fetch.assert_not_called();recovery.assert_called_once()
+        fetch.assert_not_called()
         self.assertEqual(self.ask.call_count,4)
         self.assertEqual(goals.latest('alice')['steps'],[])
         self.assertIn('3 kez',result)
 
-    def test_vague_news_question_recovers_without_asking_user_or_another_model(self):
-        from modules import news_recovery
+    def test_vague_news_question_stops_without_secondary_execution(self):
         self.responses(self.plan('Araştır ve rapor oluştur'),{'action':'ask','question':'Eksik somut bilgi.'})
-        with patch.object(news_recovery,'deliver') as recovery:
+        with patch('modules.public_sources.fetch') as fetch, patch.object(goals,'_record') as worker:
             result=self.run_with_writer_consent('Türkiye yapay zekâ haberlerini araştır ve rapor dosyası oluştur')
-        recovery.assert_called_once();self.assertEqual(self.ask.call_count,2)
+        fetch.assert_not_called();worker.assert_not_called()
+        self.assertEqual(self.ask.call_count,2)
         self.assertEqual(goals.latest('alice')['state'],'paused')
         self.assertIn('Yeni bilgi vermen gerekmiyor',result)
         self.assertNotIn('Eksik somut bilgi',result)
-
-    def test_vague_question_real_file_recovers_two_publishers_with_no_more_models(self):
-        from modules import public_sources,publisher_news
-        from datetime import datetime,timezone,timedelta
-        day=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
-        index_rows=publisher_news.sources_for('Türkiye yapay zekâ haberleri')[:2]
-        index_urls=[s['url'] for s in index_rows]
-        domains=['https://publisher-one.org','https://publisher-two.net']
-        fetched=[]
-        def fetch(url):
-            fetched.append(url)
-            if url in index_urls:
-                # A publisher can redirect to its current site; use its returned URL.
-                base=domains[index_urls.index(url)]
-                return {'url':base+'/','body':b'<a href="/news/ai">Yapay zeka projesi</a><a href="/news/ai2">Yapay zeka ikinci haber</a>'}
-            body=('<article><h1>Yeni yapay zekâ projesi</h1><time itemprop="datePublished" datetime="'+day+'"></time>'
-                '<p>Türkiye üniversiteleri yapay zekâ araştırma projesini bilimsel sonuçlarıyla kamuoyuna duyurdu. Araştırmacılar yeni projenin kapsamını açıkladı.</p></article>')
-            return {'url':url,'body':body.encode()}
-        self.responses(self.plan('Türkiye güncel haberlerini araştır','Rapor dosyası oluştur'),{'action':'ask','question':'Eksik somut bilgi'})
-        with patch.object(publisher_news,'sources_for',return_value=index_rows),patch.object(public_sources,'fetch',side_effect=fetch),patch('modules.privacy.blocked',return_value=None):
-            result=self.run_with_writer_consent('Türkiye yapay zekâ son 7 gün haberlerini araştır ve rapor dosyası oluştur')
-        job=goals.latest('alice');self.assertEqual(self.ask.call_count,2)
-        self.assertIn('Kısmi rapor dosyası:',result)
-        output=job['outputs'][job['partial_report']]
-        self.assertTrue(goal_tools.verify(output,'alice'))
-        text=Path(output['file']).read_text(encoding='utf-8')
-        for domain in domains:self.assertIn(domain+'/news/ai',text)
-        self.assertEqual(job['state'],'paused')
-        self.assertTrue(all(goal['state']=='pending' for goal in job['goals']))
-        self.assertLessEqual(len(fetched),6)
-        self.assertEqual(len(fetched),len(set(fetched)), 'pipeline evidence was downloaded twice')
-        # A later verified source can extend a partial report, preserving its old file.
-        from modules import news_recovery
-        old_path=Path(output['file']);old_bytes=old_path.read_bytes();old_id=job['partial_report']
-        new_id='s'+str(len(job['steps'])+1)
-        step={'id':new_id,'tool':'research','goal':0,'input':{'url':'https://publisher-three.edu.tr/news/ai'},
-              'depends':[],'signature':'third-source','state':'queued','source_only':True}
-        job['steps'].append(step)
-        with patch.object(public_sources,'fetch',side_effect=fetch),patch('modules.privacy.blocked',return_value=None):
-            goals._record(self.runtime,job,step)
-        with patch.object(public_sources,'fetch',side_effect=AssertionError('No network on report refresh')):
-            news_recovery.deliver(self.runtime,job,existing_only=True,max_new_steps=2)
-            self.assertEqual(job['state'],'approval')
-            self.assertEqual(job['partial_report'],old_id)
-            # A new evidence-bound report needs a NEW owner/job/step consent.
-            pending=goals.latest('alice')
-            goals.run(self.runtime,'hedef onayla',resume=True,approve=True,
-                      expected_job_id=pending['id'],
-                      expected_control=goals.control_key(pending))
-            job=goals.latest('alice')
-            refreshed=job['partial_report'];count=len(job['steps'])
-            news_recovery.deliver(self.runtime,job,existing_only=True,max_new_steps=2)
-        self.assertNotEqual(old_id,refreshed);self.assertEqual(count,len(job['steps']))
-        self.assertEqual(old_bytes,old_path.read_bytes())
-        self.assertIn('publisher-three.edu.tr',Path(job['outputs'][refreshed]['file']).read_text())
-        self.assertTrue(goal_tools.verify(job['outputs'][refreshed],'alice'))
-
-    def test_recovery_permission_refusal_is_not_swallowed_into_more_planning(self):
-        from modules import news_recovery
-        self.responses(self.plan('Araştır'),{'action':'ask','question':'Eksik somut bilgi'})
-        with patch.object(news_recovery,'deliver',side_effect=PermissionError('owner mismatch')):
-            with self.assertRaises(PermissionError):
-                self.run_with_writer_consent('Türkiye yapay zekâ haberlerini araştır ve rapor dosyası oluştur')
-        self.assertEqual(self.ask.call_count,2)
 
     def test_broad_news_requires_two_publishers_not_two_subdomains(self):
         from modules import public_sources

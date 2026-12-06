@@ -79,34 +79,6 @@ class NewsPolicyEdgeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Geçersiz haber işi'):
                     news_policy.check_completion(current, GOAL, [], final=False)
 
-    def test_resume_recovery_missing_or_incomplete_job_returns_false(self):
-        save = Mock()
-        rows = [
-            {},
-            {'request': REQUEST},
-            {'request': REQUEST, 'steps': []},
-            job(),
-            job(steps=[{'id': 's1'}], outputs={}),
-        ]
-        for current in rows:
-            with self.subTest(current=current):
-                self.assertFalse(news_policy.resume_recovery(object(), current, 0, save))
-        save.assert_not_called()
-
-    def test_resume_recovery_no_progress_returns_same_decision_on_repeat(self):
-        current = job(
-            steps=[{'id': 's1', 'tool': 'research', 'input': {}, 'depends': [], 'started': True, 'state': 'done'}],
-            outputs={'s1': {'state': 'done', 'news_article': {'url': 'https://tubitak.example/haber'}}},
-            partial_report='report-step',
-        )
-        save = Mock()
-        with patch('modules.news_recovery.deliver', return_value=None):
-            first = news_policy.resume_recovery(object(), current, 1, save)
-            second = news_policy.resume_recovery(object(), current, 1, save)
-        self.assertFalse(first)
-        self.assertFalse(second)
-
-
 class NewsFileCompletionTests(unittest.TestCase):
     def test_discovery_telemetry_without_steps_is_not_delivered(self):
         from modules import news_pipeline

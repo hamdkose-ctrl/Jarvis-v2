@@ -1,46 +1,7 @@
-"""Recovery must persist pipeline receipts, never restart legacy catalog traversal."""
+"""Publisher discovery and advertised feed boundary tests."""
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-
-from modules import news_recovery
-
-
-class NewsRecoveryCatalogTests(unittest.TestCase):
-    def test_broad_recovery_scans_registered_catalog_after_two_publishers(self):
-        job = {
-            'id': 'a' * 16, 'owner': 'alice', 'state': 'running',
-            'request': 'Türkiye yapay zekâ gelişmelerini araştır',
-            'goals': [{'state': 'pending'}], 'steps': [], 'outputs': {},
-        }
-        rows = [
-            {'news_article': {'url': 'https://aa.com.tr/haber', 'title': 'AI',
-                              'published': __import__('datetime').datetime.now(__import__('datetime').timezone(__import__('datetime').timedelta(hours=3))).date().isoformat(), 'text': 'Türkiye yapay zekâ projesinde yeni sonuçlar kamuoyuna ayrıntılarıyla açıklandı. Araştırmacılar çalışmanın teknik bulgularını ve yöntemini yayımladı.'}},
-            {'news_article': {'url': 'https://ntv.com.tr/haber', 'title': 'AI',
-                              'published': __import__('datetime').datetime.now(__import__('datetime').timezone(__import__('datetime').timedelta(hours=3))).date().isoformat(), 'text': 'Türkiye yapay zekâ projesinde yeni sonuçlar kamuoyuna ayrıntılarıyla açıklandı. Araştırmacılar çalışmanın teknik bulgularını ve yöntemini yayımladı.'}},
-        ]
-        runtime = SimpleNamespace(profile=SimpleNamespace(slug='alice'))
-
-        def record(_runtime, current, step):
-            step['state'] = 'done'
-            article = next(row['news_article'] for row in rows if row['news_article']['url'] == step['input']['url'])
-            current['outputs'][step['id']] = {
-                'state': 'done', 'news_article': article,
-                'source_quotes': ['Yapay zekâ kanıtı'], 'source': article['url'],
-            }
-
-        with patch('modules.news_pipeline.deliver_job', return_value={'verified': rows}) as pipeline, \
-             patch('modules.goal_executor._record', side_effect=record), \
-             patch('modules.goal_executor._ensure'), patch('modules.goal_executor._save'), \
-             patch('modules.goal_tools.verify'):
-            news_recovery._chat_deliver(runtime, job, max_new_steps=4)
-
-        pipeline.assert_called_once()
-        self.assertEqual([step['tool'] for step in job['steps']], ['research', 'research'])
-        self.assertEqual(job['goals'][0]['state'], 'done')
-        self.assertEqual(len(job['goals'][0]['evidence']), 2)
-
-
 
 class PublisherDiscoveryTests(unittest.TestCase):
     """Navigation-first HTML must not starve real advertised news discoveries."""

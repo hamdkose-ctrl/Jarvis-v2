@@ -31,12 +31,5 @@ class NewsPolicySplitTests(unittest.TestCase):
         self.assertIsNone(news_policy.check_completion(job, self.GOAL, ['s1']))
         self.assertIsNone(goals._check_news_completion(job, self.GOAL, ['s1']))
 
-    def test_resume_wrapper_passes_the_executors_own_save(self):
-        job = discovery_only_job('Masaüstündeki dosyayı Word yap')
-        with patch.object(news_policy, 'resume_recovery', return_value=False) as call, patch.object(goals, '_save') as save:
-            self.assertFalse(goals._resume_news_recovery(object(), job, 1))
-        self.assertIs(call.call_args.args[3], save)       # çağrı anındaki _save (testler yamalar)
-
-
 if __name__ == '__main__':
     unittest.main()
