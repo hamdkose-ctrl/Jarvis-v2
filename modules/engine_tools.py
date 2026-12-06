@@ -358,16 +358,8 @@ def _macro_run(runtime, cmd_lower: str) -> str | None:
     return main_planner._macro_run(runtime, cmd_lower)
 
 def _screen_ocr(runtime, prompt: str) -> str:
-    import pyautogui
-    path = runtime.os.path.join(runtime.tempfile.gettempdir(), "jarvis_ocr.png")
-    try:
-        pyautogui.screenshot(path)
-        return runtime.ask_image(path, prompt, "").strip()
-    finally:
-        try:
-            runtime.os.remove(path)
-        except OSError:
-            pass
+    from modules import vision
+    return vision.analyze_frame(runtime, "screen", prompt)["text"].strip()
 
 def _brief_facts(runtime) -> list[str]:
     from modules import main_planner
