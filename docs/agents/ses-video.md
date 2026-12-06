@@ -4,6 +4,8 @@
 
 Voice-first, tek mikrofon/tek ses sahibi ve tek kişilik korunur. Uzun görevler konuşmayı engellemez; durdurma/susturma/iptal hızlı ve gerçek etkiyle doğrulanır. Yerel/gizli modda izinsiz bulut fallback yoktur. Ses ayarı, gürültü/yankı ve cihaz seçimi korunur; gerçek mikrofon, hoparlör ve canlı model kabulü taklit testten ayrıdır.
 
+Kullanıcının mevcut ses, mikrofon, dinleme, uyandırma, cihaz ve gizlilik tercihleri korunur. Yeni isteğe bağlı ses davranışı mevcut uygun ayarla denetlenir; mevcut davranışı veya gizlilik tercihini kullanıcı haberi olmadan değiştirme. Gerçekten yeni ve isteğe bağlı bir davranış gerekmedikçe ek ayar üretme; yeni davranış varsayılan olarak kapalı kalır, kullanıcı açıkça farklı bir varsayılan istemedikçe. Yerel STT hata verince kendiliğinden buluta geçmez. Otomatik testler gerçek mikrofon/hoparlör başlatmaz; fiziksel kabul kullanıcı yetkisiyle ayrı yapılır.
+
 Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
 
 ---
