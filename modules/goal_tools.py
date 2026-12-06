@@ -64,7 +64,8 @@ def validate(kind, data):
         if data['action']=='llm_set':raise ValueError('Sağlayıcı/ücret seçimi otomatik hedef yürütücüsünden değiştirilmez.')
         app_actions.validate(data['action'],data['params'])
     elif kind=='schedule':
-        task_agents.validate(data['tasks'])
+        from modules import task_plan_contracts
+        task_plan_contracts.validate(data['tasks'])
         if not isinstance(data['request'],str) or not data['request'].strip():raise ValueError('Zamanlama hedefi gerekli.')
         if type(data['seconds']) is not int or not 0<=data['seconds']<=30*86400:raise ValueError('Zamanlama süresi geçersiz.')
         interval=data.get('repeat_seconds',0)

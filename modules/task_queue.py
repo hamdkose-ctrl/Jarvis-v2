@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from datetime import datetime
-from modules import llm, service_store
+from modules import llm, service_store, task_plan_contracts
 from modules.cron_schedule import CronExpression
 from modules.diagnostics import record_failure as _record_failure
 
@@ -170,12 +170,16 @@ def _dispatch_daily_notify(now):
     return True
 
 
-def enqueue(owner, tasks, instruction='', delay=0, repeat_seconds=0, cron=''):
-    from modules import task_agents
-    task_agents.validate(tasks)
+def _validate_queue_tasks(tasks):
+    """One admission policy for submitted and persisted scheduled plans."""
+    task_plan_contracts.validate(tasks)
     # Unattended queue never hides a browser/code/write-account approval step.
-    if any(t['agent'] not in ('research','writer','account','verify','media') for t in tasks):
+    if any(t['agent'] not in ('research', 'writer', 'account', 'verify', 'media') for t in tasks):
         raise ValueError('Arka plan kuyruğu yalnız okuma/rapor/doğrulama kabul eder; dış gönderim burada çalışmaz.')
+
+
+def enqueue(owner, tasks, instruction='', delay=0, repeat_seconds=0, cron=''):
+    _validate_queue_tasks(tasks)
     if type(delay) not in (int,float) or not math.isfinite(delay) or not 0<=delay<=30*86400:
         raise ValueError('Kuyruk gecikmesi geçersiz.')
     if not isinstance(instruction,str) or len(instruction)>20000:raise ValueError('Kuyruk isteği geçersiz.')
@@ -365,9 +369,7 @@ def tick(owner, notify=None):
         if not still_owned or lost.is_set():
             return
         tasks = json.loads(row['tasks'])
-        task_agents.validate(tasks)
-        if any(t['agent'] not in ('research', 'writer', 'account', 'verify', 'media') for t in tasks):
-            raise ValueError('Kuyruk planı güvenli araç sınırını aşıyor.')
+        _validate_queue_tasks(tasks)
         # Preserve the assigned journal identity across restart; never create
         # a second job from an expired wake if its journal already exists.
         path = task_agents._job_path(task_agents._root(owner), row['job_id'])

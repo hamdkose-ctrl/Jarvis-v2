@@ -1679,3 +1679,9 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 
 - Ortak planlayıcı sözleşmesinden canonical kapının zaten reddettiği writer sonrası mükerrer verify önerisi kaldırıldı. Writer kendi dosya içeriğini ve SHA-256 kanıtını üretir; Core izin ve kanıt kapıları değiştirilmedi. Gmail liste → seçilen mesaj → writer plan kabulü için gerçek plan doğrulayıcısını kullanan test eklendi.
 - Aynı modüldeki mükerrer _WORKERS tanımı kaldırıldı. Bu değişiklik task_agents yürütücüsünü kaldırmaz; zamanlanmış görevler, açık ön plan devri ve eski kayıt yönetimi ayrı göç gerektirir. Canlı model ve aynı SHA Windows/PC kabulü henüz doğrulanmadı.
+
+### 2026-12-06 — #1080: Zamanlanmış plan kabulünün ayrıştırılması
+
+- Kuyruk girişinde ve kayıtlı planın çalıştırılmasında tek kabul politikası kullanılır; DAG doğrulaması task_agents üzerinden değil ortak task_plan_contracts üzerinden yapılır. Görev akışı, goal schedule doğrulaması ve eski plan ayrıştırıcısının gereksiz doğrulama bağımlılığı da kaldırıldı.
+- Cron ve wake testleri gerçek plan sözleşmesini kullanır. Kayıtlı planın izinli kuyruk yetenekleri dışına değiştirilmesi worker başlatmadan bloke edilir; bunun için gerçek SQLite testi eklendi.
+- Bu adım yürütücüyü taşımaz: SQLite lease, tekrar, iptal, outbox ve eski görev günlüğü çağrıları hâlâ task_agents kullanır. Windows/PC kabulü bekleniyor.

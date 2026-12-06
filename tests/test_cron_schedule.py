@@ -33,9 +33,8 @@ class CronExpressionTests(unittest.TestCase):
             datetime(2026, 10, 26, 10, 15),
         )
 
-    @patch("modules.task_agents.validate")
     @patch("modules.task_queue.service_store.database")
-    def test_enqueue_persists_cron_without_model_planning(self, database, validate):
+    def test_enqueue_persists_cron_without_model_planning(self, database):
         db = Mock()
         database.return_value.__enter__.return_value = db
         task_queue.enqueue(

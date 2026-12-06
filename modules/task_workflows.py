@@ -25,7 +25,7 @@ def build(kind, request):
         from modules import media_tools
         tasks=[{'id':'video','agent':'media','input':media_tools.prepare(json.loads(request))}]
     tasks.append({'id':'check','agent':'verify','depends':[t['id'] for t in tasks]})
-    from modules import task_agents,task_tools
-    task_agents.validate(tasks)
+    from modules import task_plan_contracts,task_tools
+    task_plan_contracts.validate(tasks)
     for task in tasks:task_tools.validate_input(task['agent'],task.get('input',{}))
     return tasks

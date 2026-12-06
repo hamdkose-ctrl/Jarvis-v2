@@ -480,8 +480,8 @@ def _parse(text):
     try:call=json.loads(text)
     except ValueError:raise ValueError('Hedef yürütücüsü geçerli JSON üretmedi.') from None
     if isinstance(call,dict) and set(call)=={'tasks'}:
-        from modules import task_agents
-        tasks=task_agents.validate(call['tasks'])
+        from modules import task_plan_contracts
+        tasks=task_plan_contracts.validate(call['tasks'])
         if any(task['agent'] in ('media', 'file') for task in tasks):
             raise ValueError('Media/file yeni legacy_plan üzerinden yürütülemez; Canonical Scheduler kullan.')
         for task in tasks:

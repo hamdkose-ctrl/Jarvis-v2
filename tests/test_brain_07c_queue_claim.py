@@ -35,6 +35,26 @@ class QueueClaimFenceTests(unittest.TestCase):
             fixture.start()
             self.addCleanup(fixture.stop)
 
+    def test_disallowed_plan_rejected_at_enqueue_and_persisted_dispatch(self):
+        disallowed = [{'id': 'pc', 'agent': 'computer',
+                       'input': {'app': 'notepad', 'operation': 'observe'}}]
+        with self.assertRaises(ValueError):
+            task_queue.enqueue('alice', disallowed)
+        self.assertEqual(task_queue.rows('alice'), [])
+
+        qid = task_queue.enqueue('alice', TASKS, repeat_seconds=300)
+        with service_store.database('alice') as db:
+            db.execute('UPDATE queue SET tasks=? WHERE id=?',
+                       (service_store.encode(disallowed), qid))
+        with patch.object(task_agents, 'execute') as execute, \
+             patch.object(task_agents, 'continue_job') as resume:
+            task_queue.tick('alice')
+            execute.assert_not_called()
+            resume.assert_not_called()
+        row = task_queue.rows('alice')[0]
+        self.assertEqual(row['state'], 'blocked')
+        self.assertEqual(row['error'], 'ValueError')
+
     def test_hung_queue_heartbeat_never_blocks_voice_or_releases_unknown_claim(self):
         stop = threading.Event()
         lost = threading.Event()
