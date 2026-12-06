@@ -13,7 +13,7 @@ Durdurma artık yalnız adım sınırında değil: `pc_autonomy.CancelToken`
 kalıcıdır ve okuma hatası fail-closed durur. `pc_hands._pause` 50 ms'lik
 dilimlerle bekler; pencere/Enter/tıklama/kopyalama beklemeleri iptal edilebilir.
 `pc_task` runner'ları `abort`u `_invoke` ile yalnız gerektiğinde geçirir;
-eski test/çağrı biçimleri korunur. Kuyruk adım ortasında yalnız okur, kirayı
+geçerli kullanıcı davranışı ve gerekli iptal sınırı korunur. Kuyruk adım ortasında yalnız okur, kirayı
 dakikada bir yeniler; `stop()` yan etkisi adım sınırında kalır. Kanıt:
 `test_pc_autonomy_cancel` 23/23, PC/otonomi hedefli 132/132;
 `architecture_guard` OK; tam paket 8.373 OK (skipped=5). Dürüst sınır:
@@ -472,11 +472,10 @@ Tarihli kayıtlar tarihsel teknik kanıttır. Güncel kurallar üstteki bölüm 
 İlk gerçek örnek tek seferlik read-only haber/araştırma kanıtıdır (`news_policy.check_completion`); RSS subscription, cron, yeni planner veya GoalState cutover eklenmedi. Test: `tests/test_completion_policy.py` (saf fonksiyonlar, goal_executor importu gerekmez) ve mevcut `tests/test_goal_executor.py` regresyonsuz geçer.
 
 ## Kalıcı yürütmede toparlanma ve uzman seçimi — 17 Ekim 2026
-- Son kontrol: 1378 Python testi OK (1 Windows DPAPI atlaması), 25 Node grubu ve 6 smoke grubu başarılı; 11 yeni varyasyon testi geçti. Son salt okunur kural incelemesi geçti. Windows canlı kabulü bu sonuçlara dahil değildir.
 - Geniş Türkiye AI haber görevinde ilk, kaynak adımı başlamadan yapılan kısmi kurtarma iki yayıncıda durabilir; sonraki devam mevcut raporu koruyarak kalan kayıtlı dizinleri önce dener. Normal kaynak denemesi olan görevde de bütün dizinler önce denenir. İlk tekil aday başarısızsa aynı dizindeki ikinci gerçek bağlantı kalan bütçede denenir. 10 toplam kurtarma / 24 tur / 96 görev adımı ve 45 saniyeden sonra yeni ağ adımı başlatmama sınırları korunur; katalog taraması Türkiye'nin bütün haberlerini kapsadığı iddiası değildir.
 - Kaynak denendi sayımı yalnız tam kayıtlı dizin URL'sinde started=true ve eşleşen done/failed sonuçla yapılır. Kuyruk, bellek bayrağı veya aynı alan adındaki başka yol yeterli değildir. broad_research salt kapsam sınıflandırmasıdır; tamamlanma kapısı açıkça o anki job kaydıyla çalışır, başka latest kaydını okumaz. Erişilemeyen dizinler de raporun erişilemeyenler bölümüne girer.
 - Devamda yeni okuma/yeni dosya yoksa kurtarma planlayıcıyı kilitlemez ve yeniden taradım demez. Bütün katalog denemeleri tamamlanınca aynı turda mevcut kalıcı planlayıcıya döner; hedefler otomatik başarılı yapılmaz. Gerekiyorsa mevcut kota/sağlayıcı sınırları geçerlidir. Kaynak/kurum sözcüklerinin ekli/çoğul biçimleri kullanıcıya devredilen kamuya açık seçim sayılır; izin, gönderim, kişisel bilgi ve açık dar kapsam soruları korunur.
-- Normal goal planlayıcısı etkin uzmanların küçük kataloğunu aynı çağrıda görür ve isteğe bağlı specialist kimliği seçer. brain_delegate seçimi mevcut team_center atamasıyla doğrular; specialist_orchestrator.execute_step aynı journal/checkpoint/dependencies/approval üzerinden goal_tools çalıştırır. Yeni bağımsız planlayıcı/model çağrısı veya ikinci görev günlüğü açılmaz. Eski specialist seçimleri korunur; kullanıcı/dosya/hesap izinleri uzman adıyla genişlemez.
+- Normal goal planlayıcısı etkin uzmanların küçük kataloğunu aynı çağrıda görür ve isteğe bağlı specialist kimliği seçer. brain_delegate seçimi mevcut team_center atamasıyla doğrular; specialist_orchestrator.execute_step aynı journal/checkpoint/dependencies/approval üzerinden goal_tools çalıştırır. İkinci genel planlayıcı veya görev günlüğü açılmaz. Uzman kendi alanında gerekli modeli ve aracı kullanabilir; kullanıcı/dosya/hesap izinleri uzman adıyla genişlemez.
 - test_durable_recovery_variations: gerçek dosyalı dört dizin, kurtarma-only devam, ilk bozuk/ikinci geçerli haber, final kanıt kapısı, tekrar etmeyen çıktı, soru varyasyonları, sahiplik/iptal ve gerçek not adaptöründe uzman seçimi. Dış ağ/model/Bridge taşıması taklittir; dosya, seal/verify ve günlük gerçek çalışır. Windows canlı araştırma ve sağlayıcı kabulü ayrı kalır.
 
 ## Ortak görev çekirdeği — 13 Ekim 2026

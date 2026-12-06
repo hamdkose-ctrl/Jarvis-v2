@@ -29,7 +29,7 @@ PR sayısı üretmek değil; Jarvis'in gerçekten çalıştığını kanıtlamak
 8. **[G]** Gerçek ve hâlâ açık **en küçük** hatayı seç; kapsamı büyütme.
 9. **[G]** Gerçek hata yoksa hiçbir şeyi zorla değiştirme: "doğrulandı, açık hata yok" de ve dur.
 10. **[B]** Tekrarlanamayan hatayı körlemesine düzeltme: önce iz sür, gerekirse kod enstrümante et; hâlâ tekrarlamıyorsa dokunma, "kanıtlayamadım" yaz.
-11. **[G]** Açık PR'ım varsa yeni PR açma; önce onu bitir.
+11. Aynı iş için mevcut PR kullan; bağımsız işi sırf başka PR açık diye durdurma. Ortak dosya ve yetki sınırlarını kontrol et.
 
 ## 4. Düzelt ve kanıtla
 
@@ -94,7 +94,7 @@ Nöbet iki modda çalışır:
 - **Aile kapatma:** aynı kök neden ikinci kez görülürse tek tek değil **tek PR'da topluca** kapatılır ve
   tarama tablosu yazılır (örnek: T86, 19 modüllük log kilidi ailesi).
 
-Tek bitiş çizgisi **M-2 canlı kullanıcı kabulü**dür. Ölçütler:
+Nöbetin M-2 canlı kabulü aşağıdaki tarihsel çalışma kapsamını ölçer; tüm JARVIS'in tek bitiş çizgisi değildir. Güncel kabul kapsamı kullanıcı görevi ve yol haritasından gelir. Ölçütler:
 
 | # | Ölçüt | Kim yapar |
 |---|---|---|

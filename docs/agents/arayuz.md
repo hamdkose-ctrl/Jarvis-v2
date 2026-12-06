@@ -11,22 +11,14 @@ Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.
 ## Electron masaüstü kaynak entegrasyonu — 1 Aralık 2026
 
 - Normal başlangıç mevcut motorun `mascot_live3d.start()` yolundan; depodaki manifest kapsamı ve ana harita kaynağı yerel runtime'a eşlenir. Başlangıçta npm/ağ kurulumu yok; `kurulum.bat --desktop-only` mevcut Python ortamında açık kurulum/onarım komutudur. Eksik Electron binary için paket yeniden kurulmadan kendi kurulum betiği çağrılır.
-- Motorun 16 kaynak yaması doğrudan izlenen kaynaklara taşındı; 5 yardımcı modülün tek kopyası `modules/` altında. `BAGLA` ve ayrı `KUR` silindi; kaynak yamalayıcısının çalıştırılabilir kurulum girişi yok. Tarihsel test fixture ayrı kaldı.
-- Hazır olma kontrolü gerçek renderer ready protokolüne bağlıdır; stderr tanısı `LOCALAPPDATA/Jarvis/live3d/mascot-startup.log`. Önceki kontrol merkezi fiziksel kabul yapılana kadar hata kurtarmasıdır. Kabul henüz alınmadı; fiziksel GPU/masaüstü ve ses testleri ayrı.
+- Motor yardımcıları tek kaynak olarak `modules/` altında; ayrı kaynak yamalayıcısı ve kurulum girişi geri getirilmez.
+- Hazır olma kontrolü gerçek renderer ready protokolüne bağlıdır; stderr tanısı `LOCALAPPDATA/Jarvis/live3d/mascot-startup.log`. Eski kontrol merkezi kalıcı uyumluluk hedefi değildir; gerekli kullanıcı davranışı yeni yola bağlanıp eski giriş kaldırılır. Fiziksel GPU/masaüstü ve ses kabulü ayrıca yapılır.
 
-- Windows’ta maskot varsayılan başlangıç yüzeyi. İlk pencere hazırsa Komut Merkezi kullanıcının isteğiyle açılır. Ayar kapalıysa ya da pencere kurulamıyorsa önceki açılış akışı kullanılır. Maskotlu akışta eski küçük pencere açılmaz.
+- Windows’ta maskot varsayılan başlangıç yüzeyi. İlk pencere hazırsa Komut Merkezi kullanıcının isteğiyle açılır. Açılış hatası gerçek nedenle bildirilir; eski küçük pencereyi kalıcı ikinci arayüz olarak geri getirme.
 - Açılışta maskot bir kez selam verir. Sesle uyandırmadan gelen dinleme durumu ve kısa yanıt, kapüşonun üstündeki yazıda gösterilir. Yanıta tıklamak ayrıntıyı açar. Son yanıt sağ tık menüsünden geri açılır. `Ctrl+Alt+J` yazı girişini açar. Sağ tık menüsü mikrofon ve görünürlük ayarlarına, tepsi maskota erişim sağlar.
 - Cevaplar ve durumlar mevcut Hub olaylarından gelir. Masaüstü dinleyicileri tarayıcı istemcisi sayılmaz. Kullanıcı değişince açık kart, ek, yanıt ve görev seçimi temizlenir. Bildirimler başka pencerenin odağını almadan gösterilir.
 - Dosya seçiminde mevcut izinli kökler kullanılır. Görevler aynı Core görünümünden okunur ve hedef kimliğiyle yönetilir. Ayrıntı düğmesi Komut Merkezi’nde ilgili işi seçer. Teslim kaydetme doğrulanmış dosya baytlarını kullanır.
-- Durum klipleri aynı model, nötr duruş, kamera ve ışıkla üretilir. Selam, dinleme, düşünme ve çalışma farklı pozlardan okunur. Konuşma jesti hoparlör oynatmasıyla başlar ve sonraki konuşmada diğer klip seçilir. Masaüstü oynatıcısı WebP kare sürelerini izler. Boşta hareketler aralarda bir kez oynar. Windows hareket azaltma ayarı veya maskotu gizleme, kare oynatmayı durdurur.
-
-# Tek konsol görünümü — 23 Kasım 2026
-
-- Ekip İşleri ve hareket düğmesi ofis başlığında. Ekip İşleri, Hafıza, Yetenekler, Karakter ve Ayarlar mevcut sağ bölmede açılır. Telefon ofiste kendi görünümünü kullanır.
-- Sağdaki Uzmanlar her uzmanın adını, anahtar sözcüklerini, etkinliğini ve araçlarını uzman kimliğine göre düzenler. Kaydetme mevcut profil ve ekip revizyonu üzerinden yapılır.
-- Eski Sohbet ve Dosyalar sayfalarının HTML üretimi, stilleri ve arama arayüzü kaldırıldı. Eski adresler ana konsola döner. Sohbet geçmişi ve mesaj vurgusu ana sohbet alanında çalışır. Sohbet ekleri geldikçe hızlı işlem seçenekleri gösterilir. Düğme girdiyi hazırlar. Gönder düğmesi mevcut dosya komutunu çalıştırır.
-- Çalışma Modu tek konu veya soru girişine sahiptir. Kaynak önizlemesi açılır, çalışma bölümleri bir seçim kutusunda toplanır. Mevcut çalışma, soru ve kaynak kayıtları kullanılır.
-- Sohbette işlem adımları ve görev sonucu kartlarının zemin, kenarlık ve yazı renkleri konsol temasından gelir. Genel görünüm açıkken de seçili konsol rengi kullanılır.
+- Selam, dinleme, düşünme, konuşma ve çalışma mevcut 3B maskotun gerçek durumuna bağlanır. Hareket azaltma, görünürlük ve ses oynatma sınırları korunur.
 
 # BRAIN-10 sonuç görünürlüğü — 14 Kasım 2026
 
@@ -40,17 +32,12 @@ Hafıza ekranında sunumun9 kapalı tercihi mevcut Profile sahibine `pref_set` i
 
 ---
 
-# Masaüstü arayüzü — 21 Kasım 2026
+## Ortak arayüz güvenlik ve sahiplik sınırı
 
-- Masaüstü `/nx.html` üzerinden tek ana konsolla açılır. Sol sütun dünya haritasını ve bugünün takvimini, orta sütun çekirdeği ve hareketli ofisi, sağ sütun yazılı ve sesli iletişimi gösterir. Haber düğmesi aynı girişe bir komut hazırlar. Gönderimi kullanıcı başlatır.
-- Ana konsol mevcut sohbet, dosya ekleme, ses ve ekip sahiplerini kullanır. Sohbet geçmişi, ekip özeti ve notlara aynı konsoldan erişilir. Haritadaki işaretler sabit konumlardır. Ofis canlandırması yerel olarak çizilir; gerçek işler Uzman görünümündeki `team_snapshot` projeksiyonundan gelir.
-- Üst çubuktaki Tema seçimi tarayıcıda saklanır. Çekirdek, sol araçların rengi ve motorun ses durumuna tepki verir. Azaltılmış hareket tercihinde çizim durağandır. Önceki ana ekranın HTML'si, stili ve avatar dosyası kaldırıldı.
-- Ekip Merkezi seçili çalışmanın adımlarını yanında gösterir. İptal, devam, soru ve onay mevcut team_control ve aynı Core kimliğini kullanır. Form taslağı yalnız aynı işlemin kontrol imzası korunurken yenilemede saklanır. Kullanıcı değişince eski sonuçlar gösterilmez. Uzman, kaynak, kuyruk ve doğrulama araçları mevcut sözleşmelerle çalışır.
-- Teslim indirme, team_artifact üzerinden seçili işin etkin kullanıcıya ait kabul edilmiş adımını yeniden okur. Kanıt, benzersiz dosya adı, izinli kök ve okunan baytların özeti eşleşmesi gerekir. En çok 16 MB. İndirme sonucu işin durumunu değiştirmez.
-- Dosyalar sayfasında arama ve liste solda, seçili dosya ve işlemleri sağdadır. `file_preview` etkin kullanıcıyı ve mevcut dosya köklerini denetler. İlk PDF sayfası mevcut PDFium okuyucusunda, desteklenen görseller Pillow ile yerelde küçültülerek çizilir. En çok 20 MB kaynak okunur. Yanıt yalnız istek sahibi ve seçili dosya hâlâ eşleşiyorsa gösterilir.
-- Ayarlar: tek sayfa, mevcut form ve araç sahipleri. Sol bölüm seçimi, Ayarlarda ara, sağlayıcı kartları, ses, hesap, gizlilik ve GitHub işlemleri korunur. Gönderme, pencere ve onay kontrolleri mevcut yerel /api köprüsünü kullanır.
-- Paylaşım, ana konsolun Görsel Alan sekmesinden, Ekran ve PC sayfasından veya ortak yazı çubuğundan açıkça seçilir. Ana konsolda yalnız çekirdek alanında önizlenir. Ekran ve PC sayfası kendi önizlemesini gösterir. Kamera ve Windows işlemleri gerçek cihazda ayrıca doğrulanır.
-- Motorun user, assistant ve step olayları aynı istek kimliğiyle sohbete bağlanır. Telefon kullanıcı verisi farklı PC profiline gösterilmez. Yetkisiz HTTP, yerel oturum ve istek gövde sınırları mevcut web.py sahiplerindedir.
+- Gerçek görevler Core görünümünden okunur; onay, iptal, devam ve soru mevcut iş kimliğine bağlıdır. Yenilemede form taslağı yalnız aynı işlem kimliğiyle korunur; profil değişiminde eski kayıtlar gösterilmez.
+- Dosya tesliminde kabul edilmiş adım, owner, izinli kök, dosya adı ve bayt özeti doğrulanır. Dosya önizlemesi izinli gerçek kaynak ve hâlâ etkin seçimle bağlanır.
+- Ekran/kamera paylaşımı açık kullanıcı seçimine, telefon ve API erişimi mevcut oturum/profil sınırlarına bağlıdır. Gerçek cihaz kabulü ayrıca yapılır.
+- Ayarlar, geçmiş ve çalışma görünümü güncel Electron tasarımıyla korunur; eski web ekranı veya ayrı Dosyalar sayfası hedef değildir.
 
 ## Router V2 bağlantı alanı —14 Kasım2026
 
@@ -83,16 +70,6 @@ Hazır Cloudflare kartı owner Account ID/token kaydını mevcut image_gen key s
 - Küçük Jarvis şeridinin çizim sahibi tek modüldür: `modules/widget.py` kendi renk sözlüğü (`COLORS`) ile çalışır. `modules/widget_styles.py` (FAMILIES/validate/draw sözlüğü) 18 Kasım 2026 taramasında depo genelinde hiçbir yerden adlandırılmayan yetim bir dosya olarak ölçüldü ve silindi; ZIP aktarımından (`8d46466d`) kalma, hiç kullanıcı akışına bağlanmamıştı. Arayüzde görünen davranış değişmedi. Kilitle: `tests/test_dead_symbol_retirement_phase2.py` (`OrphanModuleIsGoneTests`, `test_live_widget_owns_its_own_drawing`).
 
 ---
-
-## T5 masaüstü maskot penceresi — 27 Kasım 2026 (V22 ile kaldırıldı)
-
-- Bu bölüm **tarihsel kayıt**: ayrı Tk `Toplevel` maskot penceresi V22 (#944) ile kaldırıldı.
-  `modules/mascot_window.py`, `webui/mascot.js`, `tests/test_mascot_window.py` ve
-  `tests/test_nxapi_mascot_settings.py` artık depoda yok.
-- Aşağıdaki eski ölçümler (26 test, 25,15 MB ham kare, 8 maddelik manuel liste) kaldırılan yolun
-  kaydıdır; güncel davranış değildir, güncel kabul için kullanılmaz.
-- Güncel yüz: bu dosyanın başındaki "Masaüstünde Jarvis" bölümü (3B maskot, durum klipleri Hub
-  olaylarından).
 
 ## Masaüstü Tasarım Sistemi — 2 Aralık 2026
 

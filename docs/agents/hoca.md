@@ -8,7 +8,7 @@ Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.
 
 ---
 
-## Güncel uygulama notu — 2 Aralık 2026 (#995, kabul bekleyen dal)
+## Çalışma alanı uygulama sınırı
 
 - Masaüstü Çalışma ekranındaki Hoca bölümü kayıtlı dersleri yönetir; genel Çalışma kaynakları ve kayıtlı ders kaynakları ayrı kalır.
 - Ham `hoca.handle`, `hoca.intent` ve `_source_from` fiziksel olarak kaldırıldı. Sesli başlatma mevcut Brain semantik sözleşmesi → typed Core → `hoca.start`; aktif ders kontrolü State Gate → `hoca.control_typed`. Hoca katalog yüzeyi salt okunur `snapshot` sunar.
@@ -81,7 +81,6 @@ Uygulama sırası (rehberlik maddesi çıkarılmış hâliyle):
 - `modules/hoca.py` (adım-adım motor): `course_id` verilen ders artık `lesson["course_id"]`'de saklanıyor. Son adım bitince (`advance`) `hoca_workspace.record_session(..., next_step="Ders tamamlandı; yeni konu seçilebilir.")` otomatik çağrılır. Kontrol sorusu yanlış cevaplanınca (`grade`) mevcut zayıf-konu işaretlemesine ek olarak `unclear=<adım başlığı>` ve `next_step=<"bu adımı tekrar et">` kaydedilir.
 - `modules/study.py:lesson()` (uzun anlatım motoru): normal anlatım bitince `next_step=<"konu anlatıldı">`; `simpler=True` (öğrenci anlamadı, sadeleştirilmiş tekrar) çağrısında `unclear=<konu>` kaydedilir.
 - **Resume hint:** derse (aynı `course_id`+konu) tekrar girildiğinde önceki oturum `hoca.start()`'ın döndürdüğü sözlükte `resume` anahtarı olarak (varsa) geri verilir; UI bunu "kaldığın yerden devam" olarak gösterebilir. `study.py:lesson()` ayrıca önceki `unclear` notu varsa (ve `simpler` değilse) bunu modele "şurası net değildi" notu olarak otomatik ekliyor — kullanıcıdan tekrar sorulmuyor.
-- Tarihsel not: course_id olmayan eski çağrılar hoca_workspace'e dokunmuyordu; bu eski çağrıları koruma şartı değildir.
 - Test: `tests/test_hoca.py`'de `SessionMemoryTests` (5 test), `tests/test_study_hoca_workspace.py`'de `LessonSessionMemoryTests` (4 test). Gerçek PC'de denenmedi; UI tarafında "kaldığın yerden devam" bandı henüz yok (bu adım yalnız veri/akış, arayüz ayrı bir iş).
 
 ## Ödev parçalama v1 — 4a, 25 Ekim 2026
@@ -92,7 +91,6 @@ Uygulama sırası (rehberlik maddesi çıkarılmış hâliyle):
 - Bu, `hoca_workspace.py`'ye ilk kez bir model çağrısı (`llm.ask`) giren fonksiyon — modülün üst docstring'i bunu yansıtacak şekilde güncellendi (geri kalan her şey hâlâ salt veri/okuma).
 - Henüz takvime/gerçek bir tarihe yazmıyor (`due` serbest metin olarak kalıyor); takvim bağlantısı 5. maddenin (onaylı takvim değişikliği, `mail-takvim.md` izin hattı) işi.
 - Test: `tests/test_hoca_workspace.py`'de `DecomposeAssignmentTests` (5 test, model taklit). UI'a bağlanmadı, gerçek PC'de denenmedi.
-- Düzeltme (aynı gün): `except Exception` bloğunda eksik olan `_record_failure` diagnostik çağrısı eklendi (`test_cleanup_security.py:test_every_broad_catch_has_diagnostic` bunu zorunlu kılıyor; PR #341'in ilk CI koşusu bu yüzden kırmızıydı).
 
 ## Dönem haritası görünümü v1 — 4b, 25 Ekim 2026
 
