@@ -1655,3 +1655,10 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Eski anlamlandırıcının tek üretim çağıranı olduğu hatırlatma oluşturma grameri (`reminder_parse.is_creation_request/parse`) kaldırıldı. Core'un `valid_args` sözleşmesi ve mevcut tarih/tekrar yürütücüsü korunur; modelin verdiği başlığın kalıcı kayıtta değişmeden saklandığı kontrol edilir.
 - Bekleyen hedef testi doğrudan Brain karar nesnesi uydurmak yerine sağlayıcı yanıtı sınırında örnek zarf verir. Gerçek hedef gözlemi, model doğrulaması, Core hedef kimliği/yanıt bağı ve bağımsız sohbetin açık hedefi değiştirmemesi sınanır.
 - #1079 ile ortak görev yürütücüsü ve Scheduler dosyaları değiştirilmedi. Güncel SHA'nın CI, fiziksel ve canlı model kabulü doğrulanmadı.
+
+### 2026-12-06 — #1080: Emekli kabul kayıtları ve kalan import temizliği
+
+- Model-kapalı kabul aracının baseline, accepted changes, fingerprint ve kabul geçmişi dosyaları kaldırıldı; eski karar eşitliği artık kabul kriteri değildir. Geçmiş Git revizyonunda durur. Senaryo matrisleri, Türkçe tek/çok turlu kullanıcı örnekleri ve canlı holdout verileri aynen korunur.
+- Üretim çağıranı bulunmayan `EXECUTION_REQUEST_CODE` sabiti kaldırıldı. Fotoğraf Core testinin emekli modül importu gerçek sabit/kontrat sahiplerine geçirildi; silinmiş fotoğraf gramerini zorunlu tutan test kaldırıldı. Diğer fotoğraf güvenlik/owner/path/izin kontrolleri korunur.
+- Açık teknik bulgu: `photo_followup_owned` hâlâ eski `SEMANTIC_PHOTO_FOLLOWUP` reason kodunu arıyor; canlı model projeksiyonu bu kodu üretmiyor. Bu ilişki gerçek model kararına ve owner-bound fotoğraf kanıtına göre ayrıca doğrulanmalı; bu değişiklikte davranış değiştirilmedi.
+- Güncel SHA CI ve PC kabulü henüz doğrulanmadı.
