@@ -1634,3 +1634,9 @@ Sohbet, Çalışma, Ekip, Günlük, Telefon, Ekran/PC, Mesajlar ve Ayarlar aynı
 - Eski zamanlama tanımları ve geçmiş veriler korunur; başlamış veya belirsiz eski occurrence yeniden yürütülmez. Canonical kapsamı aşan eski planlar incelemede durur. Writer gerçek Core onayı bekler; izinsiz otomatik yazma açılmaz. Canlı medya→verify ve özel indexed account zincirlerinin tam paritesi ayrıca denetlenmelidir; bu durum göçün nihai kabulünü engeller.
 - #1079'un ön plan/fallback işi tekrarlanmaz; ortak dosyalar kabul öncesi uzlaştırılır. Outbox'un eski görev günlüğü resume bağlantısı ve doğrudan task_agents çağıranları hâlâ ayrıştırılmalıdır. Eski test için eski kod geri getirilmez.
 - Durum: uygulama ve kabul devam ediyor; Windows CI, aynı SHA PC Watcher ve gerçek kullanıcı akışı doğrulanmadan kapanış yoktur.
+
+### 2026-12-06 — #1080: Canonical zamanlanmış hesap ve medya zinciri
+
+- Aynı Core yapısal bağımlılık denetimi ilk plan kabulü ve WorkerResult/CAS aşamalarında kullanılır. Gmail list_unread → read_message/list_attachments/read_attachment, yalnız tek kabul edilmiş Gmail listesi ve kesin sıralarla yürür; kökte sıralı Gmail okuma yoktur. Yeni hesap aracı veya yürütücü yoktur.
+- Açıkça istenen media → verify zinciri, aynı accepted WorkerResult ve dosya SHA-256/FFprobe yeniden doğrulama kapısından geçer. Verify salt okumadır; ikinci video render veya yazma izni vermez. Writer'ın gereksiz verify adımı eklenmez.
+- Zamanlanmış betik testleri gerçek Core/Scheduler ve Gmail adapter'ı (sahte transport), medya domain kanıtı (sahte FFmpeg/FFprobe) ile sınırları kapsar. Gerçek Gmail/FFmpeg ve PC kabulü henüz doğrulanmadı; task_agents'ın doğrudan Gmail komutları ve diğer çağıranları ayrı açık iştir.

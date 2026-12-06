@@ -334,6 +334,10 @@ def validate_root_attempt(
     node = revalidate(state, selection)
     if node['depends_on']:
         raise PlanFenceError('Bağımlı node üretim worker dispatch kapsamı dışında.')
+    if (node['capability_id'] == 'task.account'
+            and node['input'].get('service') == 'gmail'
+            and 'index' in node['input']):
+        raise PlanFenceError('Gmail sıra seçimi doğrulanmış listeye bağlı olmalı.')
 
     # In addition to node + snapshot identity, this rejects unplanned intent
     # edits, invalid acceptance audits, tampered evidence, effectful tools,
@@ -391,23 +395,29 @@ def validate_dependent_research_attempt(
     return node
 
 
+def supported_verify_dependencies(plan: dict, node: dict) -> bool:
+    """Verify reads exact accepted results; it cannot authorize an effect."""
+    parents = {row['id']: row for row in plan['nodes']}
+    deps = node['depends_on']
+    return (node['capability_id'] == 'task.verify'
+            and 1 <= len(deps) <= 6
+            and all(parents.get(dep, {}).get('capability_id')
+                    in ('task.research', 'task.account', 'task.media')
+                    for dep in deps))
+
+
 def validate_dependent_verify_attempt(
     state: dict, selection: NodeCandidate, *, attempt: int,
 ) -> dict:
-    """First-attempt verify of already Core-accepted, read-only predecessors."""
+    """Read-only verification of Core-accepted sources or local media receipts."""
     if type(attempt) is not int or attempt != 1:
         raise PlanFenceError('Dependent verify cannot automatically retry.')
     node = revalidate(state, selection)
-    parents = {row['id']: row for row in state['goal_plan']['nodes']}
-    if (node['capability_id'] != 'task.verify'
-            or not 1 <= len(node['depends_on']) <= 6
-            or any(parents.get(dep, {}).get('capability_id')
-                   not in ('task.research', 'task.account')
-                   for dep in node['depends_on'])
+    if (not supported_verify_dependencies(state['goal_plan'], node)
             or selection not in ready_read_only_candidates(
                 state, owner=selection.owner, job_id=selection.job_id,
             )):
-        raise PlanFenceError('Verify requires accepted read-only predecessor proofs.')
+        raise PlanFenceError('Verify requires accepted source or media predecessor proofs.')
     return node
 
 
@@ -428,26 +438,35 @@ def supported_gmail_indexed_dependency(plan: dict, node: dict) -> bool:
     )
     data = node.get('input')
     parent_input = predecessor.get('input') if predecessor is not None else None
+    if not isinstance(data, dict) or data.get('service') != 'gmail':
+        return False
+    operation = data.get('operation')
+    required = {'service', 'operation', 'index'}
+    if operation == 'read_attachment':
+        required.add('attachment_index')
+        if type(data.get('attachment_index')) is not int or not 1 <= data['attachment_index'] <= 20:
+            return False
+    elif operation not in ('read_message', 'list_attachments'):
+        return False
     return (
         predecessor is not None
         and predecessor.get('capability_id') == 'task.account'
         and isinstance(parent_input, dict)
         and parent_input.get('service') == 'gmail'
         and parent_input.get('operation') == 'list_unread'
+        and set(parent_input) <= {'service', 'operation', 'limit'}
         and not predecessor.get('depends_on')
-        and isinstance(data, dict)
-        and data.get('service') == 'gmail'
-        and data.get('operation') == 'read_message'
         and type(data.get('index')) is int
-        and 1 <= data['index'] <= 20
-        and set(data) == {'service', 'operation', 'index'}
+        and type(parent_input.get('limit', 5)) is int
+        and 1 <= data['index'] <= min(20, parent_input.get('limit', 5))
+        and set(data) == required
     )
 
 
 def validate_dependent_account_attempt(
     state: dict, selection: NodeCandidate, *, attempt: int,
 ) -> dict:
-    """Admit only one first-attempt Gmail list→indexed message read.
+    """Admit one first-attempt Gmail list→indexed message or attachment read.
 
     The exact accepted and projected source is separately verified by the
     durable predecessor binding before provider execution and Core CAS.

@@ -75,36 +75,8 @@ def _canonical_plan(tasks, *, allow_effects=False):
                              or next((p for p in tasks if p['id'] == deps[0]), {}).get('agent') != 'writer'))
                 or task['input'].get('source_task')):
             raise ValueError('Publish accepts only a verified writer draft or a direct payload.')
-        if kind == 'verify':
-            # Only a first-attempt, no-effect verification of existing
-            # research/account results; writer remains outside this lane.
-            parents = [next((p for p in tasks if p['id'] == dep), None)
-                       for dep in deps]
-            if (not 1 <= len(deps) <= 6 or any(
-                    not isinstance(p, dict)
-                    or p.get('agent') not in ('research', 'account')
-                    for p in parents)):
-                raise ValueError('Verify requires read-only predecessor nodes.')
-        if deps and kind not in ('research', 'verify', 'writer', 'publish'):
-            # Developer-approved, exact Gmail chain only: a verified unread
-            # list can select ONE message by index. No arbitrary account DAG.
-            source = next((row for row in tasks if row['id'] == deps[0]), None) if len(deps) == 1 else None
-            if (kind != 'account' or not isinstance(source, dict)
-                    or source.get('agent') != 'account'
-                    or source.get('input', {}).get('service') != 'gmail'
-                    or source['input'].get('operation') != 'list_unread'
-                    or task.get('input', {}).get('service') != 'gmail'
-                    or task['input'].get('operation') != 'read_message'
-                    or type(task['input'].get('index')) is not int
-                    or set(task['input']) != {'service', 'operation', 'index'}):
-                raise ValueError('Only verified Gmail list→indexed read is supported.')
-        if (kind == 'account' and not deps
-                and task['input'].get('service') == 'gmail'
-                and task['input'].get('operation') == 'read_message'
-                and 'index' in task['input']):
-            # A new canonical request has no implicit, owner-bound mail list.
-            # Unqualified list indices must never select provider messages.
-            raise ValueError('Gmail indexed read requires one verified list dependency.')
+        if deps and kind not in ('research', 'verify', 'writer', 'publish', 'account'):
+            raise ValueError('Unsupported canonical dependency.')
         manifest = (goal_plan_gate._scheduled_manifest('task.' + kind)
                     if allow_effects else goal_plan_gate._read_only_manifest('task.' + kind))
         if manifest is None:
@@ -117,8 +89,18 @@ def _canonical_plan(tasks, *, allow_effects=False):
                                 else 'Verified read-only task result'),
             'acceptance': 'Domain-verified and Core-accepted WorkerResult evidence',
         })
-    plan = {'plan_version': 1, 'nodes': nodes}
-    return goal_state.validate_goal_plan(plan)
+    plan = goal_state.validate_goal_plan({'plan_version': 1, 'nodes': nodes})
+    for node in plan['nodes']:
+        kind = node['capability_id']
+        if kind == 'task.verify' and not goal_plan_gate.supported_verify_dependencies(plan, node):
+            raise ValueError('Verify requires source or media predecessor proofs.')
+        if kind == 'task.account':
+            if node['depends_on']:
+                if not goal_plan_gate.supported_gmail_indexed_dependency(plan, node):
+                    raise ValueError('Only verified Gmail list→indexed message/attachment read is supported.')
+            elif node['input'].get('service') == 'gmail' and 'index' in node['input']:
+                raise ValueError('Gmail indexed read requires one verified list dependency.')
+    return plan
 
 
 def _existing_request(root, owner: str, job_id: str, request_id: str, text: str):

@@ -201,6 +201,85 @@ class ScheduledCoreTests(_CanonicalAuthorityHarness):
         self.assertFalse(self.offers(job_id))
         notify.assert_called_once_with(self.owner, qid, 'blocked', job_id)
 
+    def test_indexed_gmail_attachment_reads_exact_accepted_message(self):
+        from modules import google_api
+        tasks = TASKS + [{'id': 'attachment', 'agent': 'account',
+                          'depends': ['mail'], 'input': {
+                              'service': 'gmail', 'operation': 'read_attachment',
+                              'index': 1, 'attachment_index': 1}}]
+        for bad in (
+                [{**tasks[1], 'depends': []}],
+                [tasks[0], {**tasks[1], 'input': {**tasks[1]['input'], 'index': 6}}],
+                [tasks[0], {**tasks[1], 'input': {**tasks[1]['input'], 'message_id': 'other'}}]):
+            with self.assertRaises(ValueError):
+                task_queue.enqueue(self.owner, bad)
+        qid = task_queue.enqueue_script(self.owner, tasks)
+        job_id = self.due(qid)
+        service = Mock()
+        messages = service.users.return_value.messages.return_value
+        messages.list.return_value.execute.return_value = {'messages': [{'id': 'mail_1'}]}
+        requested = []
+        def fetch(**kwargs):
+            requested.append((kwargs['id'], kwargs['format']))
+            self.assertEqual(kwargs['id'], 'mail_1')
+            response = Mock()
+            if kwargs['format'] == 'metadata':
+                response.execute.return_value = {'id': 'mail_1', 'payload': {'headers': []}}
+            else:
+                response.execute.return_value = {'id': 'mail_1', 'payload': {
+                    'parts': [{'filename': 'note.txt', 'mimeType': 'text/plain',
+                               'body': {'size': 5, 'data': 'SGVsbG8='}}]}}
+            return response
+        messages.get.side_effect = fetch
+        with patch.object(google_api, '_service', return_value=service), \
+             patch.object(account_tools.privacy, 'blocked', return_value=None), \
+             patch.object(untrusted_flow, 'observe', lambda *_: None), \
+             patch.object(model_wait, 'ask', side_effect=AssertionError('script model call')):
+            self.assertEqual([x.selection.node_id for x in self.offers(job_id)], ['mail'])
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(job_id)[0]))
+            self.assertEqual([x.selection.node_id for x in self.offers(job_id)], ['attachment'])
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(job_id)[0]))
+            output = self.pair(job_id)[1]['outputs']['attachment']
+            self.assertEqual(output['snapshot']['message_id'], 'mail_1')
+            self.assertEqual(output['snapshot']['attachment']['body'], 'Hello')
+            self.assertTrue(task_results.verify(output, owner=self.owner))
+            self.assertEqual(requested, [('mail_1', 'metadata'), ('mail_1', 'full')])
+            self.assertTrue(canonical_goal_flow.complete_and_deliver(
+                self.owner, job_id, Mock(return_value={'ui': 'delivered'})))
+
+    def test_media_verify_rechecks_real_file_digest_without_second_render(self):
+        from modules import media_tools, nxapi
+        image = self.root / 'source.png'
+        image.write_bytes(b'fixture image')
+        video = self.root / 'render.mp4'
+        video.write_bytes(b'fixture video')
+        meta = {'width': 1280, 'height': 720, 'duration': 3.0, 'has_audio': False}
+        tasks = [{'id': 'video', 'agent': 'media', 'input': {
+            'image': str(image), 'image_sha256': task_results.file_digest(image),
+            'duration': 3}}, {'id': 'check', 'agent': 'verify',
+                               'depends': ['video'], 'input': {}}]
+        with patch.object(nxapi, 'FILES_DIR', self.root / 'files'), \
+             patch.object(media_tools, 'run', return_value={
+                 'state': 'done', 'text': 'Video fixture', 'file': str(video),
+                 'sha256': task_results.file_digest(video), 'media': meta}) as render, \
+             patch.object(media_tools, 'probe', return_value=meta), \
+             patch.object(untrusted_flow, 'observe', lambda *_: None):
+            qid = task_queue.enqueue_script(self.owner, tasks)
+            job_id = self.due(qid)
+            self.assertEqual([x.selection.node_id for x in self.offers(job_id)], ['video'])
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(job_id)[0]))
+            self.assertEqual([x.selection.node_id for x in self.offers(job_id)], ['check'])
+            self.assertTrue(canonical_scheduler_dispatch.execute_offer(
+                SimpleNamespace(slug=self.owner), self.offers(job_id)[0]))
+            self.assertEqual(self.pair(job_id)[1]['outputs']['check']['checks'], {'video': True})
+            self.assertTrue(canonical_goal_flow.complete_and_deliver(
+                self.owner, job_id, Mock(return_value={'ui': 'delivered'})))
+            self.assertFalse(self.offers(job_id))
+            render.assert_called_once()
+
     def test_writer_schedule_waits_for_real_core_approval(self):
         qid = task_queue.enqueue(self.owner, [
             {'id': 'report', 'agent': 'writer',
