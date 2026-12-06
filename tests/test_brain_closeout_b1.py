@@ -99,7 +99,7 @@ class LevelSetIntentTests(unittest.TestCase):
         state = session_state.SessionState()
         control = Mock(set_volume=Mock(return_value=volume_ok),
                        current_volume=Mock(return_value=70),
-                       set_brightness_verified=Mock(return_value=bright_ok))
+                       set_brightness=Mock(return_value=bright_ok))
         return SimpleNamespace(_session=lambda: state, system_control=control), state
 
     def run_intent(self, runtime, args):

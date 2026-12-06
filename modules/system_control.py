@@ -277,24 +277,22 @@ def _volume_endpoint() -> Any:
     return cast(interface, POINTER(IAudioEndpointVolume))
 
 
+def _apply_volume(endpoint, target: int) -> bool:
+    """Apply and verify both volume and mute on the same physical endpoint."""
+    if endpoint.GetMute() == 1:
+        endpoint.SetMute(0, None)
+    endpoint.SetMasterVolumeLevelScalar(target / 100.0, None)
+    if (round(float(endpoint.GetMasterVolumeLevelScalar()) * 100) != target
+            or endpoint.GetMute() != 0):
+        _record_failure('modules/system_control.py:set_volume_readback_mismatch')
+        return False
+    return True
+
+
 def set_volume(level: int) -> bool:
-    """Ses seviyesini yüzde olarak ayarlar, sessizdeyse (Mute) açar. Başarılıysa True döner."""
+    """Ses seviyesini ayarlar; gerçek ses ve sessizlik durumunu doğrular."""
     try:
-        volume = _volume_endpoint()
-        if volume.GetMute() == 1:
-            volume.SetMute(0, None)
-        target = max(0, min(100, level))
-        volume.SetMasterVolumeLevelScalar(target / 100.0, None)
-        # The common PC adapter is also used by direct and background workers.
-        # A successful COM setter does not prove that Windows applied the
-        # requested volume (or that the endpoint left mute mode).
-        observed = volume.GetMasterVolumeLevelScalar()
-        actual = round(float(observed) * 100)
-        if actual != target or volume.GetMute() == 1:
-            _record_failure('modules/system_control.py:set_volume_readback_mismatch')
-            return False
-        print(f"Ses seviyesi %{target} olarak doğrulandı.")
-        return True
+        return _apply_volume(_volume_endpoint(), max(0, min(100, level)))
     except Exception as e:
         _record_failure('modules/system_control.py:set_volume')
         print(f"Ses ayarlanırken hata oluştu: {e}")
@@ -305,12 +303,9 @@ def change_volume_by_delta(delta: int) -> int | None:
     """Mevcut sesi delta (örn. +15 / -10) kadar değiştirir. Yeni seviyeyi döndürür, hata olursa None."""
     try:
         volume = _volume_endpoint()
-        if volume.GetMute() == 1:
-            volume.SetMute(0, None)
         current = round(volume.GetMasterVolumeLevelScalar() * 100)
         new_volume = max(0, min(100, current + delta))
-        volume.SetMasterVolumeLevelScalar(new_volume / 100.0, None)
-        return new_volume
+        return new_volume if _apply_volume(volume, new_volume) else None
     except Exception as e:
         _record_failure('modules/system_control.py:change_volume_by_delta')
         print(f"Kademeli ses değiştirilirken hata: {e}")
@@ -330,8 +325,11 @@ def set_mute(on: bool) -> bool:
     """Sesi kesin olarak sessize alır (on=True) ya da sessizden çıkarır. Klavyedeki sessiz tuşu gibi durumu
     tersine çevirmez: zaten sessizdeyken "sessize al" sesi açmaz. Başarılıysa True."""
     try:
-        _volume_endpoint().SetMute(1 if on else 0, None)
-        return True
+        endpoint = _volume_endpoint()
+        target = 1 if on else 0
+        if endpoint.GetMute() != target:
+            endpoint.SetMute(target, None)
+        return endpoint.GetMute() == target
     except Exception as e:
         _record_failure('modules/system_control.py:set_mute')
         print(f"Sessiz ayarlanamadı: {e}")
@@ -346,13 +344,6 @@ def current_volume() -> int | None:
         return None
 
 
-def mute_volume():
-    """Eski uyumluluk: sessize alır (artık durumu tersine çevirmez). Ayarlanamazsa klavye tuşuna basar."""
-    _permission_decision('mute_volume')
-    if not set_mute(True):
-        pyautogui.press("volumemute")
-
-
 def shutdown_pc():
     """Bilgisayarı 60 saniye içinde kapatmak üzere zamanlar."""
     return subprocess.run(["shutdown", "/s", "/t", "60"], check=False).returncode==0
@@ -364,11 +355,12 @@ def cancel_shutdown():
 
 
 def set_brightness(level: int) -> bool:
-    """Ekran parlaklığını yüzde olarak ayarlar (0-100). Başarılıysa True döner."""
+    """Ekran parlaklığını ayarlar ve tüm bildirilen ekranlarda doğrular."""
     try:
         import screen_brightness_control as sbc
-        sbc.set_brightness(max(0, min(100, level)))
-        return True
+        target = max(0, min(100, level))
+        sbc.set_brightness(target)
+        return brightness_matches(target)
     except Exception as e:
         _record_failure('modules/system_control.py:set_brightness')
         print(f"Parlaklık ayarlanırken hata: {e}")
@@ -389,11 +381,6 @@ def brightness_matches(level: int) -> bool:
     except Exception:
         _record_failure('modules/system_control.py:brightness_matches')
         return False
-
-
-def set_brightness_verified(level: int) -> bool:
-    """Set brightness, then require an exact device readback before success."""
-    return set_brightness(level) and brightness_matches(level)
 
 
 def media_control(action: str) -> bool:

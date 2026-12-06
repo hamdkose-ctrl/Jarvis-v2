@@ -1766,7 +1766,7 @@ class StateAuthorityArchitectureGuardTests(unittest.TestCase):
     # PR3A sonrası envanter, gerçek tüketicinin adını taşır:
     # - `pending_level`: ham metin tükenisi fiziksel olarak kaldırıldı. Cevabın tek yürütücüsü
     #   State Gate `session.pending_level.select` -> Core `level_set` (engine_intents.dispatch);
-    #   `engine_commands.handle` içinde `set_volume`/`set_brightness_verified` çağrısı artık
+    #   `engine_commands.handle` içinde `set_volume`/`set_brightness` çağrısı artık
     #   yapısal olarak yasak (test_brain_pr3_raw_text_authority.EngineCommandsStructuralGuardTests).
     CONSUMERS = (
         (engine_commands, "handle", "pending_confirm", "decision"),

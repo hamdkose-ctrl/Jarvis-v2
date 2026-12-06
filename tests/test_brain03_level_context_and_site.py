@@ -114,7 +114,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
                          [call(80), call(50), call(20)])
 
     def test_verified_brightness_60_to_30_reuses_brightness_not_volume(self):
-        self.ctx.system_control.set_brightness_verified.return_value = True
+        self.ctx.system_control.set_brightness.return_value = True
         self.typed("parlaklığı 60 yap", "pc.level.set",
                    {"property": "brightness", "level": 60})
         self.assertEqual(session_state.fresh_property(self.ctx._session()), "brightness")
@@ -126,7 +126,7 @@ class CanonicalLevelAndSiteTests(_CanonicalAuthorityHarness):
             ref.id == "last_property" and ref.provenance.get("value") == "brightness"
             for ref in entry.active_context.recent_references))
         self.ctx.system_control.set_volume.assert_not_called()
-        self.assertEqual(self.ctx.system_control.set_brightness_verified.call_args_list,
+        self.assertEqual(self.ctx.system_control.set_brightness.call_args_list,
                          [call(60), call(30)])
 
     def test_topic_change_closes_level_context(self):

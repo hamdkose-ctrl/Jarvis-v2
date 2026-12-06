@@ -507,15 +507,15 @@ def execute(runtime,kind,data,dependencies,identity,*,approval=None):
         op=data['operation']
         if op=='status':return local_result(owner,kind,runtime.desktop.system_status())
         if op=='volume':
-            if not system_control.set_volume(data['level']) or system_control.current_volume()!=data['level']:raise ValueError('Ses seviyesi doğrulanamadı.')
+            if not system_control.set_volume(data['level']):raise ValueError('Ses seviyesi doğrulanamadı.')
             text='Ses seviyesi: '+str(data['level'])
             receipt={'service':'system_control','remote_id':'volume:'+str(data['level'])}
         elif op=='mute':
-            if not system_control.set_mute(data['on']) or system_control.is_muted() is not data['on']:raise ValueError('Susturma durumu doğrulanamadı.')
+            if not system_control.set_mute(data['on']):raise ValueError('Susturma durumu doğrulanamadı.')
             text='Bilgisayar sesi '+('susturuldu.' if data['on'] else 'açıldı.')
             receipt={'service':'system_control','remote_id':'mute:'+('1' if data['on'] else '0')}
         elif op=='brightness':
-            if not system_control.set_brightness(data['level']) or not system_control.brightness_matches(data['level']):
+            if not system_control.set_brightness(data['level']):
                 raise ValueError('Parlaklık ayarı doğrulanamadı.')
             text='Parlaklık: '+str(data['level'])
             receipt={'service':'system_control','remote_id':'brightness:'+str(data['level'])}

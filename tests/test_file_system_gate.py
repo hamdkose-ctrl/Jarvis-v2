@@ -85,6 +85,23 @@ class FileSystemGateTests(unittest.TestCase):
             self.endpoint.GetMute.return_value = 0
             self.assertTrue(system_control.set_volume(30))
 
+    def test_relative_volume_and_mute_require_same_endpoint_readback(self):
+        with patch('modules.permission_classify.classify_detail',
+                   return_value=('system_config', False)):
+            self.endpoint.GetMasterVolumeLevelScalar.side_effect = [0.30, 0.45]
+            self.assertEqual(system_control.change_volume_by_delta(15), 45)
+            self.endpoint.SetMasterVolumeLevelScalar.assert_called_once_with(0.45, None)
+            self.endpoint.GetMasterVolumeLevelScalar.side_effect = [0.45, 0.45]
+            self.assertIsNone(system_control.change_volume_by_delta(-10))
+            self.endpoint.GetMute.side_effect = [0, 0]
+            self.assertFalse(system_control.set_mute(True))
+            self.endpoint.GetMute.side_effect = [0, 1]
+            self.assertTrue(system_control.set_mute(True))
+            self.endpoint.SetMute.reset_mock()
+            self.endpoint.GetMute.side_effect = [1, 1]
+            self.assertTrue(system_control.set_mute(True))
+            self.endpoint.SetMute.assert_not_called()
+
     def test_recognized_system_setting_asks_and_policy_cannot_unlock_it(self):
         with patch('modules.permission_classify.classify_detail', return_value=('system_config', True)):
             with self.assertRaises(PermissionError):
@@ -107,15 +124,15 @@ class FileSystemGateTests(unittest.TestCase):
 
     def test_extra_system_entry_points_are_denied_before_native_calls(self):
         self.deny('system')
-        with patch.object(system_control, 'set_mute') as mute, \
-                patch.object(system_control.pyautogui, 'press') as press, \
+        with patch.object(system_control.pyautogui, 'press') as press, \
                 patch('webbrowser.open_new_tab') as tab, \
                 patch.object(system_control.os, 'startfile', create=True) as start:
-            for invoke in (system_control.mute_volume, system_control.open_new_tab,
+            for invoke in (lambda: system_control.set_mute(True), system_control.open_new_tab,
                            lambda: system_control.open_windows_settings('network-wifi')):
                 with self.assertRaises(PermissionError):
                     invoke()
-            for target in (mute, press, tab, start):
+            self.endpoint.SetMute.assert_not_called()
+            for target in (press, tab, start):
                 target.assert_not_called()
             # Komut Windows ayarı değilse bu yolun politikası sohbeti engellemez.
             self.assertFalse(system_control.open_windows_settings('not-a-page').ok)

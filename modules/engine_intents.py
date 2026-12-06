@@ -658,7 +658,7 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
                 return ActionOutcome(
                     "Ses ayarı gönderildi ancak gerçek seviyeyi doğrulayamadım; "
                     "işlemi başarılı saymıyorum.", False)
-            if runtime.system_control.set_brightness_verified(level):
+            if runtime.system_control.set_brightness(level):
                 _remember(runtime, "brightness")
                 return ActionOutcome(f"Ekran parlaklığını yüzde {level} olarak ayarladım.", True)
             from modules import session_state
@@ -695,7 +695,8 @@ def dispatch(runtime, intent: str, a: dict, command: str, cmd_lower: str) -> str
             action = str(a.get("action") or "")
             if action not in {"next", "prev", "play_pause"}:
                 return "Medya isteği Core tarafından doğrulanmadı."
-            runtime.system_control.media_control(action)
+            if not runtime.system_control.media_control(action):
+                return ActionOutcome("Medya komutu işletim sistemine gönderilemedi.", False)
             if action == "next":
                 return "Sonraki şarkıya geçiliyor."
             if action == "prev":

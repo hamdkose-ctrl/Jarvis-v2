@@ -65,7 +65,7 @@ class _CanonicalAuthorityHarness(unittest.TestCase):
             windows_settings=Mock(return_value=None),
             APPS=dict(STATIC_APPS),
             set_volume=Mock(return_value=True),
-            set_brightness_verified=Mock(return_value=True),
+            set_brightness=Mock(return_value=True),
             is_muted=Mock(return_value=False),
             set_mute=Mock(return_value=True),
             current_volume=Mock(return_value=40),
@@ -458,7 +458,7 @@ class LevelAuthorityTests(_CanonicalAuthorityHarness):
     def test_screen_light_is_a_brightness_level_request(self):
         entry, out, handle, _ = self.turn("ekran ışığını 50 yap")
         self.assertEqual(entry.understanding.capability_hint, "pc.level.set")
-        self.ctx.system_control.set_brightness_verified.assert_called_once_with(50)
+        self.ctx.system_control.set_brightness.assert_called_once_with(50)
         handle.assert_not_called()
         self.assertEqual(out, "Ekran parlaklığını yüzde 50 olarak ayarladım.")
 
@@ -482,7 +482,7 @@ class LevelAuthorityTests(_CanonicalAuthorityHarness):
         self.ctx._session().pending_level = 70
         entry, out, handle, _ = self.turn("ekran")
         self.assertEqual(entry.state_gate.protocol, "session.pending_level.select")
-        self.ctx.system_control.set_brightness_verified.assert_called_once_with(70)
+        self.ctx.system_control.set_brightness.assert_called_once_with(70)
         handle.assert_not_called()
         self.assertEqual(out, "Ekran parlaklığını yüzde 70 olarak ayarladım.")
 
@@ -741,7 +741,7 @@ class EngineCommandsStructuralGuardTests(unittest.TestCase):
     FORBIDDEN_CALLS = {
         "_weather", "_volume_step", "ask_clarification", "open_app",
         "media_control", "set_mute", "is_muted", "current_volume",
-        "set_volume", "set_brightness_verified", "cancel_shutdown",
+        "set_volume", "set_brightness", "cancel_shutdown",
         # BRAIN-03 dilim 1: tercih yazması ham cümleden seçilen bir etki olabilir; yüzey
         # yalnız Core'un doğruladığı intent'e bırakıldı (`engine_intents.city_set`).
         "set_pref",

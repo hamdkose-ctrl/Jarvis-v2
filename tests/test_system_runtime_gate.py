@@ -114,13 +114,11 @@ class SystemRuntimeGateTests(unittest.TestCase):
     def test_brightness_receipt_requires_real_driver_readback(self):
         from modules import goal_tools, system_control
         identity = {'owner': 'alice', 'job_id': 'job-1', 'task_id': 's1'}
-        with patch.object(system_control, 'set_brightness', return_value=True), \
-             patch.object(system_control, 'brightness_matches', return_value=True):
+        with patch.object(system_control, 'set_brightness', return_value=True):
             output = goal_tools.execute(self.runtime(), 'system',
                                         {'operation': 'brightness', 'level': 70}, {}, identity)
         self.assertEqual(output['receipt'], {'service': 'system_control', 'remote_id': 'brightness:70'})
-        with patch.object(system_control, 'set_brightness', return_value=True), \
-             patch.object(system_control, 'brightness_matches', return_value=False):
+        with patch.object(system_control, 'set_brightness', return_value=False):
             with self.assertRaisesRegex(ValueError, 'doğrulanamadı'):
                 goal_tools.execute(self.runtime(), 'system',
                                    {'operation': 'brightness', 'level': 70}, {}, identity)
@@ -160,7 +158,7 @@ class SystemRuntimeGateTests(unittest.TestCase):
 
     def test_direct_brightness_intent_does_not_claim_success_without_readback(self):
         from modules import engine_intents
-        control = SimpleNamespace(set_brightness_verified=lambda _level: False,
+        control = SimpleNamespace(set_brightness=lambda _level: False,
                                   session_state_memory=lambda: None)
         runtime = SimpleNamespace(system_control=control, _session=lambda: SimpleNamespace(pending_level=None))
         output = engine_intents.dispatch(
@@ -203,17 +201,31 @@ class SystemRuntimeGateTests(unittest.TestCase):
         self.assertIn("runtime._session().pending_confirm", gates)
         self.assertIn("brain_entry.pending_answer_owned('pending_confirm')", gates)
 
-    def test_brightness_verified_requires_set_then_exact_readback(self):
+    def test_media_rejection_is_not_reported_as_success(self):
+        from modules import engine_intents
+        from unittest.mock import Mock
+        control = SimpleNamespace(media_control=Mock(return_value=False))
+        runtime = SimpleNamespace(system_control=control)
+        output = engine_intents.dispatch(runtime, 'media_action', {'action': 'next'},
+                                         'Sonraki şarkı', 'sonraki şarkı')
+        self.assertFalse(output.ok)
+        control.media_control.assert_called_once_with('next')
+
+    def test_brightness_native_setter_requires_driver_readback(self):
         from modules import system_control
-        with patch.object(system_control, 'set_brightness', return_value=True) as set_value, \
-             patch.object(system_control, 'brightness_matches', return_value=True) as readback:
-            self.assertTrue(system_control.set_brightness_verified(70))
-        set_value.assert_called_once_with(70)
-        readback.assert_called_once_with(70)
-        with patch.object(system_control, 'set_brightness', return_value=False), \
-             patch.object(system_control, 'brightness_matches') as readback:
-            self.assertFalse(system_control.set_brightness_verified(70))
-        readback.assert_not_called()
+        from unittest.mock import Mock
+        driver = SimpleNamespace(set_brightness=Mock(), get_brightness=Mock(return_value=[70, 70]))
+        with patch.dict(sys.modules, {'screen_brightness_control': driver}), \
+             patch.object(system_control, '_permission_decision'), \
+             patch('modules.pc_contracts.persist'):
+            self.assertTrue(system_control.set_brightness(70))
+            driver.set_brightness.assert_called_once_with(70)
+            driver.get_brightness.return_value = [70, 69]
+            self.assertFalse(system_control.set_brightness(70))
+            driver.set_brightness.side_effect = OSError('driver failure')
+            driver.get_brightness.reset_mock()
+            self.assertFalse(system_control.set_brightness(70))
+            driver.get_brightness.assert_not_called()
 
 
 if __name__ == '__main__':

@@ -100,7 +100,7 @@ class BareLevelTests(unittest.TestCase):
 
         self.addCleanup(detach_new_log_handlers, previous_handlers)
         self.addCleanup(context._prefetch_pool.shutdown, wait=False, cancel_futures=True)
-        context.system_control = Mock(set_volume=Mock(return_value=True), set_brightness_verified=Mock(return_value=True),
+        context.system_control = Mock(set_volume=Mock(return_value=True), set_brightness=Mock(return_value=True),
                                       windows_settings=Mock(return_value=None))
         context.system_control.current_volume.side_effect = lambda: (
             context.system_control.set_volume.call_args.args[0]
@@ -147,14 +147,14 @@ class BareLevelTests(unittest.TestCase):
 
     def test_last_brightness_sets_brightness(self):
         context, reply = self.run_pipeline("70", self.level("brightness", 70), lambda s: session_state.remember_property(s, "brightness"))
-        context.system_control.set_brightness_verified.assert_called_once_with(70)
+        context.system_control.set_brightness.assert_called_once_with(70)
         self.assertIn("parlaklığını yüzde 70", reply)
 
     def test_no_property_still_asks(self):
         context, reply = self.run_pipeline("70", self.clarify())
         self.assertEqual(reply, "Yüzde 70, ses mi parlaklık mı?")
         context.system_control.set_volume.assert_not_called()
-        context.system_control.set_brightness_verified.assert_not_called()
+        context.system_control.set_brightness.assert_not_called()
 
     def test_stale_or_invalid_property_asks_again(self):
         def stale(state):

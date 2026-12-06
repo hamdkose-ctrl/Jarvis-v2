@@ -43,7 +43,7 @@ CAPABILITY_OWNERS = {
     'screenshot': ('modules.desktop', 'screenshot'),
     'status': ('modules.desktop', 'system_status'),
     'volume': ('modules.engine_tools', '_volume_step'),
-    'brightness': ('modules.system_control', 'set_brightness_verified'),
+    'brightness': ('modules.system_control', 'set_brightness'),
     'send_phone': ('modules.filesend', 'handle'),
     'desktop_task': ('modules.desktop_agent', 'handle'),
     'code': ('modules.goal_executor', 'run'),
