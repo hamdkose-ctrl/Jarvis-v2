@@ -1,10 +1,18 @@
 # PC ve masaüstü kontrolü (AGENTS.md alan notları)
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+PC uzmanı/Worker güncel Core yetkisiyle çalışır; gerçek hedef, pencere/uygulama kimliği, lease, izin, iptal ve sonuç kanıtı korunur. Genel komut yorumlama ikinci router'a dönüşmez. Kullanıcı işi için ileride kod çalıştırma, JARVIS kaynak/izin sistemini değiştirme yetkisi değildir. Fiziksel Windows kabulü ayrı tutulur.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 ## BRAIN-03 son karar — #613, 13 Kasım 2026
 
 Modelin ANSWER_TO_PENDING kararı yalnız gerçekten gözlenmiş pending_desktop sahibine bağlanır. `desktop_agent.answer_typed` gözlenen job ID + question metnini aktif kullanıcı kaydıyla kilit altında yeniden karşılaştırır; durum question değilse, kimlik/soru değişmişse veya kaynak telefon/başka PC kullanıcısıysa native run başlamaz. Açık devam, onay ve izin protokolleri mevcut worker/permission kapılarındadır. Bu adaptör yeni masaüstü motoru veya Brain-07 yürütme sahibi değildir.
 
-Bu dosya AGENTS.md'den taşındı; bölümler olduğu gibi, sırası korunarak buradadır. Tarihli bölümler geçmiş kararı anlatır; bir bölüm başka bir bölümle çelişirse tarihi daha yeni ve "son karar" yazan geçerlidir. Kod değişince ilgili bölüm burada güncellenir.
+Tarihli kayıtlar tarihsel teknik kanıttır. Güncel kurallar üstteki bölüm ve AGENTS.md'dedir; eski uygulamanın korunması için talimat değildir.
 
 ## Altyapı tamamlama ve kabul paketi — 14 Ekim 2026
 

@@ -27,15 +27,18 @@ Dış aday bu hattın yerine geçemez veya paralel ikinci bir Core/yürütücü 
 
 ## 2. Kabul akışı
 
+**Sahiplik — 6 Aralık 2026:** Yeni araç/skill/plugin/MCP veya dış kod adayını geliştirici araştırır, inceler, test eder, onaylar, entegre eder ve günceller. JARVIS kendiliğinden araç arayıp edinmez, GitHub kodu indirip çalıştırmaz, paket kurmaz veya yetki genişletmez. Uzman yalnız geliştirici tarafından sağlanan araçları seçer ve eksik yeteneği bildirir. İleride yetkilendirilmiş kullanıcı işi için izole kod çalıştırma ayrı Faz 6 kapsamıdır; JARVIS'in kendi kaynak/mimari/yetki sistemini değiştirmesi değildir. Bu sözleşme Faz 6 uygulamasına başlama yetkisi vermez.
+
 Bir dış adayın Jarvis'e kabul sırası şöyledir:
 
 ```text
-candidate inventory
+geliştirici aday araştırması ve envanter
 → lisans / bağımlılık / risk incelemesi
 → read-only benchmark
 → adapter
 → manifest policy binding
 → WorkerResult / evidence acceptance
+→ geliştirici onayı ve entegrasyon
 ```
 
 Bu aşamalar atlanamaz ve bir önceki aşamadaki başarı sonraki aşamanın otomatik kabulü değildir.

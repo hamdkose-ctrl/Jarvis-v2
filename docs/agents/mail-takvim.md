@@ -1,5 +1,13 @@
 # Mail, takvim ve hatırlatma (AGENTS.md alan notları)
 
+## Güncel alan kuralı — 6 Aralık 2026
+
+Genel niyet tek Brain'dedir; mail, takvim, not ve hatırlatma alan işlemleri ilgili uzman/araçtadır. Core profil, alıcı, zaman, içerik, izin ve yan etkiyi doğrular. Açık yetki ve işlem kanıtı olmadan gönderildi/değiştirildi denmez. Eski doğal dil parser'ları test veya geçmiş düzeltme nedeniyle geri getirilmez.
+
+Genel geliştirme, test temizliği ve kabul kuralları [AGENTS.md](../../AGENTS.md) içindedir. Aşağıdaki teknik kayıtların tarihteki uygulama ayrıntıları canlı koddan doğrulanır; eski test/uyumluluk/fallback zorunluluğu doğurmaz. Gerekli davranış, veri ve güvenlik sınırları korunur.
+
+---
+
 ## BRAIN-03 son karar — #613, 13 Kasım 2026
 
 - **BRAIN-08 (14 Kasım):** Outbox immutable payload/work_key üzerinde süreli tek tüketimli onayı aynı send-claim SQLite transaction ile alır. Onay gönderici bağlantısının opaque credential-generation hash'ini de bağlar; token refresh korunur, bağlantı değişimi yeni gönderimi durdurur. Provider receipt exact servis/hedef/remote_id/scope ister; hatalı/eksik sonuç unknown kalır. Final accepted yazımı kesilince kalıcı tam makbuzdan yerel readback yapılır; container receipt gönderim kanıtı değildir. Read/write aynı provider-wide process claim'i kullanır; trusted OAuth subject uydurulmaz. Google write transport mevcut bounded AuthorizedHttp kullanır.
@@ -15,7 +23,7 @@ Serbest not/takvim/mail dili model önerisiyle Core'a girer; plansız eski plann
 - Not güncelleme/silme mevcut Profile kilidinde referans/sürüm mühürüyle doğrulanır. Kaydetme hatasında güncellemenin bellek metni geri alınır. `notes.read` count/one/search/summary/all tipli görünüm alır; tek not ID'sini Core sunulan slot'tan bağlar.
 - Üretim bağlantısı testleri canlı Türkçe anlam veya gerçek cihaz kabulünün yerine geçmez; kapanış envanterindeki kabul şartları açıktır.
 
-Bu dosya AGENTS.md'den taşındı; bölümler olduğu gibi, sırası korunarak buradadır. Tarihli bölümler geçmiş kararı anlatır; bir bölüm başka bir bölümle çelişirse tarihi daha yeni ve "son karar" yazan geçerlidir. Kod değişince ilgili bölüm burada güncellenir.
+Tarihli kayıtlar tarihsel teknik kanıttır. Güncel kurallar üstteki bölüm ve AGENTS.md'dedir; eski uygulamanın korunması için talimat değildir.
 
 ## BRAIN-03: doğrulanmış hatırlatma metninden ham mutasyon yetkisi çıkmaz (12 Kasım 2026; #597 merge edildi, takip paketi kabul bekliyor)
 - Üretim karşı örneği: Core `reminder.propose` / `reminder` planı `title="notları sil"` taşıyabilirken `main_planner._planner_command` ham cümlenin içinde `notları sil` arıyor ve hatırlatma oluşturmadan önce notları temizliyordu. Sayı verilmiş not silme ve `_note_lookup` / `_note_fix` de yan etkili eski yorumlayıcılardır.

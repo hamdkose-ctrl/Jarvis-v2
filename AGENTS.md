@@ -1,204 +1,52 @@
-# AGENTS.md · Jarvis'te çalışan ajanlar için kısa rehber
+# JARVIS-v2 — Geliştirme ajanlarının kuralları
 
-Bu dosya Jarvis kodunda değişiklik yapan her yapay zekâ ajanı içindir. Kod değiştiğinde bu dosya da aynı PR'da güncellenir. Alana özgü ayrıntı `docs/agents/` altındadır.
+**Güncel kullanıcı kararı: 6 Aralık 2026.** Bu dosya geliştirme usulünün ana kaynağıdır. [Yol haritası](docs/Jarvis_Yol_Haritasi.md), [Brain sözleşmesi](docs/architecture/JARVIS_BRAIN_ARCHITECTURE_CONTRACT_V2.md) ve [program ledger](docs/architecture/JARVIS_PROGRAM_LEDGER_V1.md) ürün hedefi, yetki sınırı ve sıra için okunur. Tarihli PR notları geçmiş kanıttır; yeni iş emri değildir.
 
-## Çalışma kuralları
-- **Brain ve Core:** Kullanıcı niyetini Brain belirler. Core planı doğrular ve çalıştırır. Genel komut işleyicisi kendisine devredilen açık protokolleri yürütür.
-- **Yeni masaüstü arayüzü:** `desktop/live3d/` tek izlenen UI kaynağı; normal başlangıç `modules/mascot_live3d.py` üzerinden doğrulanmış yerel runtime kopyasını kullanır. Motor köprüleri `modules/` altında; ZIP kaynak yamalama yapılmaz. `kurulum.bat --desktop-only` mevcut Python ortamını yeniden kurmadan açıkça bağımlılık kurar. `tests/test_desktop_ui_suite.py` yeni arayüz testlerini zorunlu koşuma bağlar. Eski kontrol merkezi fiziksel kabul sonrasına kadar yalnız kurtarma yolu.
-- `docs/agents/nobet.md` (12 bölüm)
+## Çalışma
 
-- `docs/agents/persona.md`: B09/10 + Karar 3 (1 bölüm)
+- Güncel origin/main SHA, açık/merge edilmiş PR'lar, doğru dal ve gerçek üretim çağrı zincirini kontrol et. Aynı işi tekrar açma.
+- Kullanıcı görevi ve yol haritası kapsamında inisiyatif al. Her küçük adım için izin isteme; yeni özellik/mimari kararı, gerçek kapsam değişikliği veya kullanıcı özelliği kaybı gerekiyorsa kullanıcıya bildir.
+- Ayrı dal ve mümkünse tek uçtan uca PR kullan. Main'e doğrudan yazma, force push yapma; diğer geçerli çalışmaları ezme. Android ayrı çalışma kapsamıdır.
+- Ajan raporu, README veya test sayısı gerçek çalışma kanıtı değildir. Üretim kodunu ve gerçek sonucu doğrula. Bilmediğini açıkça yaz.
 
-- **VOICE:** `docs/agents/ses-video.md`; tek ses sahibi.
+## Sabit mimari ve deneyim
 
-- **Brain/Core:** anlam Brain, etki/onay Core. B08: `docs/architecture/BRAIN_08_SINGLE_PR_PLAN_2026-11-14.md`. nonce/plan/target onayı önce tüketilir, unknown replay yok. Slot çıkışta açılır.
+- Tek Brain genel niyet, konuşma/hedef ilişkisi ve uzman/yetenek seçiminin sahibidir. İkinci semantik router, keyword veto ve eski semantik fallback yok. Hızlı State/Fast refleksleri ve açık tipli UI işlemleri ikinci Brain değildir.
+- Core tek yürütme, izin, durum, risk, etki, iptal ve completion otoritesidir. Brain–Core yapılandırılmış JSON sözleşmesi; GoalState/Reducer/CAS ve kanıt/receipt sınırları korunur.
+- Tek Canonical Scheduler görev organizasyonu ve gerçek ilerlemenin sahibidir. Basit iş ağır planlama döngüsüne sokulmaz. OTO-SER mevcut mimarinin parçasıdır; yeni otorite kurulmaz.
+- Uzman kendi alanında düşünür, planlar, araç seçer; Worker somut işlemi yürütür. Uzman genel niyeti yeniden sınıflandırmaz. Her araç için LLM gerekmez.
+- Yetenek farkındalığı: tek mantıksal katalog, Brain'de kısa yetenek/uzman bilgisi, ayrıntılı araç sözleşmeleri yalnız gerektiğinde ilgili alana yüklenir. Yeni katalog/router kurma. Durum ve neden sorularında ilgili uzman ve gerçek Scheduler/Core kaydı kullanılır; ilerleme uydurulmaz.
+- Tek JARVIS kişiliği, tek ses/sunum sahibi, voice-first. Uzun görevler konuşmayı engellemez. Windows öncelikli, ücretsiz sağlayıcılarla çalışabilen sistem; ücretli havuz otomatik kullanılmaz, yerel model isteğe bağlıdır. Gereksiz model çağrısı, büyük istem ve kaynak tüketiminden kaçın.
+- Onaylı Electron/GLB tasarımı ve tek desktop/live3d kaynak ağacı korunur. Dosya Masası sohbet içindedir; eski ayrı ekran geri getirilmez. UI seçim, açık tipli işlem ve sunum taşır; serbest dili şablonla yeniden yönlendirmez. Çalışma/dosya bağlamı normal sohbete sızmaz.
+- Faz 6 ileride: geliştiricinin araştırdığı, incelediği, onayladığı araç/skill; uzmanların kullanıcı işi için kod yazması ve izole çalıştırması mümkün. JARVIS kendi kaynak kodunu, mimarisini, sistem yapılandırmasını veya yetkilerini değiştiremez; kontrolsüz araç/kod/bağımlılık edinemez. Şifreli geliştirici modu geri gelmez. Bu karar Faz 6'yı şimdi başlatma yetkisi değildir.
 
-- **Ponytail yaklaşımı:** Önce mevcut kodu oku. Küçük, kararlı ve geri alınabilir değişiklik yap. Gereksiz katman veya bağımlılık ekleme.
-- **Önce plan:** Yeni özellikte önce yapılacakları ve en az iki seçeneği Hamdi'ye sun. Hamdi "Tamam" demeden kod yazma.
-- **Ayrı dal:** Her iş ayrı bir dalda yapılır, PR ile onaya sunulur. `main`'e doğrudan yazılmaz, `--force` kullanılmaz.
-- **"Bitti" kuralı:** Bir faz ya da madde ancak dördü birden sağlanınca "tamamlandı" sayılır: (1) sözleşme / arayüz yazıldı, (2) eski kod göçü tamamlandı, (3) yeni kod kullanıcı akışına bağlandı (yalnız testten çağrılması yetmez), (4) eski kod / legacy kısım kaldırıldı. Merge edilmiş PR tek başına "bitti" değildir. PR açıklaması hangi koşulları kapattığını yazar; durum `docs/Jarvis_Yol_Haritasi.md`'de bu koşullara göre işaretlenir.
-- **Program ledger:** Yeni işe başlamadan önce `docs/architecture/JARVIS_PROGRAM_LEDGER_V1.md` ve güncel açık PR durumunu oku; merge edilmiş işi yeniden açma.
-- **PC watcher:** PC kabulü açık PR'a bağlıdır; `gpt/*`, `codex/*`, `claude/*` ve bakım dalları desteklenir. Sonuç yorumu başarısızsa arşivlenen exact-SHA raporu tekrar yayımlanır, tanı `scripts/pc_test_watcher.py --status`. Windows PID sorgusu salt okunur. Ayrıntı: `docs/PC_TEST_WATCHER.md`.
-- Maskotun boş şeffaf alanları tıklama geçişlidir. Görünen gövde mevcut GLB/iskelet geometrisiyle, HUD kontrolleri DOM ile seçilir; native pointer-hit yalnız maskot ana frame’inden boolean kabul eder. Sürükleme tutuşu ve ekrana bağlı maskotun tam geçişi önceliklidir; sentetik masaüstü tıklaması yoktur.
-- Açık araç penceresinde aynı maskot renderer’ı sağ iç kenara bağlıdır; mevcut Arm Gesture klibi 1.1 sn’de sunum duruşunu korur, etkin motor durumu önceliklidir. PDF önizlemesi yoğun sayfalarda RPC boyutuna göre kodlanır; özgün PDF ve sayfa/alan kimliği değişmez.
-- Genel UI kontrolü: çalışma penceresinin Yenile/Geri araçları görünürdür; Günlük aynı sahip/sekme/gün içinde okuma yerini korur. Uzman düzenleyici görünür alana açılır; gizlenen Telefon geç kamera yanıtını bırakır. Uzun durum metinleri ortak alt bilgide sınırlı kayar.
-- Ayarlarda yeni bölüm baştan açılır; Yenile açık formları/okuma konumunu korur. Gelişmiş bölümler Genel Ayarlar’a geri döner; arama eşleşen paneli açar. Yenile sabit başlıktadır, uzun hata alt bilgisi içerik alanını daraltmaz.
-- Masaüstü menü sıraları tek SVG yayından ölçülür: simge kenarı ile yay arasında 12 px açıklık, eşit düşey aralık ve dar görünümde en az 8 px satır boşluğu. Yüzdeyle ayrı sekme konumu sahibi yoktur.
-- Masaüstü yazı alanında iç dikdörtgen odak çizgisi yoktur; klavye odağı dıştaki yuvarlak çubuğun ışığıyla gösterilir.
-- Masaüstü menüsünde kapatma X’i yoktur; kapüşon logosu 44 px, Jarvis adı 24 px; dar menüde 32/18 px ile görünür. Escape/boş alan ile mevcut menü kapatma korunur.
-- Konuşma geçmişi yönetimi Sohbet → Geçmiş içindedir: gün filtresi, Günü Sil/Tüm Geçmişi Sil ve temalı onay. Native dar adaptör mevcut profil bağlı conversation_delete/conversation_clear sahibini kullanır; Ayarlar’daki eski panel ve geçmiş snapshot’ı kaldırıldı. Yeni Sohbet kayıt silmez.
-- Çalışma/Sohbet 1280×840 alana sığan pencerede açılır; belge/anlatım ve belge/sohbet ayırıcıları, sayfa/genişlik sığdırma, yakınlaştırma ve belge odağı `workspace-room.js` sahibindedir. Okuma konumu/seçim ve mevcut owner çitleri korunur; kaynak veri oran tercihlerine yazılmaz. Sohbette üç nokta yok; araçlar Dosya Masası yanında doğrudan düğmedir. QR eşleştirme ortak modal temasını kullanır. Tek görünür araç penceresi ve temalı asenkron onaylar (`ui-dialog.js`); arka plansız, soldaki yayda altı renkli simge/etiket ve sağda kısa konuşma taşıyan ana menü (`style.css`/`hud.js`); 30–60 dakikalık yerel maskot ipuçları (`mascot-coach.cjs`), dengeli izometrik ofis (`office/layout.mjs`), gerçek WebGL'de görünür SVG tabela; tek cam tasarım sistemiyle yeniden kurulan sekiz araç görünümü, native başlık çubuğu, dosya masası ve durumlara göre çeşitlenen maskot, kaynak kliplerle durum eşleşmeleri ve referans gözleri, giysi renk/doku ayrıntıları ve canlı vektör yüz: `docs/agents/arayuz.md`.
-- **Android'e dokunma:** `android/` ayrı bir sohbette geliştirilir.
-- **Kişisel veri depoya girmez:** `%USERPROFILE%\.jarvis` (ayarlar, kullanıcılar, anahtarlar, günlük), `.venv` ve model dosyaları depoya eklenmez.
-- **Anahtarlar kullanıcıya özeldir:** Her kullanıcı kendi Gemini/Groq anahtarını kullanır, kullanıcılar arasında yedeğe düşülmez (`docs/MIMARI_KURALLAR_v5.7.md`). Ücretli sağlayıcılar otomatik havuza girmez.
-- **Ses değişikliklerinde temkinli ol:** Gürültü, TV/YouTube ve hoparlör yankısı gerçek ortamda kolay ters teper. Yeni davranış ayarla açılır olmalı. Gereksiz Gemini çağrısı eklenmez (kota).
-- **Kota çalışma tercihleri:** Model kotasını gereksiz harcama; ayrıntılar `docs/GELISTIRME_ORTAMI.md` "Kota tercihleri" bölümünde.
+## Temizlik
 
-- **Router V2:** Sabit hazır roller. İki deneme, Gemini 429→Groq 413 için tek hazır yedek. Göç `docs/architecture/JARVIS_ROUTER_V2_IMPLEMENTATION_AND_RETIREMENT_MAP.md`.
+- Eski mimariyle geriye dönük kod uyumluluğu zorunlu değil. Kullanıcı özellikleri, veriler ve gerekli güvenlik sınırları korunur; eski teknik uygulama korunmak zorunda değil.
+- Kullanılmayan kod, görevini devretmiş motor, mükerrer katalog/karar/yürütme, geçersiz yama, fallback, wrapper ve test-only üretim yolu kaldırılır. Git geçmişi yeterlidir; yedek kaynak bırakma.
+- Yama üstüne yama ekleme. Kök nedeni doğru sahibinde çöz; gerekiyorsa modülü güncel mimariye göre yeniden yaz. Canlı çağrılar, dinamik kayıtlar, gerekli veri geçişleri ve kullanıcı işlevlerini doğrula. Geçerli hata yönetimi ve bağımsız güvenlik sınırlarını körlemesine silme.
+- Bitti: sözleşme + gerekli işlevin göçü + gerçek kullanıcı girişine bağlantı + eski yolun kaldırılması. Sadece testten çağrılan veya merge edilmiş kod tamamlanmış ürün değildir.
+- Geçersiz eski talimatı ve mükerrer dokümantasyonu kaldır. Yalnız gerçekten değişen sözleşme, davranış veya kullanıcı kararı için ilgili belgeyi güncelle; her kod/test düzeltmesi için AGENTS.md satırı ve yeni kural eklemek zorunlu değil.
 
-- Haber zamanı: “son dakika” varsayılanı son 1 saattir; açık saat aralığı üstündür. Saat hassasiyetli istekte yalnız yayın günü yeterli değildir. Olayın geçerlilik tarihi yayın tarihinden ayrı, özgün istek zamanı ve kapsamına bağlı kanıtla doğrulanır.
-- Not arama/özetleme sahibi: `docs/agents/mail-takvim.md`.
+## Doğrulama ve merge
 
-## Alan notları
+- Öncelik: kullanıcı ihtiyacı → güncel mimari → doğru üretim kodu → gerçek kullanıcı akışı → gerekli doğrulama. Önce düşen test yazmak zorunlu değil.
+- Test sayısı/yeşil sonuç ürün hedefi değildir. Eski mimariyi, kaldırılan yamayı, mükerrer davranışı veya geçersiz uygulama ayrıntısını zorunlu tutan testleri ve fixture'ları sil. Eski testi geçirmek için eski üretim kodunu geri getirme.
+- Gerçek regresyonları, güvenlik, profil izolasyonu, veri bütünlüğü, izin, iptal, eşzamanlılık, kurulum ve temel sistem sağlığı kontrollerini koru. Hata gizlemek için test atlama, kapsam düşürme veya sahte başarı yok.
+- Gerekli odaklı ve mevcut tam doğrulama: `python -X utf8 -m modules.validation`. Windows CI ve PC Watcher ayrı kabul kapılarıdır. Mimari guard ve roadmap kontrolü güncel sözleşmeyi doğrular; eski kodu yaşatma gerekçesi değildir.
+- Mock, canlı model, gerçek Windows/UI/STT/TTS ve fiziksel kullanıcı kabulü ayrı kanıttır.
+- Merge yalnız kullanıcı yetkisi, uygun kapsam, çakışma kontrolü, güncel head SHA için Windows CI SUCCESS ve aynı SHA PC Watcher `passed`, `validation.exit_code = 0` ile yapılır. Eski SHA/synthetic merge SHA kabul değildir. Kanıt yoksa açık bırak. Sürekli polling ile kota harcama; yetki verilen işi gereksiz mikro adımlara bölme.
+- Rapor: değişen/silinen bileşen, gerçek davranış, exact SHA, doğrulanan/doğrulanmayan sonuçlar, risk ve engel. Kanıtsız bitti yok.
 
-Alana özgü ayrıntılar `docs/agents/` altındadır. İlgili alanı değiştirirken önce ilgili dosyayı oku, değişince aynı PR'da orayı güncelle:
+## Alan belgeleri
 
-- `docs/agents/dosya-belge.md`: Dosya, belge ve klasör (18 bölüm)
-- `docs/agents/guncelleme-ci-kota.md`: CI, kota ve sağlayıcı yanıtları (25 bölüm)
-- `docs/agents/pr-test-bekleme.md`: PR/test sonucu bekleme kuralı (3 bölüm)
-- `docs/agents/mail-takvim.md`: Mail, takvim ve hatırlatma (24 bölüm)
-- `docs/agents/haber.md`: Haber araştırması ve kaynaklar (18 bölüm)
-- `docs/agents/gorev-cekirdegi.md`: Görev çekirdeği, hedef yürütücüsü ve araçlar; şehir tercihinde koşul/soru ve kibar reset sınırları ve BRAIN-05 Goal Resolver (29 bölüm)
-- `docs/agents/arayuz.md`: Masaüstü, tek ana konsol, ses ve yerel durum (8 bölüm)
-- `docs/agents/ses-video.md`: Ses ve video (11 bölüm)
-- `docs/agents/pc-masaustu.md`: PC, masaüstü ve tarayıcı kontrolü (12 bölüm)
-- `docs/agents/yerel-git-emniyet-kemeri.md`: Yerel Git commit/push emniyet kemeri (3 bölüm)
-- `docs/agents/hoca.md`: Hoca çalışma alanı (ders/dönem/takvim, eski "Çalışma" sayfasının yerini alıyor) (18 bölüm)
-- `docs/agents/finans.md`: Finans takibi, kur, kripto ve gram altın (6 bölüm)
-- `docs/agents/gorsel-komutlar.md`: Görsel üretimi ve Brain/Core sınırı (7 bölüm)
+İlgili alanı oku; tarihsel kayıtlar bugünkü kod ve güncel kuralların yerine geçmez.
 
-## Klasör haritası
+- [Dosya ve belge](docs/agents/dosya-belge.md) · [Hoca](docs/agents/hoca.md) · [Arayüz](docs/agents/arayuz.md) · [PC](docs/agents/pc-masaustu.md)
+- [Görev çekirdeği](docs/agents/gorev-cekirdegi.md) · [Persona](docs/agents/persona.md) · [Ses/video](docs/agents/ses-video.md) · [Görsel](docs/agents/gorsel-komutlar.md)
+- [Haber](docs/agents/haber.md) · [Finans](docs/agents/finans.md) · [Mail/takvim](docs/agents/mail-takvim.md)
+- [CI/kota](docs/agents/guncelleme-ci-kota.md) · [PR kabulü](docs/agents/pr-test-bekleme.md) · [Git güvenliği](docs/agents/yerel-git-emniyet-kemeri.md) · [Nöbet](docs/agents/nobet.md)
+- [Kullanıcı senaryoları](docs/Kullanici_Senaryolari.md) · [Dış araç kabulü](docs/architecture/JARVIS_EXTERNAL_SKILL_ADOPTION_V1.md)
+- [Geliştirme ortamı](docs/GELISTIRME_ORTAMI.md) · [PC Watcher](docs/PC_TEST_WATCHER.md) · [Mimari kurallar](docs/MIMARI_KURALLAR_v5.7.md) · [API/profil](docs/KULLANICI_API_KURALI.md)
 
-| Yer | Ne var |
-|---|---|
-| `baslat.bat` → `launcher.py` → `gui.py`/`web.py` | Açılış, gözetimli başlatma, yerel web sunucusu ve Edge/Chrome uygulama penceresi |
-| `main.py` + `modules/engine_*.py` | Komut motoru. `EngineContext` (`engine_runtime.py`) tüm bağımlılıkları taşır. Komut sırası `engine_commands.handle` içindedir. |
-| `web.py` + `web_*.py` | Arayüz köprüsü (`/api/<ad>` → `Bridge` metotları) ve `/events` SSE olay akışı (`Hub`) |
-| `webui/nx.js`, `nx.css`, `icons.js` | Masaüstü arayüzü. Sayfalar `PAGES.*`, düğmeler `ACT.*`, sunucu olayları `onEvent` içinde işlenir. |
-| `modules/system_control.py` | Windows ses, parlaklık, medya, uygulama ve pencere kontrolü |
-| `modules/pc_steps.py` | Motorun `system_control` çağrılarını sohbete "adım" olarak raporlayan ince sarmalayıcı |
-| `modules/llm.py`, `smart_router.py` | Model çağrıları ve otomatik model seçimi; yerel sunucu Ollama, LM Studio veya llama.cpp (`local_backend`) |
-| `modules/model_free_delivery.py` | Planlayıcı model yokken haber dışı hedeflerde doğrulanmış çıktıların modelsiz teslimi |
-| `modules/image_gen.py` | Görsel üretimi (Cloudflare Workers AI/FLUX, kullanıcıya özel anahtar) — yalnız üretim/iletişim katmanı |
-| `modules/visual_commands.py` | Görsel prompt/PNG üretim ve kayıt worker'ı; intent seçmez |
-| `modules/visual_chat.py` | Core onaylı görsel isteğinin kaynak sorusu, cevabı ve retry akışı |
-| `modules/docs.py`, `document_conversion.py`, `kb.py` | Belge okuma, dönüştürme ve bilgi tabanı |
-| `modules/workbench.py` | Belge masası: belgeden tablo, karşılaştırma, Excel/CSV birleştirme ve gruplama |
-| `modules/watcher.py` | Klasör izleme kuralları ve 20 saniyelik arka plan taraması |
-| `modules/runtime_subscription.py` | Tek kalıcı RuntimeEvent abonelik sistemi; kaynak takibi/webhook olaylarını Reducer/CAS ile GoalState evidence'ına ekler. Takibi ekleyen hedef `bind_job` ile sahibi olur |
-| `modules/hoca_workspace.py` | Hoca çalışma alanı: ders, kaynak, ödev/deadline, oturum hafızası (domain sözleşmesi) |
-| `modules/finance_domain.py` | Finance domain sözleşmesi: veri/alarm/analiz/kaynak doğrulama dalları, Communication sınırı, kod göçü planı ve statik sınır denetimi (FIN-001..004) |
-| `modules/requests_state.py` | İstek kimliği (`rid`), iptal ve arşiv |
-| `tools/claude/`, `docs/GELISTIRME_ORTAMI.md` | Claude Code ajanı (`jarvis-kural-denetcisi`), kurulum betiği ve geliştirme ortamı rehberi |
-| `tests/` | Python `unittest` ve Node.js davranış testleri |
-
-- **B07-FINAL-A (tarihsel #610):** Core CAS–ExecutionRecord kesintisinde sonuç yalnız Core ve exact WorkerResult kanıtıyla sahibine okutulur. Bildirim/replay tekrar edilmez. Kabul: #584 ve aynı SHA CI+PC; PASS/merge değil.
-
-## BRAIN-04 action_batch
-
-- `clarify` ve 2–5 typed action birlikte benimsenir. Core doğrular; bağımlılık domain başarısı ister. Ayrıntı: `docs/agents/gorev-cekirdegi.md`.
-
-- **Uzman yürütme:** Uzman dizini ve atama mevcut hedef planlayıcısına veri sağlar. Uzman adımları dayanıklı yürütme üzerinden geçer.
-- **BRAIN-03:** Serbest dil nötr gözlem → tek model → Core → worker yolundadır. Genel komut işleyicisine yalnız State/Fast eşleşmeleri, sahibi belirlenmiş bekleyen cevaplar ve açık işlem protokolleri ulaşır. Sohbet Core'dan doğrudan yürür. Dosya Masası düğmeleri mevcut tipli dosya işlemlerine veri taşır; seçim `brain_core_map.file_selection` / `file_mutation` ile Core'da doğrulanır, serbest sohbet cümlesi şablonla eşleştirilmez. Dosya uzmanı sınırı `main_documents.execute_file_selection`; açık biçim istenmeyen `summarize/analyze/ask` oraya gider, belge sorusu yalnız `analyze` için Brain'den gelir ve Core'da doğrulanır. Talimatsız fotoğraf istek kimliğine bağlı artefakt olarak kaydedilir. Bekleyen şehir cevabı ve iptali mevcut Core hava durumu niyetine gider. Bekleyen mesaj cevabı tipli Core devam yolunda mevcut mesaj sahibine gider.
-- **Geliştirme modu (kaldırıldı):** Şifre korumalı `development.manage`, `developer.py`, coder işçisi ve dev UI 2026-12-02 itibarıyla kaldırıldı. Kod önerisi yalnızca sohbet metnidir; dosya düzenleme/uygulama/test/geri alma yoktur. Kaldırılan şifreli UI taslak/uygula/geri al akışı ve `development.manage` typed istek/apply yolu artık mevcut değildir.
-- **BRAIN-03 parite/bağlam:** Model kataloğundaki her Core yeteneğinin alan sözleşmesi olmalı; `freeform` eksik tarif kabul edilmez. Gerçek dosya/not/konuşma kimlikleri ve saat Core gözleminden bağlanır. Hatırlatma değişimi exact snapshot + State onayı ister; çalan tekrarın snooze'u sonraki normal tekrarı bozmaz, eski ses kuyruğu geçersizleşir. Masaüstü soru cevabı aynı job/soru ve aktif PC sahibine bağlıdır. Ayrıntı ilgili alan dosyaları ve final envanterdedir; canlı kabul ayrı ve açıktır.
-- **Not sıra numarası:** `N numaralı`, `N.`, sıra sözcüğü ve `son not` güncel Profile liste konumudur; ortak kayıt kimliği değildir. `#ID`/`id: ID` kimlik gösterir. Sıra metadata'sı eski ActiveContext'ten taşınmaz; bütçe yüzünden gözlenmeyen hedef tahmin edilmez. Operasyonu yine tek model/Core seçer.
-
-## Testler
-
-- Finance alarm fiyatları `finance.quote` ortak girişini kullanır; watcher kaynak sağlayıcıların özel fonksiyonlarını çağırmaz. Göç durumu `docs/agents/finans.md` içindedir.
-- Finance alarm turu ve kurtarması `modules/finance_alert_tick.py` içindedir; watcher yalnız mevcut döngüden çağırır.
-
-- JarvisBench v0 (`modules/jarvis_bench.py`, `docs/architecture/JARVIS_BENCH_V0.md`): yeni worker/planner/model/hesap çalıştırmayan, `goal_executor`/GoalState/Completion Policy'ye dokunmayan saf bir değerlendiricidir; versiyonlu, salt-okunur bir case kataloğunu (`tests/data/jarvis_bench_v0.json`) daha önce üretilmiş bir gözleme (evidence + safety/permission sonucu + duration_ms) karşı PASS/FAIL/INCONCLUSIVE + reason_code olarak sınıflandırır. Bilinmeyen sürüm/alan, yinelenen case id ve effect-içeren case fail-closed reddedilir; duration_ms tek başına PASS üretmez. Test: `tests/test_jarvis_bench.py` (26 test, ağ/model/hesap gerektirmez).
-
-- Ağ hata sınıflandırma testleri çevrimiçi/çevrimdışı durumunu açıkça taklit eder; yayın toplu işlem testi durumunu geçici klasöre yazar. Gerçek ağ ve kullanıcı ev dizini birim test önkoşulu değildir.
-
-- Calculator operatör kanıtı: UIA ham ağaç gezintisi 500 öğeyle sınırlıdır. Yalnız gerçek Calculator sürecinin `CalculatorExpression` Text kontrolü ekran dışındayken salt okunur olarak dahil edilir; patterns boş ve işlem hedefi değildir. Ekran dışı kanıt tamamlanma/işlem başarısı sayılmaz. Operatör sonrası görünür ifade adı değişimi doğrulanır; mevcut sonuç ekranı kanıt sayılmaz.
-
-- Açık `PC görev`/`PC görevi` ve `PC onayla` model/rehber yorumundan önce gelir; taze fiziksel görevi yalnız canonical Scheduler hedefi ile Core onay kartı başlatır, motor sahiplik/okuma denetler. İptal kalıcı görev kaydını kapatır; telefon sınırı korunur.
-
-- Hesap Makinesi pencere seçimi `calc`, `calculator`, `calculatorapp`, Türkçe belirtme eki ve `uygulaması` söylenişlerini tanır. UWP çerçevesi yalnız tam Calculator/Hesap Makinesi başlığıyla aday olur; açılış başarısı için UIA gerçek Calculator uygulama PID'sini doğrular. Genel `ApplicationFrameHost` veya tarayıcı başlığı açılış kanıtı değildir.
-
-- UIA işlem yolunda pencereyi öne getirmek zorunlu değildir: Invoke/Value/Selection/Toggle doğrudan doğrulanan kontrole gider, genel fare/klavye girdisi gönderilmez. Taze HWND/ağaç imzası, uygulama/kök PID, gerçek kontrol kimliği ve sonuç geri okuması korunur. Birden fazla ilk hedefin seçiminde öndeki pencere hâlâ kullanılır; mevcut `window_shortcut` klavye yolunun odak kontrolü değişmez.
-- Hesap Makinesi kimliği: `calc`, `calculator`, `calculatorapp` kabul edilir. `ApplicationFrameHost` genel olarak yetkili değildir; UIA ağacında `CalculatorResults` kontrolünün gerçek Calculator süreci bulunursa yalnız o uygulama PID'si seçilir. Her hedef kontrolün PID'si, gözlem ve işlem sırasında tekrar doğrulanır; devam kaydındaki uygulama PID'si değişirse görev durur. Tanınmayan uygulama adı hata mesajında görünür.
-- Sonuç doğrulaması (`desktop_agent.expected`): kontrol ADI (`name`) karşılaştırılırken görünmez karakterler (ör. LRM), NBSP, baştaki/sondaki ve ardışık boşluklar yok sayılır (UIA `İfade değeri 12 + ` gibi sonda boşluklu ad verir); metin kesin aranır. Yazılan değer (`value`) ve `{'text'}` biçiminin `value` tarafı kesin eşitlikte kalır, şifre/ekran dışı/özel kontroller hiç eşleşmez.
-- Hedef sayı denetimi (`desktop_agent._check_goal_numbers`): Hesap Makinesi'nde modelin beklediği ekran sayıları hedefteki sayılarla (girilen sayı/öneki ya da farklı hedef sayılarından işlem sonucu) açıklanamıyorsa işlem gönderilmeden reddedilir (ör. "15 ile 5 topla" için 19). Hedefte sayı yoksa, sayı sözcüğü ("beş") ya da mevcut sonuca gönderme ("sonuç", "ekran", "devam") varsa denetim kapalıdır. Yalnız model planı denetlenir; onay ve devam yolları değişmez. Sınır: ondalık ayracı ve işaret atlandığı için −1,5 ile 15 aynı sayılır.
-- Hesap Makinesi görevi ilk kez başlarken (`history` boş) ekranda önceki işlemden kalan sıfırdan farklı bir sayı varsa model planlamadan önce `clearButton` (C) bir kez çağrılır ve `Ekran değeri 0` doğrulanır (`desktop_agent._clear_step`, denetimle aynı koşullar: hedefte sayı var, sayı sözcüğü/"sonuç"/"ekran"/"devam" yok). Temizleme doğrulanamazsa görev `waiting` olur ve hiçbir rakama basılmaz; devam eden görev yeniden temizlemez.
-- Rakam düğmesi tutarlılığı (`desktop_agent._check_digit_entry`): `numNButton` düğmesine basan adımın beklediği ekran, düğmenin gerçekten üreteceği değerle uyuşmalıdır (işlem/eşittirden sonra yeni sayı rakamla başlar, aksi hâlde mevcut sayıya eklenir: 1 yazılıyken 7 ⇒ 17). Uyuşmazsa adım gönderilmeden reddedilir.
-- Basit Hesap Makinesi aritmetiği koddan sürülür (`desktop_agent._arithmetic_script`): "12 ile 7 topla", "15'ten 5 çıkar", "6 x 7" gibi tek işlemli, üç haneye kadar tam sayı görevlerinde rakam ve işlem tuşları modele sorulmadan sırayla basılır, her adım UIA ekran kanıtıyla doğrulanır (işlem tuşu için ifade satırı, `automation_id` + olası adlar listesiyle: `+`, `−`/`-`/`Eksi (`, `×`, `÷`). Ekran temiz değilse, tuş yoksa, arayüz Türkçe değilse, ekranı değiştirmeyen bir adım varsa (7 ile 7, 0 ile 5), sonuç tam sayı değilse/negatifse/1000 ve üstüyse betik üretilmez ve görev eskisi gibi modele gider. Betik adımı doğrulanamazsa görev `waiting` olur.
-- Güncelleme ZIP'indeki `.gitignore` ve `.gitattributes` kaynak dosyaları kapsam içindedir; klasör atlama listesi bunları düşürmez. Aday testleri sırasında asıl kaynak değişirse kurulum durmaya devam eder; bu kontrol gevşetilmez.
-- Masaüstü pencere düzeltmesi: DWM tarafından gizlenmiş UWP pencereleri listelenmez. Aynı adlı birden çok gerçek pencerede yalnız hedefe uyan öndeki pencere seçilir; işlem seçilmiş HWND içindeki gerçek UIA kontrolüne gider. Önde hedef yoksa kullanıcı hedefi öne getirip devam eder. `PC görevi hesap makinesi 12 ile 7'yi topla` sesli biçimi `:` ve `|` olmadan tanınır; diğer doğal ifadeler bağlamlı yönlendiriciye bırakılır.
-- Görev yaşam döngüsü: yeni açık `PC görevi: …` yarım kalmış (blocked/waiting/paused/question/approval) eski görevin yerine geçer, elle iptal gerekmez; gerçekten çalışan görev varsa (`_BUSY`) ikinci görev başlamaz. Sesli yanıt (`desktop_agent.spoken`) görevin gerçek durumunu söyler; başarısız görev için "sohbet ekranında hazır" denmez.
-- Otonomi kuyruğu çalışma izi taşır: `started` + 900 sn `lease_until`; iz her adım sınırında yenilenir, taze izli iş ikinci kez seçilmez, süresi dolmuş/bozuk izli iş `paused` + `last.status=stale` olur ve otomatik yeniden denenmez. Kiralama yalnız adım sınırında yenilendiği için 15 dakikadan uzun tek bir sağlayıcı/UI çağrısı yine paused olabilir; çağrı ortasından kesilmez. `otonomi devam` açık kullanıcı kararıdır, işi baştan çalıştırabilir; gerçek orta-adım iptali yoktur.
-- UIA hızı: `desktop_uia._call` tek uzun ömürlü PowerShell sürecini kullanır (`desktop_uia.ps1` satır satır JSON okur/yazar); okuma ~0,55 sn'den ~0,2 sn'ye indi. Zaman aşımı, iptal veya hata olursa süreç öldürülür ve sonraki çağrıda yeniden başlar; tazelik, kimlik ve sonuç doğrulama kontrolleri değişmedi.
-- Masaüstü uygulama izinleri ve kapsamı: bkz. `docs/agents/pc-masaustu.md` (onay, engelli uygulamalar, UIA güvenliği).
-- Windows/Jarvis sayfaları model önerisi → Core kapalı allowlist → mevcut adapter yolundan açılır. `selfctl.execute` typed eylem alır; eski doğal dil page selector sahibi değildir.
-- Windows Ayarlar yalnız `system_control.open_windows_settings` ve sabit `ms-settings:` kimlikleriyle açılır; pencere doğrulanmadan başarı iddiası yoktur. Yerel Jarvis ayarı Core şemasıyla kontrol edilir.
-- Tek dosya işlemleri (`modules/file_ops.py`): kanonikal yürütme `files.mutate` → `engine_intents` → `file_ops.execute_typed`; tırnaklı tam dosya UI protokolü kurtarma için `engine_commands._file_command` → `main_documents._file_command` yolunda sınırlı kalır ve yeni tipli Dosya Masası sözleşmesi sayılmaz. Dosya Masası düğmeleri `brain_core_map.file_selection` / `file_mutation` ile Core'da doğrulanır ve `main_documents.execute_file_selection` ile yürür. Genel ham dil fallback yolu emeklidir. `engine_tools._extra_commands` artık `file_ops.handle` çağırmıyor. Yalnız Masaüstü, İndirilenler, Belgeler, Resimler ve Jarvis Dosyaları üst düzeyinde çalışır; silme ve üzerine yazma yoktur, eksik/belirsiz dosya sorulur, geri alma kullanıcıya özeldir; ayrıntı `docs/agents/dosya-belge.md`. Sembolik bağ ve `.lnk` işlenmez.
-- Belge masası (`modules/workbench.py`): belgeden tabloda görünen sayfa yalnız istenen sütunları taşır; kaynak/doğrulama ayrı sayfadadır. İki belge karşılaştırması kendi sütun ve kaynak etiketlerini üretir; PDF birleştirme kaynakları değiştirmeden yeni dosya yazar. Excel'e yalnız belirsiz olmayan tarih/sayı tiplenir. Ayrıntı `docs/agents/dosya-belge.md`.
-- Jarvis çalışırken kod değişirse yeni sesli yönlendirmeler ancak Jarvis yeniden başlatılınca devreye girer (çalışan süreç eski kodu bellekte tutar).
-- Not Defteri yerel aracı yalnız belge metni alanına `fill` uygular; dosya adı/diyalog/menü ve açma/kaydetme adımları bu araçta çalışmaz. Kullanıcı düz metni kendisi kaydeder; kaynak değişikliği şifreli geliştirme yolunda kalır.
-
-- Masaüstü kaynak koruması: yerel işlem motoru Hesap Makinesi ve Not Defteri'ne her zaman, diğer uygulamalara yalnız kullanıcı bir kez izin verirse açıktır (aşağıdaki "Uygulama izinleri" maddesi). Not Defteri yalnız adsız veya `.txt` başlıklı belgelerde çalışır; kaynak/ayar dosyası başlıkları engellenir. Tarayıcı işleri mevcut tarayıcı motorunda, kaynak değişiklikleri şifreli geliştirmede kalır. Yayın/güncelleme filtresi yalnız `modules/desktop_uia.ps1` betiğini özel olarak taşır; diğer `.ps1` dosyalarının kapsamı değişmez.
-- Masaüstü görevleri (2026-10-11): `desktop_agent` kullanıcıya ait hedef/iş/geçmiş kaydını tutar; `desktop_uia` Windows UI Automation ile gerçek kontrol kimliklerinde invoke/fill/select/toggle çalıştırır. Koordinat tahmini veya rastgele klavye/shell yürütme eklenmez. Gönderilen işlem sonucu yeni kontrol ağacında doğrulanır; doğrulanmayan işlem körlemesine tekrarlanmaz. Onay eski ekran veya 120 saniye süre dolunca geçersizdir. Aynı fiziksel masaüstünde yalnız bir görev çalışır.
-- Masaüstü kaynak düzenleme, terminal, şifre, ödeme ve gönderme işlemleri bu araçta kapalıdır. Kaynak değişiklikleri şifreli geliştirme akışında kalır. Görev turu 12, toplam görev 50 adımla sınırlıdır; yarım görevi sürdürmek yeni ekran okuması gerektirir. Windows UI Automation gerçek cihazda ayrıca sınanır.
-
-- Komut yürütme (2026-10-11): uygulama açma/kapatma `ApplicationResult.ok` ile gerçek pencere kanıtı taşır. Hata metninin dolu olması başarı değildir. Belirsiz uygulamalar kullanıcıya seçtirilir; seçimin süresi 120 saniyedir ve oturuma özeldir. Doğrulanmamış uygulama adımından sonra çok adımlı komut durur.
-- Niyet yönlendirici son konuşma ve bekleyen soruyu kullanıcıya özel, hassas bilgiler temizlenmiş bağlamla alır. `clarify` işlem yapmaz; `task` mevcut sınırlı görev motorunu çalıştırır. Normal sohbet işlemi gerçekleştirmiş gibi anlatmamalıdır.
-- Şifreli geliştirmede `test` aracı aday kopyayı sınar; uygulama izni vermez. Tur başına en çok üç test çalışır, hata modelin düzeltmesi için geri döner. Taslağın içerik imzası değişince önceki test geçersiz olur. Kaynağa uygulama ve yeniden başlatma korumaları devam eder.
-
-- Tek pencere: `web_window.open_window` açılışı `_window_lock` ile seri hale getirir; pencere başlığı/SSE henüz oluşmadan tepsi/küçük Jarvis tekrar çağırırsa 15 saniyelik açılış rezervasyonu ikinci tarayıcı penceresini engeller. Görünür pencereye "show" başarı döndürür ve öne getirir. İşletim sistemi süreç kilidi `instance.py` içinde ayrıca korunur.
-
-- Tek paket kurulum: `scripts/kurulum.bat`, Python 3.13/3.14'ü önceler (3.10-3.15 destekli, 3.15 deneysel), çekirdek kilit + `requirements-bundle.txt` eklerini aynı pip çözümlemesinde kurar; çözümleme düşerse `scripts/kurulum_paketleri.py` paketleri tek tek dener. Yalnız çekirdek importları zorunludur; Chromium, FFmpeg, Hey Jarvis ve Whisper small eksikse uyarı verilip Jarvis yine açılır. Çalışan `.venv` tam çekirdek doğrulamasından önce değişmez; model/ayar/anahtarlar korunur. Ek paket kilidi çalışan PC'den üretilir. `scripts/kurulum_ekleri.py` ayar/anahtar değiştirmez, özel Python eklentilerini import etmeden raporlar. Hedefli onarım aynı betikten `--video-only` ve `--hooks-only` ile yapılır.
-- Temizlik yalnız bilinen eski arayüz/atölye dosyaları ve kaynak ağaçlarının Python/linter önbelleklerini kaldırır. `.venv`, Android, `.claude`, kullanıcı verileri, anahtarlar, modeller ve günlükler korunur. Kurulum başında Jarvis kapalı olmalıdır.
-
-- İsteğe bağlı yerel STT: `modules/local_stt.py`, `local_stt_enabled` (kapalı), `local_stt_model` (small/base). İlk sürüm yalnız masaüstü Konuş düğmesinde; etkinleşme/değişen mikrofon akışı yeniden başlatma gerektirir. Yerel denemede VoiceSession Gemini Live ve arka plan uyandırmayı başlatmaz. Whisper'ın sessizlikte uydurduğu cümleler (ör. "Altyazı M.K.") `local_stt._fabricated` ile süzülür (kalıp listesi + `no_speech_prob`/`avg_logprob`/`compression_ratio` eşikleri); süzülünce sonuç boştur, komut gitmez. Kayıt bitince arayüz "thinking" durumuna geçer (`voice.listen(on_captured=)`); anlaşılmazsa Gemini yolundaki gibi "Anlayamadım" söylenir, ses yine buluta gitmez. Ayarlar › Özel kelimeler (`stt_words`) yerelde de Whisper'a `initial_prompt` olur (`local_stt.hint_prompt`, en çok ~200 karakter); modelin ipucunu çıktıya geri yazması süzülür. `local_stt_beam` (1-5, varsayılan 5; Ayarlar › Ses › Yerel ses hızı) hız/doğruluk dengesidir ve yeniden başlatma gerektirmez. Açılışta `local_stt.preload` yalnız ayar açık ve model zaten inmişse modeli arka planda belleğe alır; indirme ve ağ yoktur.
-- Model yalnız Ayarlar › Ses › Modeli indir çağrısıyla, Normal modda indirilir; tanıma yerel dosya/tokenizer kullanır, hiçbir hatada buluta geçmez. faster-whisper isteğe bağlıdır, kilit dosyası ancak çalışan PC ortamından güncellenir. Kurulum/PC testleri: `docs/YEREL_SES.md`.
-
-- Windows'ta `run_tests.bat` çalıştırılır (`python -X utf8 -m modules.validation`). Bu komut tüm Python testlerini, `node --check webui/*.js` kontrolünü ve `JS_GROUPS` içindeki Node testlerini çalıştırır. Testler geçerse güvenli başlangıç kontrolü olarak yalnız `launcher.DEPENDENCY_IMPORTS` içe aktarılır (kurtarma, temizlik, mikrofon ve servis başlatılmaz; hata kodu 2). Python yolu argüman verilirse (`run_tests.bat .venv\Scripts\python.exe`) sonda `pause` beklenmez.
-- Yeni bir Node testi eklenince adı `modules/validation.py` → `JS_GROUPS` listesine yazılır.
-- Linux test ortamı (bulut/CI, 14 Ekim 2026): `bash scripts/linux_test_kurulum.sh [--test] [venv]` (varsayılan `.venv`; içinde `Scripts/` olan Windows ortamına dokunmaz). `requirements.lock.txt` değiştirilmez: yalnız Windows'a özgü `comtypes`, `pycaw`, `pypiwin32`, `pywin32`, `WMI` atlanır, kalan sabit sürümler `--no-deps` ile birebir kurulur; `requirements-bundle.txt` ekleri (python-pptx dahil markitdown[docx,xlsx,pptx], faster-whisper, playwright) kilit kısıtıyla dolaylı bağımlılıklarıyla kurulur; pystray/pyautogui'nin yalnız Linux'ta istediği `python-xlib`/`python3-xlib` eklenir. Ardından kilit sürümleri, `pip check` (yalnız openwakeword'ün Linux `tflite-runtime` isteği bilinen eksik) ve ana içe aktarmalar doğrulanır; `--test` ile `modules.validation` çalışır. Eksik paket test atlanarak gizlenmez; bu ortamda testlerin "import" hatası vermesi paket kurulmadığı anlamına gelir. Windows kurulumu (`kurulum.bat`) değişmedi.
-- Geliştirme ortamı (Claude Code ajanı, kurulum betiği, Headroom, kota tercihleri) `docs/GELISTIRME_ORTAMI.md` dosyasındadır. `jarvis-kural-denetcisi` asıl dosyası `tools/claude/agents/` altındadır; `tools/claude/kur-ajanlar.ps1` onu Git dışındaki `.claude/agents/` klasörüne kurar. Denetçi yalnız açık istekle veya PR öncesinde çalışır, dosya değiştirmez.
-- Testler gerçek mikrofon, hoparlör, Windows ses aygıtı ve canlı model denemesinin yerini tutmaz. Bunlar Hamdi'nin PC'sinde ayrıca denenir.
-
-- Tek kurulum temizliği: eski ayrı uyandırma ve tarayıcı kurulum BAT dosyaları paketten kaldırıldı; mevcut PC kurulumundaki kopyaları kurulum_temizligi.py temizler. Rehber ve hata mesajları kurulum.bat yönlendirir.
-
-- Git eşitleme: .venv_install/.venv_backup, modeller, kişisel veri ve .claude kaynak yayınlama ve karşılaştırma dışında kalır; .gitignore/.gitattributes kaynak takibine dahildir. Yerel günlükler depoya gönderilmez.
-
-- İzin politikası (`modules/permission_policy.py`): kullanıcıya özel `yol:sınıf` → Sor/İzin ver/Engelle. Varsayılan Sor (kapının kararı). Engelle masaüstü, tarayıcı ve gönderim yollarında kesin ret olur (izin veya onay ezemez); İzin ver yalnız yıkıcı yerel işte sorulanı açar, gönderim izni ve yayın onayı değişmez; para/kimlik ve sistem ayarı sınıfları kilitlidir. Politika hatası işlemi yapmaz.
-
-- Haber konu terimleri: “son dakika” genel haber ifadesidir; “haberleri” konu üretmez. Bağımsız “dakika” ve gerçek konu sözcükleri korunur; ilgisiz makale reddi devam eder. Bu ayrım kaynak seçiminin veya canlı haber kabulünün kanıtı değildir.
-
-- Hedef durum özeti hem goal_executor.handle hem engine_queue.submit girişinde kullanılır; açık ayrıntılar komutu render kullanır. Gerçek arayüz kabulü ayrıca ölçülür.
-
-- Hedef planlama turu toplam 120 sn bütçeyi model beklemesinde ve yeni planlama turundan önce denetler; doğrulanmış yeni çıktı olmadan üç geçersiz karar duraklatır. Kayıt/çıktı korunur, yeni açık devam yeni tur bütçesi alır. Devam eden senkron dış işlem zorla kesilmez; bu sınır fiziksel işlem iptali garantisi değildir.
-
-- Açık hedef komutu öneki görev metnine dahil edilmez: hedef … ve hedef: … kontrol komutlarından sonra, eski soru cevabından önce ayrılır. Görev içindeki gerçek hedef sözcükleri korunur; kaynak/konu/izin doğrulaması gevşetilmez.
-
-- Genel haber keşfi isteğe göre AA/BBC Türkçe/DW Türkçe/Euronews Türkçe dizinlerini, kurum araştırması mevcut kurum kataloğunu kullanır. Kayıtlı adres canlı erişim kanıtı değildir; genel haber tamamlanması iki yayıncıdan tarihli tekil makale ister.
-
-- DPÜ kullanıcı isteğiyle otomatik haber kataloğundan çıkarıldı; açık kullanıcı adresinin güvenli okunması ve eski makale ayrıştırıcıları korunur.
-- Mynet Haber ve Investing Türkçe genel kataloğa eklendi; dört varsayılan dizin (Mynet/Investing/AA/BBC) ve DW/Euronews alternatifleri mevcut toplam adım/zaman ve makale kanıtı sınırları içinde kalır. Katalog kaydı canlı erişim kanıtı değildir.
-- Hamdi'nin seçtiği NTV, T24, Bloomberg HT, Ekonomim, KAP, DonanımHaber, Webtekno ve TRT Haber Türkçe keşif alternatifleridir. KAP şirket açıklaması kaynağı olarak etiketlenir; katalog kaydı haber okuma/işlem yetkisi veya canlı kabul kanıtı değildir.
-- Genel web araştırması ve tarihli haber okuması ortak anlamsal gövde temizliğini kullanır. Sonuçta bulgu varsa keşif listesi ayrıca dökülmez; kaynak URL'si kısaltılmaz, haber başlık/tarih/kısa alıntıyla gösterilir. Bu sunum değişikliği yeni tamamlanma veya kaynak doğruluğu garantisi değildir.
-- VideoObject sayfasının yazılı açıklaması yalnız tek video kimliği, tam canonical/URL/başlık, ortak main içindeki tek makale/tek bölüm ve kendi uploadDate tarihiyle okunur. Video izlenmiş veya ses dökümü alınmış sayılmaz; sohbet ve rapor bunu açıkça belirtir.
-- Dosya istemeyen haber hedefinde yanlış writer seçimi yazma başlamadan sohbet teslimine yönlendirilir; yeterli kanıtla tamamlanır, eksik kanıt kısmi gösterilir. Gerçek dosya istekleri ve diğer iş türleri korunur. Mevcut haberlerle modelsiz toparlanan hedef yeniden planlayıcı beklemez.
-
-- 28 Ekim 2026 haber keşfi: HTML bağlantıları bulunsa da sayfanın açıkça ilan ettiği aynı-host RSS/Atom önce denenir (en çok mevcut iki feed); hata/boş sonuçta HTML korunur. HTML haber kartı/başlık bağlantıları gezinme bağlantılarından önce sıralanır; bilinmeyen adresler atılmaz. Tekil makale/tarih/konu/iki yayıncı kanıtı ayrıca zorunludur. Dört taşıyıcı-taklitli regresyon eklendi; canlı kabul bekliyor.
-
-- 28 Ekim haber/araştırma kapanışı (PR #439): haber completion eşiği `news_pipeline.enough_evidence` içindedir; dosyalı kurtarmanın ayrı tohum/katalog sayım hattı kaldırıldı. Mühürlü pipeline snapshot'ı normal runtime gate ve WorkerResult fence üzerinden teslim edilir. Araştırma claim'inde değer, ölçüm kapsamı ve referans dönemi kaynakla bağlanır; model hatasında ek claim çağrıları kesilir. Ayrıntı/kalan canlı kabul: `docs/agents/haber.md` ve `docs/BEKLEYEN_ISLER.md`. Tam Windows ve normal Jarvis kabulü olmadan kapanmış sayılmaz.
-
-- PR #439 haber keşfi/kabul ayrıntıları: `docs/agents/haber.md`.
-
-- Haber kabul tanısı: son-rapor dosyası başka PR ile değişebilir. Watcher reports/<exact-sha>.json arşivini silmeden korur; arşiv yazılamazsa worktree silinmez. --news kabulü eski watcher altında da LOCALAPPDATA/Jarvis/pc-acceptance/news-reports içine yalnız redakte haber kontrollerini zaman damgası ve kod parmak iziyle yazar. Kod parmak izi commit SHA kanıtı değildir. PR tanısı 300 karakterde kesilmez; başarısız dış keşif kontrolü de gösterilir. Bu kayıt iyileştirmesi Türkiye AI canlı arızasını çözülmüş saymaz; yeni exact kabul beklenir.
-
-- Hoca açık web araştırması ilk okunamayan kaynağı atlar; aynı ortak research_providers araması/okuyucusu kullanılır. En fazla 10 aday okunur; izin ve iptal hataları başka adaya geçmez. Ek model veya arama sağlayıcısı çağrısı eklenmez.
-
-- Yerel model seçimi ve kabul kuralları: `docs/agents/guncelleme-ci-kota.md` (#434).
-
-- Yerel model kabulü gerçek kurulu listeye bağlıdır; belirli bir model adı veya boyutu şart değildir.
-
-- Provider/Hoca tanısı: yerel timeout, sunucu yokluğundan ayrılır; Hoca güvenli exhausted nedeni ve reason-code/recovery bilgisini korur. Router tablosu backend effective modelini gösterir; çağrı özeti tablodan önce gelir. Tanı düzeltmesi canlı model kabulü değildir.
-
-- Hoca arama hata sınırı: `docs/agents/hoca.md`.
-
-- Brain model kararı, çıktı/teşhis, learning/Git/update: `docs/agents/gorev-cekirdegi.md`. Kullanıcı/makro: alan notu.
-
-- BRAIN-05: goal_intent CAS asıldır. BRAIN-07: Core/journal bağlanır; tam kanıtlı sonuç kurtarılır; Gmail indeksli okuma yalnız Core-kabul+project edilmiş listeye bağlanır.
-
-- Masaüstü tasarım sistemi + logo (2 Aralık 2026): görünüm sahibi `desktop/live3d/design-system.js/css`; paletler yalnız `jarvisdemo://local` deposunda. Native HUD tam sayfa zemini taşımaz. Ayrıntı: `docs/agents/arayuz.md`, `docs/architecture/DESKTOP_DESIGN_SYSTEM_V1.md`.
-
-- Maskot boyut referansı yalnız açık `sizeScale` tercihidir; menü/dans/native viewport ölçüsü referans olamaz. Hareket çağrıları kare başına birleştirilir, aynı native konuma tekrar yazılmaz. `garment-skin.mjs` yalnız doğrulanmış mevcut GLB’nin 141 fermuar köşesini Spine2’ye bağlar; kaynak GLB/doku/klip değişmez.
-- Maskot sürüklemesi: tutulan pencerede otomatik hareket ölçüsü değişmez; beden geçici durur, göz/ses sürer. Ekranı gösterme sonrası kısa dinlenme ve kaynak ambient hareketi: `docs/agents/arayuz.md`.
-
-- Masaüstü kalite kontrolü ve ölçümlerin sınırları: `docs/DESKTOP_QUALITY_REVIEW_2026-12-03.md`. Ofis duraklatması yalnız simülasyonu durdurur; kamera/dirty kare çalışır, hareketsiz/gizli GPU çizimi yoktur; kaynaklar kapanışta bir kez bırakılır.
+Anahtarlar kullanıcıya özeldir; başka profilin anahtarı fallback olmaz. Kullanıcı verileri, günlükler, modeller, .venv, anahtarlar ve yerel .claude depoya girmez. Kurulum/açılışta izinsiz bağımlılık/model kurulumu veya otomatik kaynak güncellemesi yoktur. Mevcut açık kurulum ve resmî güncelleme yolları korunur. Ses değişikliklerinde gürültü/yankı, gizlilik ve gerçek aygıt kabulünü dikkate al.
