@@ -111,13 +111,16 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text())['id'],'123')
 
     def test_cancel_marks_job_and_never_runs_dependencies(self):
-        # Eski iptal cümlesi görev kaydını artık tarayıcı planından ayırıyor:
-        # 'görev iptal' job'u kapatır, bekleyen tarayıcı planı ayrı durur.
+        # An unqualified command cannot select an archived task for cancellation.
+        # An exact ID may cancel that journal without touching a browser plan.
         with patch.object(task_worker_adapter, 'worker',return_value={'state':'approval','id':'123'}):
             job=agents.execute('alice',[{'id':'a','agent':'verify'}])
         self.assertEqual(job['state'],'approval')
-        agents.handle('alice','görev iptal')
-        self.assertEqual(agents.recent('alice')['state'],'cancelled')
+        with patch('modules.goal_executor.open_jobs', return_value=[]):
+            self.assertIn('açık Core hedefi yok', agents.handle('alice','görev iptal'))
+        self.assertEqual(agents._load('alice', job['id'])['state'], 'approval')
+        agents.handle('alice','görev iptal '+job['id'])
+        self.assertEqual(agents._load('alice', job['id'])['state'],'cancelled')
 
     def test_cancellation_is_not_recorded_as_success(self):
         with patch.object(task_worker_adapter, 'worker',side_effect=requests_state.Cancelled()):

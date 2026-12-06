@@ -71,15 +71,38 @@ class RecoveryTests(unittest.TestCase):
 
     def test_cancel_while_worker_runs_cannot_be_overwritten_by_done(self):
         started=threading.Event();release=threading.Event();failures=[]
-        def work(owner,task,deps):started.set();release.wait(3);return {'state':'done','text':'late result'}
+        active_id=[]
+        def work(owner,task,deps):
+            active_id.append(task['execution']['job_id'])
+            started.set();release.wait(3);return {'state':'done','text':'late result'}
         def run():
             try:agents.execute('alice',[{'id':'a','agent':'research'},{'id':'b','agent':'writer','depends':['a']}])
             except requests_state.Cancelled:failures.append('cancelled')
         with patch.object(task_worker_adapter, 'worker',side_effect=work) as mocked:
             thread=threading.Thread(target=run);thread.start();self.assertTrue(started.wait(2))
-            job=agents.cancel_job('alice');release.set();thread.join(3);self.assertFalse(thread.is_alive())
+            job=agents.cancel_job('alice', active_id[0]);release.set();thread.join(3);self.assertFalse(thread.is_alive())
             self.assertEqual(mocked.call_count,1)
         self.assertEqual(failures,['cancelled']);self.assertEqual(agents.recent('alice')['state'],'cancelled')
+
+    def test_archive_cancel_requires_exact_identity_and_preserves_other_jobs(self):
+        root = agents._root('alice')
+        jobs = [
+            {'id': ident, 'owner': 'alice', 'state': 'interrupted',
+             'tasks': [{'id': 'a', 'agent': 'research', 'state': 'interrupted'}],
+             'outputs': {}}
+            for ident in ('archive-a', 'archive-b')
+        ]
+        for job in jobs:
+            agents._save(root, job)
+        before = agents._job_path(root, 'archive-b').read_bytes()
+        with self.assertRaises(TypeError):
+            agents.cancel_job('alice')
+        for bad in (None, '', '../archive-b'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                agents.cancel_job('alice', bad)
+        self.assertEqual(agents._load('alice', 'archive-a')['state'], 'interrupted')
+        self.assertEqual(agents.cancel_job('alice', 'archive-a')['state'], 'cancelled')
+        self.assertEqual(agents._job_path(root, 'archive-b').read_bytes(), before)
 
     def test_atomic_storage_failure_does_not_start_worker(self):
         with patch.object(agents.os,'replace',side_effect=OSError('disk full')),patch.object(task_worker_adapter, 'worker') as work:

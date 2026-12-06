@@ -50,7 +50,9 @@ class DurableQueuedWorkerFenceTests(unittest.TestCase):
         started = threading.Event()
         release = threading.Event()
         result = []
+        active_id = []
         def work(owner, task, deps):
+            active_id.append(task['execution']['job_id'])
             started.set()
             release.wait(8)
             return {'state':'done','text':'late'}
@@ -63,7 +65,7 @@ class DurableQueuedWorkerFenceTests(unittest.TestCase):
             thread = threading.Thread(target=worker_thread)
             thread.start()
             self.assertTrue(started.wait(5))
-            job = task_agents.cancel_job('alice')
+            job = task_agents.cancel_job('alice', active_id[0])
             release.set()
             thread.join(10)
             self.assertFalse(thread.is_alive())

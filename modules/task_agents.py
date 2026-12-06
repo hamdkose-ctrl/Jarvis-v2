@@ -144,12 +144,12 @@ def _active(owner):
             _CANCEL_REQUESTED.difference_update({k for k in _CANCEL_REQUESTED if k[0]==owner})
 
 
-def execute(owner, tasks, instruction='', emit=None, *, job_id=None):
+def execute(owner, tasks, instruction='', emit=None):
     with _active(owner):
-        return _execute(owner,tasks,instruction,emit,job_id=job_id)
+        return _execute(owner,tasks,instruction,emit)
 
 
-def _execute(owner, tasks, instruction='', emit=None, *, job_id=None):
+def _execute(owner, tasks, instruction='', emit=None):
     tasks=task_plan_contracts.validate(tasks); root=_root(owner)
     # Karar 2 Aşama C: this legacy DAG never owns a physical desktop task and
     # never hands an effect-capable browser plan to the engine. Both reach the
@@ -162,7 +162,7 @@ def _execute(owner, tasks, instruction='', emit=None, *, job_id=None):
     from modules import browser_agent
     if (previous and previous['state'] in ('approval','interrupted','running')) or (browser_agent._root(owner)/'pending.json').exists():
         raise ValueError('Önce açık görevi sürdür veya iptal et; bekleyen tarayıcı planı hedef onay kartındadır.')
-    job_id=job_id or uuid.uuid4().hex[:12]
+    job_id=uuid.uuid4().hex[:12]
     if _job_path(root,job_id).exists():raise ValueError('Görev kimliği zaten kaydedilmiş; yeni iş olarak tekrar başlatılmaz.')
     job={'owner':owner,'id':job_id,'created':time.time(),'instruction':instruction,'state':'running',
          'tasks':[dict(copy.deepcopy(t),state='queued',attempts=0) for t in tasks],'outputs':{},'events':[],'schema':2}
@@ -248,10 +248,10 @@ def _run_pending(owner,job,emit=None):
         raise
 
 
-def cancel_job(owner,job_id=None):
+def cancel_job(owner,job_id):
+    """Cancel only the explicitly identified old task journal."""
     with _LOCK:
-        job=_load(owner,job_id) if job_id else recent(owner)
-        if not job:return None
+        job=_load(owner,job_id)
         if job['state'] in ('done','cancelled'):return job
         _CANCEL_REQUESTED.add((owner,job['id']))
         for task in job['tasks']:
@@ -556,8 +556,7 @@ def handle(owner, command, emit=None, *, summary=False):
         if operation == 'durumu':
             return render_summary(archived)
         if operation == 'iptal':
-            cancelled = cancel_job(owner, ident)
-            return render_summary(cancelled) if cancelled else 'İptal edilecek görev yok.'
+            return render_summary(cancel_job(owner, ident))
         return 'Eski görev yeniden yürütülmez. Kayıt korunuyor; yeni açık hedef oluştur.'
     if c.startswith('tarayıcı onayla '):
         # Karar 2 Aşama C: the legacy foreground approval consumer is gone;
